@@ -1,0 +1,20 @@
+[project]
+name = "spacetraders"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["httpx", "httpx_auth", "pydantic>=2"]
+
+[project.optional-dependencies]
+dev = ["pytest", "pytest-asyncio", "ruff"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]

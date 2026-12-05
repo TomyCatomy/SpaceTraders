@@ -4,9 +4,20 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Async Python client library for the [SpaceTraders v2 API](https://api.spacetraders.io/v2). Early stage: there is no README, build config, dependency manifest, linter, tests, or entry point yet. Dependencies in use (install manually): `httpx`, `httpx_auth`, `pydantic` (v2). Uses `typing.Self`, so Python 3.11+. `.gitignore` excludes `.idea/`, `Scripts/` (a Windows venv) and `.env`.
+Async Python client library for the [SpaceTraders v2 API](https://api.spacetraders.io/v2). Early stage: no README or entry point yet. Uses `typing.Self`, so Python 3.11+. `.gitignore` excludes `.idea/`, `Scripts/` (a Windows venv) and `.env`.
 
 Imports are absolute from the repo root (`from client...`, `from models...`), so run code from the repository root.
+
+## Commands
+
+```
+pip install -e ".[dev]"      # dependencies are declared in pyproject.toml
+ruff check .                 # lint (rules E, F, I; line length 120)
+pytest                       # all tests (asyncio_mode=auto, so async tests need no decorator)
+pytest tests/test_internal_client.py::test_get_unwraps_data_envelope   # single test
+```
+
+CI (`.github/workflows/ci.yml`) runs `ruff check .` and `pytest` on pushes to `master` and on PRs. Tests use `httpx.MockTransport`; no network access is needed.
 
 ## Architecture
 
