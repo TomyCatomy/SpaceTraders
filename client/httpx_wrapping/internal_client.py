@@ -21,12 +21,15 @@ class InternalClient:
     def set_auth_token(self, token: str):
         self._client.auth = httpx_auth.HeaderApiKey(f"Bearer {token}", "Authorization")
 
+    def clear_auth_token(self):
+        self._client.auth = None
+
     async def post_data(self, response_type: Type[T], url: str, req_data: BaseModel) -> T:
         req_content: Data = Data(data=req_data)
         return await self.post(response_type, url, req_content)
 
     async def post(self, response_type: Type[T], url: str, req_data: BaseModel) -> T:
-        req_json = req_data.model_dump_json(exclude_none=True)
+        req_json = req_data.model_dump(mode="json", exclude_none=True)
         response: Response = await self._client.post(url=url, json=req_json)
         return InternalClient._extract_data_from_response(response_type, response)
 
