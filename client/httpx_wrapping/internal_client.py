@@ -1,8 +1,8 @@
 from datetime import datetime
-from typing import Type, TypeVar, Tuple, List, Dict
+from typing import Dict, List, Tuple, Type, TypeVar
 
 import httpx_auth
-from httpx import Response, AsyncClient
+from httpx import AsyncClient, Response
 from pydantic import BaseModel, RootModel
 
 from models.data import Data

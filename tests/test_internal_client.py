@@ -1,0 +1,65 @@
+import httpx
+import pytest
+from pydantic import BaseModel
+
+from client.httpx_wrapping.internal_client import InternalClient
+
+
+class Item(BaseModel):
+    id: int
+
+
+def make_client(handler) -> InternalClient:
+    http = httpx.AsyncClient(base_url="https://example.test", transport=httpx.MockTransport(handler))
+    return InternalClient(http)
+
+
+async def test_get_unwraps_data_envelope():
+    client = make_client(lambda request: httpx.Response(200, json={"data": {"id": 7}}))
+    assert await client.get(Item, "/item") == Item(id=7)
+
+
+async def test_get_raises_on_http_error():
+    client = make_client(lambda request: httpx.Response(401, json={"error": {}}))
+    with pytest.raises(httpx.HTTPStatusError):
+        await client.get(Item, "/item")
+
+
+async def test_set_auth_token_sends_bearer_header():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["auth"] = request.headers.get("Authorization")
+        return httpx.Response(200, json={"data": {"id": 1}})
+
+    client = make_client(handler)
+    client.set_auth_token("abc")
+    await client.get(Item, "/item")
+    assert seen["auth"] == "Bearer abc"
+
+
+def paged_handler(total: int, limit: int, requested_pages: list):
+    def handler(request: httpx.Request) -> httpx.Response:
+        page = int(request.url.params.get("page", "1"))
+        requested_pages.append(page)
+        start = (page - 1) * limit
+        items = [{"id": i} for i in range(start, min(start + limit, total))]
+        return httpx.Response(200, json={"data": items, "meta": {"total": total, "page": page, "limit": limit}})
+
+    return handler
+
+
+async def test_paginated_list_fetches_all_pages():
+    pages = []
+    client = make_client(paged_handler(total=5, limit=2, requested_pages=pages))
+    items = await client.get_paginated_list(Item, "/items")
+    assert [i.id for i in items] == [0, 1, 2, 3, 4]
+    assert pages == [1, 2, 3]
+
+
+async def test_paginated_list_respects_max_count():
+    pages = []
+    client = make_client(paged_handler(total=10, limit=2, requested_pages=pages))
+    items = await client.get_paginated_list(Item, "/items", max_count=3)
+    assert [i.id for i in items] == [0, 1, 2]
+    assert pages == [1, 2]
