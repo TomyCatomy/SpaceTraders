@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 from pydantic import BaseModel
@@ -63,3 +65,30 @@ async def test_paginated_list_respects_max_count():
     items = await client.get_paginated_list(Item, "/items", max_count=3)
     assert [i.id for i in items] == [0, 1, 2]
     assert pages == [1, 2]
+
+
+async def test_post_sends_json_object_not_double_encoded_string():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"data": {"id": 1}})
+
+    client = make_client(handler)
+    await client.post(Item, "/item", Item(id=3))
+    assert seen["body"] == {"id": 3}
+
+
+async def test_post_omits_none_fields():
+    seen = {}
+
+    class Req(BaseModel):
+        a: int
+        b: int | None = None
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"data": {"id": 1}})
+
+    await make_client(handler).post(Item, "/item", Req(a=1))
+    assert seen["body"] == {"a": 1}
