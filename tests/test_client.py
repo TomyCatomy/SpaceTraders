@@ -3,6 +3,7 @@ import pytest
 
 from client.agent import Agent
 from client.client import Client
+from client.errors import ApiError
 from client.httpx_wrapping.internal_client import InternalClient
 
 AGENT_JSON = {
@@ -12,6 +13,19 @@ AGENT_JSON = {
     "credits": 100,
     "startingFaction": "COSMIC",
     "shipCount": 1,
+}
+
+REGISTER_JSON = {
+    "token": "agent-token",
+    "agent": AGENT_JSON,
+    "faction": {"symbol": "COSMIC", "name": "Cosmic", "description": "d", "traits": [], "isRecruiting": True},
+    "contract": {
+        "id": "c1", "factionSymbol": "COSMIC", "type": "PROCUREMENT",
+        "terms": {"deadline": "2030-01-01T00:00:00Z", "payment": {"onAccepted": 1, "onFulfilled": 2}, "deliver": []},
+        "accepted": False, "fulfilled": False, "expiration": "2030-01-01T00:00:00Z",
+        "deadlineToAccept": "2030-01-01T00:00:00Z",
+    },
+    "ships": [],
 }
 
 
@@ -32,8 +46,7 @@ def make_client(status: int) -> Client:
         base_url="https://example.test",
         transport=httpx.MockTransport(lambda request: httpx.Response(status, json={"data": AGENT_JSON})),
     )
-    internal = InternalClient(http)
-    return Client(internal, Agent(internal), None, None, None)
+    return Client(InternalClient(http))
 
 
 async def test_is_valid_auth_token_none_is_invalid():
@@ -41,15 +54,19 @@ async def test_is_valid_auth_token_none_is_invalid():
 
 
 async def test_is_valid_auth_token_accepts_valid_token():
-    assert await make_client(200).is_valid_auth_token("tok") is True
+    client = make_client(200)
+    assert await client.is_valid_auth_token("tok") is True
+    assert client.token == "tok"
 
 
 async def test_is_valid_auth_token_rejects_401():
-    assert await make_client(401).is_valid_auth_token("tok") is False
+    client = make_client(401)
+    assert await client.is_valid_auth_token("tok") is False
+    assert client.token is None
 
 
 async def test_is_valid_auth_token_reraises_other_errors():
-    with pytest.raises(httpx.HTTPStatusError):
+    with pytest.raises(ApiError):
         await make_client(500).is_valid_auth_token("tok")
 
 
@@ -59,23 +76,53 @@ def test_random_string_generator_length_and_charset():
     assert value.isalpha()
 
 
-async def test_get_client_registers_with_account_token_then_uses_agent_token(monkeypatch):
-    from models.agents.responses.register_agent_response import RegisterAgentResponse
-
-    seen = []
-
+def registering_handler(seen: list):
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append((request.url.path, request.headers.get("Authorization")))
-        return httpx.Response(401 if request.url.path.endswith("/my/agent") else 201,
-                              json={"data": AGENT_JSON})
+        if request.url.path.endswith("/my/agent"):
+            return httpx.Response(401, json={"error": {"code": 4100, "message": "bad token"}})
+        return httpx.Response(201, json={"data": REGISTER_JSON})
 
-    monkeypatch.setattr(RegisterAgentResponse, "model_validate", classmethod(
-        lambda cls, data: type("R", (), {"token": "agent-token"})()))
-    client = await Client.get_client(auth_token="stale", account_token="acct", transport=httpx.MockTransport(handler))
+    return handler
 
-    assert seen[0] == ("/v2/my/agent", "Bearer stale")
-    assert seen[1] == ("/v2/register", "Bearer acct")
-    assert client._client._client.auth is not None
+
+async def test_get_client_registers_with_account_token_then_uses_agent_token():
+    seen = []
+    client = await Client.get_client(auth_token="stale", account_token="acct", faction="COSMIC",
+                                     agent_symbol="NEWAGENT", transport=httpx.MockTransport(registering_handler(seen)),
+                                     max_requests_per_second=None)
+
+    assert seen == [("/v2/my/agent", "Bearer stale"), ("/v2/register", "Bearer acct")]
+    assert client.token == "agent-token"
+    assert client.registration.agent.symbol == "TESTER"
+    await client.aclose()
+
+
+async def test_get_client_sends_agent_symbol_and_faction():
+    bodies = []
+
+    def handler(request):
+        if request.url.path.endswith("/register"):
+            bodies.append(request.read())
+        return registering_handler([])(request)
+
+    async with await Client.get_client(account_token="acct", faction="VOID", agent_symbol="NEWAGENT",
+                                       transport=httpx.MockTransport(handler), max_requests_per_second=None):
+        pass
+    assert bodies == [b'{"symbol":"NEWAGENT","faction":"VOID"}']
+
+
+@pytest.mark.parametrize("kwargs, missing", [
+    ({"faction": "COSMIC"}, "account_token"),
+    ({"account_token": "acct"}, "faction"),
+    ({}, "account_token and faction"),
+])
+async def test_get_client_without_registration_details_raises(kwargs, missing):
+    seen = []
+    with pytest.raises(ValueError, match=missing):
+        await Client.get_client(**kwargs, transport=httpx.MockTransport(registering_handler(seen)),
+                                max_requests_per_second=None)
+    assert seen == []
 
 
 async def test_get_client_valid_agent_token_skips_registration():
@@ -85,5 +132,7 @@ async def test_get_client_valid_agent_token_skips_registration():
         paths.append(request.url.path)
         return httpx.Response(200, json={"data": AGENT_JSON})
 
-    await Client.get_client(auth_token="good", transport=httpx.MockTransport(handler))
+    async with await Client.get_client(auth_token="good", transport=httpx.MockTransport(handler)) as client:
+        assert client.token == "good"
+        assert client.registration is None
     assert paths == ["/v2/my/agent"]

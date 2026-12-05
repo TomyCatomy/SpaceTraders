@@ -1,79 +1,118 @@
-from datetime import datetime
-from typing import Dict, List, Tuple, Type, TypeVar
+import asyncio
+from typing import Any, Mapping, Type, TypeVar
 
-import httpx_auth
 from httpx import AsyncClient, Response
-from pydantic import BaseModel, RootModel
+from pydantic import BaseModel, RootModel, TypeAdapter
 
-from models.data import Data
-from models.meta import Meta
+from client.errors import ApiError
+from models.api import Meta
+
+T = TypeVar("T")
+
+PAGE_LIMIT = 20
+"""The largest page size the API accepts."""
+
+QueryParams = Mapping[str, Any]
+
+
+class Envelope(BaseModel):
+    """The ``{"data": ..., "meta": ...}`` wrapper the API puts around almost every response body."""
+
+    data: Any
+    meta: Meta | None = None
 
 
 class InternalClient:
-    T = TypeVar('T', bound=BaseModel)
+    """Thin layer over ``httpx.AsyncClient``: auth, the response envelope, errors, 429 retries and pagination."""
 
-    _client: AsyncClient
-
-    def __init__(self, client: AsyncClient):
+    def __init__(self, client: AsyncClient, max_retries: int = 3):
+        """
+        :param max_retries: How many times a request answered with 429 Too Many Requests is retried, after waiting
+            for the ``Retry-After`` the server sends.
+        """
         self._client = client
-        self._next_request = datetime.min
+        self.max_retries = max_retries
+        self.token: str | None = None
 
     def set_auth_token(self, token: str):
-        self._client.auth = httpx_auth.HeaderApiKey(f"Bearer {token}", "Authorization")
+        self.token = token
+        self._client.headers["Authorization"] = f"Bearer {token}"
 
     def clear_auth_token(self):
-        self._client.auth = None
+        self.token = None
+        self._client.headers.pop("Authorization", None)
 
-    async def post_data(self, response_type: Type[T], url: str, req_data: BaseModel) -> T:
-        req_content: Data = Data(data=req_data)
-        return await self.post(response_type, url, req_content)
+    async def aclose(self):
+        await self._client.aclose()
 
-    async def post(self, response_type: Type[T], url: str, req_data: BaseModel) -> T:
-        req_json = req_data.model_dump(mode="json", exclude_none=True)
-        response: Response = await self._client.post(url=url, json=req_json)
-        return InternalClient._extract_data_from_response(response_type, response)
+    async def request(self, method: str, url: str, *, json: BaseModel | None = None,
+                      params: QueryParams | None = None) -> Response:
+        body = None if json is None else json.model_dump(mode="json", exclude_none=True)
+        params = None if params is None else {k: v for k, v in params.items() if v is not None}
+        for attempt in range(self.max_retries + 1):
+            response = await self._client.request(method, url, json=body, params=params)
+            if response.status_code != 429 or attempt == self.max_retries:
+                break
+            await asyncio.sleep(_retry_after(response))
+        if response.is_error:
+            raise ApiError.from_response(response)
+        return response
 
-    async def get(self, response_type: Type[T], url: str, params: Dict[str, str] = None) -> T:
-        response: Response = await self._client.get(url=url, params=params)
-        return InternalClient._extract_data_from_response(response_type, response)
+    async def call(self, response_type: Type[T] | Any, method: str, url: str, *, json: BaseModel | None = None,
+                   params: QueryParams | None = None) -> T:
+        """Send a request and validate the ``data`` field of the envelope as ``response_type``.
+
+        ``response_type`` can be any type pydantic understands, e.g. ``Ship`` or ``list[ShipMount]``.
+        Returns ``None`` for a 204 No Content response.
+        """
+        data, _ = await self.call_with_meta(response_type, method, url, json=json, params=params)
+        return data
+
+    async def call_with_meta(self, response_type: Type[T] | Any, method: str, url: str, *,
+                             json: BaseModel | None = None, params: QueryParams | None = None) -> tuple[T, Meta | None]:
+        response = await self.request(method, url, json=json, params=params)
+        if response.status_code == 204 or not response.content:
+            return None, None
+        envelope = Envelope.model_validate(response.json())
+        return TypeAdapter(response_type).validate_python(envelope.data), envelope.meta
+
+    async def call_raw(self, response_type: Type[T], method: str, url: str) -> T:
+        """For the few endpoints whose body is not wrapped in the ``data`` envelope."""
+        response = await self.request(method, url)
+        return TypeAdapter(response_type).validate_python(response.json())
+
+    async def get(self, response_type: Type[T] | Any, url: str, params: QueryParams | None = None) -> T:
+        return await self.call(response_type, "GET", url, params=params)
+
+    async def post(self, response_type: Type[T] | Any, url: str, req_data: BaseModel | None = None) -> T:
+        return await self.call(response_type, "POST", url, json=req_data)
+
+    async def patch(self, response_type: Type[T] | Any, url: str, req_data: BaseModel | None = None) -> T:
+        return await self.call(response_type, "PATCH", url, json=req_data)
 
     async def get_paginated_list(self, response_item_type: Type[T], url: str,
-                                 params: Dict[str, str] = None, max_count: int = -1) -> List[T]:
-        response_type = self._get_list_model(response_item_type)
-        items, meta = await self.get_with_meta(response_type, url=url, params=params)
-        item_list: List[response_item_type] = items.root
-        count = meta.total
-        if 0 <= max_count <= count:
-            count = max_count
+                                 params: QueryParams | None = None, max_count: int | None = None) -> list[T]:
+        """Fetch every page of a paginated endpoint, or only as many items as ``max_count`` asks for.
 
-        next_page = 2
-        while len(item_list) < count:
-            params = {"page": str(next_page)}
-            page = await self.get(response_type, url, params)
-            item_list.extend(page.root)
-            next_page += 1
+        A negative ``max_count`` is treated like ``None`` (no limit).
+        """
+        if max_count is not None and max_count < 0:
+            max_count = None
+        list_type = RootModel[list[response_item_type]]
+        items: list[T] = []
+        page = 1
+        while max_count is None or len(items) < max_count:
+            page_params = {**(params or {}), "page": page, "limit": PAGE_LIMIT}
+            page_items, meta = await self.call_with_meta(list_type, "GET", url, params=page_params)
+            items.extend(page_items.root)
+            if not page_items.root or meta is None or len(items) >= meta.total:
+                break
+            page += 1
+        return items if max_count is None else items[:max_count]
 
-        return item_list[:count]
 
-    async def get_with_meta(self, response_type: Type[T], url: str, params: Dict[str, str] = None) -> Tuple[T, Meta]:
-        response: Response = await self._client.get(url=url, params=params)
-        return InternalClient._extract_data_and_meta_from_response(response_type, response)
-
-    @staticmethod
-    def _get_list_model(item_model: Type[T]):
-        class ListModel(RootModel):
-            root: List[item_model]
-
-        return ListModel
-
-    @staticmethod
-    def _extract_data_and_meta_from_response(response_type: Type[T], response: Response) -> Tuple[T, Meta]:
-        response.raise_for_status()
-        response_json: str = response.json()
-        response_content: Data = Data.model_validate(response_json)
-        return response_type.model_validate(response_content.data), response_content.meta
-
-    @staticmethod
-    def _extract_data_from_response(response_type: Type[T], response: Response) -> T:
-        data, meta = InternalClient._extract_data_and_meta_from_response(response_type, response)
-        return data
+def _retry_after(response: Response) -> float:
+    try:
+        return max(float(response.headers.get("Retry-After", 1)), 0)
+    except ValueError:
+        return 1
