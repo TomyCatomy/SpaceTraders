@@ -57,3 +57,33 @@ def test_random_string_generator_length_and_charset():
     value = Client.random_string_generator(14)
     assert len(value) == 14
     assert value.isalpha()
+
+
+async def test_get_client_registers_with_account_token_then_uses_agent_token(monkeypatch):
+    from models.agents.responses.register_agent_response import RegisterAgentResponse
+
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.path, request.headers.get("Authorization")))
+        return httpx.Response(401 if request.url.path.endswith("/my/agent") else 201,
+                              json={"data": AGENT_JSON})
+
+    monkeypatch.setattr(RegisterAgentResponse, "model_validate", classmethod(
+        lambda cls, data: type("R", (), {"token": "agent-token"})()))
+    client = await Client.get_client(auth_token="stale", account_token="acct", transport=httpx.MockTransport(handler))
+
+    assert seen[0] == ("/v2/my/agent", "Bearer stale")
+    assert seen[1] == ("/v2/register", "Bearer acct")
+    assert client._client._client.auth is not None
+
+
+async def test_get_client_valid_agent_token_skips_registration():
+    paths = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        return httpx.Response(200, json={"data": AGENT_JSON})
+
+    await Client.get_client(auth_token="good", transport=httpx.MockTransport(handler))
+    assert paths == ["/v2/my/agent"]

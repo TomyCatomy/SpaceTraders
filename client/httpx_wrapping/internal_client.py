@@ -21,6 +21,9 @@ class InternalClient:
     def set_auth_token(self, token: str):
         self._client.auth = httpx_auth.HeaderApiKey(f"Bearer {token}", "Authorization")
 
+    def clear_auth_token(self):
+        self._client.auth = None
+
     async def post_data(self, response_type: Type[T], url: str, req_data: BaseModel) -> T:
         req_content: Data = Data(data=req_data)
         return await self.post(response_type, url, req_content)

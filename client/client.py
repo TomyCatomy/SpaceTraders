@@ -2,7 +2,6 @@ import random
 import string
 
 import httpx
-import httpx_auth
 from httpx import AsyncClient, HTTPStatusError, Limits
 
 from client.agent import Agent
@@ -23,22 +22,32 @@ class Client:
     fleet: Fleet
 
     @staticmethod
-    async def get_client(auth_token: str = None, faction: str = "COSMIC", agent_symbol: str = None):
+    async def get_client(auth_token: str = None, faction: str = "COSMIC", agent_symbol: str = None,
+                         account_token: str = None, transport: httpx.AsyncBaseTransport = None):
+        """
+        :param auth_token: An existing agent token. If valid it is used as is.
+        :param account_token: SpaceTraders account token, required by the API to register a new agent
+            when auth_token is missing or invalid.
+        :param transport: Optional httpx transport override (used by tests).
+        """
         if agent_symbol is None:
             agent_symbol = Client.random_string_generator(14)
 
         httpx_client: AsyncClient = httpx.AsyncClient(base_url=API_BASE_URL,
-                                                      limits=Limits(max_connections=10))
+                                                      limits=Limits(max_connections=10),
+                                                      transport=transport)
         internal_client: InternalClient = InternalClient(httpx_client)
         agent_property: Agent = Agent(internal_client)
         contracts_property: Contracts = Contracts(internal_client)
         fleet_property: Fleet = Fleet(internal_client)
         systems_property: Systems = Systems(internal_client)
         client = Client(internal_client, agent_property, contracts_property, fleet_property, systems_property)
-        if await client.is_valid_auth_token(auth_token):
-            client._client.auth = httpx_auth.HeaderApiKey(auth_token, "Authorization")
-        else:
-            client._client.auth = None
+        if not await client.is_valid_auth_token(auth_token):
+            # Registering requires the account token as the Bearer token; the agent token replaces it afterwards.
+            if account_token is not None:
+                internal_client.set_auth_token(account_token)
+            else:
+                internal_client.clear_auth_token()
             await client.initialize_agent(agent_symbol, faction)
 
         return client
