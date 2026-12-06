@@ -1,3 +1,5 @@
+from typing import Optional
+
 from pydantic import BaseModel
 
 from models.meta import Meta
@@ -5,4 +7,4 @@ from models.meta import Meta
 
 class Data(BaseModel):
     data: object
-    meta: Meta = None
+    meta: Optional[Meta] = None

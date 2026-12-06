@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import List
+from typing import List, Optional
 
 from pydantic import BaseModel
 
@@ -25,7 +25,7 @@ class WaypointModifier(BaseModel):
 
 
 class WaypointChart(BaseModel):
-    waypointSymbol: str = None
+    waypointSymbol: Optional[str] = None
     submittedBy: str
     submittedOn: datetime
 
@@ -33,13 +33,13 @@ class WaypointChart(BaseModel):
 class Waypoint(BaseModel):
     symbol: str
     type: str
-    systemSymbol: str = None
+    systemSymbol: Optional[str] = None
     x: int
     y: int
-    orbitals: List[WaypointOrbital] = None
-    orbits: str = None
-    faction: WaypointFaction = None
-    traits: List[WaypointTrait] = None
-    modifiers: List[WaypointModifier] = None
-    chart: WaypointChart = None
-    isUnderConstruction: bool = None
+    orbitals: Optional[List[WaypointOrbital]] = None
+    orbits: Optional[str] = None
+    faction: Optional[WaypointFaction] = None
+    traits: Optional[List[WaypointTrait]] = None
+    modifiers: Optional[List[WaypointModifier]] = None
+    chart: Optional[WaypointChart] = None
+    isUnderConstruction: Optional[bool] = None

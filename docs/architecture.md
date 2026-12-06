@@ -1,0 +1,134 @@
+# Actor runtime architecture
+
+API calls are the scarce resource: SpaceTraders allows **2 requests/second plus a 30-request burst, per IP address**
+(`X-RateLimit-Type: IP Address`). Everything below is built around spending those calls well, surviving restarts,
+and staying observable.
+
+## Overview
+
+```
+ actors (state machines)          runtime                        client
+ ┌──────────────┐  step()   ┌──────────────┐  await api.x()  ┌───────────────┐   send   ┌──────────┐
+ │ NavigateTo   │◄──────────│ ActorRunner  │────────────────►│ InternalClient│─────────►│ httpx    │
+ │ (Tour, ...)  │  outcome  │  per actor   │                 └───────┬───────┘          └──────────┘
+ └──────────────┘──────────►│  save/step   │                         │ submit (priority from ContextVar)
+                            └──────┬───────┘                 ┌───────▼───────┐
+                                   │ save                    │ ApiScheduler  │ one per process
+                            ┌──────▼───────┐                 │ priority heap │ token bucket, 429 pause
+                            │ StateStore   │ SQLAlchemy      └───────────────┘
+                            └──────────────┘
+                            Supervisor: starts / resumes / restarts runners, snapshot()
+```
+
+### ApiScheduler (`client/scheduler.py`)
+- Callers `submit()` a request and await the response. One dispatcher task waits for a token and then pops the
+  **highest-priority request waiting at that moment**. Choosing late means urgent work overtakes queued background
+  work and cancelled callers cost nothing.
+- Priority comes from the `request_priority` ContextVar, which the runner sets once per actor task, so domain
+  wrappers need no priority parameter. `request_listener` lets the runner show what an actor is waiting on.
+- On 429 the whole dispatcher pauses for `Retry-After` (every request would be refused), drains saved tokens, and
+  requeues the request at the front.
+- `InternalClient` routes through it when given one; without a scheduler requests go straight out.
+
+### State (`runtime/state.py`)
+- Every actor's state is a pydantic `BaseState` subclass with a unique `kind` and a `phase` StrEnum.
+- **Nothing that must survive a restart lives in a local variable.** Loop positions, targets, and results are
+  fields on the state.
+- States form a tree: a node that called a sub-actor holds it in `sub` (polymorphic, loaded by `kind`), and the
+  tree is saved as one document.
+
+### Actors and the runner (`runtime/actor.py`)
+- An actor is `State` + `steps: {phase: step_fn}`. Defining the class fails unless `steps` covers every phase.
+- A step does one thing (normally one API call) and returns the next phase, `Call(child, then=phase)`, or `None`
+  for done. The runner owns the loop, so step locals die by construction.
+- **Each step runs on a deep copy** of the state and is committed only if it returns, then saved. A step that
+  raises leaves no partial changes.
+- `busy_until` on a state makes the runner sleep before the next step (transit, cooldowns), with no polling.
+- **Reconcile:** after loading from storage, and after any failed step, the runner calls the actor's
+  `reconcile(state, ctx)` before continuing. A crash or a timeout can happen after the server applied a request but
+  before we saved, so the actor re-reads the truth (usually one `GET` of the ship) and fixes its phase.
+- Failures retry with exponential backoff (2s, 4s, ... up to 60s) and mark the node `FAILED` after `max_failures`.
+  A failed sub-actor is handed back to its parent; `finished_sub()` raises `ChildFailed`, which fails the parent
+  immediately unless it passes `allow_failed=True` and handles the failure.
+
+### Composition: `Call`
+A step returns `Call(NavigateState(...), then=Phase.ARRIVED)`. The runner attaches the child to `sub`, drives it to
+completion, then resumes the parent at `then`, where `finished_sub(state, NavigateState)` gives the typed result.
+The child is detached after that step commits. Children can call children.
+
+### Persistence (`runtime/store.py`)
+SQLAlchemy, one row per top-level actor (`actor_id`, `kind`, `status`, JSON state, `updated_at`). SQLite in WAL mode
+by default (`StateStore.sqlite("state.db")`), in-memory for tests. Writes are synchronous: one small upsert per step.
+
+### Supervisor (`runtime/supervisor.py`)
+`add()` and `resume_all()` start runners in tasks named `actor:<kind>:<id>`. `wait()` returns an actor's final
+state, `remove()` cancels and forgets it, and `snapshot()` returns live JSON for every actor, including
+`waiting_for`. If a runner itself crashes (a bug, not a step error), it is restarted from its last save, up to 3
+times. Shutdown saves nothing extra: the store already holds each actor's last completed step.
+
+### Clock (`runtime/clock.py`)
+`RealClock` / `FakeClock`. The scheduler and runner only use the injected clock, so tests run in virtual time.
+
+## Verification
+
+1. **By construction:** the runner owns the loop, step copies are transactional, and phase coverage is checked when
+   the class is defined.
+2. **Step lint** (`runtime/step_lint.py`, run by `tests/test_step_lint.py` over `actors/` and `tests/`):
+   - every API call is written directly in a step or `reconcile` as `await <...>.api.<...>(...)`; any other use of
+     the API (in a helper, in a nested function, through an alias, or passed as an argument) fails;
+   - a step makes at most one API call;
+   - a step does not `await` inside a loop.
+
+   Exempt a function with `# step-lint: allow` on its `def` line. The lint recognises the API by the name `api`.
+3. **Crash replay** (`tests/harness/crash.py`): `assert_crash_safe(make_world, make_state)` runs the actor once
+   without crashes, then crashes it before and after every request, resumes from the store, and requires the same
+   game outcome. `tests/harness/fake_server.py` is an in-memory SpaceTraders that implements only the endpoints used
+   so far; extend it with each new actor.
+
+## Writing an actor
+
+```python
+class MinePhase(StrEnum):
+    GO = "GO"; EXTRACT = "EXTRACT"; ...
+
+class MineState(BaseState):
+    kind: Literal["mine"] = "mine"
+    phase: MinePhase = MinePhase.GO
+    ship: str
+    asteroid: str
+
+async def go(s: MineState, ctx: StepContext) -> Outcome:
+    return Call(NavigateState(ship=s.ship, dest=s.asteroid, dock=False), then=MinePhase.EXTRACT)
+
+class Mine(Actor[MineState]):
+    State = MineState
+    steps = {MinePhase.GO: go, ...}
+    priority = Priority.INCOME
+    @staticmethod
+    async def reconcile(s, ctx): ...  # re-read the ship and fix s.phase
+```
+
+Then add a crash-replay test with `assert_crash_safe`.
+
+## Roadmap (planned, not built yet)
+
+- **Spawn:** `Spawn(child, then=WAIT)` runs a child as a separate top-level actor for parallel work (e.g. a contract
+  manager with several haulers). Needs `parent_id` on rows, `supervisor.wait(ids)` that survives restarts, and stored
+  child results.
+- **Resource leases:** a supervisor-held, persisted ship → actor lease so two spawned actors never command one ship.
+  Not needed for `Call`, where the child uses its parent's ship.
+- **Status endpoint:** a small HTTP app (aiohttp or FastAPI) on the same event loop serving `supervisor.snapshot()`
+  and `scheduler.stats()` (queue depth by priority, calls/min, 429 count, oldest wait). The data is already there.
+- **Burst modelling:** the scheduler uses one bucket (default 2/s, capacity 2). The server also grants a 30-request
+  burst pool. A second bucket fed from `X-RateLimit-Remaining` / `X-RateLimit-Reset` would use it.
+- **Static data cache:** systems, waypoints and their traits rarely change; cache them on disk, shared by all actors.
+- **Route planning:** `NavigateTo` is one hop. Long trips need a planner that chains hops through fuel markets (and
+  flight modes), likely a `TravelTo` actor that `Call`s `NavigateTo` per hop.
+- **Error classification:** today every step error is retried with backoff and a reconcile (`max_failures` 5). Known
+  permanent errors (e.g. insufficient fuel or credits) should fail immediately to save calls.
+- **Clock skew:** arrival and cooldown times come from the server. If the local clock is behind, the step after
+  arrival fails once and reconciles (2 wasted calls). Estimating the offset from the `Date` header would avoid that.
+- **State migrations:** `schema_version` is stored on every state; add a per-kind migration hook before changing a
+  state class incompatibly.
+- **Several processes on one IP** would each think they own the full rate limit. Run all agents in one process, or
+  share the limit through an external store.

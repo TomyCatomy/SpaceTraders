@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Async Python client library for the [SpaceTraders v2 API](https://api.spacetraders.io/v2). Early stage: no README or entry point yet. Uses `typing.Self`, so Python 3.11+. `.gitignore` excludes `.idea/`, `Scripts/` (a Windows venv) and `.env`.
+Async Python client library for the [SpaceTraders v2 API](https://api.spacetraders.io/v2). Early stage: no README or entry point yet. Uses `typing.Self`, so Python 3.11+. `.gitignore` excludes `.idea/`, `Scripts/` (a Windows venv), `.env` and `state.db*`.
 
 Imports are absolute from the repo root (`from client...`, `from models...`), so run code from the repository root.
 
@@ -21,10 +21,14 @@ CI (`.github/workflows/ci.yml`) runs `ruff check .` and `pytest` on pushes to `m
 
 ## Architecture
 
-Two top-level packages:
+Four top-level packages (design and roadmap: `docs/architecture.md`):
 
 - `client/` – API wrappers. `Client.get_client(auth_token, faction, agent_symbol)` is the async factory entry point. It builds one shared `InternalClient` and injects it into the per-domain wrappers exposed as attributes: `agent`, `contracts`, `fleet`, `systems`. If the given token is invalid or missing (`is_valid_auth_token` probes `/my/agent` and treats 401 as invalid), it registers a new agent with a random symbol and sets the returned token.
-- `models/` – pydantic models for requests and responses, grouped by domain (`agents/{requests,responses}`, `contracts`, `factions`, `fleet`, `systems`).
+- `models/` – pydantic models for requests and responses, grouped by domain (`agents/{requests,responses}`, `contracts`, `factions`, `fleet`, `systems`). Checked against the official OpenAPI spec (`https://api.spacetraders.io/v2/documentation/json`); some class names differ from the spec's.
+- `runtime/` – actor runtime: `state.py` (persistent `BaseState` trees), `actor.py` (`Actor` base, `ActorRunner`, `Call`), `store.py` (SQLAlchemy `StateStore`), `supervisor.py`, `clock.py`, `step_lint.py`.
+- `actors/` – concrete actors, e.g. `navigate.py` (`NavigateTo`).
+
+Tests share a harness in `tests/harness/` (`FakeServer`, crash injection, `assert_crash_safe`). Every actor gets a crash-replay test, and `tests/test_step_lint.py` checks its steps.
 
 ### Request flow (spans several files)
 
@@ -33,9 +37,15 @@ Domain wrappers (`client/agent.py`, etc.) call `InternalClient` (`client/httpx_w
 - `get_paginated_list` uses `Meta.total` from page 1, then fetches pages 2..N via a `page` query param. It builds a dynamic `RootModel` list type per call and supports `max_count`.
 - `post_data` wraps the body in `Data(data=...)`, while `post` sends the model as is. Bodies are serialized with `exclude_none=True`.
 
-`client/httpx_wrapping/rate_limit_trasport.py` (filename is misspelled) defines `RateLimitTransport`, a throttling `AsyncHTTPTransport`. It is not currently wired into `Client.get_client`, which creates a plain `httpx.AsyncClient` with `max_connections=10`.
+Rate limiting: `client/scheduler.py` defines `ApiScheduler`, a process-wide priority queue + token bucket. `InternalClient` routes requests through it when constructed with one (`Client.get_client(..., scheduler=...)`). The API limit is per IP, so share one scheduler per process. Request priority comes from the `request_priority` ContextVar, set per actor by the runner.
+
+### Actor rules
+
+- Steps do one thing (at most one API call, no `await` in loops) and return the next phase, `Call(...)`, or `None`. Anything that must survive a restart goes on the state, never in locals.
+- API calls are written only directly in a step or `reconcile` (`await ctx.api.fleet.dock(...)`), never in helpers, aliases or nested functions. `runtime/step_lint.py` enforces all of this.
+- Each step runs on a deep copy of the state and commits only on success; `reconcile` runs after a load and after any failed step.
+- New state `kind`s must be unique, and their modules must be imported before stored states are loaded.
 
 ### Gotchas
 
-- Auth header handling is inconsistent: `InternalClient.set_auth_token` sends `Bearer <token>`, but `get_client` sets a `HeaderApiKey(auth_token, "Authorization")` without the `Bearer` prefix when the token validates. Check this before relying on the post-validation path.
 - `models/type_aliases.py` is empty.

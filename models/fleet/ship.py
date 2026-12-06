@@ -1,9 +1,7 @@
 from datetime import datetime
-from typing import List
+from typing import List, Optional
 
 from pydantic import BaseModel
-
-from models.systems.waypoint import Waypoint
 
 
 class ShipRegistration(BaseModel):
@@ -12,11 +10,23 @@ class ShipRegistration(BaseModel):
     role: str
 
 
+class ShipNavRouteWaypoint(BaseModel):
+    symbol: str
+    type: str
+    systemSymbol: str
+    x: int
+    y: int
+
+
 class ShipRoute(BaseModel):
-    destination: Waypoint
-    origin: Waypoint
+    destination: ShipNavRouteWaypoint
+    origin: ShipNavRouteWaypoint
     departureTime: datetime
     arrival: datetime
+
+
+# Name used by the API spec.
+ShipNavRoute = ShipRoute
 
 
 class ShipNav(BaseModel):
@@ -37,54 +47,57 @@ class ShipCrew(BaseModel):
 
 
 class Requirements(BaseModel):
-    power: int = None
-    crew: int = None
-    slots: int = None
+    power: Optional[int] = None
+    crew: Optional[int] = None
+    slots: Optional[int] = None
 
 
 class ShipFrame(BaseModel):
     symbol: str
     name: str
     description: str
-    condition: int
-    integrity: int
+    condition: float
+    integrity: float
     moduleSlots: int
     mountingPoints: int
     fuelCapacity: int
     requirements: Requirements
+    quality: Optional[int] = None
 
 
 class ShipReactor(BaseModel):
     symbol: str
     name: str
     description: str
-    condition: int
-    integrity: int
+    condition: float
+    integrity: float
     powerOutput: int
     requirements: Requirements
+    quality: Optional[int] = None
 
 
 class ShipEngine(BaseModel):
     symbol: str
     name: str
     description: str
-    condition: int
-    integrity: int
+    condition: float
+    integrity: float
     speed: int
     requirements: Requirements
+    quality: Optional[int] = None
 
 
 class ShipCooldown(BaseModel):
     shipSymbol: str
     totalSeconds: int
     remainingSeconds: int
-    expiration: datetime = None
+    expiration: Optional[datetime] = None
 
 
 class ShipModule(BaseModel):
     symbol: str
-    capacity: int = None
-    range: int = None
+    capacity: Optional[int] = None
+    range: Optional[int] = None
     name: str
     description: str
     requirements: Requirements
@@ -93,9 +106,9 @@ class ShipModule(BaseModel):
 class Mount(BaseModel):
     symbol: str
     name: str
-    description: str = None
-    strength: int = None
-    deposits: List[str] = None
+    description: Optional[str] = None
+    strength: Optional[int] = None
+    deposits: Optional[List[str]] = None
     requirements: Requirements
 
 
@@ -120,7 +133,8 @@ class ConsumedFuel(BaseModel):
 class Fuel(BaseModel):
     current: int
     capacity: int
-    consumed: ConsumedFuel
+    # Only present when an action has consumed fuel.
+    consumed: Optional[ConsumedFuel] = None
 
 
 class Ship(BaseModel):

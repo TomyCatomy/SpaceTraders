@@ -1,4 +1,4 @@
-from typing import List
+from typing import List, Optional
 
 from pydantic import BaseModel
 
@@ -13,6 +13,6 @@ class Faction(BaseModel):
     symbol: str
     name: str
     description: str
-    headquarters: str
+    headquarters: Optional[str] = None
     traits: List[FactionTrait]
     isRecruiting: bool

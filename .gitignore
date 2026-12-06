@@ -3,3 +3,4 @@ __pycache__/
 Scripts/
 .env
 *.egg-info/
+state.db*
