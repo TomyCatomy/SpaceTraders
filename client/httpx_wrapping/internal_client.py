@@ -50,6 +50,13 @@ class InternalClient:
 
     async def get_paginated_list(self, response_item_type: Type[T], url: str,
                                  params: Dict[str, str] = None, max_count: int = -1) -> List[T]:
+        items, _total = await self.get_paginated_list_with_total(response_item_type, url, params, max_count)
+        return items
+
+    async def get_paginated_list_with_total(self, response_item_type: Type[T], url: str,
+                                            params: Dict[str, str] = None,
+                                            max_count: int = -1) -> Tuple[List[T], int]:
+        """Like `get_paginated_list`, plus `meta.total` of the first page (how many items the query has)."""
         response_type = self._get_list_model(response_item_type)
         items, meta = await self.get_with_meta(response_type, url=url, params=params)
         item_list: List[response_item_type] = items.root
@@ -64,7 +71,7 @@ class InternalClient:
             item_list.extend(page.root)
             next_page += 1
 
-        return item_list[:count]
+        return item_list[:count], meta.total
 
     async def get_with_meta(self, response_type: Type[T], url: str, params: Dict[str, str] = None) -> Tuple[T, Meta]:
         response: Response = await self._send("GET", url, params=params)

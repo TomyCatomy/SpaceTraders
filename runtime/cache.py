@@ -1,0 +1,378 @@
+"""
+The persistent game-data cache: `SqlFetchCache` (the fetch actors' `FetchCache`, runtime/fetch_cache.py) and
+`CacheReader` (queries over what it holds). Tables: runtime/cache_tables.py, in the `cache` schema.
+
+    store = StateStore.sqlite("state.db")              # the cache lives in state.cache.db next to it
+    cache = SqlFetchCache(store.engine)
+    ctx = StepContext(api, clock, cache=cache)          # every fetch actor now reads and fills it
+    cache.reader.cheapest("IRON_ORE", system="X1-AB12")  # "where do I buy X cheapest", from known prices
+
+Writes happen inside fetch steps but outside the actor state transaction (another database file). That is fine: the
+cache is only ever a copy of the API, `store` is an idempotent upsert, and a step retried after a crash writes the
+same rows again.
+
+What `lookup` returns for a single item is one past API answer and when it was read. Markets are the case where
+that matters: prices (`tradeGoods`) are only included while one of our ships is at the market, so a price-less read
+is cached as such, but the prices from the last priced read are kept and stay queryable through
+`CacheReader.market()` and the price queries, each with its own `prices_at`.
+
+List fetches (`FetchListState`: waypoints of a system, our ships) are answered only from a complete, fresh list
+snapshot of that exact query (`list_snapshots`: key, total, member keys, fetched_at), never from item rows alone,
+which single-item fetches also write: the cache cannot know whether other items exist. A partial read (cut short by
+`max_count`) records no snapshot. An unfiltered snapshot also answers a filtered query when the filter can be
+evaluated on the cached items (waypoint `traits`). The answer's `fetched_at` is the snapshot's; its items are the
+newest cached copies (at least that new). `invalidate_list(key)` drops a snapshot after an action that changes
+membership (buying a ship).
+"""
+import json
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Generic, TypeVar
+
+from pydantic import TypeAdapter
+from sqlalchemy import delete, or_, select
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
+
+from models.agents.agent import Agent
+from models.fleet.ship import Ship
+from models.systems.market import Market, TradeGood
+from models.systems.waypoint import Waypoint
+from runtime.cache_tables import (
+    AgentRow,
+    ListSnapshotRow,
+    MarketGoodRow,
+    MarketRow,
+    ShipRow,
+    WaypointRow,
+    WaypointTraitRow,
+)
+
+T = TypeVar("T")
+
+
+def list_key(base: str, **filters: str | None) -> str:
+    """The snapshot key of a list query: `base` plus its filters that are set, e.g. "waypoints:X1?traits=MARKET"."""
+    parts = "&".join(f"{name}={value}" for name, value in sorted(filters.items()) if value is not None)
+    return f"{base}?{parts}" if parts else base
+
+
+def waypoints_list_key(system: str, traits: str | None = None) -> str:
+    return list_key(f"waypoints:{system}", traits=traits)
+
+
+SHIPS_LIST_KEY = "ships"
+
+
+@dataclass(frozen=True)
+class ListSnapshot:
+    key: str
+    total: int
+    members: list[str]
+    fetched_at: datetime
+
+_TRADE_GOODS = TypeAdapter(list[TradeGood])
+_LISTINGS = (("exports", "EXPORT"), ("imports", "IMPORT"), ("exchange", "EXCHANGE"))
+
+
+@dataclass(frozen=True)
+class Cached(Generic[T]):
+    value: T
+    fetched_at: datetime
+
+
+@dataclass(frozen=True)
+class MarketView:
+    """A market as best known: the latest read, with the last known trade goods if that read had none."""
+    market: Market
+    fetched_at: datetime  # the latest read (listings)
+    prices_at: datetime | None  # the read the trade goods come from; None if prices were never seen
+
+
+@dataclass(frozen=True)
+class GoodPrice:
+    market: str
+    system: str
+    good: str
+    listing: str  # EXPORT / IMPORT / EXCHANGE
+    purchase_price: int  # what we pay per unit when buying there
+    sell_price: int  # what we get per unit when selling there
+    trade_volume: int | None
+    supply: str | None
+    activity: str | None
+    prices_at: datetime
+
+
+class CacheReader:
+    """Read-only queries over the cache tables. Cheap to construct; every call opens its own session."""
+
+    def __init__(self, engine: Engine):
+        self.engine = engine  # must come from runtime/db.py (it maps the cache schema)
+
+    # --- ships and agent ------------------------------------------------------------------------------------
+
+    def ship(self, symbol: str) -> Cached[Ship] | None:
+        with Session(self.engine) as session:
+            row = session.get(ShipRow, symbol)
+            return None if row is None else Cached(Ship.model_validate_json(row.data), row.fetched_at)
+
+    def ships(self, system: str | None = None, waypoint: str | None = None) -> list[Cached[Ship]]:
+        """Cached ships, optionally only those last seen in `system` / at (or flying to) `waypoint`."""
+        query = select(ShipRow).order_by(ShipRow.symbol)
+        if system is not None:
+            query = query.where(ShipRow.system == system)
+        if waypoint is not None:
+            query = query.where(ShipRow.waypoint == waypoint)
+        with Session(self.engine) as session:
+            return [Cached(Ship.model_validate_json(r.data), r.fetched_at) for r in session.scalars(query)]
+
+    def agent(self, symbol: str | None = None) -> Cached[Agent] | None:
+        """The agent `symbol`, or with None the most recently read agent."""
+        query = select(AgentRow).order_by(AgentRow.fetched_at.desc()).limit(1)
+        if symbol is not None:
+            query = query.where(AgentRow.symbol == symbol)
+        with Session(self.engine) as session:
+            row = session.scalars(query).first()
+            return None if row is None else Cached(Agent.model_validate_json(row.data), row.fetched_at)
+
+    # --- waypoints ------------------------------------------------------------------------------------------
+
+    def fleet(self) -> Cached[list[Ship]] | None:
+        """All our ships from the complete ships snapshot (`FetchShipsState`), or None if there is none."""
+        return self._from_snapshot(SHIPS_LIST_KEY, ShipRow, Ship)
+
+    # --- list snapshots -------------------------------------------------------------------------------------
+
+    def list_snapshot(self, key: str) -> ListSnapshot | None:
+        with Session(self.engine) as session:
+            row = session.get(ListSnapshotRow, key)
+            return None if row is None else ListSnapshot(row.key, row.total, json.loads(row.members), row.fetched_at)
+
+    def _from_snapshot(self, key: str, row_type, model) -> Cached[list] | None:
+        """The snapshot's items in API order from their item rows; None if there is no snapshot or an item is gone."""
+        snapshot = self.list_snapshot(key)
+        if snapshot is None:
+            return None
+        with Session(self.engine) as session:
+            rows = {r.symbol: r.data for r in session.scalars(
+                select(row_type).where(row_type.symbol.in_(snapshot.members)))}
+        if len(rows) < len(set(snapshot.members)):
+            return None
+        return Cached([model.model_validate_json(rows[m]) for m in snapshot.members], snapshot.fetched_at)
+
+    # --- waypoints ------------------------------------------------------------------------------------------
+
+    def waypoints(self, system: str, traits: str | None = None) -> Cached[list[Waypoint]] | None:
+        """
+        The waypoints of `system` (with trait `traits`) as of the newest complete list snapshot that answers that
+        query: the query's own, or the unfiltered one filtered here (if every cached waypoint lists its traits).
+        None if neither exists.
+        """
+        hits = [self._from_snapshot(waypoints_list_key(system, traits), WaypointRow, Waypoint)]
+        if traits is not None:
+            everything = self._from_snapshot(waypoints_list_key(system), WaypointRow, Waypoint)
+            if everything is not None and all(w.traits is not None for w in everything.value):
+                hits.append(Cached([w for w in everything.value if any(t.symbol == traits for t in w.traits)],
+                                   everything.fetched_at))
+        hits = [hit for hit in hits if hit is not None]
+        return max(hits, key=lambda hit: hit.fetched_at) if hits else None
+
+    def waypoints_with_trait(self, system: str, trait: str) -> list[Waypoint]:
+        """Every cached waypoint of `system` with `trait`, whether or not a complete list was read."""
+        query = (select(WaypointRow.data)
+                 .join(WaypointTraitRow, WaypointTraitRow.waypoint == WaypointRow.symbol)
+                 .where(WaypointRow.system == system, WaypointTraitRow.trait == trait)
+                 .order_by(WaypointRow.symbol))
+        with Session(self.engine) as session:
+            return [Waypoint.model_validate_json(data) for data in session.scalars(query)]
+
+    # --- markets --------------------------------------------------------------------------------------------
+
+    def market(self, waypoint: str) -> MarketView | None:
+        with Session(self.engine) as session:
+            row = session.get(MarketRow, waypoint)
+            if row is None:
+                return None
+            market = Market.model_validate_json(row.data)
+            if market.tradeGoods is None and row.trade_goods is not None:
+                market.tradeGoods = _TRADE_GOODS.validate_json(row.trade_goods)
+            return MarketView(market, row.fetched_at, row.prices_at)
+
+    def markets(self, system: str) -> list[str]:
+        """Symbols of the cached markets of a system."""
+        with Session(self.engine) as session:
+            return list(session.scalars(select(MarketRow.symbol).where(MarketRow.system == system)
+                                        .order_by(MarketRow.symbol)))
+
+    def markets_trading(self, good: str, system: str | None = None, listing: str | None = None) -> list[str]:
+        """Markets listing `good` (optionally only as EXPORT / IMPORT / EXCHANGE); needs no prices."""
+        query = select(MarketGoodRow.market).where(MarketGoodRow.good == good).order_by(MarketGoodRow.market)
+        if system is not None:
+            query = query.where(MarketGoodRow.system == system)
+        if listing is not None:
+            query = query.where(MarketGoodRow.listing == listing)
+        with Session(self.engine) as session:
+            return list(session.scalars(query))
+
+    def prices(self, good: str, system: str | None = None, since: datetime | None = None) -> list[GoodPrice]:
+        """Every known price of `good` (optionally in `system`, seen at or after `since`), by market."""
+        query = (select(MarketGoodRow).where(MarketGoodRow.good == good, MarketGoodRow.prices_at.is_not(None))
+                 .order_by(MarketGoodRow.market))
+        if system is not None:
+            query = query.where(MarketGoodRow.system == system)
+        if since is not None:
+            query = query.where(MarketGoodRow.prices_at >= since)
+        with Session(self.engine) as session:
+            return [GoodPrice(r.market, r.system, r.good, r.listing, r.purchase_price, r.sell_price, r.trade_volume,
+                              r.supply, r.activity, r.prices_at) for r in session.scalars(query)]
+
+    def cheapest(self, good: str, system: str | None = None, since: datetime | None = None) -> list[GoodPrice]:
+        """Where to buy `good`: known prices, cheapest purchase price first."""
+        return sorted(self.prices(good, system, since), key=lambda p: (p.purchase_price, p.market))
+
+    def best_sale(self, good: str, system: str | None = None, since: datetime | None = None) -> list[GoodPrice]:
+        """Where to sell `good`: known prices, highest sell price first."""
+        return sorted(self.prices(good, system, since), key=lambda p: (-p.sell_price, p.market))
+
+
+class SqlFetchCache:
+    """
+    The `FetchCache` the fetch actors use (runtime/fetch_cache.py), on the `cache` schema of a runtime/db.py engine:
+    `SqlFetchCache(store.engine)`. Requests of kinds it does not know are never answered and never stored.
+    """
+
+    def __init__(self, engine: Engine, agent_symbol: str | None = None):
+        """`agent_symbol` pins which agent a `FetchAgentState` gets when the database holds several."""
+        self.engine = engine
+        self.agent_symbol = agent_symbol
+        self.reader = CacheReader(engine)
+
+    def lookup(self, request: Any) -> tuple[Any, datetime] | None:
+        match request.kind:
+            case "fetch_ship":
+                hit = self.reader.ship(request.ship)
+            case "fetch_ships":
+                hit = self.reader.fleet()
+            case "fetch_waypoints":
+                hit = self.reader.waypoints(request.system, request.traits)
+            case "fetch_market":
+                return self._lookup_market(request.waypoint)
+            case "fetch_agent":
+                hit = self.reader.agent(self.agent_symbol)
+            case _:
+                return None
+        return None if hit is None else (hit.value, hit.fetched_at)
+
+    def store(self, request: Any) -> None:
+        if request.result is None or request.fetched_at is None:
+            return
+        with Session(self.engine) as session, session.begin():
+            match request.kind:
+                case "fetch_ship":
+                    _store_ship(session, request.result, request.fetched_at)
+                case "fetch_ships":
+                    for ship in request.result:
+                        _store_ship(session, ship, request.fetched_at)
+                    if request.complete:
+                        _store_snapshot(session, SHIPS_LIST_KEY, SHIPS_LIST_KEY, request)
+                case "fetch_waypoints":
+                    _store_waypoints(session, request)
+                case "fetch_market":
+                    _store_market(session, request.system, request.result, request.fetched_at)
+                case "fetch_agent":
+                    _store_agent(session, request.result, request.fetched_at)
+
+    def invalidate_list(self, key: str) -> None:
+        """
+        Drop the list snapshot `key` and every filtered snapshot of the same base query (`waypoints_list_key(s)`
+        drops the system's filtered ones too), so the next list fetch asks the API. Call it after an action that
+        changes a list's membership, e.g. `invalidate_list(SHIPS_LIST_KEY)` after buying a ship. Item rows stay.
+        """
+        with Session(self.engine) as session, session.begin():
+            session.execute(delete(ListSnapshotRow).where(or_(ListSnapshotRow.key == key,
+                                                              ListSnapshotRow.base == key)))
+
+    def _lookup_market(self, waypoint: str) -> tuple[Market, datetime] | None:
+        """The latest read as it was (price-less if it was): a cached answer never mixes reads of different ages."""
+        with Session(self.engine) as session:
+            row = session.get(MarketRow, waypoint)
+            return None if row is None else (Market.model_validate_json(row.data), row.fetched_at)
+
+
+# --- upserts (idempotent: storing the same read twice leaves the same rows) --------------------------------------
+
+def _store_ship(session: Session, ship: Ship, at: datetime) -> None:
+    session.merge(ShipRow(symbol=ship.symbol, system=ship.nav.systemSymbol, waypoint=ship.nav.waypointSymbol,
+                          status=ship.nav.status, data=ship.model_dump_json(), fetched_at=at))
+
+
+def _store_agent(session: Session, agent: Agent, at: datetime) -> None:
+    session.merge(AgentRow(symbol=agent.symbol, headquarters=agent.headquarters, credits=agent.credits,
+                           data=agent.model_dump_json(), fetched_at=at))
+
+
+def _store_snapshot(session: Session, key: str, base: str, request: Any) -> None:
+    """Record a complete list read (unless a newer snapshot of the same query is stored)."""
+    row = session.get(ListSnapshotRow, key)
+    if row is not None and row.fetched_at > request.fetched_at:
+        return
+    session.merge(ListSnapshotRow(key=key, base=base, total=request.total, fetched_at=request.fetched_at,
+                                  members=json.dumps([item.symbol for item in request.result])))
+
+
+def _store_waypoints(session: Session, request: Any) -> None:
+    """
+    Upsert the waypoints read. A complete unfiltered list also drops the system's waypoints no longer in it; a
+    complete list (filtered or not) records its snapshot; a partial one records none.
+    """
+    system, waypoints, at = request.system, request.result, request.fetched_at
+    symbols = [w.symbol for w in waypoints]
+    if request.complete and request.traits is None:
+        gone = select(WaypointRow.symbol).where(WaypointRow.system == system, WaypointRow.symbol.not_in(symbols))
+        session.execute(delete(WaypointTraitRow).where(WaypointTraitRow.waypoint.in_(gone)))
+        session.execute(delete(WaypointRow).where(WaypointRow.system == system, WaypointRow.symbol.not_in(symbols)))
+    session.execute(delete(WaypointTraitRow).where(WaypointTraitRow.waypoint.in_(symbols)))
+    for w in waypoints:
+        session.merge(WaypointRow(symbol=w.symbol, system=system, type=w.type, x=w.x, y=w.y,
+                                  data=w.model_dump_json(), fetched_at=at))
+        for trait in {t.symbol for t in w.traits or []}:
+            session.add(WaypointTraitRow(waypoint=w.symbol, trait=trait, system=system))
+    if request.complete:
+        _store_snapshot(session, waypoints_list_key(system, request.traits), waypoints_list_key(system), request)
+
+
+def _store_market(session: Session, system: str, market: Market, at: datetime) -> None:
+    """
+    Listings always come from this read; prices only if it has trade goods, else the known ones are kept. A read
+    older than the one stored (a retried step) changes nothing.
+    """
+    row = session.get(MarketRow, market.symbol)
+    if row is not None and row.fetched_at > at:
+        return
+    priced = market.tradeGoods is not None
+    if row is None:
+        row = MarketRow(symbol=market.symbol)
+        session.add(row)
+    row.system, row.data, row.fetched_at = system, market.model_dump_json(), at
+    if priced:
+        row.trade_goods = json.dumps([g.model_dump(mode="json") for g in market.tradeGoods])
+        row.prices_at = at
+
+    listed = {item.symbol: listing for field, listing in _LISTINGS for item in getattr(market, field)}
+    prices = {g.symbol: g for g in market.tradeGoods or []}
+    for good, g in prices.items():
+        listed.setdefault(good, g.type)
+    existing = {r.good: r for r in session.scalars(select(MarketGoodRow).where(MarketGoodRow.market == market.symbol))}
+    for good, r in existing.items():
+        if good not in listed:
+            session.delete(r)
+    for good, listing in listed.items():
+        r = existing.get(good)
+        if r is None:
+            r = MarketGoodRow(market=market.symbol, good=good)
+            session.add(r)
+        r.system, r.listing, r.listed_at = system, listing, at
+        if good in prices:
+            g = prices[good]
+            r.purchase_price, r.sell_price, r.trade_volume = g.purchasePrice, g.sellPrice, g.tradeVolume
+            r.supply, r.activity, r.prices_at = g.supply, g.activity, at
