@@ -8,6 +8,7 @@ from client.agent import Agent
 from client.contracts import Contracts
 from client.fleet import Fleet
 from client.httpx_wrapping.internal_client import InternalClient
+from client.scheduler import ApiScheduler
 from client.systems import Systems
 from models.agents.responses.register_agent_response import RegisterAgentResponse
 
@@ -23,12 +24,15 @@ class Client:
 
     @staticmethod
     async def get_client(auth_token: str = None, faction: str = "COSMIC", agent_symbol: str = None,
-                         account_token: str = None, transport: httpx.AsyncBaseTransport = None):
+                         account_token: str = None, transport: httpx.AsyncBaseTransport = None,
+                         scheduler: ApiScheduler = None):
         """
         :param auth_token: An existing agent token. If valid it is used as is.
         :param account_token: SpaceTraders account token, required by the API to register a new agent
             when auth_token is missing or invalid.
         :param transport: Optional httpx transport override (used by tests).
+        :param scheduler: Shared rate-limit scheduler. The limit is per IP, so pass the same scheduler to every
+            client in the process. Without one, requests are not throttled.
         """
         if agent_symbol is None:
             agent_symbol = Client.random_string_generator(14)
@@ -36,7 +40,7 @@ class Client:
         httpx_client: AsyncClient = httpx.AsyncClient(base_url=API_BASE_URL,
                                                       limits=Limits(max_connections=10),
                                                       transport=transport)
-        internal_client: InternalClient = InternalClient(httpx_client)
+        internal_client: InternalClient = InternalClient(httpx_client, scheduler)
         agent_property: Agent = Agent(internal_client)
         contracts_property: Contracts = Contracts(internal_client)
         fleet_property: Fleet = Fleet(internal_client)

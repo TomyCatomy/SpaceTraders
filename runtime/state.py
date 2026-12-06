@@ -1,0 +1,113 @@
+"""
+Persistent actor state.
+
+Everything an actor needs to resume after a restart lives on its state object, never in a coroutine's locals.
+States form a tree: a node that has called a sub-actor holds the child's state in `sub`, so the whole tree is saved
+and loaded as one document.
+"""
+import json
+from datetime import datetime
+from enum import StrEnum
+from typing import Any, Iterator, TypeVar
+from uuid import uuid4
+
+from pydantic import BaseModel, Field, SerializeAsAny, field_validator
+
+
+class Status(StrEnum):
+    RUNNING = "RUNNING"
+    DONE = "DONE"
+    FAILED = "FAILED"
+
+
+_STATE_TYPES: dict[str, type["BaseState"]] = {}
+
+S = TypeVar("S", bound="BaseState")
+
+
+class BaseState(BaseModel):
+    """
+    Base for every actor state. Subclasses declare their own `kind` (a unique string literal, used to load the right
+    class back from storage) and `phase` (a StrEnum of the steps it can be in):
+
+        class NavigateState(BaseState):
+            kind: Literal["navigate"] = "navigate"
+            phase: NavigatePhase = NavigatePhase.ORBIT
+    """
+    kind: str = ""
+    schema_version: int = 1  # subclasses bump the default when they change incompatibly; see docs/architecture.md
+
+    actor_id: str = Field(default_factory=lambda: uuid4().hex)
+    phase: StrEnum
+    status: Status = Status.RUNNING
+    busy_until: datetime | None = None  # the runner sleeps until then before running the next step
+    failures: int = 0  # consecutive failed attempts of the current step
+    last_error: str | None = None
+    waiting_for: str | None = None  # live only: the API request this actor is queued on (never meaningful on disk)
+    sub: SerializeAsAny["BaseState"] | None = None  # called sub-actor; kept after it finishes until consumed
+    resume: str | None = None  # phase to continue at when `sub` finishes
+
+    @classmethod
+    def __pydantic_init_subclass__(cls, **kwargs: Any) -> None:
+        super().__pydantic_init_subclass__(**kwargs)
+        kind = cls.model_fields["kind"].default
+        if not kind:
+            return  # abstract intermediate class
+        existing = _STATE_TYPES.get(kind)
+        if existing is not None and existing.__qualname__ != cls.__qualname__:
+            raise TypeError(f"state kind {kind!r} already used by {existing.__qualname__}")
+        _STATE_TYPES[kind] = cls
+
+    @classmethod
+    def phase_type(cls) -> type[StrEnum]:
+        return cls.model_fields["phase"].annotation
+
+    @field_validator("sub", mode="before")
+    @classmethod
+    def _load_sub(cls, value: Any) -> Any:
+        if isinstance(value, dict):
+            return state_from_dict(value)
+        return value
+
+    @property
+    def finished(self) -> bool:
+        return self.status is not Status.RUNNING
+
+    def active_path(self) -> list["BaseState"]:
+        """This node down to the node that runs next: the deepest one whose sub-actor is absent or finished."""
+        path = [self]
+        while path[-1].sub is not None and not path[-1].sub.finished:
+            path.append(path[-1].sub)
+        return path
+
+    def walk(self) -> Iterator["BaseState"]:
+        node: BaseState | None = self
+        while node is not None:
+            yield node
+            node = node.sub
+
+
+class ChildFailed(Exception):
+    """A called sub-actor ended in FAILED. Raised by `finished_sub`; fails the parent's step without retrying."""
+
+
+def finished_sub(state: BaseState, expected: type[S], allow_failed: bool = False) -> S:
+    """The finished sub-actor of `state`, typed. Use it in the step a `Call` resumes at."""
+    sub = state.sub
+    if not isinstance(sub, expected) or not sub.finished:
+        raise TypeError(f"expected a finished {expected.__name__} sub-actor, found {type(sub).__name__}")
+    if sub.status is Status.FAILED and not allow_failed:
+        raise ChildFailed(f"{sub.kind} failed: {sub.last_error}")
+    return sub
+
+
+def state_from_dict(data: dict[str, Any]) -> BaseState:
+    kind = data.get("kind")
+    state_type = _STATE_TYPES.get(kind)
+    if state_type is None:
+        raise ValueError(f"unknown state kind {kind!r}; is the module defining it imported?")
+    return state_type.model_validate(data)
+
+
+def state_from_json(raw: str | bytes) -> BaseState:
+    return state_from_dict(json.loads(raw))
