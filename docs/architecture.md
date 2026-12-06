@@ -73,9 +73,13 @@ times. Shutdown saves nothing extra: the store already holds each actor's last c
 
 1. **By construction:** the runner owns the loop, step copies are transactional, and phase coverage is checked when
    the class is defined.
-2. **Step lint** (`runtime/step_lint.py`, run by `tests/test_step_lint.py`): flags steps with more than one
-   `await ...api...` call or with an `await` inside a loop. Exempt a step with `# step-lint: allow` on its `def`
-   line. It only sees calls written directly in the step, not ones inside helpers.
+2. **Step lint** (`runtime/step_lint.py`, run by `tests/test_step_lint.py` over `actors/` and `tests/`):
+   - every API call is written directly in a step or `reconcile` as `await <...>.api.<...>(...)`; any other use of
+     the API (in a helper, in a nested function, through an alias, or passed as an argument) fails;
+   - a step makes at most one API call;
+   - a step does not `await` inside a loop.
+
+   Exempt a function with `# step-lint: allow` on its `def` line. The lint recognises the API by the name `api`.
 3. **Crash replay** (`tests/harness/crash.py`): `assert_crash_safe(make_world, make_state)` runs the actor once
    without crashes, then crashes it before and after every request, resumes from the store, and requires the same
    game outcome. `tests/harness/fake_server.py` is an in-memory SpaceTraders that implements only the endpoints used

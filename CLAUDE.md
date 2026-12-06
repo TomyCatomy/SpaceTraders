@@ -42,6 +42,7 @@ Rate limiting: `client/scheduler.py` defines `ApiScheduler`, a process-wide prio
 ### Actor rules
 
 - Steps do one thing (at most one API call, no `await` in loops) and return the next phase, `Call(...)`, or `None`. Anything that must survive a restart goes on the state, never in locals.
+- API calls are written only directly in a step or `reconcile` (`await ctx.api.fleet.dock(...)`), never in helpers, aliases or nested functions. `runtime/step_lint.py` enforces all of this.
 - Each step runs on a deep copy of the state and commits only on success; `reconcile` runs after a load and after any failed step.
 - New state `kind`s must be unique, and their modules must be imported before stored states are loaded.
 
