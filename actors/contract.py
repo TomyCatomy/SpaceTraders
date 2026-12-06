@@ -1,16 +1,22 @@
 """
 FulfillContract: complete a PROCUREMENT contract with one ship by buying the goods and delivering them.
 
-1. Ship and contract (one API call per step): read the ship (position, cargo); then the given contract, or, without
-   one, the agent's contracts: the first usable one (unfulfilled PROCUREMENT, before its deadlines; accepted ones
-   first). With none, dock if needed and negotiate one at the ship's waypoint.
-2. Before accepting, check that every delivery term's good is sold in the system: read the waypoints (one paged
-   call) and every marketplace (one per step). A market sells a good it lists as an export or exchange. Then pick
-   a seller per good (see `_choose_seller`) and accept. An infeasible contract fails without being accepted.
+Every read goes through a fetch sub-actor (actors/fetch.py), so with a cache on the context (`SqlFetchCache`) the
+static reads are shared with TravelTo and with later contracts:
+- fresh (`max_age=None`): the ship, the contract(s), the agent's credits, and the market at the seller before buying
+  (its prices are only shown while the ship is there);
+- STATIC_MAX_AGE: the system's waypoints and the market listings read to find sellers.
+
+1. Ship and contract: read the ship (position, cargo); then the given contract, or, without one, the agent's
+   contracts: the first usable one (unfulfilled PROCUREMENT, before its deadlines; accepted ones first). With none,
+   dock if needed and negotiate one at the ship's waypoint (unless `negotiate=False`).
+2. Before accepting, check that every delivery term's good is sold in the system: read the waypoints and every
+   marketplace (one fetch per step). A market sells a good it lists as an export or exchange. Then pick a seller per
+   good (see `_choose_seller`) and accept. An infeasible contract fails without being accepted.
 3. For each unfinished term, in order, in rounds: travel to the seller (`Call(TravelState(...))`, docked), read its
-   market (prices are only shown while a ship is there) and the agent's credits, then buy in transactions of at
-   most `tradeVolume` units until the term's remaining units are held or the hold is full. Travel to the delivery
-   waypoint, deliver, repeat until the term is done. Finally fulfill.
+   market and the agent's credits, then buy in transactions of at most `tradeVolume` units until the term's
+   remaining units are held or the hold is full. Travel to the delivery waypoint, deliver, repeat until the term is
+   done. Finally fulfill.
 
 Every decision is made by `_next` from the state's view of the ship's cargo and the contract's progress, never from a
 counter of what we think we did. That is what makes the non-idempotent calls (negotiate, accept, purchase, deliver,
@@ -20,21 +26,38 @@ never saw shows up as cargo, so it is not bought again; a delivery shows up as `
 
 Fails permanently (ContractError) when the contract cannot be done by buying: a good not sold in the system or not
 for sale at the chosen market, a price above `max_unit_price`, too few credits for the remaining units at the current
-price, a hold full of other goods, or an unsupported contract type.
+price, a hold full of other goods, no usable contract (with `negotiate=False`), or an unsupported contract type.
+Such a failure is also remembered for a while (`recently_infeasible`), so the `contract` job declines instead of
+starting the same doomed contract again.
 """
-from datetime import datetime
+import functools
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Literal
+from typing import Any, Literal
 
+from actors.fetch import (
+    FetchAgentState,
+    FetchContractsState,
+    FetchContractState,
+    FetchMarketState,
+    FetchShipState,
+    FetchWaypointsState,
+)
+from actors.jobs import JOBS, ShipInfo
 from actors.routing import distance
-from actors.travel import TravelState
+from actors.travel import STATIC_MAX_AGE, TravelState
 from client.errors import is_permanent_error
 from client.scheduler import Priority
 from models.contracts.contract import Contract, ContractOrder
 from models.fleet.ship import Ship, ShipCargo
 from runtime.actor import Actor, Call, Outcome, StepContext
+from runtime.clock import Clock
 from runtime.leases import contract_lease, ship_lease
 from runtime.state import BaseState, finished_sub
+
+PRICE_MAX_AGE = timedelta(hours=1)  # cached prices younger than this count as known when choosing a seller
+INFEASIBLE_COOLDOWN = timedelta(hours=1)  # how long the contract job declines after an infeasible contract
 
 
 class ContractError(Exception):
@@ -43,16 +66,21 @@ class ContractError(Exception):
 
 class ContractPhase(StrEnum):
     SHIP = "SHIP"
-    CONTRACT = "CONTRACT"
-    CONTRACTS = "CONTRACTS"
+    SAW_SHIP = "SAW_SHIP"
+    SAW_CONTRACT = "SAW_CONTRACT"
+    SAW_CONTRACTS = "SAW_CONTRACTS"
     NEGOTIATE_DOCK = "NEGOTIATE_DOCK"
     NEGOTIATE = "NEGOTIATE"
     WAYPOINTS = "WAYPOINTS"
+    SAW_WAYPOINTS = "SAW_WAYPOINTS"
     MARKETS = "MARKETS"
+    SAW_MARKETS = "SAW_MARKETS"
     ACCEPT = "ACCEPT"
     ARRIVED = "ARRIVED"
     MARKET = "MARKET"
+    SAW_MARKET = "SAW_MARKET"
     CREDITS = "CREDITS"
+    SAW_CREDITS = "SAW_CREDITS"
     BUY = "BUY"
     DELIVER = "DELIVER"
     FULFILL = "FULFILL"
@@ -70,7 +98,9 @@ class ContractState(BaseState):
 
     ship: str
     contract_id: str | None = None  # None: use the first usable contract, or negotiate one
+    negotiate: bool = True  # with no usable contract, negotiate one (else fail)
     max_unit_price: int | None = None  # refuse to buy above this purchase price
+    price_max_age: timedelta = PRICE_MAX_AGE  # cached prices this young decide the seller
 
     # The ship, as last seen. While in transit, `location` is where it is going.
     system: str | None = None
@@ -87,13 +117,13 @@ class ContractState(BaseState):
     on_accepted: int = 0
     on_fulfilled: int = 0
 
-    # The system's markets: what each sells (good -> EXPORT / EXCHANGE), prices where visible, chosen sellers.
+    # The system's markets: what each sells (good -> EXPORT / EXCHANGE), known prices, chosen sellers.
     coords: dict[str, tuple[int, int]] | None = None
     marketplaces: list[str] = []
     market_cursor: int = 0
     markets_read: bool = False
     sells: dict[str, dict[str, str]] = {}
-    prices_seen: dict[str, dict[str, int]] = {}
+    prices_seen: dict[str, dict[str, int]] = {}  # market -> good -> purchase price, recent enough to trust
     sellers: dict[str, str] = {}  # good -> market we buy it at; fixed once chosen
 
     # This visit to a market: valid while docked where they were read, cleared on every move and re-read.
@@ -113,6 +143,41 @@ class ContractState(BaseState):
         if self.contract_id is not None:
             claims.add(contract_lease(self.contract_id))
         return claims
+
+
+# --- infeasible contracts (process memory, for the job factory) -------------------------------------------------
+
+@dataclass
+class _Infeasible:
+    until: datetime
+    clock: Clock
+    reason: str
+
+
+_INFEASIBLE: dict[str | None, _Infeasible] = {}  # contract id (None: no usable contract) -> why and until when
+
+
+def recently_infeasible(contract_id: str | None = None) -> str | None:
+    """Why `contract_id` (None: any contract) recently failed as infeasible, or None. Not persisted: after a restart
+    only the dispatcher's own backoff for failed jobs applies."""
+    for key, entry in list(_INFEASIBLE.items()):
+        if entry.clock.now() >= entry.until:
+            del _INFEASIBLE[key]
+        elif contract_id is None or key == contract_id:
+            return entry.reason
+    return None
+
+
+def _remembers_infeasible(step):
+    """Step decorator: remember a ContractError for the job factory, then let it fail the step as usual."""
+    @functools.wraps(step)
+    async def wrapper(s: ContractState, ctx: StepContext) -> Outcome:
+        try:
+            return await step(s, ctx)
+        except ContractError as error:
+            _INFEASIBLE[s.contract_id] = _Infeasible(ctx.clock.now() + INFEASIBLE_COOLDOWN, ctx.clock, str(error))
+            raise
+    return wrapper
 
 
 # --- pure helpers -------------------------------------------------------------------------------------------------
@@ -169,8 +234,9 @@ def _docked_at(s: ContractState, waypoint: str) -> bool:
 
 def _choose_seller(s: ContractState, good: str, dest: str) -> str:
     """
-    Where to buy `good` for delivery at `dest`. Prices are only visible at markets where the agent has a ship, so:
-    if every candidate's price is known, the cheapest (then the shortest trip); otherwise the shortest trip
+    Where to buy `good` for delivery at `dest`. Prices are only visible at markets where the agent has (or recently
+    had) a ship, so: if any candidate's price is known (`prices_seen`: from the discovery reads and the cache, at most
+    `price_max_age` old), the cheapest of those (then the shortest trip); otherwise the shortest trip
     ship -> market -> destination, exports before exchanges (exports are usually cheaper), then by symbol.
     The choice is kept on the state, so a resumed run buys where the first one did.
     """
@@ -184,12 +250,25 @@ def _choose_seller(s: ContractState, good: str, dest: str) -> str:
         here = s.coords.get(s.location, s.coords[m])
         return distance(here, s.coords[m]) + distance(s.coords[m], s.coords.get(dest, s.coords[m]))
 
-    if all(good in s.prices_seen.get(m, {}) for m in candidates):
-        seller = min(candidates, key=lambda m: (s.prices_seen[m][good], trip(m), m))
+    priced = [m for m in candidates if good in s.prices_seen.get(m, {})]
+    if priced:
+        seller = min(priced, key=lambda m: (s.prices_seen[m][good], trip(m), m))
     else:
         seller = min(candidates, key=lambda m: (trip(m), s.sells[m][good] != "EXPORT", m))
     s.sellers[good] = seller
     return seller
+
+
+def _learn_cached_prices(s: ContractState, ctx: StepContext) -> None:
+    """Add recent prices of the contract's goods from the cache (filled by scouting ships), if there is one."""
+    reader = getattr(ctx.cache, "reader", None)  # SqlFetchCache has a CacheReader; other caches have no prices
+    if reader is None or not hasattr(reader, "cheapest"):
+        return
+    since = ctx.clock.now() - s.price_max_age
+    for good in {t.tradeSymbol for t in s.deliveries}:
+        for price in reader.cheapest(good, system=s.system, since=since):
+            if price.listing != "IMPORT" and good in s.sells.get(price.market, {}):
+                s.prices_seen.setdefault(price.market, {}).setdefault(good, price.purchase_price)
 
 
 def _travel(s: ContractState, dest: str) -> Outcome:
@@ -240,20 +319,29 @@ def _term_numbers(s: ContractState) -> tuple[str, int, int]:
 # --- steps --------------------------------------------------------------------------------------------------------
 
 
-async def read_ship(s: ContractState, ctx: StepContext) -> Outcome:
-    _see_ship(s, await ctx.api.fleet.get_ship(s.ship))
-    return ContractPhase.CONTRACT if s.contract_id is not None else ContractPhase.CONTRACTS
+async def fetch_ship(s: ContractState, ctx: StepContext) -> Outcome:
+    return Call(FetchShipState(ship=s.ship), then=ContractPhase.SAW_SHIP)
 
 
-async def read_contract(s: ContractState, ctx: StepContext) -> Outcome:
-    _see_contract(s, await ctx.api.contracts.get_contract(s.contract_id))
+async def saw_ship(s: ContractState, ctx: StepContext) -> Outcome:
+    _see_ship(s, finished_sub(s, FetchShipState).result)
+    if s.contract_id is not None:
+        return Call(FetchContractState(contract_id=s.contract_id), then=ContractPhase.SAW_CONTRACT)
+    return Call(FetchContractsState(), then=ContractPhase.SAW_CONTRACTS)
+
+
+@_remembers_infeasible
+async def saw_contract(s: ContractState, ctx: StepContext) -> Outcome:
+    _see_contract(s, finished_sub(s, FetchContractState).result)
     return _next(s)
 
 
-async def list_contracts(s: ContractState, ctx: StepContext) -> Outcome:
-    # One call that pages internally (idempotent GETs).
-    contract = _pick_contract(await ctx.api.contracts.get_contract_list(), ctx.clock.now())
+@_remembers_infeasible
+async def saw_contracts(s: ContractState, ctx: StepContext) -> Outcome:
+    contract = _pick_contract(finished_sub(s, FetchContractsState).result, ctx.clock.now())
     if contract is None:
+        if not s.negotiate:
+            raise ContractError("no usable contract, and negotiating is off")
         return ContractPhase.NEGOTIATE if s.nav_status == "DOCKED" else ContractPhase.NEGOTIATE_DOCK
     _see_contract(s, contract)
     return _next(s)
@@ -265,6 +353,7 @@ async def negotiate_dock(s: ContractState, ctx: StepContext) -> Outcome:
     return ContractPhase.NEGOTIATE
 
 
+@_remembers_infeasible
 async def negotiate(s: ContractState, ctx: StepContext) -> Outcome:
     contract = await ctx.api.contracts.negotiate(s.ship)
     s.negotiated = True
@@ -272,29 +361,48 @@ async def negotiate(s: ContractState, ctx: StepContext) -> Outcome:
     return _next(s)
 
 
-async def read_waypoints(s: ContractState, ctx: StepContext) -> Outcome:
-    waypoints = await ctx.api.systems.list_waypoints(s.system, limit=20)
+async def fetch_waypoints(s: ContractState, ctx: StepContext) -> Outcome:
+    return Call(FetchWaypointsState(system=s.system, max_age=STATIC_MAX_AGE), then=ContractPhase.SAW_WAYPOINTS)
+
+
+@_remembers_infeasible
+async def saw_waypoints(s: ContractState, ctx: StepContext) -> Outcome:
+    waypoints = finished_sub(s, FetchWaypointsState).result
     s.coords = {w.symbol: (w.x, w.y) for w in waypoints}
     s.marketplaces = sorted(w.symbol for w in waypoints if any(t.symbol == "MARKETPLACE" for t in w.traits or []))
-    s.markets_read = not s.marketplaces
-    return ContractPhase.MARKETS if s.marketplaces else _next(s)
-
-
-async def read_markets(s: ContractState, ctx: StepContext) -> Outcome:
-    symbol = s.marketplaces[s.market_cursor]
-    market = await ctx.api.systems.get_market(s.system, symbol)
-    sells = {item.symbol: "EXCHANGE" for item in market.exchange}
-    sells.update({item.symbol: "EXPORT" for item in market.exports})
-    s.sells[symbol] = sells
-    if market.tradeGoods:  # one of our ships is there
-        s.prices_seen[symbol] = {g.symbol: g.purchasePrice for g in market.tradeGoods if g.symbol in sells}
-    s.market_cursor += 1
-    if s.market_cursor < len(s.marketplaces):
+    s.market_cursor = 0
+    if s.marketplaces:
         return ContractPhase.MARKETS
     s.markets_read = True
     return _next(s)
 
 
+async def fetch_markets(s: ContractState, ctx: StepContext) -> Outcome:
+    order = FetchMarketState(system=s.system, waypoint=s.marketplaces[s.market_cursor], max_age=STATIC_MAX_AGE)
+    return Call(order, then=ContractPhase.SAW_MARKETS)
+
+
+@_remembers_infeasible
+async def saw_markets(s: ContractState, ctx: StepContext) -> Outcome:
+    fetched = finished_sub(s, FetchMarketState)
+    market = fetched.result
+    sells = {item.symbol: "EXCHANGE" for item in market.exchange}
+    sells.update({item.symbol: "EXPORT" for item in market.exports})
+    s.sells[fetched.waypoint] = sells
+    if market.tradeGoods and ctx.clock.now() - fetched.fetched_at <= s.price_max_age:  # a ship of ours was there
+        wanted = {t.tradeSymbol for t in s.deliveries}
+        prices = {g.symbol: g.purchasePrice for g in market.tradeGoods if g.symbol in sells and g.symbol in wanted}
+        if prices:
+            s.prices_seen[fetched.waypoint] = prices
+    s.market_cursor += 1
+    if s.market_cursor < len(s.marketplaces):
+        return ContractPhase.MARKETS
+    s.markets_read = True
+    _learn_cached_prices(s, ctx)
+    return _next(s)
+
+
+@_remembers_infeasible
 async def accept(s: ContractState, ctx: StepContext) -> Outcome:
     result = await ctx.api.contracts.accept(s.contract_id)
     _see_contract(s, result.contract)
@@ -302,15 +410,22 @@ async def accept(s: ContractState, ctx: StepContext) -> Outcome:
     return _next(s)
 
 
+@_remembers_infeasible
 async def arrived(s: ContractState, ctx: StepContext) -> Outcome:
     trip = finished_sub(s, TravelState)
     s.location, s.nav_status = trip.dest, "DOCKED"
     return _next(s)
 
 
-async def read_market(s: ContractState, ctx: StepContext) -> Outcome:
+async def fetch_market(s: ContractState, ctx: StepContext) -> Outcome:
+    # Fresh: the prices at the seller, now that the ship is there.
+    return Call(FetchMarketState(system=s.system, waypoint=s.location), then=ContractPhase.SAW_MARKET)
+
+
+@_remembers_infeasible
+async def saw_market(s: ContractState, ctx: StepContext) -> Outcome:
     good, _, _ = _term_numbers(s)
-    market = await ctx.api.systems.get_market(s.system, s.location)
+    market = finished_sub(s, FetchMarketState).result
     trade = next((g for g in market.tradeGoods or [] if g.symbol == good and g.type != "IMPORT"), None)
     if trade is None:
         raise ContractError(f"{good} is not for sale at {s.location}")
@@ -320,15 +435,21 @@ async def read_market(s: ContractState, ctx: StepContext) -> Outcome:
     return _next(s)
 
 
-async def read_credits(s: ContractState, ctx: StepContext) -> Outcome:
+async def fetch_credits(s: ContractState, ctx: StepContext) -> Outcome:
+    return Call(FetchAgentState(), then=ContractPhase.SAW_CREDITS)
+
+
+@_remembers_infeasible
+async def saw_credits(s: ContractState, ctx: StepContext) -> Outcome:
     good, _, to_buy = _term_numbers(s)
-    s.credits = (await ctx.api.agent.get_my_agent()).credits
+    s.credits = finished_sub(s, FetchAgentState).result.credits
     if s.credits < to_buy * s.price:
         raise ContractError(f"not enough credits: {to_buy} {good} at {s.price} cost about {to_buy * s.price}, "
                             f"the agent has {s.credits}")
     return _next(s)
 
 
+@_remembers_infeasible
 async def buy(s: ContractState, ctx: StepContext) -> Outcome:
     good, _, to_buy = _term_numbers(s)
     units = min(s.trade_volume, to_buy, _free(s))
@@ -340,6 +461,7 @@ async def buy(s: ContractState, ctx: StepContext) -> Outcome:
     return _next(s)
 
 
+@_remembers_infeasible
 async def deliver(s: ContractState, ctx: StepContext) -> Outcome:
     good, need, _ = _term_numbers(s)
     units = min(need, s.cargo.get(good, 0))
@@ -352,7 +474,7 @@ async def deliver(s: ContractState, ctx: StepContext) -> Outcome:
 
 async def fulfill(s: ContractState, ctx: StepContext) -> Outcome:
     result = await ctx.api.contracts.fulfill(s.contract_id)
-    _see_contract(s, result.contract)
+    s.accepted, s.fulfilled = result.contract.accepted, result.contract.fulfilled
     s.earned += s.on_fulfilled
     return None
 
@@ -360,17 +482,22 @@ async def fulfill(s: ContractState, ctx: StepContext) -> Outcome:
 class FulfillContract(Actor[ContractState]):
     State = ContractState
     steps = {
-        ContractPhase.SHIP: read_ship,
-        ContractPhase.CONTRACT: read_contract,
-        ContractPhase.CONTRACTS: list_contracts,
+        ContractPhase.SHIP: fetch_ship,
+        ContractPhase.SAW_SHIP: saw_ship,
+        ContractPhase.SAW_CONTRACT: saw_contract,
+        ContractPhase.SAW_CONTRACTS: saw_contracts,
         ContractPhase.NEGOTIATE_DOCK: negotiate_dock,
         ContractPhase.NEGOTIATE: negotiate,
-        ContractPhase.WAYPOINTS: read_waypoints,
-        ContractPhase.MARKETS: read_markets,
+        ContractPhase.WAYPOINTS: fetch_waypoints,
+        ContractPhase.SAW_WAYPOINTS: saw_waypoints,
+        ContractPhase.MARKETS: fetch_markets,
+        ContractPhase.SAW_MARKETS: saw_markets,
         ContractPhase.ACCEPT: accept,
         ContractPhase.ARRIVED: arrived,
-        ContractPhase.MARKET: read_market,
-        ContractPhase.CREDITS: read_credits,
+        ContractPhase.MARKET: fetch_market,
+        ContractPhase.SAW_MARKET: saw_market,
+        ContractPhase.CREDITS: fetch_credits,
+        ContractPhase.SAW_CREDITS: saw_credits,
         ContractPhase.BUY: buy,
         ContractPhase.DELIVER: deliver,
         ContractPhase.FULFILL: fulfill,
@@ -384,10 +511,33 @@ class FulfillContract(Actor[ContractState]):
     @staticmethod
     async def reconcile(s: ContractState, ctx: StepContext) -> None:
         """
-        A finished trip waiting to be consumed is the truth already, and the read-only phases change nothing (this
-        actor holds the ship and the contract). After a mutating phase the server may have applied the request
-        unseen: start over from SHIP, which re-reads the ship and the contract; `_next` then continues from there.
+        A finished sub-actor (a fetch or a trip) waiting to be consumed is the truth already, and the read-only
+        phases change nothing (this actor holds the ship and the contract). After a mutating phase the server may
+        have applied the request unseen: start over from SHIP, which re-reads the ship and the contract; `_next`
+        then continues from there.
         """
         if s.sub is not None or s.phase not in MUTATING:
             return
         s.phase = ContractPhase.SHIP
+
+
+# --- the `contract` job (actors/jobs.py) ----------------------------------------------------------------------------
+
+def contract_job(ship: ShipInfo, params: dict[str, Any]) -> ContractState | None:
+    """
+    Work a procurement contract with this ship. Params (all optional): `contract_id`, `negotiate` (default true),
+    `max_unit_price`. Declines ships without a hold, and, for INFEASIBLE_COOLDOWN after a contract failed as
+    infeasible (not sold here, too expensive, too few credits, ...), every ship: the agent holds one contract at a
+    time, so another ship would only fail on the same one. Other failures are left to the dispatcher's backoff.
+    """
+    if ship.cargo_capacity <= 0:
+        return None
+    contract_id = params.get("contract_id")
+    if recently_infeasible(contract_id) is not None:
+        return None
+    return ContractState(ship=ship.symbol, contract_id=contract_id, negotiate=params.get("negotiate", True),
+                         max_unit_price=params.get("max_unit_price"))
+
+
+JOBS.register("contract", contract_job,
+              "buy and deliver a PROCUREMENT contract's goods (params: contract_id, negotiate, max_unit_price)")

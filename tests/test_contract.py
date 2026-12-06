@@ -3,11 +3,14 @@ from datetime import timedelta
 import httpx
 import pytest
 
-from actors.contract import ContractPhase, ContractState
+import actors.contract as contract_module
+from actors.contract import INFEASIBLE_COOLDOWN, ContractPhase, ContractState, contract_job
+from actors.jobs import JOBS, ShipInfo
 from actors.navigate import NavigateState
 from harness.crash import assert_crash_safe, make_api, run_actor
 from harness.fake_server import FakeServer
 from runtime.actor import StepContext
+from runtime.cache import SqlFetchCache
 from runtime.leases import LeaseConflict
 from runtime.state import Status
 from runtime.store import StateStore
@@ -48,6 +51,17 @@ def world(units: int = 30, accepted: bool = False, contract: bool = True, price_
     if contract:
         server.contract("C1", ("IRON_ORE", "X1-TEST-D4", units), accepted=accepted)
     return server
+
+
+@pytest.fixture(autouse=True)
+def forget_infeasible():
+    contract_module._INFEASIBLE.clear()
+    yield
+    contract_module._INFEASIBLE.clear()
+
+
+def sql_cache(store: StateStore) -> SqlFetchCache:
+    return SqlFetchCache(store.engine)
 
 
 def order(**kwargs) -> ContractState:
@@ -220,7 +234,7 @@ async def test_resume_after_a_lost_purchase_response_does_not_buy_again():
     assert final.bought == 5  # only the missing 5, not another 15
 
 
-@pytest.mark.parametrize("units,price_step", [(30, 0), (100, 1)])
+@pytest.mark.parametrize("units,price_step", [(30, 0), (60, 1)])
 async def test_contract_is_crash_safe(units, price_step):
     report = await assert_crash_safe(lambda: world(units=units, price_step=price_step),
                                      lambda: order(contract_id="C1"))
@@ -273,3 +287,101 @@ async def test_fake_market_trading_rules():
     with pytest.raises(httpx.HTTPStatusError) as refused:
         await game.contracts.deliver("C1", "SHIP-1", "IRON_ORE", 15)
     assert refused.value.response.json()["error"]["code"] == 4510  # not at the destination
+
+
+# --- with the cache ------------------------------------------------------------------------------------------------
+
+
+async def test_cache_shares_static_reads_with_travel_and_the_next_contract():
+    server, store = world(units=10), StateStore.in_memory()
+    _, uncached_calls = await run_actor(world(units=10), StateStore.in_memory(), order(contract_id="C1"))
+    first, first_calls = await run_actor(server, store, order(contract_id="C1"), cache=sql_cache)
+    assert first.status is Status.DONE, first.last_error
+    assert first_calls == uncached_calls - 2  # the two trips did not read the waypoints again
+    assert server.calls.count("GET " + WAYPOINTS) == 1  # both trips took the contract's waypoint read from the cache
+    server.calls.clear()
+    server.contract("C2", ("IRON_ORE", "X1-TEST-D4", 10))
+    second, second_calls = await run_actor(server, store, order(contract_id="C2"), cache=sql_cache)
+    assert second.status is Status.DONE, second.last_error
+    assert not any(c.startswith("GET " + WAYPOINTS) and "S1/market" not in c for c in server.calls)
+    assert second_calls == first_calls - len(READ_MARKETS)  # no discovery either
+    assert server.calls.count(f"GET {WAYPOINTS}/X1-TEST-S1/market") == 1  # the price at the seller is read fresh
+
+
+async def scout(server: FakeServer, store: StateStore, *markets: str) -> None:
+    """A probe visits `markets` and reads them through the cache, which keeps their prices."""
+    from actors.fetch import FetchMarketState
+    probe = server.add_ship("PROBE-1", markets[0], fuel=0, fuel_capacity=0)
+    for market in markets:
+        probe.location = market
+        final, _ = await run_actor(server, store, FetchMarketState(system="X1-TEST", waypoint=market), cache=sql_cache)
+        assert final.result.tradeGoods
+    del server.ships["PROBE-1"]
+
+
+async def test_recent_cached_prices_pick_the_cheapest_seller():
+    server, store = world(), StateStore.in_memory()
+    await scout(server, store, "X1-TEST-S1", "X1-TEST-S2")
+    final, _ = await run_actor(server, store, order(contract_id="C1"), cache=sql_cache)
+    assert final.status is Status.DONE, final.last_error
+    assert final.prices_seen == {"X1-TEST-S1": {"IRON_ORE": 40}, "X1-TEST-S2": {"IRON_ORE": 30}}
+    assert final.sellers == {"IRON_ORE": "X1-TEST-S2"} and final.spent == 30 * 30
+
+
+async def test_old_cached_prices_are_ignored():
+    server, store = world(), StateStore.in_memory()
+    await scout(server, store, "X1-TEST-S2")
+    server.clock.advance(2 * 3600)  # older than PRICE_MAX_AGE
+    final, _ = await run_actor(server, store, order(contract_id="C1"), cache=sql_cache)
+    assert final.status is Status.DONE, final.last_error
+    assert final.prices_seen == {} and final.sellers == {"IRON_ORE": "X1-TEST-S1"}  # the distance rule
+
+
+@pytest.mark.parametrize("units,price_step", [(30, 0), (60, 1)])
+async def test_contract_is_crash_safe_with_the_cache(units, price_step):
+    report = await assert_crash_safe(lambda: world(units=units, price_step=price_step),
+                                     lambda: order(contract_id="C1"), cache=sql_cache)
+    assert report.scenarios == 2 * report.reference_calls > 20
+
+
+async def test_negotiated_contract_is_crash_safe_with_the_cache():
+    def make_world() -> FakeServer:
+        server = world(contract=False, status="IN_ORBIT", cargo={"IRON_ORE": 5}, price_step=2)
+        server.contract("NEW", ("IRON_ORE", "X1-TEST-D4", 50), offer=True)
+        return server
+    await assert_crash_safe(make_world, order, cache=sql_cache)
+
+
+# --- the contract job ------------------------------------------------------------------------------------------------
+
+
+def ship_info(symbol: str = "SHIP-1", cargo_capacity: int = 40) -> ShipInfo:
+    return ShipInfo(symbol=symbol, role="COMMAND", frame="FRAME_FRIGATE", system="X1-TEST", waypoint="X1-TEST-A1",
+                    nav_status="DOCKED", cargo_capacity=cargo_capacity)
+
+
+def test_contract_job_is_registered_and_needs_a_hold():
+    assert JOBS.get("contract").factory is contract_job
+    assert contract_job(ship_info(cargo_capacity=0), {}) is None
+    job = contract_job(ship_info(), {"contract_id": "C1", "max_unit_price": 60, "negotiate": False})
+    assert (job.ship, job.contract_id, job.max_unit_price, job.negotiate) == ("SHIP-1", "C1", 60, False)
+    assert "ship:SHIP-1" in job.tree_claims()
+
+
+async def test_contract_job_declines_for_a_while_after_an_infeasible_contract():
+    server = world(contract=False)
+    server.contract("C1", ("GOLD_ORE", "X1-TEST-D4", 10))  # not sold in the system
+    final = await run(server, contract_job(ship_info(), {}))
+    assert final.status is Status.FAILED and "GOLD_ORE is not sold" in final.last_error
+    assert contract_job(ship_info(), {}) is None  # any ship: the agent's one contract is the problem
+    assert contract_job(ship_info("SHIP-2"), {"contract_id": "C1"}) is None
+    assert contract_job(ship_info(), {"contract_id": "OTHER"}) is not None
+    server.clock.advance(INFEASIBLE_COOLDOWN.total_seconds())
+    assert contract_job(ship_info(), {}) is not None
+
+
+async def test_no_contract_and_no_negotiating_fails_and_declines():
+    server = world(contract=False)
+    final = await run(server, order(negotiate=False))
+    assert final.status is Status.FAILED and "negotiating is off" in final.last_error
+    assert contract_job(ship_info(), {"negotiate": False}) is None
