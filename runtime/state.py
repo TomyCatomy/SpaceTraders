@@ -43,6 +43,9 @@ class BaseState(BaseModel):
     busy_until: datetime | None = None  # the runner sleeps until then before running the next step
     failures: int = 0  # consecutive failed attempts of the current step
     last_error: str | None = None
+    # Why the last attempt failed, for a parent deciding what to do about a FAILED child (`allow_failed=True`):
+    error_code: int | None = None  # the API error code, if the error came from the API
+    failed_permanently: bool = False  # FAILED at once on a permanent error, rather than after max_failures retries
     waiting_for: str | None = None  # live only: the API request this actor is queued on (never meaningful on disk)
     sub: SerializeAsAny["BaseState"] | None = None  # called sub-actor; kept after it finishes until consumed
     resume: str | None = None  # phase to continue at when `sub` finishes

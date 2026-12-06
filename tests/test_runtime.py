@@ -131,6 +131,13 @@ async def test_failed_step_changes_are_rolled_back():
     assert final.failures == 0 and final.last_error is None
 
 
+async def test_failed_node_records_why_it_failed():
+    _attempts_seen.clear()
+    final, _ = await run_actor(FakeServer(), StateStore.in_memory(), FlakyState(fail_times=99, items=list(range(9))))
+    assert final.status is Status.FAILED and final.failures == Flaky.max_failures
+    assert final.error_code is None and not final.failed_permanently  # retries exhausted, not an API error code
+
+
 async def test_steps_must_cover_every_phase():
     with pytest.raises(TypeError, match="missing"):
         class Incomplete(Actor[TourState]):

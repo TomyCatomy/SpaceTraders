@@ -2,16 +2,19 @@
 In-memory SpaceTraders for tests. Implements only the endpoints actors use so far; extend it with each new actor.
 
 Rules mirror the real API where it matters to actors (orbit/dock/navigate preconditions, fuel use, arrival time,
-refuel cost), with simplified numbers. Ships in transit arrive lazily when a request observes them after arrival.
+refuel cost). Fuel use and flight time use the same formulas as the planner (actors/routing.py). Ships in transit
+arrive lazily when a request observes them after arrival.
 """
 import json
 import math
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 import httpx
 
+from actors.routing import fuel_cost, travel_seconds
 from runtime.clock import FakeClock
 
 
@@ -22,6 +25,8 @@ class FakeWaypoint:
     y: int
     type: str = "PLANET"
     sells_fuel: bool = True
+    marketplace: bool = True
+    fuel_listed_as: str = "exchange"  # where a marketplace lists FUEL: exchange / exports (sold) or imports (not sold)
 
 
 @dataclass
@@ -47,9 +52,16 @@ class FakeServer:
     waypoints: dict[str, FakeWaypoint] = field(default_factory=dict)
     ships: dict[str, FakeShip] = field(default_factory=dict)
     calls: list[str] = field(default_factory=list)
+    on_request: Callable[[str], None] | None = None  # called with "METHOD /path" before a request is handled
 
-    def add_waypoint(self, symbol: str, x: int, y: int, sells_fuel: bool = True) -> FakeWaypoint:
-        self.waypoints[symbol] = FakeWaypoint(symbol, x, y, sells_fuel=sells_fuel)
+    def add_waypoint(self, symbol: str, x: int, y: int, sells_fuel: bool = True, marketplace: bool | None = None,
+                     fuel_listed_as: str = "exchange") -> FakeWaypoint:
+        """A waypoint that sells fuel is a marketplace; one that does not may still be (listing FUEL as an import)."""
+        marketplace = sells_fuel if marketplace is None else marketplace
+        if sells_fuel and fuel_listed_as == "imports":
+            raise ValueError("a market that only imports FUEL does not sell it")
+        self.waypoints[symbol] = FakeWaypoint(symbol, x, y, sells_fuel=sells_fuel, marketplace=marketplace,
+                                              fuel_listed_as=fuel_listed_as if sells_fuel else "imports")
         return self.waypoints[symbol]
 
     def add_ship(self, symbol: str, location: str, **kwargs) -> FakeShip:
@@ -68,6 +80,8 @@ class FakeServer:
         self._advance()
         path = request.url.path.removeprefix("/v2")
         self.calls.append(f"{request.method} {path}")
+        if self.on_request is not None:
+            self.on_request(self.calls[-1])
         body = json.loads(request.content) if request.content else {}
         for method, pattern, handler in self._routes():
             match = re.fullmatch(pattern, path)
@@ -76,6 +90,12 @@ class FakeServer:
                 if ship is None:
                     return _error(404, 3000, "ship not found")
                 return handler(ship, body)
+        for method, pattern, handler in self._system_routes():
+            match = re.fullmatch(pattern, path)
+            if match and method == request.method:
+                if match.group(1) != self.system:
+                    return _error(404, 0, "system not found")
+                return handler(request.url.params, *match.groups()[1:])
         return _error(404, 0, f"fake server has no route for {request.method} {path}")
 
     def transport(self) -> httpx.MockTransport:
@@ -90,6 +110,32 @@ class FakeServer:
             ("POST", ship + "/navigate", self._navigate),
             ("POST", ship + "/refuel", self._refuel),
         ]
+
+    def _system_routes(self):
+        waypoints = r"/systems/([^/]+)/waypoints"
+        return [
+            ("GET", waypoints, self._list_waypoints),
+            ("GET", waypoints + r"/([^/]+)/market", self._market),
+        ]
+
+    def _list_waypoints(self, params, *_) -> httpx.Response:
+        """Paginated like the real API: `page` from 1, `limit` 1-20 (default 10), optional `traits` filter."""
+        page, limit = int(params.get("page", 1)), int(params.get("limit", 10))
+        if not 1 <= limit <= 20 or page < 1:
+            return _error(400, 4000, "invalid page or limit")
+        wanted = params.get("traits")
+        matching = [wp for wp in self.waypoints.values() if wanted is None or wanted in self._traits(wp)]
+        items = [self._waypoint_json(wp) for wp in matching[(page - 1) * limit:page * limit]]
+        return httpx.Response(200, json={"data": items, "meta": {"total": len(matching), "page": page,
+                                                                 "limit": limit}})
+
+    def _market(self, params, symbol: str) -> httpx.Response:
+        wp = self.waypoints.get(symbol)
+        if wp is None or not wp.marketplace:
+            return _error(404, 4001, "no market at this waypoint")
+        listings = {"exports": [], "imports": [], "exchange": []}
+        listings[wp.fuel_listed_as].append({"symbol": "FUEL", "name": "Fuel", "description": "fuel"})
+        return _ok({"symbol": symbol, **listings})
 
     def _orbit(self, ship: FakeShip, body: dict) -> httpx.Response:
         if ship.status == "IN_TRANSIT":
@@ -114,13 +160,13 @@ class FakeServer:
         if dest == ship.location:
             return _error(400, 4204, "ship is already at the destination")
         distance = self._distance(ship.location, dest)
-        cost = max(1, round(distance))
+        cost = fuel_cost(distance, fuel_capacity=ship.fuel_capacity)
         if cost > ship.fuel:
             return _error(400, 4203, "insufficient fuel")
         ship.fuel -= cost
         ship.origin, ship.destination = ship.location, dest
         ship.departure = self.clock.now()
-        ship.arrival = ship.departure + timedelta(seconds=round(15 + distance * 25 / ship.speed))
+        ship.arrival = ship.departure + timedelta(seconds=travel_seconds(distance, ship.speed))
         ship.status = "IN_TRANSIT"
         return _ok({"nav": self._nav_json(ship), "fuel": self._fuel_json(ship), "events": []})
 
@@ -156,6 +202,14 @@ class FakeServer:
         return math.hypot(wa.x - wb.x, wa.y - wb.y)
 
     # --- JSON -------------------------------------------------------------------------------------------------
+
+    @staticmethod
+    def _traits(wp: FakeWaypoint) -> list[str]:
+        return ["MARKETPLACE"] if wp.marketplace else []
+
+    def _waypoint_json(self, wp: FakeWaypoint) -> dict:
+        return {**self._route_waypoint(wp.symbol), "orbitals": [],
+                "traits": [{"symbol": t, "name": t.title(), "description": t} for t in self._traits(wp)]}
 
     def _route_waypoint(self, symbol: str) -> dict:
         wp = self.waypoints[symbol]
