@@ -286,6 +286,41 @@ actors never work one contract.
   progress and market prices (which rise with every purchase in the FakeServer), so a double purchase or delivery
   would show. `bought`/`spent`/`delivered`/`earned` are bookkeeping only and miss a request whose response was lost.
 
+### Price scouting: `ScoutMarkets` / `ScoutProbe` (`actors/scout.py`)
+Prices (`tradeGoods`) are only visible while one of our ships is at the market, so probes (no fuel tank, cheap) are
+parked at markets and re-read them; the fetch actor hands each read to the cache, where `cache.reader.cheapest()` /
+`best_sale()` find it. The scout never touches the cache itself: with `cache=None` it still reads, but the prices
+go nowhere.
+- **`ScoutProbeState(ship, system, markets, refresh=15 min, max_rounds=None)`**, one ship (claims its lease): for each
+  market of its rotation in turn, `Call(TravelState(dock=False))` (probes orbit; seeing prices does not need docking),
+  then `Call(FetchMarketState(max_age=None))`. A pass over the rotation is a round; a round starts at most once per
+  `refresh` (`round_started`, waited out with `busy_until`), so a parked probe makes **one request per refresh** and
+  stops travelling after its first arrival, and a rotating probe never re-reads a market sooner than `refresh`.
+  Runs until cancelled, or for `max_rounds` rounds (tests, one-off reads). The state keeps only the latest read
+  (`last_market`, `last_read_at`, `last_goods_priced`, `last_problem`) and counters, never a history.
+- **`ScoutMarketsState(system, ships, markets=None, refresh, max_rounds)`**: `FetchShips` (positions; in transit:
+  the destination), `FetchWaypoints` (`STATIC_MAX_AGE`; traits name the marketplaces; `markets=None` watches all of
+  them), `assign_markets`, then one `Spawn` of a `ScoutProbe` per probe that got markets, and `COLLECT`.
+- **Assignment** (`assign_markets`, pure, deterministic): enough probes: one market each, closest (probe, market)
+  pairs first; spare probes stay idle (`idle`) and unleased. Fewer probes: each takes the closest free market as its
+  seed, every other market joins the nearest seed, and each cluster is a nearest-neighbour tour from its seed.
+  Trade-off: short flights (probes are slow; the live one has speed 9) against balance: clusters can be uneven, and a
+  market in a cluster of n is read about once per round (n reads plus the tour's flights, at least `refresh`).
+  Ranking markets by goods traded would need every market read first; pass `markets` to watch only those that matter.
+- **Failures:** a failed trip or read (the sub-actor already retried) skips that market for the round;
+  `MAX_FAILURES_IN_ROW` (5) without a successful read fails the probe (`ScoutError`, permanent). A spawning parent
+  only sees its children once all have finished, so it cannot restart one while the others run; instead it drops its
+  leases when it spawns (its `claims()` are empty in `COLLECT`), so a failed probe's ship is free at once for a new
+  `ScoutProbeState`. When all have finished the parent lists the failed ones in `failed` (DONE), or FAILED if all
+  failed. Cancel = `supervisor.remove(parent)`, which stops the probes.
+- **Rate budget:** both actors run at `Priority.BACKGROUND` (inherited by their trips and fetches), so a refresh
+  waits behind income and movement requests. N parked probes at a 15 min refresh cost N/900 requests per second.
+- **Crash safety:** the steps only `Call` (TravelTo reconciles itself) or `Spawn`, so there is no reconcile;
+  crash-replay tests cover the parent (with and without the SQL cache) and a rotating probe, bounded by `max_rounds`.
+  The FakeServer can drift prices (`add_good(..., drift=)`, per `drift_period`) so the tests see new prices land.
+- **Live** (one round, parked probe at X1-DG43-H55, SQL cache): 8 requests (ships; 5 waypoint pages; the probe's
+  trip read the waypoints from the cache and found it already there, 1 ship GET; 1 market read with 3 priced goods).
+
 ### Resource leases (`runtime/leases.py`)
 At most one actor commands a ship at a time. A state declares what it needs with `claims()`; `NavigateState` claims
 `ship_lease(self.ship)`. A top-level actor leases the union of its whole tree's claims (itself plus the sub-actors it
@@ -381,12 +416,15 @@ Then add a crash-replay test with `assert_crash_safe`.
 - **Route planning:** `TravelTo` plans CRUISE only. DRIFT (1 fuel, slow) would reach waypoints with no fuel in range
   and BURN would be faster; `routing.py` already has their formulas, the planner would add the mode to each edge.
   Trips between systems (jump gates, warp) are not planned.
-- **Contracts:** sellers are chosen by distance because prices are invisible without a ship at the market; a probe
-  parked at each candidate market (or a price cache filled by every ship that docks) would allow real cheapest-first
-  buying, and an estimate of the total cost (price rises per purchase) before accepting. Not built: mining or
+- **Contracts:** sellers are chosen by distance because prices are invisible without a ship at the market;
+  `ScoutMarkets` now fills the cache with prices, so `FulfillContract` could consult `cache.reader.cheapest()` for real
+  cheapest-first buying, and an estimate of the total cost (price rises per purchase) before accepting. Not built: mining or
   siphoning for goods that are not sold, selling unrelated cargo to make room, negotiating at the HQ when the ship is
   elsewhere, TRANSPORT/SHUTTLE contracts, several ships per contract (one `Spawn`ed buyer per ship), a profitability
   check (payment vs. purchase and fuel cost) before accepting.
+- **Scouting:** restart a failed probe automatically (needs a "wait for any child" or a parent that is not blocked
+  on `Spawn`); re-assign when probes are bought or markets appear; weight markets by trade volume or by what
+  trading actors ask for; vary `refresh` per market (busy markets more often); scouting other systems (jumps).
 - **Stranded ships:** `TravelTo` plans CRUISE only, so a ship with too little fuel to reach any market has no route
   (the live command ship once had 70 fuel at a waypoint 270+ units from every market). DRIFT costs 1 fuel per hop and
   would rescue it; the live drift matched the DRIFT formula in `routing.py` to the second.

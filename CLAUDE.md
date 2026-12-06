@@ -28,7 +28,9 @@ Four top-level packages (design and roadmap: `docs/architecture.md`):
 - `runtime/` – actor runtime: `state.py` (persistent `BaseState` trees), `actor.py` (`Actor` base, `ActorRunner`, `Call`, `Spawn`), `store.py` (SQLAlchemy `StateStore`: `actors` and `leases` tables), `db.py` (`RuntimeBase`/`CacheBase`: `runtime` and `cache` schemas; on SQLite the cache is `state.cache.db`, attached), `cache_tables.py` (cache tables: ships, systems, waypoints, waypoint traits, markets, market goods with prices, agents), `fetch_cache.py` (`FetchCache` hook, set as `StepContext.cache`), `cache.py` (`SqlFetchCache(store.engine)`, the persistent `FetchCache`, with `invalidate_list(key)`; `CacheReader` queries such as `cheapest(good)`), `control.py` (`Command`s and `DispatcherControl`, the dispatcher's control API), `supervisor.py`, `leases.py`, `clock.py`, `step_lint.py`.
 - `actors/` – concrete actors: `fetch.py` (`FetchShip`, `FetchShips`, `FetchWaypoints`, `FetchMarket`, `FetchAgent`: one read each as a `Call`-able sub-actor with a typed `result` and a `max_age`), `navigate.py` (`NavigateTo`, one hop), `travel.py` (`TravelTo`, multi-hop with refuel
   stops, one `Call` of `NavigateTo` per hop), `contract.py` (`FulfillContract`: buys a PROCUREMENT contract's goods
-  at the nearest market that sells them and delivers them, `Call`ing `TravelTo` for each trip). `routing.py` holds the
+  at the nearest market that sells them and delivers them, `Call`ing `TravelTo` for each trip). `scout.py`
+  (`ScoutMarkets` spawns one `ScoutProbe` per probe; each parks at or rotates through its markets and re-reads them
+  once per `refresh` at BACKGROUND priority, so prices reach the cache). `routing.py` holds the
   pure fuel/time formulas and the Dijkstra planner; the test FakeServer uses the same formulas.
 
 Tests share a harness in `tests/harness/` (`FakeServer`, crash injection, `assert_crash_safe`). Every actor gets a crash-replay test, and `tests/test_step_lint.py` checks its steps.
@@ -56,6 +58,7 @@ Rate limiting: `client/scheduler.py` defines `ApiScheduler`, a process-wide prio
 
 - `models/type_aliases.py` is empty.
 - Market prices (`tradeGoods`: price, `tradeVolume`) are only returned while one of the agent's ships is at the
-  waypoint; `exports`/`imports`/`exchange` are always there. The FakeServer does the same.
+  waypoint; `exports`/`imports`/`exchange` are always there. The FakeServer does the same, and can drift prices with
+  time (`add_good(..., drift=)`).
 - A ship's flight mode (`fleet.set_flight_mode`) persists for every later navigate; the actors assume CRUISE.
 - Cache tables have no migrations: after changing `runtime/cache_tables.py`, delete `state.cache.db` (it is rebuilt from the API). A cached `FetchMarket` answer is the latest read as returned (price-less unless a ship was there); last known prices are in `CacheReader.market()`/`prices()` with their own `prices_at`. List fetches are served only from complete list snapshots, never from item rows; call `invalidate_list` after changing a list's membership (buying a ship).
