@@ -11,6 +11,7 @@ from typing import Literal
 from pydantic import model_validator
 
 from runtime.actor import Actor, Outcome, StepContext
+from runtime.leases import ship_lease
 from runtime.state import BaseState, Status
 
 
@@ -37,6 +38,9 @@ class NavigateState(BaseState):
     fuel: int | None = None
     fuel_capacity: int | None = None
     arrival: datetime | None = None
+
+    def claims(self) -> set[str]:
+        return {ship_lease(self.ship)}
 
     @model_validator(mode="after")
     def _refuel_needs_dock(self) -> "NavigateState":
