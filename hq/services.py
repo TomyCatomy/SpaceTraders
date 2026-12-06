@@ -1,0 +1,86 @@
+"""
+What the HQ app works with (`HQServices`) and how the real process builds it (`live_services`).
+
+The app gets its services from a factory: an async context manager entered in the app's lifespan. Tests pass their
+own (FakeServer, in-memory store, FakeClock); `python -m hq` uses `live_services(settings)`, which wires the real
+client, scheduler, store, cache, supervisor and dispatcher, and tears them down in reverse order on shutdown.
+"""
+import importlib
+import pkgutil
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from dataclasses import dataclass, field
+
+import httpx
+
+import actors
+from actors.dispatcher import Dispatcher, DispatcherPolicy
+from actors.fetch import FetchAgentState
+from client.agent import Agent
+from client.client import API_BASE_URL, Client
+from client.contracts import Contracts
+from client.fleet import Fleet
+from client.httpx_wrapping.internal_client import InternalClient
+from client.scheduler import ApiScheduler
+from client.systems import Systems
+from hq.settings import HQSettings
+from runtime.actor import StepContext
+from runtime.cache import CacheReader, SqlFetchCache
+from runtime.clock import Clock, RealClock
+from runtime.store import StateStore
+from runtime.supervisor import Supervisor
+
+
+@dataclass
+class HQServices:
+    dispatcher: Dispatcher  # the domain object every command and actor view goes through (DispatcherControl)
+    cache: CacheReader | None = None  # read-only views of the game-data cache; None: those endpoints answer 404
+    scheduler: ApiScheduler | None = None  # for /health; None: not reported
+    agent_symbol: str | None = None  # which agent /agent shows when the cache holds several
+    clock: Clock = field(default_factory=RealClock)  # for age filters; use the actors' clock
+
+
+ServicesFactory = Callable[[], AbstractAsyncContextManager[HQServices]]
+
+
+def import_actor_modules() -> None:
+    """Import every module of the `actors` package, so every state kind and job kind is registered before stored
+    actors are loaded or started by name."""
+    for module in pkgutil.iter_modules(actors.__path__):
+        importlib.import_module(f"actors.{module.name}")
+
+
+class AgentTokenRejected(RuntimeError):
+    pass
+
+
+@asynccontextmanager
+async def live_services(settings: HQSettings) -> AsyncIterator[HQServices]:
+    """The real wiring. Checks the token (one GET /my/agent) and never registers a new agent."""
+    if not settings.agent_token:
+        raise AgentTokenRejected("SPACETRADERS_AGENT_TOKEN is not set (environment or HQ_ENV_FILE)")
+    import_actor_modules()
+    policy = DispatcherPolicy.model_validate(settings.initial_policy) if settings.initial_policy else None
+    async with ApiScheduler() as scheduler:
+        http = httpx.AsyncClient(base_url=API_BASE_URL, limits=httpx.Limits(max_connections=10))
+        try:
+            internal = InternalClient(http, scheduler)
+            internal.set_auth_token(settings.agent_token)
+            api = Client(internal, Agent(internal), Contracts(internal), Fleet(internal), Systems(internal))
+            try:
+                agent = await api.agent.get_my_agent()
+            except httpx.HTTPStatusError as error:
+                if error.response.status_code == 401:
+                    raise AgentTokenRejected("the agent token was rejected (401)") from None
+                raise
+            store = StateStore.sqlite(settings.db_path)
+            clock = RealClock()
+            cache = SqlFetchCache(store.engine, agent_symbol=agent.symbol)
+            cache.store(FetchAgentState(result=agent, fetched_at=clock.now()))  # the token check's answer
+            async with Supervisor(StepContext(api, clock, cache=cache), store) as supervisor:
+                dispatcher = Dispatcher(supervisor, policy)
+                await dispatcher.start()
+                yield HQServices(dispatcher=dispatcher, cache=cache.reader, scheduler=scheduler,
+                                 agent_symbol=agent.symbol, clock=clock)
+        finally:
+            await http.aclose()

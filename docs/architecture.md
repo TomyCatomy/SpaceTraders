@@ -298,10 +298,12 @@ with a `type` discriminator, parsed with `parse_command(json)`: `StartActor(stat
 `SetPolicy(policy={...})` (`set_policy`). `execute(command)` returns `CommandResult(ok, actor_id, error, actor_ids,
 state)`: `actor_ids` lists every actor changed (the spawned tree for pause/resume/cancel), `state` is the actor's JSON
 after the command. Expected failures are `ok=False` with `error`, never raised: unknown kind or actor, invalid state,
-duplicate `actor_id`, LeaseConflict, already finished, unknown job kind in a policy. Reads: `actors()` (live states of
+duplicate `actor_id`, LeaseConflict, already finished, unknown job kind in a policy. `error_kind` classifies them
+(`ErrorKind`: `not_found`, `conflict`, `invalid`, `unavailable` = dispatcher not started, `unsupported`); start checks
+raise `control.Conflict` for a clash with what exists (vs. ValueError for an invalid request). Reads: `actors()` (live states of
 running and paused top-level actors), `actor(id)` (live or stored, finished included), `leases()` (persisted leases
 joined with the cache's ship: `resource, ship, actor_id, actor_kind, actor_paused, ship_data, ship_fetched_at`),
-`ships()`, `policy()`, `jobs()`. `SupervisorControl` implements the actor commands over a bare Supervisor
+`ships()`, `policy()`, `jobs()`; and `rescan()`. `SupervisorControl` implements the actor commands over a bare Supervisor
 (`SetPolicy` answers ok=False); `Dispatcher` extends it.
 
 ### Dispatcher (`actors/dispatcher.py`, `actors/jobs.py`)
@@ -331,6 +333,47 @@ initial policy; it nudges the actor whenever an actor that held a lease finishes
 - The dispatcher refuses to be cancelled (pause it or set `enabled: false`) and to start a second dispatcher. It does
   not change fleet membership; whatever buys ships should `invalidate_list` the cache's ship list and may call
   `dispatcher.rescan()`.
+
+### Headquarters HTTP API (`hq/`)
+A FastAPI app, `create_app(services=None, settings=None)` (`hq/app.py`), run with `python -m hq` (uvicorn). It holds
+the `Dispatcher` and calls it; the dispatcher does not import HQ. The app gets everything from an `HQServices`
+(`dispatcher`, `cache: CacheReader`, `scheduler`, `agent_symbol`, `clock`) yielded by a services factory, an async
+context manager entered in the app's lifespan. `live_services(settings)` (`hq/services.py`) is the real one:
+ApiScheduler -> client (token from `SPACETRADERS_AGENT_TOKEN`, else `.env`; checked with one `GET /my/agent`, whose
+answer seeds the cache; a rejected token stops startup, it never registers an agent) -> `StateStore.sqlite(HQ_DB)` ->
+`SqlFetchCache` -> `Supervisor(StepContext(api, RealClock(), cache=cache))` -> `Dispatcher(supervisor,
+HQ_INITIAL_POLICY)` and `await dispatcher.start()` (which resumes every unfinished actor stored in that database, so
+give each process its own). Every module in `actors/` is imported first, so all state and job kinds are known.
+Shutdown unwinds in reverse (actors cancelled between steps, nothing extra saved). Tests pass their own factory
+(FakeServer, `StateStore.in_memory()`, FakeClock) and call the app over `httpx.ASGITransport` (`tests/test_hq.py`).
+
+| Method and path | What |
+|---|---|
+| `GET /health` | status, dispatcher actor id, running/paused actor counts by kind, `ApiScheduler.stats()` |
+| `GET /actors?kind=&paused=` | running top-level actors (paused included), live; `ActorView` = common fields + `state` |
+| `POST /actors` | body: a state as JSON (`{"kind": "travel", "ship": ..., "dest": ...}`); StartActor; 201 |
+| `GET /actors/{id}` | live state, else stored (finished history too); 404 if unknown |
+| `POST /actors/{id}/pause`, `/resume`, `/cancel` | the control commands (with the actors it spawned) |
+| `POST /commands` | any `Command` as JSON, discriminated by `type` |
+| `GET /policy`, `PUT /policy` | the dispatcher policy (`DispatcherPolicy`); PUT replaces it (SetPolicy) |
+| `GET /jobs` | job kinds a rule may name |
+| `POST /dispatcher/rescan` | scan the ships now; 202 |
+| `GET /ships` | union of the dispatcher's last scan (`dispatcher`: ShipInfo + held_by, assignment, reserved, held, failures) and the cache (`cached`: Ship, `cached_at`) |
+| `GET /leases` | persisted leases joined with the cached ship |
+| `GET /agent` | the cached agent (seeded at startup) |
+| `GET /systems/{system}/markets`, `GET /markets/{waypoint}` | cached markets, with the last known trade goods and `prices_at` |
+| `GET /goods/{good}/prices?system=&max_age_seconds=` | `buy` (`CacheReader.cheapest`) and `sell` (`best_sale`) |
+
+Command endpoints answer `CommandResult`; when `ok` is false the status comes from `error_kind`: not_found 404,
+conflict 409 (lease held, actor finished or exists, the dispatcher cannot be cancelled), invalid 422 (unknown kind or
+job, state or policy does not validate; a malformed body is FastAPI's own 422), unavailable 503, unsupported 501.
+Cache views read the database directly and never call the API; to refresh one, start a fetch actor
+(`POST /actors {"kind": "fetch_agent"}`). CORS is off unless `HQ_CORS_ORIGINS` lists origins. OpenAPI: `/docs`,
+`/openapi.json`. Settings: `HQ_HOST` (127.0.0.1), `HQ_PORT` (8000), `HQ_DB` (state.db), `HQ_CORS_ORIGINS`,
+`HQ_INITIAL_POLICY` (JSON, only when no dispatcher is stored), `HQ_ENV_FILE` (.env).
+
+**There is no authentication.** Anyone who reaches the port commands the fleet, so it binds to 127.0.0.1 and warns
+when bound elsewhere. Add auth (see Roadmap) before exposing it beyond localhost.
 
 ### Resource leases (`runtime/leases.py`)
 At most one actor commands a ship at a time. A state declares what it needs with `claims()`; `NavigateState` claims
@@ -413,8 +456,11 @@ Then add a crash-replay test with `assert_crash_safe`.
   other).
 - **Pruning finished actors:** finished rows (including spawned children) are kept as history; prune old ones.
 - **Schema migrations** for the `actors` table (e.g. Alembic) once there is a `state.db` worth keeping.
-- **Status endpoint:** a small HTTP app (aiohttp or FastAPI) on the same event loop, calling the `Dispatcher`
-  through `DispatcherControl` (runtime/control.py) and serving `scheduler.stats()` (queue depth by priority, calls/min, 429 count, oldest wait). The data is already there.
+- **HQ authentication (required before exposing HQ beyond localhost):** e.g. a bearer token from the environment
+  checked by a FastAPI dependency on every route (read-only and command scopes later), and HTTPS via a reverse proxy.
+- **HQ event stream:** Server-Sent Events (or a websocket) of actor changes for the web app, instead of polling
+  `GET /actors`. Finishes are cheap (one `add_finish_listener` fanning out to per-subscriber queues); step-level
+  changes need a hook in the runner (e.g. after each committed step) that the Supervisor relays.
 - **Tighter burst model:** the pool's real refill rate is still unmeasured (the earlier "faster refill" was the
   per-connection limiter, see above), and its state only shows as a 429. Measuring it on one pinned connection,
   or deliberately spreading requests over several connections, could squeeze out more requests; so could a
