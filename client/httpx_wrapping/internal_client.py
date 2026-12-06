@@ -44,6 +44,11 @@ class InternalClient:
         response: Response = await self._send("POST", url, json=req_json)
         return InternalClient._extract_data_from_response(response_type, response)
 
+    async def patch(self, response_type: Type[T], url: str, req_data: BaseModel | None = None) -> T:
+        req_json = None if req_data is None else req_data.model_dump(mode="json", exclude_none=True)
+        response: Response = await self._send("PATCH", url, json=req_json)
+        return InternalClient._extract_data_from_response(response_type, response)
+
     async def get(self, response_type: Type[T], url: str, params: Dict[str, str] = None) -> T:
         response: Response = await self._send("GET", url, params=params)
         return InternalClient._extract_data_from_response(response_type, response)

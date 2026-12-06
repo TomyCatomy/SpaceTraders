@@ -1,4 +1,4 @@
-"""Request and response bodies of ship actions (orbit, dock, navigate, refuel)."""
+"""Request and response bodies of ship actions (orbit, dock, navigate, flight mode, refuel, purchase, sell)."""
 from typing import List, Optional
 
 from pydantic import BaseModel
@@ -33,3 +33,31 @@ class RefuelResponse(BaseModel):
     fuel: Fuel
     cargo: Optional[ShipCargo] = None
     transaction: Transaction
+
+
+class FlightModeReq(BaseModel):
+    flightMode: str  # CRUISE, DRIFT, BURN or STEALTH
+
+
+class NavUpdateResponse(BaseModel):
+    """Body of the PATCH nav (flight mode) response."""
+    nav: ShipNav
+    fuel: Fuel
+    events: List[dict] = []
+
+
+class TradeCargoReq(BaseModel):
+    """Body of purchase and sell requests."""
+    symbol: str
+    units: int  # >= 1; at most the good's tradeVolume per transaction
+
+
+class TradeCargoResponse(BaseModel):
+    """Body of purchase and sell responses."""
+    agent: Agent
+    cargo: ShipCargo
+    transaction: Transaction
+
+
+PurchaseCargoReq = SellCargoReq = TradeCargoReq
+PurchaseCargoResponse = SellCargoResponse = TradeCargoResponse

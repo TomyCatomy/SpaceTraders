@@ -1,8 +1,18 @@
 from typing import List
 
 from client.httpx_wrapping.internal_client import InternalClient
-from models.fleet.actions import NavigateReq, NavigateResponse, NavResponse, RefuelReq, RefuelResponse
-from models.fleet.ship import Ship
+from models.fleet.actions import (
+    FlightModeReq,
+    NavigateReq,
+    NavigateResponse,
+    NavResponse,
+    NavUpdateResponse,
+    RefuelReq,
+    RefuelResponse,
+    TradeCargoReq,
+    TradeCargoResponse,
+)
+from models.fleet.ship import Ship, ShipCargo
 
 
 class Fleet:
@@ -31,3 +41,20 @@ class Fleet:
                      from_cargo: bool | None = None) -> RefuelResponse:
         return await self._client.post(RefuelResponse, url=f"/my/ships/{ship_symbol}/refuel",
                                        req_data=RefuelReq(units=units, fromCargo=from_cargo))
+
+    async def set_flight_mode(self, ship_symbol: str, flight_mode: str) -> NavUpdateResponse:
+        """CRUISE, DRIFT, BURN or STEALTH; applies to every later navigate until changed."""
+        return await self._client.patch(NavUpdateResponse, url=f"/my/ships/{ship_symbol}/nav",
+                                        req_data=FlightModeReq(flightMode=flight_mode))
+
+    async def get_cargo(self, ship_symbol: str) -> ShipCargo:
+        return await self._client.get(ShipCargo, url=f"/my/ships/{ship_symbol}/cargo")
+
+    async def purchase(self, ship_symbol: str, trade_symbol: str, units: int) -> TradeCargoResponse:
+        """Buy cargo at the market where the ship is docked; at most the good's `tradeVolume` units per call."""
+        return await self._client.post(TradeCargoResponse, url=f"/my/ships/{ship_symbol}/purchase",
+                                       req_data=TradeCargoReq(symbol=trade_symbol, units=units))
+
+    async def sell(self, ship_symbol: str, trade_symbol: str, units: int) -> TradeCargoResponse:
+        return await self._client.post(TradeCargoResponse, url=f"/my/ships/{ship_symbol}/sell",
+                                       req_data=TradeCargoReq(symbol=trade_symbol, units=units))

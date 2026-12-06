@@ -5,12 +5,14 @@ from pydantic import BaseModel
 
 
 class MarketItem(BaseModel):
+    """A good a market lists, without prices. Called TradeGood in the API spec."""
     symbol: str
     name: str
     description: str
 
 
 class Transaction(BaseModel):
+    """Called MarketTransaction in the API spec."""
     waypointSymbol: str
     shipSymbol: str
     tradeSymbol: str
@@ -22,8 +24,9 @@ class Transaction(BaseModel):
 
 
 class TradeGood(BaseModel):
+    """A good's prices at a market. Called MarketTradeGood in the API spec."""
     symbol: str
-    type: str
+    type: str  # EXPORT, IMPORT or EXCHANGE
     tradeVolume: int
     supply: str
     activity: Optional[str] = None
@@ -36,5 +39,6 @@ class Market(BaseModel):
     exports: List[MarketItem]
     imports: List[MarketItem]
     exchange: List[MarketItem]
+    # Only present while one of the agent's ships is at the waypoint.
     transactions: Optional[List[Transaction]] = None
     tradeGoods: Optional[List[TradeGood]] = None

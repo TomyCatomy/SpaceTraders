@@ -3,6 +3,7 @@ import pytest
 
 from client.agent import Agent
 from client.client import Client
+from client.fleet import Fleet
 from client.httpx_wrapping.internal_client import InternalClient
 
 AGENT_JSON = {
@@ -87,3 +88,21 @@ async def test_get_client_valid_agent_token_skips_registration():
 
     await Client.get_client(auth_token="good", transport=httpx.MockTransport(handler))
     assert paths == ["/v2/my/agent"]
+
+
+async def test_set_flight_mode_sends_a_patch():
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, request.url.path, request.content))
+        nav = {"systemSymbol": "X1-AA", "waypointSymbol": "X1-AA-1", "status": "IN_ORBIT", "flightMode": "DRIFT",
+               "route": {"origin": {"symbol": "X1-AA-1", "type": "PLANET", "systemSymbol": "X1-AA", "x": 0, "y": 0},
+                         "destination": {"symbol": "X1-AA-1", "type": "PLANET", "systemSymbol": "X1-AA", "x": 0,
+                                         "y": 0},
+                         "departureTime": "2026-01-01T00:00:00Z", "arrival": "2026-01-01T00:00:00Z"}}
+        return httpx.Response(200, json={"data": {"nav": nav, "fuel": {"current": 1, "capacity": 2}, "events": []}})
+
+    http = httpx.AsyncClient(base_url="https://example.test", transport=httpx.MockTransport(handler))
+    result = await Fleet(InternalClient(http)).set_flight_mode("SHIP-1", "DRIFT")
+    assert result.nav.flightMode == "DRIFT"
+    assert seen == [("PATCH", "/my/ships/SHIP-1/nav", b'{"flightMode":"DRIFT"}')]

@@ -23,6 +23,10 @@ def ship_lease(symbol: str) -> str:
     return f"ship:{symbol}"
 
 
+def contract_lease(contract_id: str) -> str:
+    return f"contract:{contract_id}"
+
+
 class LeaseConflict(Exception):
     """An actor claimed a resource that an unrelated actor holds."""
 
