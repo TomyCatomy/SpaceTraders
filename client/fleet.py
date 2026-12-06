@@ -1,4 +1,4 @@
-from typing import List
+from typing import List, Tuple
 
 from client.httpx_wrapping.internal_client import InternalClient
 from models.fleet.actions import NavigateReq, NavigateResponse, NavResponse, RefuelReq, RefuelResponse
@@ -15,6 +15,11 @@ class Fleet:
         """Every ship of the agent (all pages). `limit`: page size (the API allows 1-20, default 10)."""
         params = None if limit is None else {"limit": str(limit)}
         return await self._client.get_paginated_list(Ship, url="/my/ships", params=params, max_count=count)
+
+    async def get_ships_with_total(self, count: int = -1, limit: int | None = None) -> Tuple[List[Ship], int]:
+        """Our ships plus their total (`meta.total`): the list is complete if it has that many."""
+        params = None if limit is None else {"limit": str(limit)}
+        return await self._client.get_paginated_list_with_total(Ship, url="/my/ships", params=params, max_count=count)
 
     async def get_ship(self, ship_symbol) -> Ship:
         return await self._client.get(Ship, url=f"/my/ships/{ship_symbol}")

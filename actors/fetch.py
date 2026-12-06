@@ -1,6 +1,5 @@
 """
-Fetch actors: read one thing from the game (a ship, all our ships, a system's waypoints, a market, our agent) as a
-sub-actor.
+Fetch actors: read one thing from the game (a ship, a system's waypoints, a market, our agent) as a sub-actor.
 
     return Call(FetchShipState(ship=s.ship), then=Phase.SAW_SHIP)
     ...
@@ -11,9 +10,9 @@ a timedelta accepts a cached answer fetched at most that long ago. Use None for 
 (ship position, fuel, cargo, credits) and a long age for what rarely changes (waypoint coordinates and traits).
 
 The cache hook is `StepContext.cache` (protocol and contract: runtime/fetch_cache.py). With no cache set, every
-fetch makes exactly one API call. Once the cache exists it is set on the context and every fetch actor consults and
-fills it in `_from_cache()` / `_fetched()` below, before and after its API call; callers do not change. The result
-lives in the caller's persisted state (in `sub`) only until the caller's `then` step consumes it.
+fetch makes exactly one API call. With a cache set on the context (`SqlFetchCache`, runtime/cache.py) every fetch
+actor consults and fills it in `_from_cache()` / `_fetched()` below, before and after its API call; callers do not
+change. The result lives in the caller's persisted state (in `sub`) only until the caller's `then` step consumes it.
 
 Fetch actors only read, so they claim nothing and need no reconcile: after a crash the fetch simply runs again.
 """
@@ -42,6 +41,32 @@ class FetchState(BaseState):
     fetched_at: datetime | None = None  # when `result` was read from the API (clock time), cached or not
     from_cache: bool = False
 
+    def _took_cached(self) -> None:
+        """Called once `result` was set from a cache hit; list fetches complete their bookkeeping here."""
+
+
+class FetchListState(FetchState):
+    """
+    Base of list fetches (every page of a paginated query). The cache answers a list fetch only from a complete
+    snapshot of the same query (runtime/fetch_cache.py), so a cached answer is always every item there is.
+    """
+    max_count: int | None = None  # stop after this many items (None: all of them)
+    total: int | None = None  # how many items the query has (`meta.total`; the snapshot's size when cached)
+    complete: bool = False  # `result` holds every item of the query (it was not cut short by max_count)
+
+    def _took_cached(self) -> None:
+        # The cache returns the whole snapshot; asking for more than exist simply gets all of them.
+        self.total = len(self.result)
+        if self.max_count is not None:
+            self.result = self.result[:self.max_count]
+        self.complete = len(self.result) >= self.total
+
+    def _count(self) -> int:
+        return -1 if self.max_count is None else self.max_count
+
+    def _read(self, items: list, total: int) -> None:
+        self.result, self.total, self.complete = items, total, len(items) >= total
+
 
 class FetchShipState(FetchState):
     kind: Literal["fetch_ship"] = "fetch_ship"
@@ -49,16 +74,17 @@ class FetchShipState(FetchState):
     result: Ship | None = None
 
 
-class FetchShipsState(FetchState):
-    """Every ship of the agent (all pages; 20 per request)."""
+class FetchShipsState(FetchListState):
+    """All our ships (every page; 20 per request)."""
     kind: Literal["fetch_ships"] = "fetch_ships"
     result: list[Ship] | None = None
 
 
-class FetchWaypointsState(FetchState):
-    """Every waypoint of a system (all pages; 20 per request)."""
+class FetchWaypointsState(FetchListState):
+    """The waypoints of a system (every page; 20 per request), optionally only those with the trait `traits`."""
     kind: Literal["fetch_waypoints"] = "fetch_waypoints"
     system: str
+    traits: str | None = None  # e.g. "MARKETPLACE"
     result: list[Waypoint] | None = None
 
 
@@ -88,6 +114,7 @@ def _from_cache(s: FetchState, ctx: StepContext) -> bool:
     if ctx.clock.now() - fetched_at > s.max_age:
         return False
     s.result, s.fetched_at, s.from_cache = result, fetched_at, True
+    s._took_cached()
     return True
 
 
@@ -108,19 +135,20 @@ async def fetch_ship(s: FetchShipState, ctx: StepContext) -> Outcome:
     return _fetched(s, ctx)
 
 
-async def fetch_ships(s: FetchShipsState, ctx: StepContext) -> Outcome:
-    if _from_cache(s, ctx):
-        return None
-    # One call that fetches every page (idempotent GETs, so a crash part-way just repeats them).
-    s.result = await ctx.api.fleet.get_ships(limit=20)
-    return _fetched(s, ctx)
-
-
 async def fetch_waypoints(s: FetchWaypointsState, ctx: StepContext) -> Outcome:
     if _from_cache(s, ctx):
         return None
     # One call that fetches every page (idempotent GETs, so a crash part-way just repeats them).
-    s.result = await ctx.api.systems.list_waypoints(s.system, limit=20)
+    items, total = await ctx.api.systems.list_waypoints_with_total(s.system, s._count(), s.traits, limit=20)
+    s._read(items, total)
+    return _fetched(s, ctx)
+
+
+async def fetch_ships(s: FetchShipsState, ctx: StepContext) -> Outcome:
+    if _from_cache(s, ctx):
+        return None
+    items, total = await ctx.api.fleet.get_ships_with_total(s._count(), limit=20)
+    s._read(items, total)
     return _fetched(s, ctx)
 
 

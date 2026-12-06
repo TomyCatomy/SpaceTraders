@@ -22,6 +22,7 @@ from actors.navigate import NavigateState  # noqa: E402  (also registers the Nav
 from client.client import Client  # noqa: E402
 from client.scheduler import ApiScheduler  # noqa: E402
 from runtime.actor import StepContext  # noqa: E402
+from runtime.cache import SqlFetchCache  # noqa: E402
 from runtime.clock import RealClock  # noqa: E402
 from runtime.store import StateStore  # noqa: E402
 from runtime.supervisor import Supervisor  # noqa: E402
@@ -108,11 +109,14 @@ async def main():
 
         store = StateStore.sqlite(DB_PATH)
         clock = RealClock()
-        async with Supervisor(StepContext(client, clock), store) as supervisor:
+        cache = SqlFetchCache(store.engine)  # fetch actors read and fill state.cache.db
+        async with Supervisor(StepContext(client, clock, cache=cache), store) as supervisor:
             state = NavigateState(ship=ship.symbol, dest=dest.symbol, dock=True, refuel=True)
             supervisor.add(state)
             final = await supervisor.wait(state.actor_id)
         t_nav = time.monotonic()
+        cached = cache.reader.ship(ship.symbol)
+        print(f"cached ships: {len(cache.reader.ships())}, {ship.symbol} cached at {cached and cached.fetched_at}")
         print("final actor state:", json.dumps(final.model_dump(mode="json"), indent=1))
 
         # Refuel with a full tank (ship is docked), then orbit twice to see orbit-when-in-orbit.

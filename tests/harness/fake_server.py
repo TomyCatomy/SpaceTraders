@@ -88,7 +88,7 @@ class FakeServer:
         if request.method == "GET" and path == "/my/agent":
             return _ok(self._agent_json())
         if request.method == "GET" and path == "/my/ships":
-            return _page([self._ship_json(s) for s in self.ships.values()], request.url.params)
+            return _page(request.url.params, [self._ship_json(s) for s in self.ships.values()])
         for method, pattern, handler in self._routes():
             match = re.fullmatch(pattern, path)
             if match and method == request.method:
@@ -125,10 +125,10 @@ class FakeServer:
         ]
 
     def _list_waypoints(self, params, *_) -> httpx.Response:
-        """Paginated like the real API: `page` from 1, `limit` 1-20 (default 10), optional `traits` filter."""
+        """Paginated (`_page`), with an optional `traits` filter."""
         wanted = params.get("traits")
         matching = [wp for wp in self.waypoints.values() if wanted is None or wanted in self._traits(wp)]
-        return _page([self._waypoint_json(wp) for wp in matching], params)
+        return _page(params, [self._waypoint_json(wp) for wp in matching])
 
     def _market(self, params, symbol: str) -> httpx.Response:
         wp = self.waypoints.get(symbol)
@@ -136,7 +136,13 @@ class FakeServer:
             return _error(404, 4001, "no market at this waypoint")
         listings = {"exports": [], "imports": [], "exchange": []}
         listings[wp.fuel_listed_as].append({"symbol": "FUEL", "name": "Fuel", "description": "fuel"})
-        return _ok({"symbol": symbol, **listings})
+        market = {"symbol": symbol, **listings}
+        if any(s.location == symbol and s.status != "IN_TRANSIT" for s in self.ships.values()):
+            # Like the real API: prices only while one of our ships is there.
+            listing = {"exports": "EXPORT", "imports": "IMPORT", "exchange": "EXCHANGE"}[wp.fuel_listed_as]
+            market["tradeGoods"] = [{"symbol": "FUEL", "type": listing, "tradeVolume": 100, "supply": "MODERATE",
+                                     "purchasePrice": self.fuel_price, "sellPrice": self.fuel_price - 2}]
+        return _ok(market)
 
     def _orbit(self, ship: FakeShip, body: dict) -> httpx.Response:
         if ship.status == "IN_TRANSIT":
@@ -259,8 +265,8 @@ def _ok(data: dict) -> httpx.Response:
     return httpx.Response(200, json={"data": data})
 
 
-def _page(items: list[dict], params) -> httpx.Response:
-    """One page of a list, like the real API: `page` from 1, `limit` 1-20 (default 10)."""
+def _page(params, items: list[dict]) -> httpx.Response:
+    """Paginated like the real API: `page` from 1, `limit` 1-20 (default 10)."""
     page, limit = int(params.get("page", 1)), int(params.get("limit", 10))
     if not 1 <= limit <= 20 or page < 1:
         return _error(400, 4000, "invalid page or limit")

@@ -10,8 +10,15 @@ from actors.travel import TravelState
 from harness.crash import make_api
 from harness.fake_server import FakeServer
 from runtime.actor import Actor, Outcome, Spawn, StepContext
-from runtime.control import (CancelActor, PauseActor, ResumeActor, SetPolicy, StartActor, SupervisorControl,
-                             parse_command)
+from runtime.control import (
+    CancelActor,
+    PauseActor,
+    ResumeActor,
+    SetPolicy,
+    StartActor,
+    SupervisorControl,
+    parse_command,
+)
 from runtime.leases import ship_lease
 from runtime.state import BaseState, Status, finished_children
 from runtime.store import StateStore
