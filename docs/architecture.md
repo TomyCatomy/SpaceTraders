@@ -27,11 +27,38 @@ and staying observable.
 - Priority comes from the `request_priority` ContextVar, which the runner sets once per actor task, so domain
   wrappers need no priority parameter. `request_listener` lets the runner show what an actor is waiting on.
 - Two buckets: a per-second bucket (2/s, capacity 2) used first, and the server's extra burst pool (30 requests,
-  refilling at 30/60 s) used only when the first is empty. That allows 32 requests at once after an idle spell and
-  2.5/s sustained. Checked live: 110 requests in two rounds, no 429. The server refilled the pool faster than this
-  model assumes, so the model is conservative.
-- On 429 the whole dispatcher pauses for `Retry-After` (every request would be refused), drains both buckets, and
-  requeues the request at the front.
+  refilling at 30/60 s) used only when the first is empty: 2.5/s sustained.
+- **Rate-limit headers, as measured live** (2026-12, ~80 probe requests of `GET /my/agent`):
+  - `X-RateLimit-Remaining` is what is left of the **per-second allowance** in a **fixed one-second window** that
+    starts with the first request after the previous window ended: an idle client always sees `1` (2 minus this
+    request), then `0`. `X-RateLimit-Reset` is that window's end; every response in the window carries the same
+    value (first request + 1 s).
+  - The **burst pool is not reported**: 8 back-to-back requests on one connection showed `1, 0, 0, 0, 0, 0, 0, 0`
+    with one reset, all 200. So `0` does not mean "next one fails", and the pool's state is invisible until a 429.
+  - `Retry-After` on 2xx is always `1` (meaningless). A 429's body has the precise values:
+    `error.data = {type, retryAfter (fractional s, e.g. 0.433), limitBurst, limitPerSecond, remaining, reset}`.
+  - **Clocks:** `reset` is about 0.93 s after a response arrives here (reset − 1 s falls between send and receive),
+    so the limiter's clock matched ours within ~0.1 s. The `Date` header lagged ours by up to ~0.9 s and comes from
+    a different clock; it is not used. (That lag is probably what "our clock runs ahead" in `wait_margin` measured.)
+  - **The limiter state is per backend connection, not strictly per IP.** Concurrent requests on 4 (8) connections
+    showed 4 (5+) distinct reset values that each recurred, i.e. separate windows; fresh connections in a row each
+    started a new window (`remaining: 1`) although the previous one had not ended. That is why bursts over several
+    connections (e.g. the old "110 requests, no 429" check) looked like a faster pool refill, while one busy
+    connection does hit 429s (a contract run got two after ~41 requests in 6 s).
+- **Header sync** (`_observe`, on every response with the headers, 2xx and 429): the per-second bucket is capped at
+  `remaining` minus the requests we dispatched after this one and before `reset` (the server had not counted them),
+  and gets no refill until `reset`, when it is full again (the server's fresh window). This only ever lowers the
+  estimate, so stale or out-of-order responses are harmless, and a reset already past is ignored. Server times are
+  converted with a clock offset estimated from fresh-window responses (`reset − 1 s` vs. the send/receive midpoint
+  of the fastest recent round trip), plus `sync_margin` (0.1 s). Responses without the headers change nothing:
+  the local model stays as before.
+- **A new process is conservative:** it cannot see what another process (or the previous run) spent, so the pool
+  starts empty (`initial_pool=0`, refilling at 0.5/s) and only one request is in flight until the first response
+  arrives. Pass `initial_pool=30` when nothing else used the API in the last minute. Measured: two processes
+  started together, 20 requests each, ran at ~2.2/s each with no 429.
+- On 429 the whole dispatcher pauses (every request would be refused) until the body's `retryAfter` after the
+  response arrived (relative, so free of clock offset), else until `reset`, else for the `Retry-After` header;
+  both buckets are drained and the request is requeued at the front.
 - `InternalClient` routes through it when given one; without a scheduler requests go straight out.
 
 ### State (`runtime/state.py`)
@@ -271,10 +298,12 @@ with a `type` discriminator, parsed with `parse_command(json)`: `StartActor(stat
 `SetPolicy(policy={...})` (`set_policy`). `execute(command)` returns `CommandResult(ok, actor_id, error, actor_ids,
 state)`: `actor_ids` lists every actor changed (the spawned tree for pause/resume/cancel), `state` is the actor's JSON
 after the command. Expected failures are `ok=False` with `error`, never raised: unknown kind or actor, invalid state,
-duplicate `actor_id`, LeaseConflict, already finished, unknown job kind in a policy. Reads: `actors()` (live states of
+duplicate `actor_id`, LeaseConflict, already finished, unknown job kind in a policy. `error_kind` classifies them
+(`ErrorKind`: `not_found`, `conflict`, `invalid`, `unavailable` = dispatcher not started, `unsupported`); start checks
+raise `control.Conflict` for a clash with what exists (vs. ValueError for an invalid request). Reads: `actors()` (live states of
 running and paused top-level actors), `actor(id)` (live or stored, finished included), `leases()` (persisted leases
 joined with the cache's ship: `resource, ship, actor_id, actor_kind, actor_paused, ship_data, ship_fetched_at`),
-`ships()`, `policy()`, `jobs()`. `SupervisorControl` implements the actor commands over a bare Supervisor
+`ships()`, `policy()`, `jobs()`; and `rescan()`. `SupervisorControl` implements the actor commands over a bare Supervisor
 (`SetPolicy` answers ok=False); `Dispatcher` extends it.
 
 ### Dispatcher (`actors/dispatcher.py`, `actors/jobs.py`)
@@ -371,6 +400,47 @@ contract (`contract_lease`), so two actors never work one contract.
   remainder there would be cheaper. Without a cache, discovery reads every market once per actor and the first
   TravelTo needing a fuel stop reads them all again; with `SqlFetchCache` both share one read per `STATIC_MAX_AGE`.
 
+### Headquarters HTTP API (`hq/`)
+A FastAPI app, `create_app(services=None, settings=None)` (`hq/app.py`), run with `python -m hq` (uvicorn). It holds
+the `Dispatcher` and calls it; the dispatcher does not import HQ. The app gets everything from an `HQServices`
+(`dispatcher`, `cache: CacheReader`, `scheduler`, `agent_symbol`, `clock`) yielded by a services factory, an async
+context manager entered in the app's lifespan. `live_services(settings)` (`hq/services.py`) is the real one:
+ApiScheduler -> client (token from `SPACETRADERS_AGENT_TOKEN`, else `.env`; checked with one `GET /my/agent`, whose
+answer seeds the cache; a rejected token stops startup, it never registers an agent) -> `StateStore.sqlite(HQ_DB)` ->
+`SqlFetchCache` -> `Supervisor(StepContext(api, RealClock(), cache=cache))` -> `Dispatcher(supervisor,
+HQ_INITIAL_POLICY)` and `await dispatcher.start()` (which resumes every unfinished actor stored in that database, so
+give each process its own). Every module in `actors/` is imported first, so all state and job kinds are known.
+Shutdown unwinds in reverse (actors cancelled between steps, nothing extra saved). Tests pass their own factory
+(FakeServer, `StateStore.in_memory()`, FakeClock) and call the app over `httpx.ASGITransport` (`tests/test_hq.py`).
+
+| Method and path | What |
+|---|---|
+| `GET /health` | status, dispatcher actor id, running/paused actor counts by kind, `ApiScheduler.stats()` |
+| `GET /actors?kind=&paused=` | running top-level actors (paused included), live; `ActorView` = common fields + `state` |
+| `POST /actors` | body: a state as JSON (`{"kind": "travel", "ship": ..., "dest": ...}`); StartActor; 201 |
+| `GET /actors/{id}` | live state, else stored (finished history too); 404 if unknown |
+| `POST /actors/{id}/pause`, `/resume`, `/cancel` | the control commands (with the actors it spawned) |
+| `POST /commands` | any `Command` as JSON, discriminated by `type` |
+| `GET /policy`, `PUT /policy` | the dispatcher policy (`DispatcherPolicy`); PUT replaces it (SetPolicy) |
+| `GET /jobs` | job kinds a rule may name |
+| `POST /dispatcher/rescan` | scan the ships now; 202 |
+| `GET /ships` | union of the dispatcher's last scan (`dispatcher`: ShipInfo + held_by, assignment, reserved, held, failures) and the cache (`cached`: Ship, `cached_at`) |
+| `GET /leases` | persisted leases joined with the cached ship |
+| `GET /agent` | the cached agent (seeded at startup) |
+| `GET /systems/{system}/markets`, `GET /markets/{waypoint}` | cached markets, with the last known trade goods and `prices_at` |
+| `GET /goods/{good}/prices?system=&max_age_seconds=` | `buy` (`CacheReader.cheapest`) and `sell` (`best_sale`) |
+
+Command endpoints answer `CommandResult`; when `ok` is false the status comes from `error_kind`: not_found 404,
+conflict 409 (lease held, actor finished or exists, the dispatcher cannot be cancelled), invalid 422 (unknown kind or
+job, state or policy does not validate; a malformed body is FastAPI's own 422), unavailable 503, unsupported 501.
+Cache views read the database directly and never call the API; to refresh one, start a fetch actor
+(`POST /actors {"kind": "fetch_agent"}`). CORS is off unless `HQ_CORS_ORIGINS` lists origins. OpenAPI: `/docs`,
+`/openapi.json`. Settings: `HQ_HOST` (127.0.0.1), `HQ_PORT` (8000), `HQ_DB` (state.db), `HQ_CORS_ORIGINS`,
+`HQ_INITIAL_POLICY` (JSON, only when no dispatcher is stored), `HQ_ENV_FILE` (.env).
+
+**There is no authentication.** Anyone who reaches the port commands the fleet, so it binds to 127.0.0.1 and warns
+when bound elsewhere. Add auth (see Roadmap) before exposing it beyond localhost.
+
 ### Resource leases (`runtime/leases.py`)
 At most one actor commands a ship at a time. A state declares what it needs with `claims()`; `NavigateState` claims
 `ship_lease(self.ship)`. A top-level actor leases the union of its whole tree's claims (itself plus the sub-actors it
@@ -452,10 +522,15 @@ Then add a crash-replay test with `assert_crash_safe`.
   other).
 - **Pruning finished actors:** finished rows (including spawned children) are kept as history; prune old ones.
 - **Schema migrations** for the `actors` table (e.g. Alembic) once there is a `state.db` worth keeping.
-- **Status endpoint:** a small HTTP app (aiohttp or FastAPI) on the same event loop, calling the `Dispatcher`
-  through `DispatcherControl` (runtime/control.py) and serving `scheduler.stats()` (queue depth by priority, calls/min, 429 count, oldest wait). The data is already there.
-- **Tighter burst model:** the server refilled the burst pool faster than the 0.5/s we assume (see above).
-  Learning the real refill from `X-RateLimit-Reset` could squeeze out more requests.
+- **HQ authentication (required before exposing HQ beyond localhost):** e.g. a bearer token from the environment
+  checked by a FastAPI dependency on every route (read-only and command scopes later), and HTTPS via a reverse proxy.
+- **HQ event stream:** Server-Sent Events (or a websocket) of actor changes for the web app, instead of polling
+  `GET /actors`. Finishes are cheap (one `add_finish_listener` fanning out to per-subscriber queues); step-level
+  changes need a hook in the runner (e.g. after each committed step) that the Supervisor relays.
+- **Tighter burst model:** the pool's real refill rate is still unmeasured (the earlier "faster refill" was the
+  per-connection limiter, see above), and its state only shows as a 429. Measuring it on one pinned connection,
+  or deliberately spreading requests over several connections, could squeeze out more requests; so could a
+  shared record of recent pool use, to start new processes with more than an empty pool.
 - **Cache updates from actors:** actors that learn a ship's state as a side effect (NavigateTo's nav and fuel,
   refuel and trade responses) could write it to `cache.ships` (and market transactions to `market_goods`), so
   observers see current positions without extra GETs. Today only fetch actors fill the cache.
@@ -475,9 +550,10 @@ Then add a crash-replay test with `assert_crash_safe`.
 - **Stranded ships:** `TravelTo` plans CRUISE only, so a ship with too little fuel to reach any market has no route
   (the live command ship once had 70 fuel at a waypoint 270+ units from every market). DRIFT costs 1 fuel per hop and
   would rescue it; the live drift matched the DRIFT formula in `routing.py` to the second.
-- **Measured clock offset:** the fixed 1 s `wait_margin` covers the skew seen so far. Estimating the offset from
-  the `Date` header would adapt to other machines and waste less time.
+- **Measured clock offset:** the fixed 1 s `wait_margin` covers the skew seen so far. The `Date` header is a poor
+  source (it lagged the rate limiter's clock by up to ~0.9 s); the scheduler's offset estimate from
+  `X-RateLimit-Reset` (`stats().clock_offset_seconds`, ~0 here) could be checked against ship arrival times.
 - **State migrations:** `schema_version` is stored on every state; add a per-kind migration hook before changing a
   state class incompatibly.
-- **Several processes on one IP** would each think they own the full rate limit. Run all agents in one process, or
-  share the limit through an external store.
+- **Several processes on one IP** share the limit. Header sync corrects the per-second estimate and new processes
+  start with an empty pool, but the burst pool is still guessed; running all agents in one process stays best.

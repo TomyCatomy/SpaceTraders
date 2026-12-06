@@ -1,0 +1,56 @@
+"""HQ settings, read from environment variables (and the agent token from `.env` if it is not in the environment)."""
+import json
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+TOKEN_VARIABLE = "SPACETRADERS_AGENT_TOKEN"
+
+
+def read_env_file(path: str | Path) -> dict[str, str]:
+    """`KEY=value` lines of a dotenv file ({} if it does not exist)."""
+    path = Path(path)
+    if not path.is_file():
+        return {}
+    out = {}
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            out[key.strip()] = value.strip().strip("'\"")
+    return out
+
+
+@dataclass
+class HQSettings:
+    """
+    Environment variables (`HQSettings.from_env()`):
+
+    - HQ_HOST (127.0.0.1): bind address. There is no authentication yet: keep it on localhost.
+    - HQ_PORT (8000)
+    - HQ_DB (state.db): the actor database; the cache goes to state.cache.db next to it. HQ resumes every unfinished
+      actor stored there, so give each running process its own database.
+    - HQ_CORS_ORIGINS (none): comma-separated origins a browser front end may call the API from.
+    - HQ_INITIAL_POLICY (none): dispatcher policy as JSON, used only when no dispatcher is stored yet.
+    - HQ_ENV_FILE (.env): where SPACETRADERS_AGENT_TOKEN is read from when it is not in the environment.
+    - SPACETRADERS_AGENT_TOKEN: required. HQ never registers a new agent.
+    """
+    host: str = "127.0.0.1"
+    port: int = 8000
+    db_path: str = "state.db"
+    cors_origins: list[str] = field(default_factory=list)
+    initial_policy: dict[str, Any] | None = None
+    agent_token: str | None = field(default=None, repr=False)
+
+    @classmethod
+    def from_env(cls, environ: dict[str, str] | None = None) -> "HQSettings":
+        env = dict(os.environ if environ is None else environ)
+        token = env.get(TOKEN_VARIABLE) or read_env_file(env.get("HQ_ENV_FILE", ".env")).get(TOKEN_VARIABLE)
+        policy = env.get("HQ_INITIAL_POLICY")
+        return cls(host=env.get("HQ_HOST", "127.0.0.1"),
+                   port=int(env.get("HQ_PORT", "8000")),
+                   db_path=env.get("HQ_DB", "state.db"),
+                   cors_origins=[o.strip() for o in env.get("HQ_CORS_ORIGINS", "").split(",") if o.strip()],
+                   initial_policy=json.loads(policy) if policy else None,
+                   agent_token=token or None)

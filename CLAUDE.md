@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Async Python client library for the [SpaceTraders v2 API](https://api.spacetraders.io/v2). Early stage: no README or entry point yet. Uses `typing.Self`, so Python 3.11+. `.gitignore` excludes `.idea/`, `Scripts/` (a Windows venv), `.env`, `state.db*` and `state.cache.db*`.
+Async Python client library for the [SpaceTraders v2 API](https://api.spacetraders.io/v2). Early stage: no README yet; the one entry point is the HQ HTTP API (`python -m hq`). Uses `typing.Self`, so Python 3.11+. `.gitignore` excludes `.idea/`, `Scripts/` (a Windows venv), `.env`, `state.db*` and `state.cache.db*`.
 
 Imports are absolute from the repo root (`from client...`, `from models...`), so run code from the repository root.
 
@@ -17,11 +17,13 @@ pytest                       # all tests (asyncio_mode=auto, so async tests need
 pytest tests/test_internal_client.py::test_get_unwraps_data_envelope   # single test
 ```
 
+HQ (the headquarters HTTP API, FastAPI + uvicorn): `python -m hq` from the repo root. Env vars: `HQ_HOST` (default `127.0.0.1`), `HQ_PORT` (8000), `HQ_DB` (`state.db`; HQ resumes every unfinished actor stored there, so one process per database), `HQ_CORS_ORIGINS` (comma-separated), `HQ_INITIAL_POLICY` (JSON; only used when no dispatcher is stored), `HQ_ENV_FILE` (`.env`), `SPACETRADERS_AGENT_TOKEN` (else read from the env file; HQ never registers an agent). OpenAPI docs at `/docs`. **No authentication**: never bind it beyond localhost until auth exists.
+
 CI (`.github/workflows/ci.yml`) runs `ruff check .` and `pytest` on pushes to `master` and on PRs. Tests use `httpx.MockTransport`; no network access is needed. `scripts/live_smoke.py` runs against the real API with the agent token from `.env`.
 
 ## Architecture
 
-Four top-level packages (design and roadmap: `docs/architecture.md`):
+Five top-level packages (design and roadmap: `docs/architecture.md`):
 
 - `client/` – API wrappers. `Client.get_client(auth_token, faction, agent_symbol)` is the async factory entry point. It builds one shared `InternalClient` and injects it into the per-domain wrappers exposed as attributes: `agent`, `contracts`, `fleet`, `systems`. If the given token is invalid or missing (`is_valid_auth_token` probes `/my/agent` and treats 401 as invalid), it registers a new agent with a random symbol and sets the returned token.
 - `models/` – pydantic models for requests and responses, grouped by domain (`agents/{requests,responses}`, `contracts`, `factions`, `fleet`, `systems`). Checked against the official OpenAPI spec (`https://api.spacetraders.io/v2/documentation/json`); some class names differ from the spec's.
@@ -33,6 +35,7 @@ Four top-level packages (design and roadmap: `docs/architecture.md`):
   ships per policy, and `Dispatcher`, the long-running object implementing `DispatcherControl`), `jobs.py` (`JOBS`
   registry: job kind -> state factory; register new job kinds there, never edit the dispatcher). `routing.py` holds
   the pure fuel/time formulas and the Dijkstra planner; the test FakeServer uses the same formulas.
+- `hq/` – the headquarters HTTP API (FastAPI): `app.py` (`create_app(services=None, settings=None)`, the endpoints; `CommandResult.error_kind` maps to 404/409/422/503/501), `services.py` (`HQServices`: dispatcher, `CacheReader`, scheduler, clock; `live_services(settings)` wires the real process), `settings.py` (env vars), `schemas.py` (response models), `__main__.py` (uvicorn). HQ calls the `Dispatcher`; nothing in `runtime/` or `actors/` imports `hq`. Tests (`tests/test_hq.py`) pass their own services factory (FakeServer, in-memory store) and call the app over `httpx.ASGITransport`.
 
 Tests share a harness in `tests/harness/` (`FakeServer`, crash injection, `assert_crash_safe`). Every actor gets a crash-replay test, and `tests/test_step_lint.py` checks its steps.
 
@@ -43,7 +46,7 @@ Domain wrappers (`client/agent.py`, etc.) call `InternalClient` (`client/httpx_w
 - `get_paginated_list` uses `Meta.total` from page 1, then fetches pages 2..N via a `page` query param. It builds a dynamic `RootModel` list type per call and supports `max_count`.
 - `post_data` wraps the body in `Data(data=...)`, while `post` sends the model as is. Bodies are serialized with `exclude_none=True`.
 
-Rate limiting: `client/scheduler.py` defines `ApiScheduler`, a process-wide priority queue with a per-second token bucket plus the server's 30-request burst pool. `InternalClient` routes requests through it when constructed with one (`Client.get_client(..., scheduler=...)`). The API limit is per IP, so share one scheduler per process. Request priority comes from the `request_priority` ContextVar, set per actor by the runner.
+Rate limiting: `client/scheduler.py` defines `ApiScheduler`, a process-wide priority queue with a per-second token bucket plus the server's 30-request burst pool. `InternalClient` routes requests through it when constructed with one (`Client.get_client(..., scheduler=...)`). The API limit is per IP, so share one scheduler per process. Every response's `X-RateLimit-*` headers (and a 429's `error.data`) sync the per-second estimate; the burst pool is not reported, so a new scheduler starts with an empty pool (`initial_pool`) and one request in flight until the first response (measured semantics: `docs/architecture.md`). Request priority comes from the `request_priority` ContextVar, set per actor by the runner.
 
 ### Actor rules
 

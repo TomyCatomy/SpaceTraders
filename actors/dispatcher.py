@@ -32,7 +32,7 @@ from actors.fetch import FetchShipsState
 from actors.jobs import JOBS, JobRegistry, ShipInfo
 from client.scheduler import Priority
 from runtime.actor import Actor, Call, Outcome, StepContext, actor_for
-from runtime.control import CommandResult, SetPolicy, StartActor, SupervisorControl
+from runtime.control import CommandResult, Conflict, ErrorKind, SetPolicy, StartActor, SupervisorControl
 from runtime.leases import LeaseConflict, ship_lease
 from runtime.state import BaseState, Status, finished_sub, state_from_dict
 from runtime.supervisor import Supervisor
@@ -289,25 +289,28 @@ class Dispatcher(SupervisorControl):
 
     async def execute(self, command) -> CommandResult:
         if self.actor_id is None:
-            return CommandResult(ok=False, error="the dispatcher has not been started")
+            return CommandResult(ok=False, error="the dispatcher has not been started",
+                                 error_kind=ErrorKind.UNAVAILABLE)
         if isinstance(command, SetPolicy):
             return await self._set_policy(command)
         if getattr(command, "actor_id", None) == self.actor_id and command.type == "cancel":
             return CommandResult(ok=False, actor_id=self.actor_id,
-                                 error="the dispatcher cannot be cancelled; pause it or disable its policy")
+                                 error="the dispatcher cannot be cancelled; pause it or disable its policy",
+                                 error_kind=ErrorKind.CONFLICT)
         return await super().execute(command)
 
     def _check_start(self, command: StartActor, state: BaseState) -> None:
         super()._check_start(command, state)
         if isinstance(state, DispatcherState):
-            raise ValueError("the dispatcher is already running")
+            raise Conflict("the dispatcher is already running")
 
     async def _set_policy(self, command: SetPolicy) -> CommandResult:
         try:
             policy = DispatcherPolicy.model_validate(command.policy)
             policy.check_jobs(self._jobs)
         except (ValidationError, ValueError) as error:
-            return CommandResult(ok=False, actor_id=self.actor_id, error=f"{type(error).__name__}: {error}")
+            return CommandResult(ok=False, actor_id=self.actor_id, error=f"{type(error).__name__}: {error}",
+                                 error_kind=ErrorKind.INVALID)
 
         def apply(state: BaseState) -> None:
             if isinstance(state, DispatcherState) and not state.finished:

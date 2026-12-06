@@ -7,7 +7,7 @@ it. The dispatcher never imports or knows about its callers.
 Commands are pydantic models (`parse_command(json)`), so a front end can pass requests through as they are. Everything
 runs in one process on one event loop: commands are calls, not stored rows; what survives a restart is their effect
 (an actor row, a paused flag on a state, a stored policy). Expected failures come back as `ok=False` with `error`;
-`execute` does not raise for them.
+`execute` does not raise for them; `error_kind` (`ErrorKind`) classifies them for front ends.
 
 Semantics (implemented by the Supervisor: `pause`, `resume`, `cancel`, runtime/supervisor.py):
 - `StartActor(state={...})`: start a new top-level actor from a state as JSON (`kind` picks the class; its module
@@ -33,6 +33,7 @@ most one API call, which may wait in the rate-limit queue).
 extends it with policies and the ship view.
 """
 import json
+from enum import StrEnum
 from typing import Annotated, Any, Literal, Protocol
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
@@ -79,10 +80,24 @@ def parse_command(data: str | bytes | dict[str, Any]) -> Command:
     return _COMMAND.validate_json(data)
 
 
+class ErrorKind(StrEnum):
+    """Why a command failed, for front ends to act on (e.g. HTTP 404 / 409 / 422 / 503 / 501)."""
+    NOT_FOUND = "not_found"  # no such actor
+    CONFLICT = "conflict"  # the actor or a resource is not in a state that allows it (lease held, finished, exists)
+    INVALID = "invalid"  # the request itself is wrong (unknown kind or job, state or policy does not validate)
+    UNAVAILABLE = "unavailable"  # the dispatcher has not been started
+    UNSUPPORTED = "unsupported"  # not offered by this control object (SetPolicy without a dispatcher)
+
+
+class Conflict(ValueError):
+    """Raised by start checks when the request is valid but clashes with what exists (reported as CONFLICT)."""
+
+
 class CommandResult(BaseModel):
     ok: bool
     actor_id: str | None = None  # the actor the command was about (the new one for StartActor)
     error: str | None = None  # why ok=False, as "<ExceptionType>: message" where an exception was the cause
+    error_kind: ErrorKind | None = None  # set when ok=False
     actor_ids: list[str] = []  # every actor it changed: the actor and, for pause/resume/cancel, its spawned ones
     state: dict[str, Any] | None = None  # the actor's state after the command, JSON-ready
 
@@ -113,6 +128,9 @@ class DispatcherControl(Protocol):
     def jobs(self) -> list[dict[str, str]]:
         """The job kinds a policy may use: name and description ([] without a dispatcher)."""
 
+    def rescan(self) -> None:
+        """Ask the dispatcher to scan the ships now (no-op without a dispatcher)."""
+
 
 class SupervisorControl:
     """The actor commands and snapshots over a Supervisor. The Dispatcher extends it; alone it has no policy."""
@@ -125,7 +143,8 @@ class SupervisorControl:
             return self._start(command)
         if isinstance(command, (PauseActor, ResumeActor, CancelActor)):
             return await self._control(command)
-        return CommandResult(ok=False, error=f"{command.type} is not supported without a dispatcher")
+        return CommandResult(ok=False, error=f"{command.type} is not supported without a dispatcher",
+                             error_kind=ErrorKind.UNSUPPORTED)
 
     def _check_start(self, command: StartActor, state: BaseState) -> None:
         """Raise ValueError (or LookupError) if `state` may not be started. Subclasses add their own checks."""
@@ -133,7 +152,7 @@ class SupervisorControl:
         if state.finished:
             raise ValueError(f"a new actor must be RUNNING, not {state.status.value}")
         if self._supervisor.get(state.actor_id) is not None:
-            raise ValueError(f"actor {state.actor_id} already exists")
+            raise Conflict(f"actor {state.actor_id} already exists")
 
     def _start(self, command: StartActor) -> CommandResult:
         try:
@@ -141,7 +160,8 @@ class SupervisorControl:
             self._check_start(command, state)
             self._supervisor.add(state)
         except (ValueError, LookupError, ValidationError, LeaseConflict) as error:
-            return CommandResult(ok=False, error=f"{type(error).__name__}: {error}")
+            kind = ErrorKind.CONFLICT if isinstance(error, (Conflict, LeaseConflict)) else ErrorKind.INVALID
+            return CommandResult(ok=False, error=f"{type(error).__name__}: {error}", error_kind=kind)
         return CommandResult(ok=True, actor_id=state.actor_id, actor_ids=[state.actor_id],
                              state=state.model_dump(mode="json"))
 
@@ -149,15 +169,19 @@ class SupervisorControl:
         actor_id = command.actor_id
         current = self._supervisor.get(actor_id)
         if current is None:
-            return CommandResult(ok=False, actor_id=actor_id, error=f"unknown actor {actor_id}")
+            return CommandResult(ok=False, actor_id=actor_id, error=f"unknown actor {actor_id}",
+                                 error_kind=ErrorKind.NOT_FOUND)
         if current.finished:
-            return CommandResult(ok=False, actor_id=actor_id, error=f"actor already finished ({current.status.value})")
+            return CommandResult(ok=False, actor_id=actor_id, error=f"actor already finished ({current.status.value})",
+                                 error_kind=ErrorKind.CONFLICT)
         operation = {"pause": self._supervisor.pause, "resume": self._supervisor.resume,
                      "cancel": self._supervisor.cancel}[command.type]
         try:
             states = await operation(actor_id)
         except (KeyError, RuntimeError) as error:  # vanished meanwhile, or stopped before the change applied
-            return CommandResult(ok=False, actor_id=actor_id, error=f"{type(error).__name__}: {error}")
+            kind = ErrorKind.NOT_FOUND if isinstance(error, KeyError) else ErrorKind.CONFLICT
+            return CommandResult(ok=False, actor_id=actor_id, error=f"{type(error).__name__}: {error}",
+                                 error_kind=kind)
         return CommandResult(ok=True, actor_id=actor_id, actor_ids=[s.actor_id for s in states],
                              state=states[0].model_dump(mode="json"))
 
@@ -179,6 +203,9 @@ class SupervisorControl:
 
     def jobs(self) -> list[dict[str, str]]:
         return []
+
+    def rescan(self) -> None:
+        pass
 
 
 def lease_snapshot(supervisor: Supervisor) -> list[dict[str, Any]]:
