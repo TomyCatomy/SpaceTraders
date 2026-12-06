@@ -26,7 +26,9 @@ Four top-level packages (design and roadmap: `docs/architecture.md`):
 - `client/` – API wrappers. `Client.get_client(auth_token, faction, agent_symbol)` is the async factory entry point. It builds one shared `InternalClient` and injects it into the per-domain wrappers exposed as attributes: `agent`, `contracts`, `fleet`, `systems`. If the given token is invalid or missing (`is_valid_auth_token` probes `/my/agent` and treats 401 as invalid), it registers a new agent with a random symbol and sets the returned token.
 - `models/` – pydantic models for requests and responses, grouped by domain (`agents/{requests,responses}`, `contracts`, `factions`, `fleet`, `systems`). Checked against the official OpenAPI spec (`https://api.spacetraders.io/v2/documentation/json`); some class names differ from the spec's.
 - `runtime/` – actor runtime: `state.py` (persistent `BaseState` trees), `actor.py` (`Actor` base, `ActorRunner`, `Call`, `Spawn`), `store.py` (SQLAlchemy `StateStore`), `supervisor.py`, `leases.py`, `clock.py`, `step_lint.py`.
-- `actors/` – concrete actors, e.g. `navigate.py` (`NavigateTo`).
+- `actors/` – concrete actors: `navigate.py` (`NavigateTo`, one hop), `travel.py` (`TravelTo`, multi-hop with refuel
+  stops, one `Call` of `NavigateTo` per hop). `routing.py` holds the pure fuel/time formulas and the Dijkstra planner;
+  the test FakeServer uses the same formulas.
 
 Tests share a harness in `tests/harness/` (`FakeServer`, crash injection, `assert_crash_safe`). Every actor gets a crash-replay test, and `tests/test_step_lint.py` checks its steps.
 

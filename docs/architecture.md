@@ -84,6 +84,26 @@ order. It raises `ChildFailed` if any failed, unless `allow_failed=True`. After 
 - `supervisor.remove(parent)` removes its children recursively. Finished children stay in the store as history.
 - **Use `Call` for reuse and `Spawn` for parallelism.**
 
+### Multi-hop travel: `TravelTo` (`actors/travel.py`, `actors/routing.py`)
+`TravelState(ship, dest, dock=True)` gets a ship to any waypoint of its system, refuelling on the way. It claims its
+ship for the whole trip; each hop is a `Call(NavigateState(...))` that uses the same lease.
+- **Gather**, one call per step: the ship; the system's waypoints (`list_waypoints(limit=20)`: one call expression
+  that pages internally. That is several requests in one step, accepted because they are idempotent GETs; a crash
+  part-way just repeats them). Waypoint traits name the marketplaces, so no separate `traits=MARKETPLACE` call is
+  needed. If the fastest route ignoring fuel fits the fuel on board it is optimal as is and no market is read;
+  otherwise every market is read, one per step: it sells fuel if FUEL is in its `exports` or `exchange`.
+- **Plan** (`plan_route`, pure): Dijkstra over (waypoint, fuel left). A hop is allowed if its fuel fits what the
+  ship departs with: its fuel, or a full tank where fuel is sold. Cost is (CRUISE seconds, refuels, hops). Probes
+  (fuel capacity 0) have no fuel constraint. No route raises `NoRouteError`, which `TravelTo.is_permanent` treats as
+  permanent. The formulas are in `actors/routing.py`; the FakeServer uses the same functions.
+- **Execute:** `hops` (each with a `refuel` flag) and `cursor` live on the state; one `Call` per hop, the cursor
+  advances when it returns. Only refuel stops dock; the last hop docks if `dock`. What a hop learnt about the ship
+  is passed into the next `NavigateState`, so hops do not re-read the ship. A ship in transit at the start is
+  planned from its destination while it flies; the first hop waits for the arrival.
+- **Reconcile** (once a route exists and no hop is in progress): one `GET` of the ship, then replan from where it
+  really is with the fuel it really has. On-route this reproduces the rest of the plan (it was optimal), so it
+  resynchronises the cursor; off-route it recovers. `replans` counts off-route replans.
+
 ### Resource leases (`runtime/leases.py`)
 At most one actor commands a ship at a time. A state declares what it needs with `claims()`; `NavigateState` claims
 `ship_lease(self.ship)`. A top-level actor leases the union of its whole tree's claims (itself plus the sub-actors it
@@ -167,8 +187,9 @@ Then add a crash-replay test with `assert_crash_safe`.
 - **Tighter burst model:** the server refilled the burst pool faster than the 0.5/s we assume (see above).
   Learning the real refill from `X-RateLimit-Reset` could squeeze out more requests.
 - **Static data cache:** systems, waypoints and their traits rarely change; cache them on disk, shared by all actors.
-- **Route planning:** `NavigateTo` is one hop. Long trips need a planner that chains hops through fuel markets (and
-  flight modes), likely a `TravelTo` actor that `Call`s `NavigateTo` per hop.
+- **Route planning:** `TravelTo` plans CRUISE only. DRIFT (1 fuel, slow) would reach waypoints with no fuel in range
+  and BURN would be faster; `routing.py` already has their formulas, the planner would add the mode to each edge.
+  Trips between systems (jump gates, warp) are not planned. Market reads would be cheaper with the static data cache.
 - **Measured clock offset:** the fixed 1 s `wait_margin` covers the skew seen so far. Estimating the offset from
   the `Date` header would adapt to other machines and waste less time.
 - **State migrations:** `schema_version` is stored on every state; add a per-kind migration hook before changing a
