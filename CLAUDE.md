@@ -28,8 +28,11 @@ Four top-level packages (design and roadmap: `docs/architecture.md`):
 - `runtime/` – actor runtime: `state.py` (persistent `BaseState` trees), `actor.py` (`Actor` base, `ActorRunner`, `Call`, `Spawn`), `store.py` (SQLAlchemy `StateStore`: `actors` and `leases` tables), `db.py` (`RuntimeBase`/`CacheBase`: `runtime` and `cache` schemas; on SQLite the cache is `state.cache.db`, attached), `cache_tables.py` (cache tables: ships, systems, waypoints, waypoint traits, markets, market goods with prices, agents), `fetch_cache.py` (`FetchCache` hook, set as `StepContext.cache`), `cache.py` (`SqlFetchCache(store.engine)`, the persistent `FetchCache`, with `invalidate_list(key)`; `CacheReader` queries such as `cheapest(good)`), `control.py` (`Command`s and `DispatcherControl`, the dispatcher's control API), `supervisor.py`, `leases.py`, `clock.py`, `step_lint.py`.
 - `actors/` – concrete actors: `fetch.py` (`FetchShip`, `FetchShips`, `FetchWaypoints`, `FetchMarket`, `FetchAgent`: one read each as a `Call`-able sub-actor with a typed `result` and a `max_age`), `navigate.py` (`NavigateTo`, one hop), `travel.py` (`TravelTo`, multi-hop with refuel
   stops, one `Call` of `NavigateTo` per hop), `contract.py` (`FulfillContract`: buys a PROCUREMENT contract's goods
-  at the nearest market that sells them and delivers them, `Call`ing `TravelTo` for each trip). `routing.py` holds the
-  pure fuel/time formulas and the Dijkstra planner; the test FakeServer uses the same formulas.
+  at the cheapest known or nearest market that sells them and delivers them, `Call`ing `TravelTo` for each trip;
+  registered as the `contract` job), `dispatcher.py` (`DispatcherActor`, a persistent actor assigning jobs to idle
+  ships per policy, and `Dispatcher`, the long-running object implementing `DispatcherControl`), `jobs.py` (`JOBS`
+  registry: job kind -> state factory; register new job kinds there, never edit the dispatcher). `routing.py` holds
+  the pure fuel/time formulas and the Dijkstra planner; the test FakeServer uses the same formulas.
 
 Tests share a harness in `tests/harness/` (`FakeServer`, crash injection, `assert_crash_safe`). Every actor gets a crash-replay test, and `tests/test_step_lint.py` checks its steps.
 
@@ -48,6 +51,7 @@ Rate limiting: `client/scheduler.py` defines `ApiScheduler`, a process-wide prio
 - API calls are written only directly in a step or `reconcile` (`await ctx.api.fleet.dock(...)`), never in helpers, aliases or nested functions. `runtime/step_lint.py` enforces all of this.
 - Each step runs on a deep copy of the state and commits only on success; `reconcile` runs after a load and after any failed step.
 - Step errors whose API error code is in `client/errors.py` `PERMANENT_ERROR_CODES` fail the node at once; others retry with backoff after a reconcile. `busy_until` is waited out plus `StepContext.wait_margin` (1 s).
+- Pause/resume/cancel (`Supervisor.pause/resume/cancel`, recursive over spawned actors) apply between steps via `Supervisor.update`; paused actors keep leases and stay paused across restarts; cancel marks the tree `CANCELLED` and keeps rows. `finished_sub`/`finished_children` treat CANCELLED like FAILED.
 - New state `kind`s must be unique, and their modules must be imported before stored states are loaded.
 - Read game data through fetch actors (`Call(FetchShipState(ship=..., max_age=...))`), not with a GET in your own step, so the cache can serve it later. `max_age=None` means fresh.
 - States declare the ships they command with `claims()` (`{ship_lease(self.ship)}`); the Supervisor's `LeaseTable` (`runtime/leases.py`) lets only one unrelated actor hold a ship; the store mirrors leases in the `leases` table, in the same transaction as the state. Conflicts fail `add()`, or the `Call`/`Spawn` step, before any request. Put a ship into the state one step before using it.
