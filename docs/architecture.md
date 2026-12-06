@@ -126,8 +126,10 @@ Then add a crash-replay test with `assert_crash_safe`.
   flight modes), likely a `TravelTo` actor that `Call`s `NavigateTo` per hop.
 - **Error classification:** today every step error is retried with backoff and a reconcile (`max_failures` 5). Known
   permanent errors (e.g. insufficient fuel or credits) should fail immediately to save calls.
-- **Clock skew:** arrival and cooldown times come from the server. If the local clock is behind, the step after
-  arrival fails once and reconciles (2 wasted calls). Estimating the offset from the `Date` header would avoid that.
+- **Clock skew:** arrival and cooldown times come from the server, but the runner waits for them on the local
+  clock. If the local clock is *ahead* of the server, the step after arrival can go out before the server considers
+  the ship arrived; it then fails once and reconciles (2 wasted calls). The first live run measured the local clock
+  0.5 to 1 s ahead. Fix: estimate the offset from the `Date` header, or wait an extra second after `busy_until`.
 - **State migrations:** `schema_version` is stored on every state; add a per-kind migration hook before changing a
   state class incompatibly.
 - **Several processes on one IP** would each think they own the full rate limit. Run all agents in one process, or
