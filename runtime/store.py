@@ -24,6 +24,7 @@ class ActorRow(_Base):
     actor_id: Mapped[str] = mapped_column(String, primary_key=True)
     kind: Mapped[str] = mapped_column(String, index=True)
     status: Mapped[str] = mapped_column(String, index=True)
+    parent_id: Mapped[str | None] = mapped_column(String, index=True, nullable=True)
     state: Mapped[str] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
@@ -52,10 +53,20 @@ class StateStore:
         return cls(create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool))
 
     def save(self, state: BaseState) -> None:
-        row = ActorRow(actor_id=state.actor_id, kind=state.kind, status=state.status.value,
-                       state=state.model_dump_json(exclude={"waiting_for"}), updated_at=datetime.now(UTC))
+        self.save_many([state])
+
+    def save_many(self, states: list[BaseState]) -> None:
+        """Save several top-level actors in one transaction: all of them or none (used when spawning)."""
+        now = datetime.now(UTC)
         with Session(self._engine) as session, session.begin():
-            session.merge(row)
+            for state in states:
+                session.merge(ActorRow(actor_id=state.actor_id, kind=state.kind, status=state.status.value,
+                                       parent_id=state.parent_id, state=state.model_dump_json(exclude={"waiting_for"}),
+                                       updated_at=now))
+
+    def children_of(self, parent_id: str) -> list[str]:
+        with Session(self._engine) as session:
+            return list(session.scalars(select(ActorRow.actor_id).where(ActorRow.parent_id == parent_id)))
 
     def get(self, actor_id: str) -> BaseState | None:
         with Session(self._engine) as session:

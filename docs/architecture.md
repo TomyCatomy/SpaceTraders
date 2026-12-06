@@ -67,14 +67,35 @@ A step returns `Call(NavigateState(...), then=Phase.ARRIVED)`. The runner attach
 completion, then resumes the parent at `then`, where `finished_sub(state, NavigateState)` gives the typed result.
 The child is detached after that step commits. Children can call children.
 
+### Composition: `Spawn`
+A step returns `Spawn([NavigateState(ship=a, ...), NavigateState(ship=b, ...)], then=Phase.COLLECT)` to run work in
+parallel. Each child becomes a separate top-level actor with its own row (`parent_id` set), task, priority and
+retries. The parent is saved together with its children in one transaction, so a crash can never leave children
+the parent does not know about; a resumed parent never spawns duplicates. The waiting node keeps the child ids in
+`children` (shown as `waiting_for: "2 spawned actor(s)"`). Once all have finished, the runner puts their final
+states in `spawned` and runs the `then` phase, where `finished_children(state, NavigateState)` returns them in spawn
+order. It raises `ChildFailed` if any failed, unless `allow_failed=True`. After that step commits, `children` and
+`spawned` are cleared.
+
+- Spawn works from any node, including inside a `Call`ed sub-actor. It needs a Supervisor
+  (`StepContext.supervisor`, set automatically); without one the node fails at once.
+- Children resume on their own after a restart (`resume_all()` loads every unfinished row). A waiting parent also
+  starts any unfinished child that has no task.
+- `supervisor.remove(parent)` removes its children recursively. Finished children stay in the store as history.
+- **Use `Call` for reuse and `Spawn` for parallelism.** Nothing yet stops two spawned actors from commanding the same
+  ship; see resource leases in the roadmap.
+
 ### Persistence (`runtime/store.py`)
-SQLAlchemy, one row per top-level actor (`actor_id`, `kind`, `status`, JSON state, `updated_at`). SQLite in WAL mode
-by default (`StateStore.sqlite("state.db")`), in-memory for tests. Writes are synchronous: one small upsert per step.
+SQLAlchemy, one row per top-level actor (`actor_id`, `kind`, `status`, `parent_id`, JSON state, `updated_at`). SQLite
+in WAL mode by default (`StateStore.sqlite("state.db")`), in-memory for tests. Writes are synchronous: one small upsert
+per step; `save_many()` writes a spawning parent and its children in one transaction. There are no schema migrations:
+`create_all` does not add columns to an existing table, so delete an old `state.db` after a schema change.
 
 ### Supervisor (`runtime/supervisor.py`)
-`add()` and `resume_all()` start runners in tasks named `actor:<kind>:<id>`. `wait()` returns an actor's final
-state, `remove()` cancels and forgets it, and `snapshot()` returns live JSON for every actor, including
-`waiting_for`. If a runner itself crashes (a bug, not a step error), it is restarted from its last save, up to 3
+`add()` and `resume_all()` start runners in tasks named `actor:<kind>:<id>`; `spawn()` does the same for children.
+`wait()` / `wait_all()` return final states, `remove()` cancels and forgets an actor and its children, and
+`snapshot()` returns live JSON for every actor, including `waiting_for`. If an actor dies of a `BaseException` (the
+process is being killed), every `wait()` raises it too instead of hanging. If a runner itself crashes (a bug, not a step error), it is restarted from its last save, up to 3
 times. Shutdown saves nothing extra: the store already holds each actor's last completed step.
 
 ### Clock (`runtime/clock.py`)
@@ -92,8 +113,8 @@ times. Shutdown saves nothing extra: the store already holds each actor's last c
 
    Exempt a function with `# step-lint: allow` on its `def` line. The lint recognises the API by the name `api`.
 3. **Crash replay** (`tests/harness/crash.py`): `assert_crash_safe(make_world, make_state)` runs the actor once
-   without crashes, then crashes it before and after every request, resumes from the store, and requires the same
-   game outcome. `tests/harness/fake_server.py` is an in-memory SpaceTraders that implements only the endpoints used
+   without crashes, then crashes it before and after every request, resumes from the store (all unfinished actors,
+   as a restarted process would), and requires the same game outcome and the same number of stored actors. `tests/harness/fake_server.py` is an in-memory SpaceTraders that implements only the endpoints used
    so far; extend it with each new actor.
 
 ## Writing an actor
@@ -123,11 +144,10 @@ Then add a crash-replay test with `assert_crash_safe`.
 
 ## Roadmap (planned, not built yet)
 
-- **Spawn:** `Spawn(child, then=WAIT)` runs a child as a separate top-level actor for parallel work (e.g. a contract
-  manager with several haulers). Needs `parent_id` on rows, `supervisor.wait(ids)` that survives restarts, and stored
-  child results.
 - **Resource leases:** a supervisor-held, persisted ship → actor lease so two spawned actors never command one ship.
-  Not needed for `Call`, where the child uses its parent's ship.
+  Not needed for `Call`, where the child uses its parent's ship. Now that Spawn exists, this is the next safety gap.
+- **Pruning finished actors:** finished rows (including spawned children) are kept as history; prune old ones.
+- **Schema migrations** for the `actors` table (e.g. Alembic) once there is a `state.db` worth keeping.
 - **Status endpoint:** a small HTTP app (aiohttp or FastAPI) on the same event loop serving `supervisor.snapshot()`
   and `scheduler.stats()` (queue depth by priority, calls/min, 429 count, oldest wait). The data is already there.
 - **Tighter burst model:** the server refilled the burst pool faster than the 0.5/s we assume (see above).
