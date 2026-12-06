@@ -11,8 +11,10 @@ class Fleet:
     def __init__(self, client: InternalClient):
         self._client = client
 
-    async def get_ships(self, count=-1) -> List[Ship]:
-        return await self._client.get_paginated_list(Ship, url="/my/ships", max_count=count)
+    async def get_ships(self, count=-1, limit: int | None = None) -> List[Ship]:
+        """Every ship of the agent (all pages). `limit`: page size (the API allows 1-20, default 10)."""
+        params = None if limit is None else {"limit": str(limit)}
+        return await self._client.get_paginated_list(Ship, url="/my/ships", params=params, max_count=count)
 
     async def get_ships_with_total(self, count: int = -1, limit: int | None = None) -> Tuple[List[Ship], int]:
         """Our ships plus their total (`meta.total`): the list is complete if it has that many."""
