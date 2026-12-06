@@ -5,6 +5,7 @@ import logging
 from typing import Any
 
 from runtime.actor import ActorRunner, StepContext
+from runtime.leases import LeaseConflict, LeaseTable
 from runtime.state import BaseState, Status
 from runtime.store import StateStore
 
@@ -25,6 +26,9 @@ class Supervisor:
 
     Spawned actors are ordinary top-level actors with a `parent_id`: they have their own row and task, resume on
     their own after a restart, and stay in the store when finished (their parent reads their final state from it).
+
+    The supervisor also holds the resource leases (runtime/leases.py): no two unrelated running actors may claim the
+    same ship.
     """
 
     def __init__(self, ctx: StepContext, store: StateStore, max_restarts: int = 3, restart_delay: float = 5.0):
@@ -35,6 +39,7 @@ class Supervisor:
         self._runners: dict[str, ActorRunner] = {}
         self._tasks: dict[str, asyncio.Task] = {}
         self._fatal: asyncio.Future | None = None
+        self.leases = LeaseTable()
 
     async def __aenter__(self) -> "Supervisor":
         return self
@@ -43,24 +48,48 @@ class Supervisor:
         await self.stop()
 
     def add(self, state: BaseState) -> None:
-        """Start a new top-level actor."""
+        """Start a new top-level actor. Raises LeaseConflict if it claims a ship another actor holds."""
         if state.actor_id in self._tasks:
             raise ValueError(f"actor {state.actor_id} is already running")
+        self.leases.lease(state.actor_id, state.parent_id, state.tree_claims())
         self._store.save(state)
         self._start(state, resumed=False)
 
+    def update_claims(self, state: BaseState) -> None:
+        """Re-lease what a top-level actor's tree claims now. Raises LeaseConflict and changes nothing on conflict."""
+        self.leases.lease(state.actor_id, state.parent_id, state.tree_claims())
+
+    def lease_children(self, children: list[BaseState], parent_id: str) -> None:
+        """Lease new children all or nothing (siblings may not share a ship). Call before `spawn()`."""
+        self.leases.lease_many([(c.actor_id, parent_id, c.tree_claims()) for c in children])
+
     def spawn(self, children: list[BaseState], parent: BaseState) -> None:
-        """Save `parent` and its new `children` in one transaction, then start the children."""
+        """Save `parent` and its new, already leased `children` in one transaction, then start the children."""
         self._store.save_many([parent, *children])
         for child in children:
             self._start(child, resumed=False)
 
     def resume_all(self) -> int:
-        """Start every stored actor that has not finished. Returns how many were resumed."""
+        """
+        Start every stored actor that has not finished. Returns how many were resumed.
+
+        Leases are rebuilt from the stored states. They cannot conflict unless the database was edited by hand;
+        an actor that does conflict is marked FAILED instead of being started.
+        """
         states = [s for s in self._store.load(Status.RUNNING) if s.actor_id not in self._tasks]
+        started = 0
         for state in states:
+            try:
+                self.leases.lease(state.actor_id, state.parent_id, state.tree_claims())
+            except LeaseConflict as error:
+                log.error("not resuming actor %s: %s", state.actor_id, error)
+                state.status = Status.FAILED
+                state.last_error = f"LeaseConflict on resume: {error}"
+                self._store.save(state)
+                continue
             self._start(state, resumed=True)
-        return len(states)
+            started += 1
+        return started
 
     async def wait(self, actor_id: str) -> BaseState:
         """Wait for an actor to finish and return its final state."""
@@ -80,6 +109,7 @@ class Supervisor:
                 if state is None:
                     raise KeyError(actor_id)
                 if not state.finished:
+                    self.leases.lease(state.actor_id, state.parent_id, state.tree_claims())
                     self._start(state, resumed=True)
         pending = {self._tasks[a] for a in actor_ids if a in self._tasks}
         while pending:
@@ -100,6 +130,7 @@ class Supervisor:
         if task is not None:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+        self.leases.release(actor_id)
         self._store.delete(actor_id)
 
     async def stop(self) -> None:
@@ -109,6 +140,7 @@ class Supervisor:
         await asyncio.gather(*tasks, return_exceptions=True)
         self._tasks.clear()
         self._runners.clear()
+        self.leases = LeaseTable()
         if self._fatal is not None and self._fatal.done():
             self._fatal.exception()  # mark retrieved; whoever needed it has already seen it
 
@@ -132,6 +164,7 @@ class Supervisor:
         if self._tasks.get(actor_id) is task:
             del self._tasks[actor_id]
             self._runners.pop(actor_id, None)
+            self.leases.release(actor_id)
         if task.cancelled():
             return
         error = task.exception()

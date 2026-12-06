@@ -90,6 +90,14 @@ class BaseState(BaseModel):
             path.append(path[-1].sub)
         return path
 
+    def claims(self) -> set[str]:
+        """Resources this node needs exclusively while it runs, e.g. `{ship_lease(self.ship)}` (runtime/leases.py)."""
+        return set()
+
+    def tree_claims(self) -> set[str]:
+        """Claims of this node and every sub-actor it has called: what its top-level actor must lease."""
+        return set().union(*(node.claims() for node in self.walk()))
+
     def walk(self) -> Iterator["BaseState"]:
         node: BaseState | None = self
         while node is not None:
