@@ -4,6 +4,8 @@ Actors are state machines: a state class plus a table of step functions, one per
 A step takes the state and a context, does one thing (normally one API call), and returns what happens next:
 - a phase: continue there;
 - `Call(child_state, then=phase)`: run a sub-actor to completion, then continue at `then`;
+- `Spawn([child_state, ...], then=phase)`: start the children as separate top-level actors running in parallel,
+  wait for all of them, then continue at `then` (where `finished_children()` returns their final states);
 - `None`: this actor is done.
 
 The runner, not the actor, owns the loop. Each step runs on a deep copy of the state and is committed (and saved)
@@ -24,6 +26,7 @@ from runtime.state import BaseState, ChildFailed, Status
 if TYPE_CHECKING:
     from client.client import Client
     from runtime.store import StateStore
+    from runtime.supervisor import Supervisor
 
 log = logging.getLogger(__name__)
 
@@ -37,13 +40,21 @@ class Call:
     then: StrEnum
 
 
-Outcome = StrEnum | Call | None
+@dataclass
+class Spawn:
+    """Step outcome: run `children` as parallel top-level actors; when all have finished, continue at `then`."""
+    children: list[BaseState]
+    then: StrEnum
+
+
+Outcome = StrEnum | Call | Spawn | None
 
 
 @dataclass
 class StepContext:
     api: "Client"
     clock: Clock
+    supervisor: "Supervisor | None" = None  # set by the Supervisor; needed for Spawn
     # Extra wait after `busy_until`. Arrival and cooldown times come from the server's clock but are waited out on
     # ours, which was measured 0.5-1 s ahead; without a margin the next step can reach the server too early.
     wait_margin: timedelta = timedelta(seconds=1)
@@ -145,6 +156,10 @@ class ActorRunner:
             if leaf.busy_until is not None:
                 await sleep_until(self._ctx.clock, leaf.busy_until + self._ctx.wait_margin)
             listener.node = leaf
+            if leaf.children and not self._needs_reconcile and self._ctx.supervisor is not None:
+                leaf.waiting_for = f"{len(leaf.children)} spawned actor(s)"
+                await self._ctx.supervisor.wait_all(leaf.children)
+                leaf.waiting_for = None
             await self._step()
             self._store.save(self.state)
         return self.state
@@ -163,8 +178,15 @@ class ActorRunner:
                 self.state = work
                 return
             consuming_sub = node.sub is not None  # resuming after a finished Call
+            consuming_children = bool(node.children)  # resuming after a Spawn
+            if consuming_children:
+                if self._ctx.supervisor is None:
+                    raise SpawnError("this actor spawned children, which needs a Supervisor")
+                node.spawned = await self._ctx.supervisor.wait_all(node.children)
             outcome = await actor.steps[node.phase](node, self._ctx)
-        except ChildFailed as error:
+            if isinstance(outcome, Spawn):
+                _check_spawn(outcome, self._ctx)
+        except (ChildFailed, SpawnError) as error:
             self._fail(permanent=True, error=error)
             return
         except Exception as error:  # noqa: BLE001 - other step errors are retried after reconciling
@@ -174,11 +196,24 @@ class ActorRunner:
         if consuming_sub:
             node.sub = None
             node.resume = None
+        if consuming_children:
+            node.children = []
+            node.spawned = []
         node.failures = 0
         node.last_error = None
         if isinstance(outcome, Call):
             node.sub = outcome.child
             node.resume = outcome.then.value
+        elif isinstance(outcome, Spawn):
+            for child in outcome.children:
+                child.parent_id = work.actor_id
+            node.children = [child.actor_id for child in outcome.children]
+            node.phase = outcome.then
+            self.state = work
+            # Parent and children are saved in one transaction: a crash can never leave children without the
+            # parent knowing about them (or the reverse), so a resumed parent never spawns duplicates.
+            self._ctx.supervisor.spawn(outcome.children, parent=work)
+            return
         elif outcome is None:
             node.status = Status.DONE
         else:
@@ -200,6 +235,20 @@ class ActorRunner:
         else:
             node.busy_until = self._ctx.clock.now() + timedelta(seconds=backoff_seconds(node.failures))
             self._needs_reconcile = True
+
+
+class SpawnError(Exception):
+    """A Spawn that can never work (no supervisor, or a child kind without an actor). Fails the node at once."""
+
+
+def _check_spawn(spawn: Spawn, ctx: StepContext) -> None:
+    if ctx.supervisor is None:
+        raise SpawnError("Spawn needs a Supervisor (StepContext.supervisor is not set)")
+    if not spawn.children:
+        raise SpawnError("Spawn needs at least one child")
+    for child in spawn.children:
+        if child.kind not in _ACTORS:
+            raise SpawnError(f"no actor registered for spawned state kind {child.kind!r}")
 
 
 def _hand_back(path: list[BaseState]) -> None:

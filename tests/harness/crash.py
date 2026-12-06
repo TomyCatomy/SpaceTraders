@@ -19,9 +19,10 @@ from client.httpx_wrapping.internal_client import InternalClient
 from client.scheduler import ApiScheduler
 from client.systems import Systems
 from harness.fake_server import FakeServer
-from runtime.actor import ActorRunner, StepContext
+from runtime.actor import StepContext
 from runtime.state import BaseState, Status
 from runtime.store import StateStore
+from runtime.supervisor import Supervisor
 
 Mode = Literal["before", "after"]
 
@@ -57,17 +58,20 @@ def make_api(transport: httpx.AsyncBaseTransport, scheduler: ApiScheduler | None
 async def run_actor(server: FakeServer, store: StateStore, state: BaseState | None = None, actor_id: str | None = None,
                     crash_at: int | None = None, mode: Mode = "before") -> tuple[BaseState, int]:
     """
-    Run a new actor (`state`) or resume a stored one (`actor_id`) until it finishes.
+    Run a new actor (`state`) or resume a stored one (`actor_id`, together with every other unfinished actor in the
+    store, as a restarted process would) under a Supervisor until it finishes.
     Returns the final state and the number of requests made.
     """
     transport = CrashingTransport(server, crash_at, mode)
     ctx = StepContext(make_api(transport), server.clock)
-    if state is not None:
-        store.save(state)  # as Supervisor.add does
-        runner = ActorRunner(state, ctx, store, resumed=False)
-    else:
-        runner = ActorRunner(store.get(actor_id), ctx, store, resumed=True)
-    return await runner.run(), transport.count
+    async with Supervisor(ctx, store) as supervisor:
+        if state is not None:
+            supervisor.add(state)
+            actor_id = state.actor_id
+        else:
+            supervisor.resume_all()
+        final = await supervisor.wait(actor_id)
+    return final, transport.count
 
 
 @dataclass
@@ -80,12 +84,15 @@ async def assert_crash_safe(make_world: Callable[[], FakeServer],
                             make_state: Callable[[], BaseState]) -> ReplayReport:
     """
     Run the actor once without crashes to get the reference outcome. Then, for every request index and both crash
-    modes, crash there, resume from the store, and require the same outcome as the reference run.
+    modes, crash there, resume from the store, and require the same outcome as the reference run: the same game
+    state and the same number of stored actors (so a resumed parent never spawns duplicates).
     """
     world = make_world()
-    final, reference_calls = await run_actor(world, StateStore.in_memory(), state=make_state())
+    reference_store = StateStore.in_memory()
+    final, reference_calls = await run_actor(world, reference_store, state=make_state())
     assert final.status is Status.DONE, f"reference run did not finish: {final.last_error}"
     expected = world.snapshot()
+    expected_actors = len(reference_store.load())
 
     scenarios = 0
     for mode in ("before", "after"):
@@ -101,5 +108,6 @@ async def assert_crash_safe(make_world: Callable[[], FakeServer],
             where = f"crash {mode} request {crash_at}"
             assert resumed.status is Status.DONE, f"{where}: resumed run ended {resumed.status}: {resumed.last_error}"
             assert world.snapshot() == expected, f"{where}: outcome differs from the uninterrupted run"
+            assert len(store.load()) == expected_actors, f"{where}: spawned a different number of actors"
             scenarios += 1
     return ReplayReport(reference_calls, scenarios)

@@ -46,6 +46,9 @@ class BaseState(BaseModel):
     waiting_for: str | None = None  # live only: the API request this actor is queued on (never meaningful on disk)
     sub: SerializeAsAny["BaseState"] | None = None  # called sub-actor; kept after it finishes until consumed
     resume: str | None = None  # phase to continue at when `sub` finishes
+    parent_id: str | None = None  # set on spawned actors: the top-level actor that spawned them
+    children: list[str] = []  # spawned actors this node waits for before running its current phase
+    spawned: list[SerializeAsAny["BaseState"]] = []  # their final states, present only while the phase consumes them
 
     @classmethod
     def __pydantic_init_subclass__(cls, **kwargs: Any) -> None:
@@ -67,6 +70,13 @@ class BaseState(BaseModel):
     def _load_sub(cls, value: Any) -> Any:
         if isinstance(value, dict):
             return state_from_dict(value)
+        return value
+
+    @field_validator("spawned", mode="before")
+    @classmethod
+    def _load_spawned(cls, value: Any) -> Any:
+        if isinstance(value, list):
+            return [state_from_dict(v) if isinstance(v, dict) else v for v in value]
         return value
 
     @property
@@ -99,6 +109,17 @@ def finished_sub(state: BaseState, expected: type[S], allow_failed: bool = False
     if sub.status is Status.FAILED and not allow_failed:
         raise ChildFailed(f"{sub.kind} failed: {sub.last_error}")
     return sub
+
+
+def finished_children(state: BaseState, expected: type[S], allow_failed: bool = False) -> list[S]:
+    """The final states of the actors `state` spawned, in spawn order. Use it in the step a `Spawn` continues at."""
+    children = state.spawned
+    if not children or not all(isinstance(c, expected) and c.finished for c in children):
+        raise TypeError(f"expected finished {expected.__name__} children, found {[type(c).__name__ for c in children]}")
+    failed = [c for c in children if c.status is Status.FAILED]
+    if failed and not allow_failed:
+        raise ChildFailed("; ".join(f"{c.kind} {c.actor_id} failed: {c.last_error}" for c in failed))
+    return children
 
 
 def state_from_dict(data: dict[str, Any]) -> BaseState:
