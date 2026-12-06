@@ -37,6 +37,8 @@ class FakeShip:
     fuel: int = 400
     fuel_capacity: int = 400
     speed: int = 30
+    role: str = "COMMAND"
+    frame: str = "FRAME_FRIGATE"
     origin: str = ""
     destination: str = ""
     departure: datetime | None = None
@@ -85,6 +87,8 @@ class FakeServer:
         body = json.loads(request.content) if request.content else {}
         if request.method == "GET" and path == "/my/agent":
             return _ok(self._agent_json())
+        if request.method == "GET" and path == "/my/ships":
+            return _page([self._ship_json(s) for s in self.ships.values()], request.url.params)
         for method, pattern, handler in self._routes():
             match = re.fullmatch(pattern, path)
             if match and method == request.method:
@@ -122,14 +126,9 @@ class FakeServer:
 
     def _list_waypoints(self, params, *_) -> httpx.Response:
         """Paginated like the real API: `page` from 1, `limit` 1-20 (default 10), optional `traits` filter."""
-        page, limit = int(params.get("page", 1)), int(params.get("limit", 10))
-        if not 1 <= limit <= 20 or page < 1:
-            return _error(400, 4000, "invalid page or limit")
         wanted = params.get("traits")
         matching = [wp for wp in self.waypoints.values() if wanted is None or wanted in self._traits(wp)]
-        items = [self._waypoint_json(wp) for wp in matching[(page - 1) * limit:page * limit]]
-        return httpx.Response(200, json={"data": items, "meta": {"total": len(matching), "page": page,
-                                                                 "limit": limit}})
+        return _page([self._waypoint_json(wp) for wp in matching], params)
 
     def _market(self, params, symbol: str) -> httpx.Response:
         wp = self.waypoints.get(symbol)
@@ -241,10 +240,10 @@ class FakeServer:
         part = {"name": "p", "description": "d", "condition": 1.0, "integrity": 1.0, "requirements": {}}
         return {
             "symbol": ship.symbol,
-            "registration": {"name": ship.symbol, "factionSymbol": "COSMIC", "role": "COMMAND"},
+            "registration": {"name": ship.symbol, "factionSymbol": "COSMIC", "role": ship.role},
             "nav": self._nav_json(ship),
             "crew": {"current": 1, "required": 1, "capacity": 1, "rotation": "STRICT", "morale": 100, "wages": 0},
-            "frame": {**part, "symbol": "FRAME_FRIGATE", "moduleSlots": 1, "mountingPoints": 1,
+            "frame": {**part, "symbol": ship.frame, "moduleSlots": 1, "mountingPoints": 1,
                       "fuelCapacity": ship.fuel_capacity},
             "reactor": {**part, "symbol": "REACTOR_FISSION_I", "powerOutput": 1},
             "engine": {**part, "symbol": "ENGINE_ION_DRIVE_I", "speed": ship.speed},
@@ -258,6 +257,15 @@ class FakeServer:
 
 def _ok(data: dict) -> httpx.Response:
     return httpx.Response(200, json={"data": data})
+
+
+def _page(items: list[dict], params) -> httpx.Response:
+    """One page of a list, like the real API: `page` from 1, `limit` 1-20 (default 10)."""
+    page, limit = int(params.get("page", 1)), int(params.get("limit", 10))
+    if not 1 <= limit <= 20 or page < 1:
+        return _error(400, 4000, "invalid page or limit")
+    return httpx.Response(200, json={"data": items[(page - 1) * limit:page * limit],
+                                     "meta": {"total": len(items), "page": page, "limit": limit}})
 
 
 def _error(status: int, code: int, message: str) -> httpx.Response:

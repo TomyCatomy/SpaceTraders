@@ -12,6 +12,7 @@ The runner, not the actor, owns the loop. Each step runs on a deep copy of the s
 only if it returns normally, so a step that fails half way leaves no partial changes. Locals of a step die when it
 returns, so everything that must survive lives on the state by construction.
 """
+import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import timedelta
@@ -141,31 +142,132 @@ class _WaitingListener:
             self.node.waiting_for = None
 
 
+Change = Callable[[BaseState], None]
+
+
 class ActorRunner:
-    """Drives one top-level actor (and the sub-actors it calls) until it is DONE or FAILED."""
+    """
+    Drives one top-level actor (and the sub-actors it calls) until it is DONE, FAILED or CANCELLED.
+
+    Control from outside (pause, resume, cancel, policy changes; see `Supervisor.update`) arrives as changes to the
+    committed state, queued with `submit()` and applied only between steps: never while a step is in flight. Waits
+    between steps (`busy_until`, spawned children, a pause, `awaiting_nudge`) are interrupted so that a change takes
+    effect at once; the step in flight, if any, always finishes first.
+    """
 
     def __init__(self, state: BaseState, ctx: StepContext, store: "StateStore", resumed: bool = False):
         self.state = state  # live, committed state; replaced after every step
         self._ctx = ctx
         self._store = store
         self._needs_reconcile = resumed
+        self._changes: list[tuple[Change, asyncio.Future]] = []
+        self._wake = asyncio.Event()  # set by submit() and nudge(): interrupts the wait between steps
+        self._nudged = False
+        self.parked = False  # waiting for a nudge (`awaiting_nudge`), with nothing else to do
+
+    def submit(self, change: Change) -> asyncio.Future:
+        """Queue a change to the committed state, applied (and saved) before the next step. Resolves to the state."""
+        future = asyncio.get_running_loop().create_future()
+        self._changes.append((change, future))
+        self._wake.set()
+        return future
+
+    def nudge(self) -> None:
+        """End an `awaiting_nudge` wait (now, or right after the step in flight)."""
+        self._nudged = True
+        self.parked = False
+        self._wake.set()
+
+    def take_changes(self) -> list[tuple[Change, asyncio.Future]]:
+        """Queued changes not applied yet (handed to a replacement runner, or failed when the actor stops)."""
+        changes, self._changes = self._changes, []
+        return changes
 
     async def run(self) -> BaseState:
         request_priority.set(actor_for(self.state).priority)
         listener = _WaitingListener()
         request_listener.set(listener)
-        while not self.state.finished:
+        while True:
+            self._apply_changes()
+            if self.state.finished:
+                return self.state
+            if self.state.paused:
+                self.state.waiting_for = "paused"
+                await self._wake.wait()
+                self.state.waiting_for = None
+                continue
             leaf = self.state.active_path()[-1]
-            if leaf.busy_until is not None:
-                await sleep_until(self._ctx.clock, leaf.busy_until + self._ctx.wait_margin)
+            if leaf.awaiting_nudge and not self._needs_reconcile and not self._nudged:
+                self.parked = True
+                woke = await self._interruptible(self._park(leaf))
+                self.parked = False
+                if not woke:
+                    continue
+            elif leaf.busy_until is not None:
+                if not await self._interruptible(sleep_until(self._ctx.clock, leaf.busy_until + self._ctx.wait_margin)):
+                    continue
+            self._nudged = False
             listener.node = leaf
             if leaf.children and not self._needs_reconcile and self._ctx.supervisor is not None:
                 leaf.waiting_for = f"{len(leaf.children)} spawned actor(s)"
-                await self._ctx.supervisor.wait_all(leaf.children)
+                done = await self._interruptible(self._ctx.supervisor.wait_all(leaf.children))
                 leaf.waiting_for = None
+                if not done:
+                    continue
             await self._step()
             self._store.save(self.state)
-        return self.state
+
+    def _apply_changes(self) -> None:
+        self._wake.clear()
+        if not self._changes:
+            return
+        changes, self._changes = self._changes, []
+        was_paused = self.state.paused
+        work = self.state.model_copy(deep=True)
+        applied = []
+        for change, future in changes:
+            try:
+                change(work)
+            except Exception as error:  # noqa: BLE001 - reported to whoever submitted the change
+                if not future.done():
+                    future.set_exception(error)
+                continue
+            applied.append(future)
+        self.state = work
+        if was_paused and not work.paused:
+            self._needs_reconcile = True  # the world may have changed while paused
+        self._store.save(work)
+        if work.finished:
+            self.state.waiting_for = None
+        for future in applied:
+            if not future.done():
+                future.set_result(work)
+
+    async def _park(self, leaf: BaseState) -> None:
+        if leaf.busy_until is not None:
+            await sleep_until(self._ctx.clock, leaf.busy_until)
+        else:
+            await asyncio.get_running_loop().create_future()  # until interrupted
+
+    async def _interruptible(self, awaitable: Awaitable[Any]) -> bool:
+        """Await, unless a change or nudge arrives first. True if it completed; its exceptions propagate."""
+        if self._wake.is_set():
+            if asyncio.iscoroutine(awaitable):
+                awaitable.close()
+            return False
+        work = asyncio.ensure_future(awaitable)
+        wake = asyncio.ensure_future(self._wake.wait())
+        try:
+            await asyncio.wait({work, wake}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in (work, wake):
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(work, wake, return_exceptions=True)
+        if work.cancelled():
+            return False
+        work.result()  # re-raise what it raised (e.g. a fatal error seen by wait_all)
+        return True
 
     async def _step(self) -> None:
         work = self.state.model_copy(deep=True)
@@ -173,6 +275,7 @@ class ActorRunner:
         node = path[-1]
         actor = actor_for(node)
         node.busy_until = None
+        node.awaiting_nudge = False
         try:
             if self._needs_reconcile:
                 await actor.reconcile(node, self._ctx)  # may change the phase, or even finish the node

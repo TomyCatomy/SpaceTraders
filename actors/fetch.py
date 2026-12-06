@@ -1,5 +1,6 @@
 """
-Fetch actors: read one thing from the game (a ship, a system's waypoints, a market, our agent) as a sub-actor.
+Fetch actors: read one thing from the game (a ship, all our ships, a system's waypoints, a market, our agent) as a
+sub-actor.
 
     return Call(FetchShipState(ship=s.ship), then=Phase.SAW_SHIP)
     ...
@@ -46,6 +47,12 @@ class FetchShipState(FetchState):
     kind: Literal["fetch_ship"] = "fetch_ship"
     ship: str
     result: Ship | None = None
+
+
+class FetchShipsState(FetchState):
+    """Every ship of the agent (all pages; 20 per request)."""
+    kind: Literal["fetch_ships"] = "fetch_ships"
+    result: list[Ship] | None = None
 
 
 class FetchWaypointsState(FetchState):
@@ -101,6 +108,14 @@ async def fetch_ship(s: FetchShipState, ctx: StepContext) -> Outcome:
     return _fetched(s, ctx)
 
 
+async def fetch_ships(s: FetchShipsState, ctx: StepContext) -> Outcome:
+    if _from_cache(s, ctx):
+        return None
+    # One call that fetches every page (idempotent GETs, so a crash part-way just repeats them).
+    s.result = await ctx.api.fleet.get_ships(limit=20)
+    return _fetched(s, ctx)
+
+
 async def fetch_waypoints(s: FetchWaypointsState, ctx: StepContext) -> Outcome:
     if _from_cache(s, ctx):
         return None
@@ -126,6 +141,11 @@ async def fetch_agent(s: FetchAgentState, ctx: StepContext) -> Outcome:
 class FetchShip(Actor[FetchShipState]):
     State = FetchShipState
     steps = {FetchPhase.FETCH: fetch_ship}
+
+
+class FetchShips(Actor[FetchShipsState]):
+    State = FetchShipsState
+    steps = {FetchPhase.FETCH: fetch_ships}
 
 
 class FetchWaypoints(Actor[FetchWaypointsState]):

@@ -18,6 +18,7 @@ class Status(StrEnum):
     RUNNING = "RUNNING"
     DONE = "DONE"
     FAILED = "FAILED"
+    CANCELLED = "CANCELLED"  # stopped on request (`Supervisor.cancel`); kept as history like DONE and FAILED
 
 
 _STATE_TYPES: dict[str, type["BaseState"]] = {}
@@ -41,6 +42,10 @@ class BaseState(BaseModel):
     phase: StrEnum
     status: Status = Status.RUNNING
     busy_until: datetime | None = None  # the runner sleeps until then before running the next step
+    # Set by a step: run no further step until the actor is nudged (`Supervisor.nudge`) or `busy_until` passes, if
+    # set. For actors that wait on events, like the dispatcher. A resumed actor reconciles without waiting.
+    awaiting_nudge: bool = False
+    paused: bool = False  # top-level only: set by `Supervisor.pause`; no step runs until `Supervisor.resume`
     failures: int = 0  # consecutive failed attempts of the current step
     last_error: str | None = None
     # Why the last attempt failed, for a parent deciding what to do about a FAILED child (`allow_failed=True`):
@@ -108,8 +113,24 @@ class BaseState(BaseModel):
             node = node.sub
 
 
+def cancel_tree(state: BaseState) -> None:
+    """Mark every unfinished node of a top-level state CANCELLED (no-op on a finished state)."""
+    if state.finished:
+        return
+    for node in state.walk():
+        if not node.finished:
+            node.status = Status.CANCELLED
+            node.last_error = "cancelled"
+            node.busy_until = None
+            node.awaiting_nudge = False
+    state.paused = False
+
+
 class ChildFailed(Exception):
-    """A called sub-actor ended in FAILED. Raised by `finished_sub`; fails the parent's step without retrying."""
+    """
+    A called sub-actor (or spawned child) ended FAILED or CANCELLED. Raised by `finished_sub` and
+    `finished_children`; fails the parent's step without retrying.
+    """
 
 
 def finished_sub(state: BaseState, expected: type[S], allow_failed: bool = False) -> S:
@@ -117,8 +138,8 @@ def finished_sub(state: BaseState, expected: type[S], allow_failed: bool = False
     sub = state.sub
     if not isinstance(sub, expected) or not sub.finished:
         raise TypeError(f"expected a finished {expected.__name__} sub-actor, found {type(sub).__name__}")
-    if sub.status is Status.FAILED and not allow_failed:
-        raise ChildFailed(f"{sub.kind} failed: {sub.last_error}")
+    if sub.status is not Status.DONE and not allow_failed:
+        raise ChildFailed(f"{sub.kind} {sub.status.lower()}: {sub.last_error}")
     return sub
 
 
@@ -127,9 +148,9 @@ def finished_children(state: BaseState, expected: type[S], allow_failed: bool = 
     children = state.spawned
     if not children or not all(isinstance(c, expected) and c.finished for c in children):
         raise TypeError(f"expected finished {expected.__name__} children, found {[type(c).__name__ for c in children]}")
-    failed = [c for c in children if c.status is Status.FAILED]
+    failed = [c for c in children if c.status is not Status.DONE]  # FAILED or CANCELLED
     if failed and not allow_failed:
-        raise ChildFailed("; ".join(f"{c.kind} {c.actor_id} failed: {c.last_error}" for c in failed))
+        raise ChildFailed("; ".join(f"{c.kind} {c.actor_id} {c.status.lower()}: {c.last_error}" for c in failed))
     return children
 
 
