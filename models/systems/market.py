@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import List
+from typing import List, Optional
 
 from pydantic import BaseModel
 
@@ -26,7 +26,7 @@ class TradeGood(BaseModel):
     type: str
     tradeVolume: int
     supply: str
-    activity: str = None
+    activity: Optional[str] = None
     purchasePrice: int
     sellPrice: int
 
@@ -36,5 +36,5 @@ class Market(BaseModel):
     exports: List[MarketItem]
     imports: List[MarketItem]
     exchange: List[MarketItem]
-    transactions: List[Transaction] = None
-    tradeGoods: List[TradeGood] = None
+    transactions: Optional[List[Transaction]] = None
+    tradeGoods: Optional[List[TradeGood]] = None

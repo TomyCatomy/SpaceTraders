@@ -1,12 +1,22 @@
-from typing import List
+from typing import List, Optional
 
 from pydantic import BaseModel
 
-from models.systems.waypoint import Waypoint
+from models.systems.waypoint import WaypointOrbital
 
 
 class SystemFaction(BaseModel):
     symbol: str
+
+
+class SystemWaypoint(BaseModel):
+    """Abbreviated waypoint embedded in a System (the API's SystemWaypoint schema)."""
+    symbol: str
+    type: str
+    x: int
+    y: int
+    orbitals: List[WaypointOrbital]
+    orbits: Optional[str] = None
 
 
 class System(BaseModel):
@@ -15,5 +25,7 @@ class System(BaseModel):
     type: str
     x: int
     y: int
-    waypoints: List[Waypoint]
+    waypoints: List[SystemWaypoint]
     factions: List[SystemFaction]
+    constellation: Optional[str] = None
+    name: Optional[str] = None

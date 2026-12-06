@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import List
+from typing import List, Optional
 
 from pydantic import BaseModel
 
@@ -19,7 +19,7 @@ class ContractOrder(BaseModel):
 class ContractTerms(BaseModel):
     deadline: datetime
     payment: ContractPayment
-    deliver: List[ContractOrder]
+    deliver: Optional[List[ContractOrder]] = None
 
 
 class Contract(BaseModel):
@@ -30,4 +30,4 @@ class Contract(BaseModel):
     accepted: bool
     fulfilled: bool
     expiration: datetime
-    deadlineToAccept: datetime
+    deadlineToAccept: Optional[datetime] = None
