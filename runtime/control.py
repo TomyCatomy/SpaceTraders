@@ -1,25 +1,26 @@
 """
-Control seam between a front end (the HTTP "headquarters" app) and the side that runs actors (Supervisor, dispatcher).
+The dispatcher's public control API: what may be asked of the long-running dispatcher (start, pause, resume, cancel
+actors; set its policy). The dispatcher implements `DispatcherControl`; front ends (e.g. the HTTP headquarters app)
+hold a reference to the dispatcher instance and call it. The dispatcher never imports or knows about its callers.
+The dispatcher workstream owns this interface and refines it.
 
-The front end parses requests into `Command`s (`parse_command(json)`) and calls a `Headquarters`; it never touches
-the Supervisor or the store directly. The running side implements `Headquarters`. Both live in one process on one
-event loop, so this is a plain in-process interface; commands are not stored (no commands table): what must survive
-a restart is the effect of a command (an actor row, a paused flag on a state, a stored policy), not the command.
+Commands are pydantic models (`parse_command(json)`), so a front end can pass requests through as they are. Everything
+runs in one process on one event loop: commands are calls, not stored rows; what survives a restart is their effect
+(an actor row, a paused flag on a state, a stored policy).
 
-Commands and their intended semantics:
+Intended semantics:
 - `StartActor(state={...})`: start a new top-level actor from a state as JSON (`kind` picks the class; its module
-  must be imported). Fails (ok=False) if the kind is unknown, the state does not validate, or it claims a ship
-  another actor holds (LeaseConflict). Returns the new `actor_id`.
+  must be imported). ok=False if the kind is unknown, the state does not validate, or it claims a ship another actor
+  holds (LeaseConflict). Returns the new `actor_id`.
 - `PauseActor(actor_id)`: the actor finishes the step it is in, then runs no further step until resumed. It stays
-  RUNNING and keeps its leases (it still owns its ship), and stays paused across a restart (a persisted flag).
-  Pausing a parent does not pause the actors it spawned.
-- `ResumeActor(actor_id)`: undo a pause; the actor reconciles (its ship may have changed meanwhile) and continues.
+  RUNNING, keeps its leases (it still owns its ship) and stays paused across a restart (a persisted flag). Pausing a
+  parent does not pause the actors it spawned.
+- `ResumeActor(actor_id)`: undo a pause; the actor reconciles first (its ship may have changed meanwhile).
 - `CancelActor(actor_id)`: stop the actor and every actor it spawned, and release their leases.
-- `SetPolicy(policy={...})`: hand settings to the dispatcher, which validates and interprets them.
+- `SetPolicy(policy={...})`: settings for the dispatcher, which validates and interprets them.
 
-`SupervisorHeadquarters` is the trivial implementation over a bare Supervisor: start, cancel (currently
-`Supervisor.remove()`, which also deletes the rows) and snapshots. The Supervisor has no pause yet and there is no
-dispatcher, so pause, resume and set_policy answer ok=False; the dispatcher workstream implements them.
+`SupervisorControl` is a trivial stand-in over a bare Supervisor (start, cancel via `Supervisor.remove()`, which also
+deletes the rows, and snapshots). The Supervisor has no pause yet, so pause, resume and set_policy answer ok=False.
 """
 from typing import Annotated, Any, Literal, Protocol
 
@@ -72,7 +73,7 @@ class CommandResult(BaseModel):
     error: str | None = None
 
 
-class Headquarters(Protocol):
+class DispatcherControl(Protocol):
     async def execute(self, command: Command) -> CommandResult:
         """Carry out a command. Expected failures are reported as ok=False, not raised."""
 
@@ -83,8 +84,8 @@ class Headquarters(Protocol):
         """resource -> actors holding it."""
 
 
-class SupervisorHeadquarters:
-    """Headquarters over a bare Supervisor: start, cancel and snapshots only."""
+class SupervisorControl:
+    """DispatcherControl over a bare Supervisor (no dispatcher yet): start, cancel and snapshots only."""
 
     def __init__(self, supervisor: Supervisor):
         self._supervisor = supervisor
