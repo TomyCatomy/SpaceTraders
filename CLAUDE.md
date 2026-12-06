@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Async Python client library for the [SpaceTraders v2 API](https://api.spacetraders.io/v2). Early stage: no README or entry point yet. Uses `typing.Self`, so Python 3.11+. `.gitignore` excludes `.idea/`, `Scripts/` (a Windows venv), `.env` and `state.db*`.
+Async Python client library for the [SpaceTraders v2 API](https://api.spacetraders.io/v2). Early stage: no README or entry point yet. Uses `typing.Self`, so Python 3.11+. `.gitignore` excludes `.idea/`, `Scripts/` (a Windows venv), `.env`, `state.db*` and `state.cache.db*`.
 
 Imports are absolute from the repo root (`from client...`, `from models...`), so run code from the repository root.
 
@@ -25,8 +25,8 @@ Four top-level packages (design and roadmap: `docs/architecture.md`):
 
 - `client/` – API wrappers. `Client.get_client(auth_token, faction, agent_symbol)` is the async factory entry point. It builds one shared `InternalClient` and injects it into the per-domain wrappers exposed as attributes: `agent`, `contracts`, `fleet`, `systems`. If the given token is invalid or missing (`is_valid_auth_token` probes `/my/agent` and treats 401 as invalid), it registers a new agent with a random symbol and sets the returned token.
 - `models/` – pydantic models for requests and responses, grouped by domain (`agents/{requests,responses}`, `contracts`, `factions`, `fleet`, `systems`). Checked against the official OpenAPI spec (`https://api.spacetraders.io/v2/documentation/json`); some class names differ from the spec's.
-- `runtime/` – actor runtime: `state.py` (persistent `BaseState` trees), `actor.py` (`Actor` base, `ActorRunner`, `Call`, `Spawn`), `store.py` (SQLAlchemy `StateStore`), `supervisor.py`, `leases.py`, `clock.py`, `step_lint.py`.
-- `actors/` – concrete actors: `navigate.py` (`NavigateTo`, one hop), `travel.py` (`TravelTo`, multi-hop with refuel
+- `runtime/` – actor runtime: `state.py` (persistent `BaseState` trees), `actor.py` (`Actor` base, `ActorRunner`, `Call`, `Spawn`), `store.py` (SQLAlchemy `StateStore`: `actors` and `leases` tables), `db.py` (`RuntimeBase`/`CacheBase`: `runtime` and `cache` schemas; on SQLite the cache is `state.cache.db`, attached), `cache_tables.py` (cache tables; placeholder `ships`), `fetch_cache.py` (`FetchCache` hook, set as `StepContext.cache`), `control.py` (`Command`s and `DispatcherControl`, the dispatcher's control API), `supervisor.py`, `leases.py`, `clock.py`, `step_lint.py`.
+- `actors/` – concrete actors: `fetch.py` (`FetchShip`, `FetchWaypoints`, `FetchMarket`, `FetchAgent`: one read each as a `Call`-able sub-actor with a typed `result` and a `max_age`), `navigate.py` (`NavigateTo`, one hop), `travel.py` (`TravelTo`, multi-hop with refuel
   stops, one `Call` of `NavigateTo` per hop). `routing.py` holds the pure fuel/time formulas and the Dijkstra planner;
   the test FakeServer uses the same formulas.
 
@@ -48,7 +48,8 @@ Rate limiting: `client/scheduler.py` defines `ApiScheduler`, a process-wide prio
 - Each step runs on a deep copy of the state and commits only on success; `reconcile` runs after a load and after any failed step.
 - Step errors whose API error code is in `client/errors.py` `PERMANENT_ERROR_CODES` fail the node at once; others retry with backoff after a reconcile. `busy_until` is waited out plus `StepContext.wait_margin` (1 s).
 - New state `kind`s must be unique, and their modules must be imported before stored states are loaded.
-- States declare the ships they command with `claims()` (`{ship_lease(self.ship)}`); the Supervisor's `LeaseTable` (`runtime/leases.py`) lets only one unrelated actor hold a ship. Conflicts fail `add()`, or the `Call`/`Spawn` step, before any request. Put a ship into the state one step before using it.
+- Read game data through fetch actors (`Call(FetchShipState(ship=..., max_age=...))`), not with a GET in your own step, so the cache can serve it later. `max_age=None` means fresh.
+- States declare the ships they command with `claims()` (`{ship_lease(self.ship)}`); the Supervisor's `LeaseTable` (`runtime/leases.py`) lets only one unrelated actor hold a ship; the store mirrors leases in the `leases` table, in the same transaction as the state. Conflicts fail `add()`, or the `Call`/`Spawn` step, before any request. Put a ship into the state one step before using it.
 
 ### Gotchas
 
