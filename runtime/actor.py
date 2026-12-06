@@ -26,6 +26,7 @@ from runtime.state import BaseState, ChildFailed, Status
 
 if TYPE_CHECKING:
     from client.client import Client
+    from runtime.fetch_cache import FetchCache
     from runtime.store import StateStore
     from runtime.supervisor import Supervisor
 
@@ -56,6 +57,7 @@ class StepContext:
     api: "Client"
     clock: Clock
     supervisor: "Supervisor | None" = None  # set by the Supervisor; needed for Spawn
+    cache: "FetchCache | None" = None  # consulted and filled by the fetch actors (actors/fetch.py); None: no cache
     # Extra wait after `busy_until`. Arrival and cooldown times come from the server's clock but are waited out on
     # ours, which was measured 0.5-1 s ahead; without a margin the next step can reach the server too early.
     wait_margin: timedelta = timedelta(seconds=1)
