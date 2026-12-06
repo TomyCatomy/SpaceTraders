@@ -27,11 +27,38 @@ and staying observable.
 - Priority comes from the `request_priority` ContextVar, which the runner sets once per actor task, so domain
   wrappers need no priority parameter. `request_listener` lets the runner show what an actor is waiting on.
 - Two buckets: a per-second bucket (2/s, capacity 2) used first, and the server's extra burst pool (30 requests,
-  refilling at 30/60 s) used only when the first is empty. That allows 32 requests at once after an idle spell and
-  2.5/s sustained. Checked live: 110 requests in two rounds, no 429. The server refilled the pool faster than this
-  model assumes, so the model is conservative.
-- On 429 the whole dispatcher pauses for `Retry-After` (every request would be refused), drains both buckets, and
-  requeues the request at the front.
+  refilling at 30/60 s) used only when the first is empty: 2.5/s sustained.
+- **Rate-limit headers, as measured live** (2026-12, ~80 probe requests of `GET /my/agent`):
+  - `X-RateLimit-Remaining` is what is left of the **per-second allowance** in a **fixed one-second window** that
+    starts with the first request after the previous window ended: an idle client always sees `1` (2 minus this
+    request), then `0`. `X-RateLimit-Reset` is that window's end; every response in the window carries the same
+    value (first request + 1 s).
+  - The **burst pool is not reported**: 8 back-to-back requests on one connection showed `1, 0, 0, 0, 0, 0, 0, 0`
+    with one reset, all 200. So `0` does not mean "next one fails", and the pool's state is invisible until a 429.
+  - `Retry-After` on 2xx is always `1` (meaningless). A 429's body has the precise values:
+    `error.data = {type, retryAfter (fractional s, e.g. 0.433), limitBurst, limitPerSecond, remaining, reset}`.
+  - **Clocks:** `reset` is about 0.93 s after a response arrives here (reset − 1 s falls between send and receive),
+    so the limiter's clock matched ours within ~0.1 s. The `Date` header lagged ours by up to ~0.9 s and comes from
+    a different clock; it is not used. (That lag is probably what "our clock runs ahead" in `wait_margin` measured.)
+  - **The limiter state is per backend connection, not strictly per IP.** Concurrent requests on 4 (8) connections
+    showed 4 (5+) distinct reset values that each recurred, i.e. separate windows; fresh connections in a row each
+    started a new window (`remaining: 1`) although the previous one had not ended. That is why bursts over several
+    connections (e.g. the old "110 requests, no 429" check) looked like a faster pool refill, while one busy
+    connection does hit 429s (a contract run got two after ~41 requests in 6 s).
+- **Header sync** (`_observe`, on every response with the headers, 2xx and 429): the per-second bucket is capped at
+  `remaining` minus the requests we dispatched after this one and before `reset` (the server had not counted them),
+  and gets no refill until `reset`, when it is full again (the server's fresh window). This only ever lowers the
+  estimate, so stale or out-of-order responses are harmless, and a reset already past is ignored. Server times are
+  converted with a clock offset estimated from fresh-window responses (`reset − 1 s` vs. the send/receive midpoint
+  of the fastest recent round trip), plus `sync_margin` (0.1 s). Responses without the headers change nothing:
+  the local model stays as before.
+- **A new process is conservative:** it cannot see what another process (or the previous run) spent, so the pool
+  starts empty (`initial_pool=0`, refilling at 0.5/s) and only one request is in flight until the first response
+  arrives. Pass `initial_pool=30` when nothing else used the API in the last minute. Measured: two processes
+  started together, 20 requests each, ran at ~2.2/s each with no 429.
+- On 429 the whole dispatcher pauses (every request would be refused) until the body's `retryAfter` after the
+  response arrived (relative, so free of clock offset), else until `reset`, else for the `Retry-After` header;
+  both buckets are drained and the request is requeued at the front.
 - `InternalClient` routes through it when given one; without a scheduler requests go straight out.
 
 ### State (`runtime/state.py`)
@@ -335,8 +362,10 @@ Then add a crash-replay test with `assert_crash_safe`.
 - **Schema migrations** for the `actors` table (e.g. Alembic) once there is a `state.db` worth keeping.
 - **Status endpoint:** a small HTTP app (aiohttp or FastAPI) on the same event loop, calling the dispatcher's
   `DispatcherControl` (runtime/control.py) and serving `scheduler.stats()` (queue depth by priority, calls/min, 429 count, oldest wait). The data is already there.
-- **Tighter burst model:** the server refilled the burst pool faster than the 0.5/s we assume (see above).
-  Learning the real refill from `X-RateLimit-Reset` could squeeze out more requests.
+- **Tighter burst model:** the pool's real refill rate is still unmeasured (the earlier "faster refill" was the
+  per-connection limiter, see above), and its state only shows as a 429. Measuring it on one pinned connection,
+  or deliberately spreading requests over several connections, could squeeze out more requests; so could a
+  shared record of recent pool use, to start new processes with more than an empty pool.
 - **Cache updates from actors:** actors that learn a ship's state as a side effect (NavigateTo's nav and fuel,
   refuel and trade responses) could write it to `cache.ships` (and market transactions to `market_goods`), so
   observers see current positions without extra GETs. Today only fetch actors fill the cache.
@@ -348,9 +377,10 @@ Then add a crash-replay test with `assert_crash_safe`.
 - **Route planning:** `TravelTo` plans CRUISE only. DRIFT (1 fuel, slow) would reach waypoints with no fuel in range
   and BURN would be faster; `routing.py` already has their formulas, the planner would add the mode to each edge.
   Trips between systems (jump gates, warp) are not planned.
-- **Measured clock offset:** the fixed 1 s `wait_margin` covers the skew seen so far. Estimating the offset from
-  the `Date` header would adapt to other machines and waste less time.
+- **Measured clock offset:** the fixed 1 s `wait_margin` covers the skew seen so far. The `Date` header is a poor
+  source (it lagged the rate limiter's clock by up to ~0.9 s); the scheduler's offset estimate from
+  `X-RateLimit-Reset` (`stats().clock_offset_seconds`, ~0 here) could be checked against ship arrival times.
 - **State migrations:** `schema_version` is stored on every state; add a per-kind migration hook before changing a
   state class incompatibly.
-- **Several processes on one IP** would each think they own the full rate limit. Run all agents in one process, or
-  share the limit through an external store.
+- **Several processes on one IP** share the limit. Header sync corrects the per-second estimate and new processes
+  start with an empty pool, but the burst pool is still guessed; running all agents in one process stays best.
