@@ -267,18 +267,70 @@ LEFT JOIN cache.ships s ON l.resource = 'ship:' || s.symbol
 WHERE l.resource LIKE 'ship:%'
 ```
 
+### Control: pause, resume, cancel (`runtime/supervisor.py`, `runtime/actor.py`)
+Control changes an actor's **committed state between two of its steps** and saves it, so every effect survives a
+restart. `Supervisor.update(actor_id, change)` queues `change` on the runner (`ActorRunner.submit`); the runner applies
+it after the step in flight (never during one) and saves. A runner waiting between steps (`busy_until`, spawned
+children, a pause, `awaiting_nudge`) is interrupted, so the change applies at once. A stored actor without a task is
+changed in the store directly. Built on it, each acting on the actor and, recursively, the actors it spawned:
+- **`pause()`**: sets `paused` on the top-level state. The runner runs no further step (`waiting_for: "paused"`); the
+  actor stays RUNNING and keeps its leases (its ship stays reserved), and stays paused after a restart (`resume_all`
+  starts it paused). Called sub-actors are part of the paused tree. Returns once all have stopped.
+- **`resume()`**: clears `paused`; the runner reconciles before its next step (the ship may have moved meanwhile).
+- **`cancel()`**: marks every unfinished node of the tree `CANCELLED` (a new `Status`), parent first so it never runs
+  on after its children end; the saved state drops its lease rows, the task ends and the in-memory leases go. Rows are
+  kept as history (`remove()` still kills and deletes, for tests and cleanup). Nothing is undone in the game: a ship in
+  transit keeps flying and arrives at the destination; it is just no longer commanded. A parent that was waiting on a
+  cancelled child gets `ChildFailed` from `finished_children` (it treats CANCELLED like FAILED; `allow_failed=True` to
+  handle it), and `finished_sub` likewise.
+
+The step in flight always finishes first, so a command takes up to one step (one API call, possibly queued behind the
+rate limit). Related runtime additions: `awaiting_nudge` on a state (set by a step: run no further step until
+`Supervisor.nudge(actor_id)` or `busy_until`, whichever is first; a resumed actor reconciles without waiting),
+`Supervisor.is_parked()`, `add_finish_listener(fn)` (called with the final state of every top-level actor that
+finishes), and `get(actor_id)` (live state, else stored).
+
 ### Control seam (`runtime/control.py`)
-`DispatcherControl` is the dispatcher's public control API: `execute(command) -> CommandResult`, `actors()`,
-`leases()`. The dispatcher (a long-running instance) implements it and owns the semantics; front ends such as the HTTP
-headquarters app hold a reference to it and call it, and the dispatcher never knows about them. Commands are pydantic
-models with a `type` discriminator, parsed with `parse_command(json)`: `StartActor(state={...kind...})`,
-`PauseActor(actor_id)`, `ResumeActor(actor_id)`, `CancelActor(actor_id)`, `SetPolicy(policy={...})`; expected
-failures come back as `ok=False` with an `error`. Intended semantics: a paused actor finishes its current step, then
-waits; it stays RUNNING, keeps its leases and stays paused across restarts (a persisted flag); resume reconciles
-first. Cancel stops the actor and everything it spawned and releases their leases. Policies are free-form for the
-dispatcher to validate. Commands are calls in one process, not stored rows; their effects are what gets stored.
-`SupervisorControl` is a stand-in over a bare Supervisor: start, cancel (today `Supervisor.remove()`, which also
-deletes the rows) and snapshots; pause, resume and policies answer `ok=False` until the dispatcher implements them.
+`DispatcherControl` is the dispatcher's public control API. Front ends such as the HTTP headquarters app hold a
+reference to the `Dispatcher` instance and call it; the dispatcher never knows about them. Commands are pydantic models
+with a `type` discriminator, parsed with `parse_command(json)`: `StartActor(state={...kind...})` (`start`),
+`PauseActor(actor_id)` (`pause`), `ResumeActor(actor_id)` (`resume`), `CancelActor(actor_id)` (`cancel`),
+`SetPolicy(policy={...})` (`set_policy`). `execute(command)` returns `CommandResult(ok, actor_id, error, actor_ids,
+state)`: `actor_ids` lists every actor changed (the spawned tree for pause/resume/cancel), `state` is the actor's JSON
+after the command. Expected failures are `ok=False` with `error`, never raised: unknown kind or actor, invalid state,
+duplicate `actor_id`, LeaseConflict, already finished, unknown job kind in a policy. Reads: `actors()` (live states of
+running and paused top-level actors), `actor(id)` (live or stored, finished included), `leases()` (persisted leases
+joined with the cache's ship: `resource, ship, actor_id, actor_kind, actor_paused, ship_data, ship_fetched_at`),
+`ships()`, `policy()`, `jobs()`. `SupervisorControl` implements the actor commands over a bare Supervisor
+(`SetPolicy` answers ok=False); `Dispatcher` extends it.
+
+### Dispatcher (`actors/dispatcher.py`, `actors/jobs.py`)
+Two parts. **`DispatcherActor`** (`DispatcherState`, kind `dispatcher`) is a persistent top-level actor, so its
+policy and assignments survive restarts and its API use follows the actor rules: SCAN (`Call(FetchShipsState())`,
+fresh) -> PLAN (settle finished jobs; choose one idle ship and build its job, kept as `pending`) -> START (start it as
+an ordinary top-level actor with `supervisor.add`, unless its row already exists) -> PLAN ... When nothing is left it
+parks in SCAN with `awaiting_nudge`, and `busy_until` at the next of: `policy.rescan_seconds`, the end of a ship's
+failure backoff, a retry after a failed scan (60 s). **`Dispatcher`** is the plain object a front end holds:
+`await dispatcher.start()` resumes every stored actor, then finds the stored dispatcher actor or starts one with the
+initial policy; it nudges the actor whenever an actor that held a lease finishes, and on `SetPolicy` (applied with
+`Supervisor.update`, saved, then a rescan). No busy polling.
+
+- **Idle ship**: no lease held on it (paused actors keep theirs, manual jobs count), not in `policy.reserved`, not
+  `held`, not backing off. Busy-ness always comes from the leases, never from the dispatcher's own record, and START is
+  idempotent, so a crash can neither double-assign a ship nor start a job twice (crash-replay tested).
+- **Policy** (`DispatcherPolicy`): `enabled`, `rules` (`JobRule(job, roles, frames, ships, params)`; tried in order,
+  empty filters match all; the first rule whose factory returns a state wins), `reserved`, `rescan_seconds`
+  (default 600; None: events only).
+- **Outcomes**: DONE clears a ship's failure count; FAILED backs it off (1, 2, 4 ... 60 min); CANCELLED puts the ship on
+  `held` (not reassigned) until the next SetPolicy, so cancelling a dispatcher job really stops the ship.
+- **Job registry**: `JOBS.register(name, factory, description)` at import time of the module defining the actor;
+  `factory(ShipInfo, params) -> BaseState | None` is pure and quick, returns a new top-level state that claims the
+  ship (else it is not started), or None to decline. Decline when there is nothing to do rather than return a job that
+  ends at once (a finished job frees the ship and wakes the dispatcher). Built in: `station` (TravelTo
+  `params.waypoint` unless there). Contract, trade and scout jobs plug in the same way without editing the dispatcher.
+- The dispatcher refuses to be cancelled (pause it or set `enabled: false`) and to start a second dispatcher. It does
+  not change fleet membership; whatever buys ships should `invalidate_list` the cache's ship list and may call
+  `dispatcher.rescan()`.
 
 ### Resource leases (`runtime/leases.py`)
 At most one actor commands a ship at a time. A state declares what it needs with `claims()`; `NavigateState` claims
@@ -304,7 +356,8 @@ after a schema change.
 
 ### Supervisor (`runtime/supervisor.py`)
 `add()` and `resume_all()` start runners in tasks named `actor:<kind>:<id>`; `spawn()` does the same for children.
-`wait()` / `wait_all()` return final states, `remove()` cancels and forgets an actor and its children, and
+`wait()` / `wait_all()` return final states, `pause()` / `resume()` / `cancel()` control actors (see Control),
+`remove()` kills and deletes an actor and its children, and
 `snapshot()` returns live JSON for every actor, including `waiting_for`. If an actor dies of a `BaseException` (the
 process is being killed), every `wait()` raises it too instead of hanging. If a runner itself crashes (a bug, not a step error), it is restarted from its last save, up to 3
 times. Shutdown saves nothing extra: the store already holds each actor's last completed step.
@@ -360,8 +413,8 @@ Then add a crash-replay test with `assert_crash_safe`.
   other).
 - **Pruning finished actors:** finished rows (including spawned children) are kept as history; prune old ones.
 - **Schema migrations** for the `actors` table (e.g. Alembic) once there is a `state.db` worth keeping.
-- **Status endpoint:** a small HTTP app (aiohttp or FastAPI) on the same event loop, calling the dispatcher's
-  `DispatcherControl` (runtime/control.py) and serving `scheduler.stats()` (queue depth by priority, calls/min, 429 count, oldest wait). The data is already there.
+- **Status endpoint:** a small HTTP app (aiohttp or FastAPI) on the same event loop, calling the `Dispatcher`
+  through `DispatcherControl` (runtime/control.py) and serving `scheduler.stats()` (queue depth by priority, calls/min, 429 count, oldest wait). The data is already there.
 - **Tighter burst model:** the pool's real refill rate is still unmeasured (the earlier "faster refill" was the
   per-connection limiter, see above), and its state only shows as a 429. Measuring it on one pinned connection,
   or deliberately spreading requests over several connections, could squeeze out more requests; so could a

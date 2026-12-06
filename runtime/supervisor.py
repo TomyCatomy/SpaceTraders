@@ -2,11 +2,11 @@
 import asyncio
 import dataclasses
 import logging
-from typing import Any
+from typing import Any, Callable
 
-from runtime.actor import ActorRunner, StepContext
+from runtime.actor import ActorRunner, Change, StepContext
 from runtime.leases import LeaseConflict, LeaseTable
-from runtime.state import BaseState, Status
+from runtime.state import BaseState, Status, cancel_tree
 from runtime.store import StateStore
 
 log = logging.getLogger(__name__)
@@ -29,6 +29,10 @@ class Supervisor:
 
     The supervisor also holds the resource leases (runtime/leases.py): no two unrelated running actors may claim the
     same ship.
+
+    Control (`pause`, `resume`, `cancel`, and the general `update`) changes an actor's committed state between two of
+    its steps and saves it, so its effect survives a restart. All three act on the actor and, recursively, on the
+    actors it spawned. `remove()` is different: it kills the tasks and deletes the rows (no history).
     """
 
     def __init__(self, ctx: StepContext, store: StateStore, max_restarts: int = 3, restart_delay: float = 5.0):
@@ -39,7 +43,16 @@ class Supervisor:
         self._runners: dict[str, ActorRunner] = {}
         self._tasks: dict[str, asyncio.Task] = {}
         self._fatal: asyncio.Future | None = None
+        self._finish_listeners: list[Callable[[BaseState], None]] = []
         self.leases = LeaseTable()
+
+    @property
+    def store(self) -> StateStore:
+        return self._store
+
+    @property
+    def ctx(self) -> StepContext:
+        return self._ctx
 
     async def __aenter__(self) -> "Supervisor":
         return self
@@ -121,8 +134,86 @@ class Supervisor:
         states = [self._store.get(a) for a in actor_ids]
         return states  # type: ignore[return-value]  # each id was checked above or saved by its runner
 
+    # --- control -------------------------------------------------------------------------------------------------
+
+    def get(self, actor_id: str) -> BaseState | None:
+        """The live state of a running top-level actor, else its stored state (finished ones too), else None."""
+        runner = self._runners.get(actor_id)
+        return runner.state if runner is not None else self._store.get(actor_id)
+
+    def is_running(self, actor_id: str) -> bool:
+        return actor_id in self._tasks
+
+    def is_parked(self, actor_id: str) -> bool:
+        """Whether the actor is idle until nudged (`awaiting_nudge`), with no change or nudge pending."""
+        runner = self._runners.get(actor_id)
+        return runner is not None and runner.parked
+
+    async def update(self, actor_id: str, change: Change) -> BaseState:
+        """
+        Apply `change` to a top-level actor's committed state between two steps, save it, and return the new state.
+
+        A running actor applies it right after the step in flight (at once if it is waiting: on `busy_until`,
+        children, a pause or a nudge). A stored actor without a task (finished, or not resumed yet) is changed in
+        the store directly. `change` must be quick, synchronous and a no-op where it does not apply (e.g. on a
+        finished state). Raises KeyError for an unknown actor.
+        """
+        runner = self._runners.get(actor_id)
+        task = self._tasks.get(actor_id)
+        if runner is not None and task is not None and not task.done():
+            return await runner.submit(change)
+        state = self._store.get(actor_id)
+        if state is None:
+            raise KeyError(actor_id)
+        if not state.finished:
+            change(state)
+            self._store.save(state)
+            if state.finished:
+                self.leases.release(actor_id)
+        return state
+
+    async def pause(self, actor_id: str) -> list[BaseState]:
+        """
+        Pause an actor and the unfinished actors it spawned (recursively): each finishes the step in flight, then
+        runs no further step until resumed. They stay RUNNING with their leases, and stay paused across a restart.
+        Returns when every one of them has stopped. Raises KeyError for an unknown actor.
+        """
+        return await self._for_tree(actor_id, _pause)
+
+    async def resume(self, actor_id: str) -> list[BaseState]:
+        """Undo `pause` for an actor and the actors it spawned; each reconciles before its next step."""
+        return await self._for_tree(actor_id, _resume)
+
+    async def cancel(self, actor_id: str) -> list[BaseState]:
+        """
+        Cancel an actor and the actors it spawned (recursively), each after the step in flight: every unfinished
+        node of its tree becomes CANCELLED, its leases are released and its row is kept as history. Nothing is
+        undone in the game (a ship in transit keeps flying and arrives; it is simply no longer commanded).
+        A parent is cancelled before its children, so it never sees them end and continues.
+        """
+        return await self._for_tree(actor_id, cancel_tree, until_stopped=True)
+
+    async def _for_tree(self, actor_id: str, change: Change, until_stopped: bool = False) -> list[BaseState]:
+        top = await self.update(actor_id, change)
+        task = self._tasks.get(actor_id)
+        if until_stopped and task is not None:
+            await asyncio.wait({task})  # its task ends right after the change; leases are released then
+        children = self._store.children_of(actor_id)
+        below = await asyncio.gather(*(self._for_tree(child, change, until_stopped) for child in children))
+        return [top, *(state for states in below for state in states)]
+
+    def nudge(self, actor_id: str) -> None:
+        """Wake an actor waiting with `awaiting_nudge` (no-op for an actor that is not running)."""
+        runner = self._runners.get(actor_id)
+        if runner is not None:
+            runner.nudge()
+
+    def add_finish_listener(self, listener: Callable[[BaseState], None]) -> None:
+        """Call `listener(final_state)` whenever a top-level actor finishes (DONE, FAILED or CANCELLED)."""
+        self._finish_listeners.append(listener)
+
     async def remove(self, actor_id: str) -> None:
-        """Stop an actor and every actor it spawned (recursively), and forget them."""
+        """Kill an actor and every actor it spawned (recursively) and delete their rows. Prefer `cancel()`."""
         for child_id in self._store.children_of(actor_id):
             await self.remove(child_id)
         task = self._tasks.pop(actor_id, None)
@@ -161,10 +252,15 @@ class Supervisor:
         task.add_done_callback(lambda _t, actor_id=state.actor_id: self._forget(actor_id, _t))
 
     def _forget(self, actor_id: str, task: asyncio.Task) -> None:
+        runner = self._runners.get(actor_id)
         if self._tasks.get(actor_id) is task:
             del self._tasks[actor_id]
             self._runners.pop(actor_id, None)
             self.leases.release(actor_id)
+        if runner is not None:
+            for _change, future in runner.take_changes():  # only left when the task was killed
+                if not future.done():
+                    future.set_exception(RuntimeError(f"actor {actor_id} stopped before the change was applied"))
         if task.cancelled():
             return
         error = task.exception()
@@ -172,6 +268,13 @@ class Supervisor:
             fatal = self._fatal_future()
             if not fatal.done():
                 fatal.set_exception(error)
+            return
+        if runner is not None and runner.state.finished:
+            for listener in list(self._finish_listeners):
+                try:
+                    listener(runner.state)
+                except Exception:  # noqa: BLE001 - a listener's bug must not break the supervisor
+                    log.exception("finish listener failed for actor %s", actor_id)
 
     async def _supervise(self, runner: ActorRunner) -> None:
         """Run an actor; if the runner itself breaks (a bug, a database error), restart it from its last save."""
@@ -191,5 +294,27 @@ class Supervisor:
                     return
                 await self._ctx.clock.sleep(self._restart_delay)
                 saved = self._store.get(actor_id) or runner.state
-                runner = ActorRunner(saved, self._ctx, self._store, resumed=True)
+                old, runner = runner, ActorRunner(saved, self._ctx, self._store, resumed=True)
+                for change, future in old.take_changes():
+                    runner.submit(change).add_done_callback(lambda f, future=future: _relay(f, future))
                 self._runners[actor_id] = runner
+
+
+def _pause(state: BaseState) -> None:
+    if not state.finished:
+        state.paused = True
+
+
+def _resume(state: BaseState) -> None:
+    state.paused = False
+
+
+def _relay(source: asyncio.Future, target: asyncio.Future) -> None:
+    if target.done():
+        return
+    if source.cancelled():
+        target.cancel()
+    elif source.exception() is not None:
+        target.set_exception(source.exception())
+    else:
+        target.set_result(source.result())
