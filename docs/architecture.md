@@ -110,6 +110,39 @@ ship for the whole trip; each hop is a `Call(NavigateState(...))` that uses the 
   the markets first if fuel stops are now needed). At most `MAX_HOP_FAILURES` (2) per trip, counted in
   `hop_failures`; any other failure (no credits to refuel, an invalid destination, ...) fails the trip.
 
+### Contracts: `FulfillContract` (`actors/contract.py`)
+`ContractState(ship, contract_id=None, max_unit_price=None)` completes a PROCUREMENT contract with one ship by
+buying the goods and delivering them. It claims the ship and, once known, the contract (`contract_lease`), so two
+actors never work one contract.
+- **Contract:** read the ship (position, cargo), then the given contract, or the agent's contracts: the first usable
+  one (unfulfilled PROCUREMENT before its deadlines, accepted ones first). With none, dock and negotiate one at the
+  ship's waypoint (which needs a faction there; the actor does not fly to one). Other contract types fail.
+- **Feasibility before accepting:** read the waypoints and every marketplace (one per step, like `TravelTo`). A
+  market sells a good it lists under `exports` or `exchange`. Every open term's good needs a seller, or the actor
+  fails *without accepting*. Then accept.
+- **Choosing the seller:** prices (`tradeGoods`) are only shown at markets where the agent has a ship, so "cheapest"
+  can rarely be known in advance. If every candidate's price is visible, the cheapest wins; otherwise the shortest
+  trip ship -> market -> destination, exports before exchanges. The choice is stored per good (`sellers`) so that a
+  resumed run buys where the first one did.
+- **Rounds:** `Call(TravelState(dest=seller, dock=True))`, read the market there (price, `tradeVolume`), read the
+  agent's credits, then buy `min(tradeVolume, units still to buy, free hold)` per step until the term's remaining
+  units are held or the hold is full; `Call(TravelState(dest=destination))`, deliver, repeat. Then the next term;
+  finally fulfill. Cargo of other goods is left alone (it only reduces the free space).
+- **Permanent failures** (`ContractError`): good not sold in the system, not for sale at the chosen market, price above
+  `max_unit_price`, credits below `units still to buy x current price` (checked once per market visit, before
+  buying), a hold full of other goods. Prices rise as we buy, so the server can still refuse a later purchase (4600,
+  permanent). A failed trip fails the contract.
+- **Crash safety.** Every decision comes from `_next(state)`, which looks only at the ship's cargo and the contract's
+  progress (`unitsFulfilled`) as last read, never at a count of what we think we did. Reconcile does nothing in the
+  read-only phases or while a finished trip waits to be consumed; after a mutating phase (negotiate, accept, purchase,
+  deliver, fulfill, dock) it sends the actor back to `SHIP`, which re-reads the ship and the contract (2 GETs), and
+  `_next` continues from the truth. A purchase the server applied unseen shows up as cargo, so the missing units are
+  bought, not the whole batch again; a delivery shows up as `unitsFulfilled` and less cargo; an accept or fulfill as
+  the contract's flags; a negotiation as a contract in the list (re-listed since its id was never seen). The market
+  price and the credits are re-read after a resync, too. The crash-replay tests compare credits, cargo, contract
+  progress and market prices (which rise with every purchase in the FakeServer), so a double purchase or delivery
+  would show. `bought`/`spent`/`delivered`/`earned` are bookkeeping only and miss a request whose response was lost.
+
 ### Resource leases (`runtime/leases.py`)
 At most one actor commands a ship at a time. A state declares what it needs with `claims()`; `NavigateState` claims
 `ship_lease(self.ship)`. A top-level actor leases the union of its whole tree's claims (itself plus the sub-actors it
@@ -193,9 +226,18 @@ Then add a crash-replay test with `assert_crash_safe`.
 - **Tighter burst model:** the server refilled the burst pool faster than the 0.5/s we assume (see above).
   Learning the real refill from `X-RateLimit-Reset` could squeeze out more requests.
 - **Static data cache:** systems, waypoints and their traits rarely change; cache them on disk, shared by all actors.
-- **Route planning:** `TravelTo` plans CRUISE only. DRIFT (1 fuel, slow) would reach waypoints with no fuel in range
+- **Route planning:** `TravelTo` plans CRUISE only (see stranded ships above). DRIFT (1 fuel, slow) would reach waypoints with no fuel in range
   and BURN would be faster; `routing.py` already has their formulas, the planner would add the mode to each edge.
   Trips between systems (jump gates, warp) are not planned. Market reads would be cheaper with the static data cache.
+- **Contracts:** sellers are chosen by distance because prices are invisible without a ship at the market; a probe
+  parked at each candidate market (or a price cache filled by every ship that docks) would allow real cheapest-first
+  buying, and an estimate of the total cost (price rises per purchase) before accepting. Not built: mining or
+  siphoning for goods that are not sold, selling unrelated cargo to make room, negotiating at the HQ when the ship is
+  elsewhere, TRANSPORT/SHUTTLE contracts, several ships per contract (one `Spawn`ed buyer per ship), a profitability
+  check (payment vs. purchase and fuel cost) before accepting.
+- **Stranded ships:** `TravelTo` plans CRUISE only, so a ship with too little fuel to reach any market has no route
+  (the live command ship once had 70 fuel at a waypoint 270+ units from every market). DRIFT costs 1 fuel per hop and
+  would rescue it; the live drift matched the DRIFT formula in `routing.py` to the second.
 - **Measured clock offset:** the fixed 1 s `wait_margin` covers the skew seen so far. Estimating the offset from
   the `Date` header would adapt to other machines and waste less time.
 - **State migrations:** `schema_version` is stored on every state; add a per-kind migration hook before changing a

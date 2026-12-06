@@ -27,8 +27,9 @@ Four top-level packages (design and roadmap: `docs/architecture.md`):
 - `models/` – pydantic models for requests and responses, grouped by domain (`agents/{requests,responses}`, `contracts`, `factions`, `fleet`, `systems`). Checked against the official OpenAPI spec (`https://api.spacetraders.io/v2/documentation/json`); some class names differ from the spec's.
 - `runtime/` – actor runtime: `state.py` (persistent `BaseState` trees), `actor.py` (`Actor` base, `ActorRunner`, `Call`, `Spawn`), `store.py` (SQLAlchemy `StateStore`), `supervisor.py`, `leases.py`, `clock.py`, `step_lint.py`.
 - `actors/` – concrete actors: `navigate.py` (`NavigateTo`, one hop), `travel.py` (`TravelTo`, multi-hop with refuel
-  stops, one `Call` of `NavigateTo` per hop). `routing.py` holds the pure fuel/time formulas and the Dijkstra planner;
-  the test FakeServer uses the same formulas.
+  stops, one `Call` of `NavigateTo` per hop), `contract.py` (`FulfillContract`: buys a PROCUREMENT contract's goods
+  at the nearest market that sells them and delivers them, `Call`ing `TravelTo` for each trip). `routing.py` holds the
+  pure fuel/time formulas and the Dijkstra planner; the test FakeServer uses the same formulas.
 
 Tests share a harness in `tests/harness/` (`FakeServer`, crash injection, `assert_crash_safe`). Every actor gets a crash-replay test, and `tests/test_step_lint.py` checks its steps.
 
@@ -53,3 +54,6 @@ Rate limiting: `client/scheduler.py` defines `ApiScheduler`, a process-wide prio
 ### Gotchas
 
 - `models/type_aliases.py` is empty.
+- Market prices (`tradeGoods`: price, `tradeVolume`) are only returned while one of the agent's ships is at the
+  waypoint; `exports`/`imports`/`exchange` are always there. The FakeServer does the same.
+- A ship's flight mode (`fleet.set_flight_mode`) persists for every later navigate; the actors assume CRUISE.
