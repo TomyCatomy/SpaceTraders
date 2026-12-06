@@ -68,6 +68,8 @@ class InternalClient:
         while len(item_list) < count:
             page_params = {**(params or {}), "page": str(next_page)}
             page = await self.get(response_type, url, page_params)
+            if not page.root:  # the list shrank while paging: stop rather than ask for empty pages forever
+                break
             item_list.extend(page.root)
             next_page += 1
 
