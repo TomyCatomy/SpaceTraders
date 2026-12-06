@@ -60,7 +60,9 @@ and staying observable.
 - Other failures retry with exponential backoff (2s, 4s, ... up to 60s) and mark the node `FAILED` after
   `max_failures`.
   A failed sub-actor is handed back to its parent; `finished_sub()` raises `ChildFailed`, which fails the parent
-  immediately unless it passes `allow_failed=True` and handles the failure.
+  immediately unless it passes `allow_failed=True` and handles the failure. To decide, the parent reads the failed
+  node's `error_code` (the API error code, or `None`) and `failed_permanently` (failed at once on a permanent error,
+  rather than after `max_failures` retries); `last_error` also shows the code. All three reset when a step succeeds.
 
 ### Composition: `Call`
 A step returns `Call(NavigateState(...), then=Phase.ARRIVED)`. The runner attaches the child to `sub`, drives it to
@@ -102,7 +104,11 @@ ship for the whole trip; each hop is a `Call(NavigateState(...))` that uses the 
   planned from its destination while it flies; the first hop waits for the arrival.
 - **Reconcile** (once a route exists and no hop is in progress): one `GET` of the ship, then replan from where it
   really is with the fuel it really has. On-route this reproduces the rest of the plan (it was optimal), so it
-  resynchronises the cursor; off-route it recovers. `replans` counts off-route replans.
+  resynchronises the cursor; off-route it recovers. `replans` counts replans other than this on-route one.
+- **Failed hops** (`NEXT` uses `allow_failed=True`): a hop that failed for lack of fuel (4203, so the plan's fuel
+  was stale) or only after exhausting its retries goes to `REPLAN`: one `GET` of the ship, then plan again (reading
+  the markets first if fuel stops are now needed). At most `MAX_HOP_FAILURES` (2) per trip, counted in
+  `hop_failures`; any other failure (no credits to refuel, an invalid destination, ...) fails the trip.
 
 ### Resource leases (`runtime/leases.py`)
 At most one actor commands a ship at a time. A state declares what it needs with `claims()`; `NavigateState` claims

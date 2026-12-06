@@ -18,7 +18,7 @@ from datetime import timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, ClassVar, Generic, TypeVar
 
-from client.errors import is_permanent_error
+from client.errors import error_code, is_permanent_error
 from client.scheduler import Priority, request_listener, request_priority
 from runtime.clock import Clock, sleep_until
 from runtime.leases import LeaseConflict
@@ -202,6 +202,7 @@ class ActorRunner:
             node.spawned = []
         node.failures = 0
         node.last_error = None
+        node.error_code = None
         if isinstance(outcome, Call):
             node.sub = outcome.child
             node.resume = outcome.then.value
@@ -238,11 +239,14 @@ class ActorRunner:
         path = self.state.active_path()
         node = path[-1]
         node.failures += 1
-        node.last_error = f"{type(error).__name__}: {error}"
+        node.error_code = error_code(error)
+        code = f" (error code {node.error_code})" if node.error_code is not None else ""
+        node.last_error = f"{type(error).__name__}{code}: {error}"
         log.warning("actor %s (%s) step %s failed (%d): %s", self.state.actor_id, node.kind, node.phase,
                     node.failures, node.last_error)
         if permanent or node.failures >= actor_for(node).max_failures:
             node.status = Status.FAILED
+            node.failed_permanently = permanent
             _hand_back(path)
         else:
             node.busy_until = self._ctx.clock.now() + timedelta(seconds=backoff_seconds(node.failures))

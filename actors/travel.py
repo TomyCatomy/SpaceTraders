@@ -12,6 +12,10 @@ TravelTo: get a ship to any waypoint of its current system, refuelling on the wa
    when it returns. A hop docks and refuels only where the plan refuels; the last hop docks if `dock`. What the
    previous hop learnt about the ship (status, position, fuel) is passed on, so no hop re-reads the ship.
 
+A hop that fails is replanned from a fresh read of the ship (REPLAN), when replanning can help: the hop failed for
+lack of fuel (4203: the plan's fuel was stale), or it failed only after exhausting its retries on temporary errors.
+At most MAX_HOP_FAILURES such replans per trip; any other failed hop fails the trip.
+
 Reconcile (after a restart or a failed step, once a route exists): re-read the ship and replan from where it really
 is (or will be, if in transit) with the fuel it really has. By optimality the replanned route is the rest of the old
 one when the ship is on it, so this both resynchronises the cursor and recovers from the ship being off-route.
@@ -22,10 +26,12 @@ from typing import Literal
 
 from actors.navigate import NavigateState
 from actors.routing import Hop, plan_route
-from client.errors import is_permanent_error
+from client.errors import INSUFFICIENT_FUEL, is_permanent_error
 from runtime.actor import Actor, Call, Outcome, StepContext
 from runtime.leases import ship_lease
-from runtime.state import BaseState, finished_sub
+from runtime.state import BaseState, ChildFailed, Status, finished_sub
+
+MAX_HOP_FAILURES = 2  # failed hops a trip replans around before it gives up
 
 
 class NoRouteError(Exception):
@@ -38,6 +44,7 @@ class TravelPhase(StrEnum):
     MARKET = "MARKET"
     HOP = "HOP"
     NEXT = "NEXT"
+    REPLAN = "REPLAN"
 
 
 class TravelState(BaseState):
@@ -70,6 +77,7 @@ class TravelState(BaseState):
     cursor: int = 0  # index of the hop to fly next
     planned_seconds: int | None = None  # flight time of the current plan
     replans: int = 0
+    hop_failures: int = 0  # failed hops replanned around
 
     def claims(self) -> set[str]:
         return {ship_lease(self.ship)}
@@ -97,13 +105,19 @@ def _plan(s: TravelState) -> Outcome:
     return TravelPhase.HOP
 
 
+def _see_ship(s: TravelState, ship) -> None:
+    """Take the ship's position and fuel from a fresh read. In transit, plan from where it is going; the next hop
+    waits for the arrival."""
+    nav = ship.nav
+    s.system, s.nav_status, s.location, s.arrival = nav.systemSymbol, nav.status, nav.waypointSymbol, None
+    s.fuel, s.fuel_capacity, s.speed = ship.fuel.current, ship.fuel.capacity, ship.engine.speed
+    if nav.status == "IN_TRANSIT":
+        s.nav_status, s.location, s.arrival = "IN_ORBIT", nav.route.destination.symbol, nav.route.arrival
+
+
 async def read_ship(s: TravelState, ctx: StepContext) -> Outcome:
     ship = await ctx.api.fleet.get_ship(s.ship)
-    nav = ship.nav
-    s.system, s.nav_status, s.location = nav.systemSymbol, nav.status, nav.waypointSymbol
-    s.fuel, s.fuel_capacity, s.speed = ship.fuel.current, ship.fuel.capacity, ship.engine.speed
-    if nav.status == "IN_TRANSIT":  # plan from where it is going; the first hop waits for the arrival
-        s.nav_status, s.location, s.arrival = "IN_ORBIT", nav.route.destination.symbol, nav.route.arrival
+    _see_ship(s, ship)
     if not s.dest.startswith(f"{s.system}-"):
         raise NoRouteError(f"{s.dest} is not in the ship's system {s.system}; TravelTo does not jump or warp")
     return TravelPhase.WAYPOINTS
@@ -143,12 +157,25 @@ async def hop(s: TravelState, ctx: StepContext) -> Outcome:
 
 
 async def next_hop(s: TravelState, ctx: StepContext) -> Outcome:
-    done = finished_sub(s, NavigateState)
+    done = finished_sub(s, NavigateState, allow_failed=True)
+    if done.status is Status.FAILED:
+        recoverable = done.error_code == INSUFFICIENT_FUEL or not done.failed_permanently
+        if not recoverable or s.hop_failures >= MAX_HOP_FAILURES:
+            raise ChildFailed(f"hop to {done.dest} failed: {done.last_error}")
+        s.hop_failures += 1
+        return TravelPhase.REPLAN
     s.nav_status, s.location = done.nav_status, done.location
     if done.fuel is not None:
         s.fuel = done.fuel
     s.cursor += 1
     return TravelPhase.HOP if s.cursor < len(s.hops) else None
+
+
+async def replan(s: TravelState, ctx: StepContext) -> Outcome:
+    ship = await ctx.api.fleet.get_ship(s.ship)
+    _see_ship(s, ship)
+    s.replans += 1
+    return _plan(s)
 
 
 class TravelTo(Actor[TravelState]):
@@ -159,6 +186,7 @@ class TravelTo(Actor[TravelState]):
         TravelPhase.MARKET: read_market,
         TravelPhase.HOP: hop,
         TravelPhase.NEXT: next_hop,
+        TravelPhase.REPLAN: replan,
     }
 
     @staticmethod
@@ -175,11 +203,7 @@ class TravelTo(Actor[TravelState]):
         if s.hops is None or s.sub is not None:
             return
         ship = await ctx.api.fleet.get_ship(s.ship)
-        nav = ship.nav
-        s.nav_status, s.location, s.arrival = nav.status, nav.waypointSymbol, None
-        s.fuel = ship.fuel.current
-        if nav.status == "IN_TRANSIT":
-            s.nav_status, s.location, s.arrival = "IN_ORBIT", nav.route.destination.symbol, nav.route.arrival
+        _see_ship(s, ship)
         if s.location not in {s.origin, *(h.waypoint for h in s.hops)}:
             s.replans += 1  # off the planned route (counted for observability; the replan is the same either way)
         s.phase = _plan(s)

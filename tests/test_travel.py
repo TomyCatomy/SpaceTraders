@@ -5,7 +5,7 @@ import pytest
 
 from actors.navigate import NavigateState
 from actors.routing import Hop, travel_seconds
-from actors.travel import TravelPhase, TravelState
+from actors.travel import MAX_HOP_FAILURES, TravelPhase, TravelState
 from harness.crash import assert_crash_safe, make_api, run_actor
 from harness.fake_server import FakeServer
 from runtime.actor import StepContext
@@ -180,6 +180,57 @@ async def test_off_route_ship_is_replanned():
     assert final.status is Status.DONE and final.replans == 1
     assert final.origin == "X1-TEST-N3" and [h.waypoint for h in final.hops] == ["X1-TEST-D4"]
     assert server.snapshot()["ships"]["SHIP-1"] == ("DOCKED", "X1-TEST-D4", 0)
+
+
+# --- failed hops ---------------------------------------------------------------------------------------------------
+
+
+def drain_fuel_on_navigate(server: FakeServer, fuel: int = 10, times: int = 1) -> FakeServer:
+    """Something else burns the ship's fuel just before its next `times` navigate requests (e.g. a stale plan)."""
+    left = [times]
+
+    def hook(call: str) -> None:
+        if call == "POST " + SHIP + "/navigate" and left[0] > 0:
+            left[0] -= 1
+            server.ships["SHIP-1"].fuel = fuel
+    server.on_request = hook
+    return server
+
+
+async def test_hop_short_of_fuel_is_replanned_with_a_fuel_stop():
+    server = drain_fuel_on_navigate(world())
+    final, _ = await run_actor(server, StateStore.in_memory(), travel(dest="X1-TEST-B2"))
+    assert final.status is Status.DONE, final.last_error
+    assert final.hop_failures == 1 and final.replans == 1 and final.sub is None
+    assert final.origin == "X1-TEST-A1" and [(h.waypoint, h.refuel) for h in final.hops] == [
+        ("X1-TEST-A1", True), ("X1-TEST-B2", False)]
+    assert server.calls == ["GET " + SHIP, "GET " + WAYPOINTS, "POST " + SHIP + "/orbit",
+                            "POST " + SHIP + "/navigate",  # 4203: the hop fails at once
+                            "GET " + SHIP, *GATHER[2:],  # replan: re-read the ship, then the markets
+                            "POST " + SHIP + "/dock", "POST " + SHIP + "/refuel", "POST " + SHIP + "/orbit",
+                            "POST " + SHIP + "/navigate", "POST " + SHIP + "/dock"]
+    assert server.snapshot()["ships"]["SHIP-1"] == ("DOCKED", "X1-TEST-B2", 100 - 67)
+
+
+async def test_trip_gives_up_after_repeated_hop_failures():
+    server = drain_fuel_on_navigate(world(), times=10)
+    final, _ = await run_actor(server, StateStore.in_memory(), travel(dest="X1-TEST-B2"))
+    assert final.status is Status.FAILED and final.hop_failures == MAX_HOP_FAILURES
+    assert "ChildFailed" in final.last_error and "4203" in final.last_error
+    assert server.calls.count("POST " + SHIP + "/navigate") == MAX_HOP_FAILURES + 1
+
+
+async def test_hop_failing_permanently_for_another_reason_fails_the_trip():
+    server = world(fuel=30)
+    server.credits = 0  # the refuel at A1 is refused: 4600, permanent, and replanning cannot fix it
+    final, _ = await run_actor(server, StateStore.in_memory(), travel())
+    assert final.status is Status.FAILED and final.hop_failures == 0
+    assert final.sub.error_code == 4600 and final.sub.failed_permanently
+    assert "POST " + SHIP + "/navigate" not in server.calls
+
+
+async def test_replanned_trip_is_crash_safe():
+    await assert_crash_safe(lambda: drain_fuel_on_navigate(world()), lambda: travel(dest="X1-TEST-B2"))
 
 
 # --- leases ------------------------------------------------------------------------------------------------------

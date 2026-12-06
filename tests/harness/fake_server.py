@@ -8,6 +8,7 @@ arrive lazily when a request observes them after arrival.
 import json
 import math
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -51,6 +52,7 @@ class FakeServer:
     waypoints: dict[str, FakeWaypoint] = field(default_factory=dict)
     ships: dict[str, FakeShip] = field(default_factory=dict)
     calls: list[str] = field(default_factory=list)
+    on_request: Callable[[str], None] | None = None  # called with "METHOD /path" before a request is handled
 
     def add_waypoint(self, symbol: str, x: int, y: int, sells_fuel: bool = True, marketplace: bool | None = None,
                      fuel_listed_as: str = "exchange") -> FakeWaypoint:
@@ -78,6 +80,8 @@ class FakeServer:
         self._advance()
         path = request.url.path.removeprefix("/v2")
         self.calls.append(f"{request.method} {path}")
+        if self.on_request is not None:
+            self.on_request(self.calls[-1])
         body = json.loads(request.content) if request.content else {}
         for method, pattern, handler in self._routes():
             match = re.fullmatch(pattern, path)

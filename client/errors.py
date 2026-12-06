@@ -8,6 +8,8 @@ retry usually succeeds or finishes the step.
 """
 import httpx
 
+INSUFFICIENT_FUEL = 4203  # ShipInsufficientFuelError: permanent for the request, but a replan may find a fuel stop
+
 PERMANENT_ERROR_CODES: frozenset[int] = frozenset({
     3200,  # ResetError: the universe was reset; every token and symbol is gone
     4001,  # WaypointNoAccessError
