@@ -12,15 +12,20 @@ sub-actor uses its caller's lease. The Supervisor keeps a `LeaseTable` and check
 Two actors may claim the same resource only if one is an ancestor of the other through `parent_id`: a parent that
 spawns a child for its own ship is waiting while the child runs, so the lease is effectively lent to the child.
 
-Leases are not stored: they are recomputed from the unfinished actors when the Supervisor resumes them.
+The table is in memory (the fast checker). The store also persists each unfinished top-level actor's claims in the
+`leases` table, written in the same transaction as its state (runtime/store.py), so the two always agree; that table
+is for queries and joins. On resume the Supervisor rebuilds this table from the unfinished actors.
 
 Rule for actors: put a resource into the state in one step and use it from the next one, so it is leased before the
 first request touches it.
 """
 
 
+SHIP_PREFIX = "ship:"
+
+
 def ship_lease(symbol: str) -> str:
-    return f"ship:{symbol}"
+    return f"{SHIP_PREFIX}{symbol}"
 
 
 class LeaseConflict(Exception):

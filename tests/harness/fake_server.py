@@ -83,6 +83,8 @@ class FakeServer:
         if self.on_request is not None:
             self.on_request(self.calls[-1])
         body = json.loads(request.content) if request.content else {}
+        if request.method == "GET" and path == "/my/agent":
+            return _ok(self._agent_json())
         for method, pattern, handler in self._routes():
             match = re.fullmatch(pattern, path)
             if match and method == request.method:

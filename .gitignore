@@ -4,3 +4,4 @@ Scripts/
 .env
 *.egg-info/
 state.db*
+state.cache.db*
