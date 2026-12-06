@@ -143,6 +143,19 @@ actors never work one contract.
   progress and market prices (which rise with every purchase in the FakeServer), so a double purchase or delivery
   would show. `bought`/`spent`/`delivered`/`earned` are bookkeeping only and miss a request whose response was lost.
 
+- **Checked live** (X1-DG43, 43 IRON_ORE to H54, command ship with a 40-unit hold): the contract was picked from the
+  list, 27 markets read, accepted (+1,447), IRON_ORE bought at the exchange B7 (52/unit, `tradeVolume` 180, so
+  40 units in one purchase), delivered 40, a second round trip bought and delivered the last 3, fulfilled (+7,082).
+  Spent 2,236 on goods and about 800 on fuel; net +5,501 credits, 84 requests for the resumed part plus ~50 before.
+  The process was killed mid-flight to H54 with 40 units aboard; `resume_all()` resumed the stored tree, the hop
+  reconciled (one GET of the ship), docked, delivered the 40 once and carried on: no repeated purchase or delivery.
+  All response bodies validated against the models. The burst of market reads drew two 429s, which the scheduler
+  absorbed (paused and retried; a 429 is never applied, so retrying the navigate was safe).
+- **Known costs:** a remainder smaller than the hold costs a full extra round trip (here 3 units: about 9 minutes and
+  ~300 credits of fuel); the destination H54 *imports* IRON_ORE, and if imports can be bought (unverified) buying the
+  remainder there would be cheaper. Discovery reads every market once per actor (no cache yet), and the first
+  TravelTo needing a fuel stop reads them all again.
+
 ### Resource leases (`runtime/leases.py`)
 At most one actor commands a ship at a time. A state declares what it needs with `claims()`; `NavigateState` claims
 `ship_lease(self.ship)`. A top-level actor leases the union of its whole tree's claims (itself plus the sub-actors it
