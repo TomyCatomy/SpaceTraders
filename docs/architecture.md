@@ -94,7 +94,7 @@ ship for the whole trip; each hop is a `Call(NavigateState(...))` that uses the 
   marketplaces, so no separate `traits=MARKETPLACE` call is needed. If the fastest route ignoring fuel fits the fuel
   on board it is optimal as is and no market is read; otherwise every market is read, one `Call` each: it sells fuel
   if FUEL is in its `exports` or `exchange`. Waypoints and markets accept cached answers up to `STATIC_MAX_AGE`
-  (1 day) old once a cache exists.
+  (1 day) old, so with the SQL cache a second trip in the same system reads only the ship.
 - **Plan** (`plan_route`, pure): Dijkstra over (waypoint, fuel left). A hop is allowed if its fuel fits what the
   ship departs with: its fuel, or a full tank where fuel is sold. Cost is (CRUISE seconds, refuels, hops). Probes
   (fuel capacity 0) have no fuel constraint. No route raises `NoRouteError`, which `TravelTo.is_permanent` treats as
@@ -122,7 +122,8 @@ ship = finished_sub(s, FetchShipState).result                           # in the
 | state (`kind`) | request fields | `result` |
 |---|---|---|
 | `FetchShipState` (`fetch_ship`) | `ship` | `Ship` |
-| `FetchWaypointsState` (`fetch_waypoints`) | `system` | `list[Waypoint]` (all pages) |
+| `FetchShipsState` (`fetch_ships`) | (`max_count`) | `list[Ship]` (all pages) |
+| `FetchWaypointsState` (`fetch_waypoints`) | `system`, `traits` (optional filter), (`max_count`) | `list[Waypoint]` (all pages) |
 | `FetchMarketState` (`fetch_market`) | `system`, `waypoint` | `Market` |
 | `FetchAgentState` (`fetch_agent`) | | `Agent` |
 
@@ -131,10 +132,13 @@ read, also for cached answers), `from_cache`. `max_age=None` asks for the server
 accepts a cached answer at most that old. Use None for what changes under us (position, fuel, cargo, credits) and a
 long age for what rarely changes (coordinates, traits). Fetch actors only read: they claim nothing, have no
 reconcile, and after a crash simply fetch again. The result sits in the caller's persisted `sub` only until the
-`then` step consumes it.
+`then` step consumes it. List fetches derive from `FetchListState`, which adds `max_count` (stop early), `total`
+(the query's `meta.total`) and `complete` (`result` holds every item); the client's `*_with_total` list methods
+(`get_paginated_list_with_total`) return the total alongside the items.
 
 **Cache hook.** `StepContext.cache` (a `FetchCache`: `lookup(request) -> (result, fetched_at) | None` and
-`store(request)`) is `None` today, so every fetch makes exactly one API call. Each fetch step calls `_from_cache()`
+`store(request)`) defaults to `None`, in which case every fetch makes exactly one API call; the persistent
+implementation is `SqlFetchCache` (see Persistent cache below). Each fetch step calls `_from_cache()`
 before its API call (only when `max_age` is set; a hit is used if `now - fetched_at <= max_age`) and `_fetched()`
 after it (sets `fetched_at`, calls `cache.store(request)`). A cache implements `FetchCache`, keyed by `request.kind`
 and the request fields, and is passed as `StepContext(api, clock, cache=...)`; no fetch actor and no caller changes.
@@ -156,8 +160,70 @@ runtime writes stay in the main file and the cache can be rebuilt.
 
 To add a cache table, subclass `CacheBase` (the base sets the schema), import the module before the `StateStore` is
 created (or call `db.create_all(store.engine)` afterwards; it is idempotent), and open sessions on `store.engine`,
-which carries the schema mapping. `runtime/cache_tables.py` holds a placeholder `ships` table (`symbol`, `data` as
-Ship JSON, `fetched_at`) that the cache workstream owns and may reshape.
+which carries the schema mapping. The cache's own tables are in `runtime/cache_tables.py` (next section).
+
+### Persistent cache (`runtime/cache.py`, `runtime/cache_tables.py`)
+`SqlFetchCache(store.engine)` is the `FetchCache` the fetch actors use; `CacheReader(engine)` (also
+`cache.reader`) queries what it holds:
+
+```python
+store = StateStore.sqlite("state.db")                    # cache in state.cache.db next to it
+cache = SqlFetchCache(store.engine)                      # agent_symbol=... pins FetchAgent if several agents share it
+ctx = StepContext(api, clock, cache=cache)
+cache.reader.cheapest("IRON_ORE", system="X1-AB12", since=clock.now() - timedelta(hours=1))
+```
+
+Tables (schema `cache`; each row keeps the API payload as JSON in `data`, which is what `lookup` returns, plus
+indexed columns for queries; timestamps are the clock time of the API read, stored as UTC):
+
+| table | key | columns |
+|---|---|---|
+| `ships` | `symbol` | `system`, `waypoint`, `status` (from `nav`), `data`, `fetched_at` |
+| `list_snapshots` | `key` (the query, e.g. `waypoints:X1-AB12?traits=MARKETPLACE`, `ships`) | `base` (the unfiltered query), `total` (`meta.total`), `members` (JSON list of item symbols, API order), `fetched_at` |
+| `waypoints` | `symbol` | `system`, `type`, `x`, `y`, `data`, `fetched_at` |
+| `waypoint_traits` | `waypoint`, `trait` | `system` |
+| `markets` | `symbol` (waypoint) | `system`, `data` + `fetched_at` (latest read), `trade_goods` + `prices_at` (latest read with prices) |
+| `market_goods` | `market`, `good` | `system`, `listing` (EXPORT/IMPORT/EXCHANGE), `listed_at`, `purchase_price`, `sell_price`, `trade_volume`, `supply`, `activity`, `prices_at` |
+| `agents` | `symbol` | `headquarters`, `credits`, `data`, `fetched_at` |
+
+`CacheReader`: `ship(symbol)`, `ships(system=, waypoint=)`, `agent(symbol=None)` (each a `Cached(value,
+fetched_at)`), `fleet()` (all ships, from the complete ships snapshot); `waypoints(system, traits=None)` (from a
+complete snapshot, else None), `waypoints_with_trait(system, trait)` (every cached waypoint, complete or not);
+`list_snapshot(key)`;
+`market(waypoint)` (a `MarketView`: the latest read with the last known trade goods merged in, `fetched_at`,
+`prices_at`), `markets(system)`, `markets_trading(good, system=, listing=)` (static: needs no prices), and the price
+queries `prices` / `cheapest` (lowest `purchase_price` first: where to buy) / `best_sale` (highest `sell_price`
+first: where to sell), each `(good, system=None, since=None)` returning `GoodPrice` rows with their `prices_at`.
+
+Behaviour:
+- **Upserts, idempotent.** `store` replaces the rows of what it read; storing the same read twice (a step retried
+  after a crash) leaves the same rows. A complete unfiltered waypoint list also drops the system's waypoints that are
+  no longer in it.
+- **List completeness.** A list fetch (`FetchShips`, `FetchWaypoints`) is answered only from a list snapshot: a
+  complete read (all pages, not cut short by `max_count`) of that exact query (kind and filters; keys from
+  `list_key()`, `waypoints_list_key(system, traits)`, `SHIPS_LIST_KEY`), served if its `fetched_at` is within
+  `max_age`. Item rows alone never answer a list, since single-item fetches (`FetchShip`, `FetchMarket`) and
+  partial reads write them too and the cache cannot know whether other items exist; a partial read stores its items
+  but records no snapshot. A complete snapshot answers any `max_count` (more than exist: all of them, `complete`
+  True; fewer: the first ones, `complete` False). An unfiltered waypoint snapshot also answers a `traits` query, by
+  filtering the cached waypoints, unless one of them has no `traits` (then it is a miss); a filtered snapshot never
+  answers the unfiltered query. If several snapshots answer, the newest wins; a snapshot with a member whose row is
+  gone is a miss. A list answer's items are the newest cached copies (at least as new as the snapshot's
+  `fetched_at`). `SqlFetchCache.invalidate_list(key)` drops a snapshot and its filtered variants: call it after an
+  action that changes membership (e.g. `invalidate_list(SHIPS_LIST_KEY)` after buying a ship).
+- **Price-less market reads.** The API includes `tradeGoods` only while one of our ships is at the market. Every read
+  updates the listings (`market_goods.listing`, goods no longer listed are dropped) but only a read with trade goods
+  updates prices, so a price-less read never erases known prices. A market read older than the stored one (a retry)
+  changes nothing. `lookup` returns the latest read exactly as returned, possibly without prices: a cached answer
+  never mixes reads of different ages under one `fetched_at`. Callers that want the last known prices use the
+  reader, which says when they were seen.
+- **Freshness is the caller's choice.** Everything is cached, including ships, whose position, fuel and cargo
+  change; `max_age` on the request decides whether a copy is good enough (ships are usually read with `None`, which
+  still refreshes the cache). The cache itself never expires anything.
+- **Transactions.** Cache writes run inside fetch steps but in their own transaction, in another file, outside the
+  actor state's; accepted, since the cache is a rebuildable copy.
+- `StateStore.lease_holders_with_ships()` joins `runtime.leases` to `cache.ships` (below).
+- No migrations: after a column change delete `state.cache.db`.
 
 ### Persisted leases
 The `leases` table holds only `(resource, actor_id)`, e.g. `("ship:SHIP-1", "<id>")`: one row per resource that an
@@ -271,11 +337,17 @@ Then add a crash-replay test with `assert_crash_safe`.
   `DispatcherControl` (runtime/control.py) and serving `scheduler.stats()` (queue depth by priority, calls/min, 429 count, oldest wait). The data is already there.
 - **Tighter burst model:** the server refilled the burst pool faster than the 0.5/s we assume (see above).
   Learning the real refill from `X-RateLimit-Reset` could squeeze out more requests.
-- **Static data cache:** systems, waypoints and their traits rarely change; cache them in the `cache` schema behind
-  the fetch actors' hook (`StepContext.cache`).
+- **Cache updates from actors:** actors that learn a ship's state as a side effect (NavigateTo's nav and fuel,
+  refuel and trade responses) could write it to `cache.ships` (and market transactions to `market_goods`), so
+  observers see current positions without extra GETs. Today only fetch actors fill the cache.
+- **Invalidate on membership changes:** nothing calls `invalidate_list` yet; the ship-buying (and, later,
+  scrapping) actors should, in the step after the purchase succeeds. Snapshots of other lists (contracts) will
+  need the same.
+- **More cached reads:** shipyards, jump gates, systems (coordinates), contracts; cache pruning (markets of systems
+  we left) and a price history table if trade planning needs trends rather than the last price.
 - **Route planning:** `TravelTo` plans CRUISE only. DRIFT (1 fuel, slow) would reach waypoints with no fuel in range
   and BURN would be faster; `routing.py` already has their formulas, the planner would add the mode to each edge.
-  Trips between systems (jump gates, warp) are not planned. Market reads would be cheaper with the static data cache.
+  Trips between systems (jump gates, warp) are not planned.
 - **Measured clock offset:** the fixed 1 s `wait_margin` covers the skew seen so far. Estimating the offset from
   the `Date` header would adapt to other machines and waste less time.
 - **State migrations:** `schema_version` is stored on every state; add a per-kind migration hook before changing a

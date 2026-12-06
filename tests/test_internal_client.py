@@ -67,6 +67,23 @@ async def test_paginated_list_respects_max_count():
     assert pages == [1, 2]
 
 
+async def test_paginated_list_stops_when_the_list_shrinks_while_paging():
+    pages = []
+    shrunk = paged_handler(total=3, limit=2, requested_pages=pages)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("page", "1") == "1":  # page 1 still says 6 items; the rest vanished meanwhile
+            pages.append(1)
+            return httpx.Response(200, json={"data": [{"id": 0}, {"id": 1}], "meta": {"total": 6, "page": 1,
+                                                                                     "limit": 2}})
+        return shrunk(request)
+
+    client = make_client(handler)
+    items = await client.get_paginated_list(Item, "/items")
+    assert [i.id for i in items] == [0, 1, 2]
+    assert pages == [1, 2, 3]
+
+
 async def test_post_sends_json_object_not_double_encoded_string():
     seen = {}
 
