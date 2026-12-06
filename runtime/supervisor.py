@@ -214,13 +214,15 @@ class Supervisor:
 
     async def remove(self, actor_id: str) -> None:
         """Kill an actor and every actor it spawned (recursively) and delete their rows. Prefer `cancel()`."""
-        for child_id in self._store.children_of(actor_id):
-            await self.remove(child_id)
+        # The actor first, then its children: a parent still running while a child is being stopped could restart
+        # that child (`wait_all` starts a stored, unfinished child that has no task) and lease its ship again.
         task = self._tasks.pop(actor_id, None)
         self._runners.pop(actor_id, None)
         if task is not None:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+        for child_id in self._store.children_of(actor_id):
+            await self.remove(child_id)
         self.leases.release(actor_id)
         self._store.delete(actor_id)
 
