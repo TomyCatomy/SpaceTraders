@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, ClassVar, Generic, T
 from client.errors import is_permanent_error
 from client.scheduler import Priority, request_listener, request_priority
 from runtime.clock import Clock, sleep_until
+from runtime.leases import LeaseConflict
 from runtime.state import BaseState, ChildFailed, Status
 
 if TYPE_CHECKING:
@@ -186,7 +187,7 @@ class ActorRunner:
             outcome = await actor.steps[node.phase](node, self._ctx)
             if isinstance(outcome, Spawn):
                 _check_spawn(outcome, self._ctx)
-        except (ChildFailed, SpawnError) as error:
+        except (ChildFailed, SpawnError, LeaseConflict) as error:
             self._fail(permanent=True, error=error)
             return
         except Exception as error:  # noqa: BLE001 - other step errors are retried after reconciling
@@ -209,17 +210,28 @@ class ActorRunner:
                 child.parent_id = work.actor_id
             node.children = [child.actor_id for child in outcome.children]
             node.phase = outcome.then
-            self.state = work
-            # Parent and children are saved in one transaction: a crash can never leave children without the
-            # parent knowing about them (or the reverse), so a resumed parent never spawns duplicates.
-            self._ctx.supervisor.spawn(outcome.children, parent=work)
-            return
         elif outcome is None:
             node.status = Status.DONE
         else:
             node.phase = outcome
         _hand_back(path)
+        supervisor = self._ctx.supervisor
+        if supervisor is not None:
+            try:
+                # Lease what the tree now needs (e.g. the ship of a sub-actor just called) before any request
+                # uses it; on conflict the step is discarded.
+                supervisor.update_claims(work)
+                if isinstance(outcome, Spawn):
+                    supervisor.lease_children(outcome.children, parent_id=work.actor_id)
+            except LeaseConflict as error:
+                supervisor.update_claims(self.state)  # back to what the committed state holds
+                self._fail(permanent=True, error=error)
+                return
         self.state = work
+        if isinstance(outcome, Spawn):
+            # Parent and children are saved in one transaction: a crash can never leave children without the
+            # parent knowing about them (or the reverse), so a resumed parent never spawns duplicates.
+            supervisor.spawn(outcome.children, parent=work)
 
     def _fail(self, permanent: bool, error: Exception) -> None:
         """Record a failed step on the live state (the work copy is discarded)."""

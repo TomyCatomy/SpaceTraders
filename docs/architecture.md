@@ -82,8 +82,21 @@ order. It raises `ChildFailed` if any failed, unless `allow_failed=True`. After 
 - Children resume on their own after a restart (`resume_all()` loads every unfinished row). A waiting parent also
   starts any unfinished child that has no task.
 - `supervisor.remove(parent)` removes its children recursively. Finished children stay in the store as history.
-- **Use `Call` for reuse and `Spawn` for parallelism.** Nothing yet stops two spawned actors from commanding the same
-  ship; see resource leases in the roadmap.
+- **Use `Call` for reuse and `Spawn` for parallelism.**
+
+### Resource leases (`runtime/leases.py`)
+At most one actor commands a ship at a time. A state declares what it needs with `claims()`; `NavigateState` claims
+`ship_lease(self.ship)`. A top-level actor leases the union of its whole tree's claims (itself plus the sub-actors it
+has `Call`ed), so a called sub-actor uses its caller's lease. The Supervisor checks leases:
+- in `add()`, which raises `LeaseConflict`;
+- when a step `Call`s a sub-actor or `Spawn`s children: on conflict the step is discarded and the node fails at once,
+  before any request touches the ship (siblings may not share a ship either);
+- leases are released when an actor finishes or is removed, and shrink when a called sub-actor finishes.
+
+Two actors may hold the same resource only if one is an ancestor of the other: a parent that spawns a child for its
+own ship is waiting meanwhile, so the lease is lent to the child. Leases are not stored; `resume_all()` rebuilds them
+from the unfinished actors. Rule: put a ship into the state in one step and use it from the next, so it is leased
+before the first request.
 
 ### Persistence (`runtime/store.py`)
 SQLAlchemy, one row per top-level actor (`actor_id`, `kind`, `status`, `parent_id`, JSON state, `updated_at`). SQLite
@@ -144,8 +157,9 @@ Then add a crash-replay test with `assert_crash_safe`.
 
 ## Roadmap (planned, not built yet)
 
-- **Resource leases:** a supervisor-held, persisted ship → actor lease so two spawned actors never command one ship.
-  Not needed for `Call`, where the child uses its parent's ship. Now that Spawn exists, this is the next safety gap.
+- **Waiting for a lease:** a conflicting `Call`, `Spawn` or `add()` fails today. Queueing it until the ship is free
+  would let work for one ship be submitted ahead of time (watch out for deadlocks between actors waiting on each
+  other).
 - **Pruning finished actors:** finished rows (including spawned children) are kept as history; prune old ones.
 - **Schema migrations** for the `actors` table (e.g. Alembic) once there is a `state.db` worth keeping.
 - **Status endpoint:** a small HTTP app (aiohttp or FastAPI) on the same event loop serving `supervisor.snapshot()`
