@@ -2,8 +2,13 @@
 In-memory SpaceTraders for tests. Implements only the endpoints actors use so far; extend it with each new actor.
 
 Rules mirror the real API where it matters to actors (orbit/dock/navigate preconditions, fuel use, arrival time,
-refuel cost). Fuel use and flight time use the same formulas as the planner (actors/routing.py). Ships in transit
-arrive lazily when a request observes them after arrival.
+refuel cost; contracts, market listings and prices, buying cargo). Fuel use and flight time use the same formulas as
+the planner (actors/routing.py). Ships in transit arrive lazily when a request observes them after arrival.
+
+Markets: a waypoint's `goods` are listed as exports / exchange / imports; like the real API, prices (`tradeGoods`)
+are only shown while one of the agent's ships is at the waypoint. Only exported and exchanged goods can be bought
+here (whether the real API sells imports is an open question, see docs/architecture.md). A purchase is limited to
+the good's `volume` (tradeVolume) and raises its price by `price_step`, so a repeated purchase shows in `snapshot()`.
 """
 import json
 import math
@@ -19,6 +24,14 @@ from runtime.clock import FakeClock
 
 
 @dataclass
+class FakeGood:
+    type: str = "EXPORT"  # EXPORT / EXCHANGE (sold here) or IMPORT (bought here only)
+    price: int = 50  # purchasePrice
+    volume: int = 20  # tradeVolume: most units per transaction
+    price_step: int = 0  # price rise after each purchase
+
+
+@dataclass
 class FakeWaypoint:
     symbol: str
     x: int
@@ -27,6 +40,7 @@ class FakeWaypoint:
     sells_fuel: bool = True
     marketplace: bool = True
     fuel_listed_as: str = "exchange"  # where a marketplace lists FUEL: exchange / exports (sold) or imports (not sold)
+    goods: dict[str, FakeGood] = field(default_factory=dict)
 
 
 @dataclass
@@ -41,6 +55,33 @@ class FakeShip:
     destination: str = ""
     departure: datetime | None = None
     arrival: datetime | None = None
+    cargo_capacity: int = 40
+    cargo: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def cargo_units(self) -> int:
+        return sum(self.cargo.values())
+
+
+@dataclass
+class FakeTerm:
+    good: str
+    destination: str
+    required: int
+    fulfilled: int = 0
+
+
+@dataclass
+class FakeContract:
+    id: str
+    terms: list[FakeTerm]
+    deadline: datetime
+    deadline_to_accept: datetime
+    on_accepted: int = 1_000
+    on_fulfilled: int = 5_000
+    type: str = "PROCUREMENT"
+    accepted: bool = False
+    fulfilled: bool = False
 
 
 @dataclass
@@ -51,6 +92,8 @@ class FakeServer:
     system: str = "X1-TEST"
     waypoints: dict[str, FakeWaypoint] = field(default_factory=dict)
     ships: dict[str, FakeShip] = field(default_factory=dict)
+    contracts: dict[str, FakeContract] = field(default_factory=dict)
+    offers: list[FakeContract] = field(default_factory=list)  # handed out, in order, by negotiate
     calls: list[str] = field(default_factory=list)
     on_request: Callable[[str], None] | None = None  # called with "METHOD /path" before a request is handled
 
@@ -68,11 +111,32 @@ class FakeServer:
         self.ships[symbol] = FakeShip(symbol, location, origin=location, destination=location, **kwargs)
         return self.ships[symbol]
 
+    def add_good(self, waypoint: str, good: str, type: str = "EXPORT", price: int = 50, volume: int = 20,
+                 price_step: int = 0) -> FakeGood:
+        self.waypoints[waypoint].goods[good] = FakeGood(type, price, volume, price_step)
+        return self.waypoints[waypoint].goods[good]
+
+    def contract(self, id: str, *terms: tuple[str, str, int], offer: bool = False, **kwargs) -> FakeContract:
+        """A contract with delivery terms (good, destination, units required); an offer is handed out by
+        negotiate instead of existing now."""
+        kwargs.setdefault("deadline", self.clock.now() + timedelta(days=7))
+        kwargs.setdefault("deadline_to_accept", self.clock.now() + timedelta(days=1))
+        contract = FakeContract(id, [FakeTerm(*t) for t in terms], **kwargs)
+        if offer:
+            self.offers.append(contract)
+        else:
+            self.contracts[id] = contract
+        return contract
+
     def snapshot(self) -> dict:
         """Observable game state, for comparing runs (times excluded)."""
         self._advance()
         return {"credits": self.credits,
-                "ships": {s.symbol: (s.status, s.location, s.fuel) for s in self.ships.values()}}
+                "ships": {s.symbol: (s.status, s.location, s.fuel) for s in self.ships.values()},
+                "cargo": {s.symbol: sorted(s.cargo.items()) for s in self.ships.values()},
+                "contracts": {c.id: (c.accepted, c.fulfilled, [t.fulfilled for t in c.terms])
+                              for c in self.contracts.values()},
+                "prices": {(w.symbol, g): good.price for w in self.waypoints.values() for g, good in w.goods.items()}}
 
     # --- HTTP -------------------------------------------------------------------------------------------------
 
@@ -90,6 +154,17 @@ class FakeServer:
                 if ship is None:
                     return _error(404, 3000, "ship not found")
                 return handler(ship, body)
+        for method, pattern, handler in self._contract_routes():
+            match = re.fullmatch(pattern, path)
+            if match and method == request.method:
+                contract = self.contracts.get(match.group(1))
+                if contract is None:
+                    return _error(404, 4506, "contract not found")
+                return handler(contract, body)
+        if request.method == "GET" and path == "/my/agent":
+            return _ok(self._agent_json())
+        if request.method == "GET" and path == "/my/contracts":
+            return _page(request.url.params, [self._contract_json(c) for c in self.contracts.values()])
         for method, pattern, handler in self._system_routes():
             match = re.fullmatch(pattern, path)
             if match and method == request.method:
@@ -109,6 +184,18 @@ class FakeServer:
             ("POST", ship + "/dock", self._dock),
             ("POST", ship + "/navigate", self._navigate),
             ("POST", ship + "/refuel", self._refuel),
+            ("GET", ship + "/cargo", lambda s, b: _ok(self._cargo_json(s))),
+            ("POST", ship + "/purchase", self._purchase),
+            ("POST", ship + "/negotiate/contract", self._negotiate),
+        ]
+
+    def _contract_routes(self):
+        contract = r"/my/contracts/([^/]+)"
+        return [
+            ("GET", contract, lambda c, b: _ok(self._contract_json(c))),
+            ("POST", contract + "/accept", self._accept),
+            ("POST", contract + "/deliver", self._deliver),
+            ("POST", contract + "/fulfill", self._fulfill),
         ]
 
     def _system_routes(self):
@@ -120,14 +207,9 @@ class FakeServer:
 
     def _list_waypoints(self, params, *_) -> httpx.Response:
         """Paginated like the real API: `page` from 1, `limit` 1-20 (default 10), optional `traits` filter."""
-        page, limit = int(params.get("page", 1)), int(params.get("limit", 10))
-        if not 1 <= limit <= 20 or page < 1:
-            return _error(400, 4000, "invalid page or limit")
         wanted = params.get("traits")
         matching = [wp for wp in self.waypoints.values() if wanted is None or wanted in self._traits(wp)]
-        items = [self._waypoint_json(wp) for wp in matching[(page - 1) * limit:page * limit]]
-        return httpx.Response(200, json={"data": items, "meta": {"total": len(matching), "page": page,
-                                                                 "limit": limit}})
+        return _page(params, [self._waypoint_json(wp) for wp in matching])
 
     def _market(self, params, symbol: str) -> httpx.Response:
         wp = self.waypoints.get(symbol)
@@ -135,7 +217,103 @@ class FakeServer:
             return _error(404, 4001, "no market at this waypoint")
         listings = {"exports": [], "imports": [], "exchange": []}
         listings[wp.fuel_listed_as].append({"symbol": "FUEL", "name": "Fuel", "description": "fuel"})
-        return _ok({"symbol": symbol, **listings})
+        lists = {"EXPORT": "exports", "IMPORT": "imports", "EXCHANGE": "exchange"}
+        for good, info in wp.goods.items():
+            listings[lists[info.type]].append({"symbol": good, "name": good.title(), "description": good})
+        market = {"symbol": symbol, **listings}
+        if any(s.location == symbol and s.status != "IN_TRANSIT" for s in self.ships.values()):
+            fuel = FakeGood({"exports": "EXPORT", "imports": "IMPORT", "exchange": "EXCHANGE"}[wp.fuel_listed_as],
+                            self.fuel_price, 180)
+            market["tradeGoods"] = [
+                {"symbol": good, "type": info.type, "tradeVolume": info.volume, "supply": "MODERATE",
+                 "activity": "WEAK", "purchasePrice": info.price, "sellPrice": max(1, info.price * 9 // 10)}
+                for good, info in [("FUEL", fuel), *wp.goods.items()]]
+            market["transactions"] = []
+        return _ok(market)
+
+    def _purchase(self, ship: FakeShip, body: dict) -> httpx.Response:
+        symbol, units = body.get("symbol"), body.get("units", 0)
+        if ship.status != "DOCKED":
+            return _error(400, 4244, "ship is not docked")
+        good = self.waypoints[ship.location].goods.get(symbol)
+        if good is None or good.type == "IMPORT":
+            return _error(400, 4601, f"{symbol} is not sold here")
+        if not 1 <= units <= good.volume:
+            return _error(400, 4604, f"at most {good.volume} units per transaction")
+        if ship.cargo_units + units > ship.cargo_capacity:
+            return _error(400, 4217, "cargo exceeds the ship's capacity")
+        price = good.price * units
+        if price > self.credits:
+            return _error(400, 4600, "insufficient funds")
+        self.credits -= price
+        ship.cargo[symbol] = ship.cargo.get(symbol, 0) + units
+        transaction = {"waypointSymbol": ship.location, "shipSymbol": ship.symbol, "tradeSymbol": symbol,
+                       "type": "PURCHASE", "units": units, "pricePerUnit": good.price, "totalPrice": price,
+                       "timestamp": self.clock.now().isoformat()}
+        good.price += good.price_step
+        return _ok({"agent": self._agent_json(), "cargo": self._cargo_json(ship), "transaction": transaction},
+                   status=201)
+
+    # --- contracts --------------------------------------------------------------------------------------------
+
+    def _negotiate(self, ship: FakeShip, body: dict) -> httpx.Response:
+        if ship.status != "DOCKED":
+            return _error(400, 4244, "ship is not docked")
+        if any(not c.fulfilled for c in self.contracts.values()):
+            return _error(400, 4511, "the agent already has a contract")
+        if not self.offers:
+            return _error(400, 4700, "no faction here offers contracts")
+        contract = self.offers.pop(0)
+        self.contracts[contract.id] = contract
+        return _ok({"contract": self._contract_json(contract)}, status=201)
+
+    def _accept(self, contract: FakeContract, body: dict) -> httpx.Response:
+        if contract.accepted:
+            return _error(400, 4501, "contract already accepted")
+        if self.clock.now() > contract.deadline_to_accept:
+            return _error(400, 4503, "contract can no longer be accepted")
+        contract.accepted = True
+        self.credits += contract.on_accepted
+        return _ok({"contract": self._contract_json(contract), "agent": self._agent_json()})
+
+    def _deliver(self, contract: FakeContract, body: dict) -> httpx.Response:
+        ship = self.ships.get(body.get("shipSymbol"))
+        symbol, units = body.get("tradeSymbol"), body.get("units", 0)
+        if ship is None:
+            return _error(404, 3000, "ship not found")
+        if not contract.accepted:
+            return _error(400, 4505, "contract not accepted")
+        if contract.fulfilled:
+            return _error(400, 4504, "contract already fulfilled")
+        if self.clock.now() > contract.deadline:
+            return _error(400, 4503, "contract deadline has passed")
+        if ship.status != "DOCKED":
+            return _error(400, 4244, "ship is not docked")
+        term = next((t for t in contract.terms if t.good == symbol), None)
+        if term is None:
+            return _error(400, 4508, f"the contract does not ask for {symbol}")
+        if ship.location != term.destination:
+            return _error(400, 4510, f"{symbol} is delivered at {term.destination}")
+        if units < 1 or term.fulfilled + units > term.required:
+            return _error(400, 4509, "delivery exceeds the units required")
+        if ship.cargo.get(symbol, 0) < units:
+            return _error(400, 4219, f"the ship does not hold {units} {symbol}")
+        ship.cargo[symbol] -= units
+        if not ship.cargo[symbol]:
+            del ship.cargo[symbol]
+        term.fulfilled += units
+        return _ok({"contract": self._contract_json(contract), "cargo": self._cargo_json(ship)})
+
+    def _fulfill(self, contract: FakeContract, body: dict) -> httpx.Response:
+        if not contract.accepted:
+            return _error(400, 4505, "contract not accepted")
+        if contract.fulfilled:
+            return _error(400, 4504, "contract already fulfilled")
+        if any(t.fulfilled < t.required for t in contract.terms):
+            return _error(400, 4502, "delivery terms are not fulfilled")
+        contract.fulfilled = True
+        self.credits += contract.on_fulfilled
+        return _ok({"contract": self._contract_json(contract), "agent": self._agent_json()})
 
     def _orbit(self, ship: FakeShip, body: dict) -> httpx.Response:
         if ship.status == "IN_TRANSIT":
@@ -235,6 +413,21 @@ class FakeServer:
         return {"accountId": "acct", "symbol": "TESTER", "headquarters": "X1-TEST-A1", "credits": self.credits,
                 "startingFaction": "COSMIC", "shipCount": len(self.ships)}
 
+    def _cargo_json(self, ship: FakeShip) -> dict:
+        return {"capacity": ship.cargo_capacity, "units": ship.cargo_units,
+                "inventory": [{"symbol": g, "name": g.title(), "description": g, "units": n}
+                              for g, n in sorted(ship.cargo.items())]}
+
+    def _contract_json(self, c: FakeContract) -> dict:
+        return {"id": c.id, "factionSymbol": "COSMIC", "type": c.type,
+                "terms": {"deadline": c.deadline.isoformat(),
+                          "payment": {"onAccepted": c.on_accepted, "onFulfilled": c.on_fulfilled},
+                          "deliver": [{"tradeSymbol": t.good, "destinationSymbol": t.destination,
+                                       "unitsRequired": t.required, "unitsFulfilled": t.fulfilled}
+                                      for t in c.terms]},
+                "accepted": c.accepted, "fulfilled": c.fulfilled,
+                "expiration": c.deadline_to_accept.isoformat(), "deadlineToAccept": c.deadline_to_accept.isoformat()}
+
     def _ship_json(self, ship: FakeShip) -> dict:
         part = {"name": "p", "description": "d", "condition": 1.0, "integrity": 1.0, "requirements": {}}
         return {
@@ -249,13 +442,22 @@ class FakeServer:
             "cooldown": {"shipSymbol": ship.symbol, "totalSeconds": 0, "remainingSeconds": 0},
             "modules": [],
             "mounts": [],
-            "cargo": {"capacity": 40, "units": 0, "inventory": []},
+            "cargo": self._cargo_json(ship),
             "fuel": self._fuel_json(ship),
         }
 
 
-def _ok(data: dict) -> httpx.Response:
-    return httpx.Response(200, json={"data": data})
+def _ok(data: dict, status: int = 200) -> httpx.Response:
+    return httpx.Response(status, json={"data": data})
+
+
+def _page(params, items: list) -> httpx.Response:
+    """Paginated like the real API: `page` from 1, `limit` 1-20 (default 10)."""
+    page, limit = int(params.get("page", 1)), int(params.get("limit", 10))
+    if not 1 <= limit <= 20 or page < 1:
+        return _error(400, 4000, "invalid page or limit")
+    return httpx.Response(200, json={"data": items[(page - 1) * limit:page * limit],
+                                     "meta": {"total": len(items), "page": page, "limit": limit}})
 
 
 def _error(status: int, code: int, message: str) -> httpx.Response:
