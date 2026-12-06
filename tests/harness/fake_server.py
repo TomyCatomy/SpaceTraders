@@ -54,6 +54,8 @@ class FakeShip:
     fuel: int = 400
     fuel_capacity: int = 400
     speed: int = 30
+    role: str = "COMMAND"
+    frame: str = "FRAME_FRIGATE"
     origin: str = ""
     destination: str = ""
     departure: datetime | None = None
@@ -452,10 +454,10 @@ class FakeServer:
         part = {"name": "p", "description": "d", "condition": 1.0, "integrity": 1.0, "requirements": {}}
         return {
             "symbol": ship.symbol,
-            "registration": {"name": ship.symbol, "factionSymbol": "COSMIC", "role": "COMMAND"},
+            "registration": {"name": ship.symbol, "factionSymbol": "COSMIC", "role": ship.role},
             "nav": self._nav_json(ship),
             "crew": {"current": 1, "required": 1, "capacity": 1, "rotation": "STRICT", "morale": 100, "wages": 0},
-            "frame": {**part, "symbol": "FRAME_FRIGATE", "moduleSlots": 1, "mountingPoints": 1,
+            "frame": {**part, "symbol": ship.frame, "moduleSlots": 1, "mountingPoints": 1,
                       "fuelCapacity": ship.fuel_capacity},
             "reactor": {**part, "symbol": "REACTOR_FISSION_I", "powerOutput": 1},
             "engine": {**part, "symbol": "ENGINE_ION_DRIVE_I", "speed": ship.speed},

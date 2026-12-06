@@ -1,5 +1,6 @@
 """
-Fetch actors: read one thing from the game (a ship, a system's waypoints, a market, our agent) as a sub-actor.
+Fetch actors: read one thing from the game (a ship, a system's waypoints, a market, our agent, our contracts) as a
+sub-actor.
 
     return Call(FetchShipState(ship=s.ship), then=Phase.SAW_SHIP)
     ...
@@ -21,6 +22,7 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from models.agents.agent import Agent
+from models.contracts.contract import Contract
 from models.fleet.ship import Ship
 from models.systems.market import Market
 from models.systems.waypoint import Waypoint
@@ -101,6 +103,19 @@ class FetchAgentState(FetchState):
     result: Agent | None = None
 
 
+class FetchContractState(FetchState):
+    """One of our contracts. Contracts change with every accept and delivery: the cache never answers them."""
+    kind: Literal["fetch_contract"] = "fetch_contract"
+    contract_id: str
+    result: Contract | None = None
+
+
+class FetchContractsState(FetchState):
+    """All our contracts (every page). Never answered by the cache, like `FetchContractState`."""
+    kind: Literal["fetch_contracts"] = "fetch_contracts"
+    result: list[Contract] | None = None
+
+
 # --- the cache hook (see runtime/fetch_cache.py) -----------------------------------------------------------------
 
 def _from_cache(s: FetchState, ctx: StepContext) -> bool:
@@ -166,6 +181,20 @@ async def fetch_agent(s: FetchAgentState, ctx: StepContext) -> Outcome:
     return _fetched(s, ctx)
 
 
+async def fetch_contract(s: FetchContractState, ctx: StepContext) -> Outcome:
+    if _from_cache(s, ctx):
+        return None
+    s.result = await ctx.api.contracts.get_contract(s.contract_id)
+    return _fetched(s, ctx)
+
+
+async def fetch_contracts(s: FetchContractsState, ctx: StepContext) -> Outcome:
+    if _from_cache(s, ctx):
+        return None
+    s.result = await ctx.api.contracts.get_contract_list()
+    return _fetched(s, ctx)
+
+
 class FetchShip(Actor[FetchShipState]):
     State = FetchShipState
     steps = {FetchPhase.FETCH: fetch_ship}
@@ -189,3 +218,13 @@ class FetchMarket(Actor[FetchMarketState]):
 class FetchAgent(Actor[FetchAgentState]):
     State = FetchAgentState
     steps = {FetchPhase.FETCH: fetch_agent}
+
+
+class FetchContract(Actor[FetchContractState]):
+    State = FetchContractState
+    steps = {FetchPhase.FETCH: fetch_contract}
+
+
+class FetchContracts(Actor[FetchContractsState]):
+    State = FetchContractsState
+    steps = {FetchPhase.FETCH: fetch_contracts}
