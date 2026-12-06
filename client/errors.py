@@ -1,0 +1,63 @@
+"""
+SpaceTraders error codes (from GET /v2/error-codes) and which ones are permanent.
+
+Permanent means retrying the same request cannot succeed, even after re-reading the ship: missing equipment, not
+enough credits or fuel, an invalid destination, a bad token. Errors caused by our view of the ship being stale (in
+transit, not docked, not in orbit, on cooldown, already there) are *not* permanent: the runner reconciles and the
+retry usually succeeds or finishes the step.
+"""
+import httpx
+
+PERMANENT_ERROR_CODES: frozenset[int] = frozenset({
+    3200,  # ResetError: the universe was reset; every token and symbol is gone
+    4001,  # WaypointNoAccessError
+    *range(4100, 4117),  # token and account errors
+    4201,  # NavigateInvalidDestinationError
+    4202,  # NavigateOutsideSystemError
+    4203,  # NavigateInsufficientFuelError
+    4205,  # ShipExtractInvalidWaypointError
+    4206,  # ShipExtractPermissionError
+    4215,  # ShipMissingSensorArraysError
+    4216,  # PurchaseShipCreditsError
+    4235,  # WarpInsideSystemError
+    4237, 4238, 4239, 4240, 4241, 4242, 4243,  # missing refinery / surveyor / warp drive / processor / lasers
+    4245,  # PurchaseShipNotPresentError
+    4246,  # ShipMountNoShipyardError
+    4247,  # ShipMissingMountError
+    4248,  # ShipMountInsufficientCreditsError
+    4249, 4250, 4251, 4252,  # missing power / slots / mounts / crew
+    4254, 4255, 4256,  # invalid jump origin / waypoint, origin under construction
+    4257, 4258,  # missing gas processor / siphons
+    4259, 4260,  # siphon invalid waypoint / permission
+    4262,  # ShipJumpDestinationUnderConstructionError
+    4263, 4264,  # scrap / repair need a shipyard trait
+    4265,  # AgentInsufficientCreditsError
+    4266, 4267, 4268,  # module: no shipyard / not installed / insufficient credits
+    4500,  # AcceptContractNotAuthorizedError
+    4503,  # ContractDeadlineError
+    4506,  # ContractNotAuthorizedError
+    4508,  # ShipDeliverTermsError
+    4510,  # ShipDeliverInvalidLocationError
+    4600,  # MarketTradeInsufficientCreditsError
+    4601,  # MarketTradeNoPurchaseError
+    4602,  # MarketTradeNotSoldError
+    4604,  # MarketTradeUnitLimitError
+    4605,  # ShipNotAvailableForPurchaseError
+    4700,  # WaypointNoFactionError
+    4802,  # ShipConstructionInvalidLocationError
+})
+
+
+def error_code(error: BaseException) -> int | None:
+    """The SpaceTraders error code of a failed request (`{"error": {"code": ...}}`), if there is one."""
+    if not isinstance(error, httpx.HTTPStatusError):
+        return None
+    try:
+        code = error.response.json()["error"]["code"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return code if isinstance(code, int) else None
+
+
+def is_permanent_error(error: BaseException) -> bool:
+    return error_code(error) in PERMANENT_ERROR_CODES

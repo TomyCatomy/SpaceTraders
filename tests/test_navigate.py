@@ -43,12 +43,35 @@ async def test_waits_for_arrival_without_polling():
     assert (server.clock.now() - start).total_seconds() >= 15 + 50 * 25 / 30
 
 
-async def test_unreachable_destination_fails_after_retries():
+async def test_permanent_error_fails_at_once_without_retrying():
     server = world(fuel=10)
-    final, _ = await run_actor(server, StateStore.in_memory(), NavigateState(ship="SHIP-1", dest="X1-TEST-FAR"))
+    final, calls = await run_actor(server, StateStore.in_memory(), NavigateState(ship="SHIP-1", dest="X1-TEST-FAR"))
     assert final.status is Status.FAILED
     assert final.phase is NavigatePhase.NAVIGATE
     assert "400" in final.last_error
+    assert server.calls == ["POST /my/ships/SHIP-1/orbit", "POST /my/ships/SHIP-1/navigate"]  # 4203: no retries
+
+
+async def test_stale_state_error_is_retried_after_reconcile():
+    server = world(status="IN_ORBIT")
+    # The actor wrongly believes the ship is already in orbit at a waypoint it is not docked at, and asks to refuel
+    # without docking: the server answers 4244 (not docked), which is not permanent, so the runner reconciles.
+    state = NavigateState(ship="SHIP-1", dest="X1-TEST-A1", refuel=True, nav_status="DOCKED", location="X1-TEST-A1",
+                          fuel=1, fuel_capacity=400)
+    server.ships["SHIP-1"].fuel = 1
+    final, _ = await run_actor(server, StateStore.in_memory(), state)
+    assert final.status is Status.DONE
+    assert server.calls == ["POST /my/ships/SHIP-1/refuel", "GET /my/ships/SHIP-1", "POST /my/ships/SHIP-1/dock",
+                            "POST /my/ships/SHIP-1/refuel"]
+
+
+async def test_waits_a_margin_after_arrival():
+    server = world()
+    store = StateStore.in_memory()
+    await run_actor(server, store, NavigateState(ship="SHIP-1", dest="X1-TEST-B2"))
+    arrival = server.ships["SHIP-1"].arrival
+    dock_time = server.clock.now()
+    assert (dock_time - arrival).total_seconds() >= 1
 
 
 async def test_resume_mid_transit_just_waits():

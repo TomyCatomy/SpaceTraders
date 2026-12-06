@@ -93,17 +93,26 @@ class SchedulerStats:
     rate_limited: int
     oldest_wait_seconds: float
     paused_until: datetime | None
+    pool_tokens: float
 
 
 class ApiScheduler:
-    def __init__(self, rate: float = 2.0, burst: float = 2.0, clock: Clock | None = None, max_retries: int = 5):
+    def __init__(self, rate: float = 2.0, burst: float = 2.0, pool: float = 30.0, pool_period: float = 60.0,
+                 clock: Clock | None = None, max_retries: int = 5):
         """
+        The server allows `rate` requests per second plus a separate burst pool of 30 requests per 60 seconds
+        (`X-RateLimit-Limit-Burst`). We model that as two buckets: the per-second bucket is used first, and the pool
+        only when it is empty. The pool refills continuously at `pool / pool_period` per second.
+
         :param rate: Sustained requests per second.
-        :param burst: Bucket capacity: how many requests may go out back to back after an idle period.
+        :param burst: Capacity of the per-second bucket: requests that may go out back to back after an idle moment.
+        :param pool: Size of the extra burst pool (0 disables it).
+        :param pool_period: Seconds the pool takes to refill completely.
         :param max_retries: How many times a request answered with 429 is requeued before the 429 is returned.
         """
         self._clock = clock or RealClock()
         self._bucket = TokenBucket(rate, burst, self._clock)
+        self._pool = TokenBucket(pool / pool_period, pool, self._clock) if pool > 0 else None
         self._max_retries = max_retries
         self._heap: list[_Pending] = []
         self._seq = itertools.count()
@@ -163,8 +172,9 @@ class ApiScheduler:
             by_priority[p.priority] = by_priority.get(p.priority, 0) + 1
         now = self._clock.now()
         oldest = max(((now - p.queued_at).total_seconds() for p in live), default=0.0)
+        pool_tokens = 0.0 if self._pool is None else self._pool.tokens
         return SchedulerStats(len(live), by_priority, len(self._in_flight), self._sent, self._rate_limited, oldest,
-                              self._paused_until)
+                              self._paused_until, pool_tokens)
 
     def _push(self, item: _Pending) -> None:
         heapq.heappush(self._heap, item)
@@ -178,6 +188,8 @@ class ApiScheduler:
                 self._paused_until = None
                 continue
             wait = self._bucket.wait_time()
+            if wait > 0 and self._pool is not None:
+                wait = min(wait, self._pool.wait_time())
             if wait > 0:
                 await self._clock.sleep(wait)
                 continue  # re-check: the pause or the queue may have changed while sleeping
@@ -187,7 +199,10 @@ class ApiScheduler:
                 self._has_work.clear()
                 continue
             item = heapq.heappop(self._heap)  # best request at the moment the slot opened
-            self._bucket.take()
+            if self._bucket.wait_time() == 0:
+                self._bucket.take()
+            else:
+                self._pool.take()
             task = asyncio.create_task(self._send(item))
             self._in_flight.add(task)
             task.add_done_callback(self._in_flight.discard)
@@ -208,6 +223,8 @@ class ApiScheduler:
             if self._paused_until is None or resume > self._paused_until:
                 self._paused_until = resume
             self._bucket.drain()
+            if self._pool is not None:
+                self._pool.drain()
             item.attempts += 1
             item.priority = _RETRY_PRIORITY
             self._push(item)
