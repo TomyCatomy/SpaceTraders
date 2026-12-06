@@ -10,10 +10,15 @@ class ContractPayment(BaseModel):
 
 
 class ContractOrder(BaseModel):
+    """One delivery term. Called ContractDeliverGood in the API spec."""
     tradeSymbol: str
     destinationSymbol: str
     unitsRequired: int
     unitsFulfilled: int
+
+
+# Name used by the API spec.
+ContractDeliverGood = ContractOrder
 
 
 class ContractTerms(BaseModel):
@@ -25,9 +30,9 @@ class ContractTerms(BaseModel):
 class Contract(BaseModel):
     id: str
     factionSymbol: str
-    type: str
+    type: str  # PROCUREMENT, TRANSPORT or SHUTTLE
     terms: ContractTerms
     accepted: bool
     fulfilled: bool
-    expiration: datetime
+    expiration: datetime  # deprecated by the API; same as deadlineToAccept
     deadlineToAccept: Optional[datetime] = None

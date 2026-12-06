@@ -40,6 +40,7 @@ PERMANENT_ERROR_CODES: frozenset[int] = frozenset({
     4506,  # ContractNotAuthorizedError
     4508,  # ShipDeliverTermsError
     4510,  # ShipDeliverInvalidLocationError
+    4511,  # ExistingContractError: negotiating while a contract is open (a crashed negotiate is reconciled first)
     4600,  # MarketTradeInsufficientCreditsError
     4601,  # MarketTradeNoPurchaseError
     4602,  # MarketTradeNotSoldError

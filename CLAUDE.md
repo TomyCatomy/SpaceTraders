@@ -28,11 +28,13 @@ Five top-level packages (design and roadmap: `docs/architecture.md`):
 - `client/` – API wrappers. `Client.get_client(auth_token, faction, agent_symbol)` is the async factory entry point. It builds one shared `InternalClient` and injects it into the per-domain wrappers exposed as attributes: `agent`, `contracts`, `fleet`, `systems`. If the given token is invalid or missing (`is_valid_auth_token` probes `/my/agent` and treats 401 as invalid), it registers a new agent with a random symbol and sets the returned token.
 - `models/` – pydantic models for requests and responses, grouped by domain (`agents/{requests,responses}`, `contracts`, `factions`, `fleet`, `systems`). Checked against the official OpenAPI spec (`https://api.spacetraders.io/v2/documentation/json`); some class names differ from the spec's.
 - `runtime/` – actor runtime: `state.py` (persistent `BaseState` trees), `actor.py` (`Actor` base, `ActorRunner`, `Call`, `Spawn`), `store.py` (SQLAlchemy `StateStore`: `actors` and `leases` tables), `db.py` (`RuntimeBase`/`CacheBase`: `runtime` and `cache` schemas; on SQLite the cache is `state.cache.db`, attached), `cache_tables.py` (cache tables: ships, systems, waypoints, waypoint traits, markets, market goods with prices, agents), `fetch_cache.py` (`FetchCache` hook, set as `StepContext.cache`), `cache.py` (`SqlFetchCache(store.engine)`, the persistent `FetchCache`, with `invalidate_list(key)`; `CacheReader` queries such as `cheapest(good)`), `control.py` (`Command`s and `DispatcherControl`, the dispatcher's control API), `supervisor.py`, `leases.py`, `clock.py`, `step_lint.py`.
-- `actors/` – concrete actors: `fetch.py` (`FetchShip`, `FetchShips`, `FetchWaypoints`, `FetchMarket`, `FetchAgent`: one read each as a `Call`-able sub-actor with a typed `result` and a `max_age`), `navigate.py` (`NavigateTo`, one hop), `travel.py` (`TravelTo`, multi-hop with refuel
-  stops, one `Call` of `NavigateTo` per hop), `dispatcher.py` (`DispatcherActor`, a persistent actor assigning jobs
-  to idle ships per policy, and `Dispatcher`, the long-running object implementing `DispatcherControl`), `jobs.py`
-  (`JOBS` registry: job kind -> state factory; register new job kinds there, never edit the dispatcher). `routing.py` holds the pure fuel/time formulas and the Dijkstra planner;
-  the test FakeServer uses the same formulas.
+- `actors/` – concrete actors: `fetch.py` (`FetchShip`, `FetchShips`, `FetchWaypoints`, `FetchMarket`, `FetchAgent`, `FetchContract`, `FetchContracts`: one read each as a `Call`-able sub-actor with a typed `result` and a `max_age`), `navigate.py` (`NavigateTo`, one hop), `travel.py` (`TravelTo`, multi-hop with refuel
+  stops, one `Call` of `NavigateTo` per hop), `contract.py` (`FulfillContract`: buys a PROCUREMENT contract's goods
+  at the cheapest known or nearest market that sells them and delivers them, `Call`ing `TravelTo` for each trip;
+  registered as the `contract` job), `dispatcher.py` (`DispatcherActor`, a persistent actor assigning jobs to idle
+  ships per policy, and `Dispatcher`, the long-running object implementing `DispatcherControl`), `jobs.py` (`JOBS`
+  registry: job kind -> state factory; register new job kinds there, never edit the dispatcher). `routing.py` holds
+  the pure fuel/time formulas and the Dijkstra planner; the test FakeServer uses the same formulas.
 - `hq/` – the headquarters HTTP API (FastAPI): `app.py` (`create_app(services=None, settings=None)`, the endpoints; `CommandResult.error_kind` maps to 404/409/422/503/501), `services.py` (`HQServices`: dispatcher, `CacheReader`, scheduler, clock; `live_services(settings)` wires the real process), `settings.py` (env vars), `schemas.py` (response models), `__main__.py` (uvicorn). HQ calls the `Dispatcher`; nothing in `runtime/` or `actors/` imports `hq`. Tests (`tests/test_hq.py`) pass their own services factory (FakeServer, in-memory store) and call the app over `httpx.ASGITransport`.
 
 Tests share a harness in `tests/harness/` (`FakeServer`, crash injection, `assert_crash_safe`). Every actor gets a crash-replay test, and `tests/test_step_lint.py` checks its steps.
@@ -60,4 +62,7 @@ Rate limiting: `client/scheduler.py` defines `ApiScheduler`, a process-wide prio
 ### Gotchas
 
 - `models/type_aliases.py` is empty.
+- Market prices (`tradeGoods`: price, `tradeVolume`) are only returned while one of the agent's ships is at the
+  waypoint; `exports`/`imports`/`exchange` are always there. The FakeServer does the same.
+- A ship's flight mode (`fleet.set_flight_mode`) persists for every later navigate; the actors assume CRUISE.
 - Cache tables have no migrations: after changing `runtime/cache_tables.py`, delete `state.cache.db` (it is rebuilt from the API). A cached `FetchMarket` answer is the latest read as returned (price-less unless a ship was there); last known prices are in `CacheReader.market()`/`prices()` with their own `prices_at`. List fetches are served only from complete list snapshots, never from item rows; call `invalidate_list` after changing a list's membership (buying a ship).

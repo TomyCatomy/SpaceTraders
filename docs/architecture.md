@@ -334,6 +334,72 @@ initial policy; it nudges the actor whenever an actor that held a lease finishes
   not change fleet membership; whatever buys ships should `invalidate_list` the cache's ship list and may call
   `dispatcher.rescan()`.
 
+### Contracts: `FulfillContract` (`actors/contract.py`)
+`ContractState(ship, contract_id=None, negotiate=True, max_unit_price=None, price_max_age=1h)` completes a
+PROCUREMENT contract with one ship by buying the goods and delivering them. It claims the ship and, once known, the
+contract (`contract_lease`), so two actors never work one contract.
+- **Reads go through fetch actors** (`Call(Fetch...State)`, consumed by a `SAW_*` phase): the ship, the contract
+  (`FetchContractState`) or the list (`FetchContractsState`; both new, never cached) and the agent's credits fresh
+  (`max_age=None`); the waypoints and the market listings read to find sellers with `STATIC_MAX_AGE`, like TravelTo;
+  the market at the seller fresh, for its prices. Only the mutating calls (dock, negotiate, accept, purchase, deliver,
+  fulfill) are made directly. Without a cache the requests are the same as before. With `SqlFetchCache` the system's
+  waypoints are read once for the contract and all its trips (FakeServer one-round contract: 21 requests instead of
+  23), and a later contract or trip in the same system skips the market discovery too (16; in X1-DG43 that is 28
+  requests per contract, plus up to 28 per trip that needs a fuel stop).
+- **Contract:** read the ship (position, cargo), then the given contract, or the agent's contracts: the first usable
+  one (unfulfilled PROCUREMENT before its deadlines, accepted ones first). With none, dock and negotiate one at the
+  ship's waypoint (which needs a faction there; the actor does not fly to one). Other contract types fail.
+- **Feasibility before accepting:** read the waypoints and every marketplace (one per step, like `TravelTo`). A
+  market sells a good it lists under `exports` or `exchange`. Every open term's good needs a seller, or the actor
+  fails *without accepting*. Then accept.
+- **Choosing the seller:** prices (`tradeGoods`) are only shown at markets where the agent has a ship, so "cheapest"
+  is known only where a ship has been recently. Known prices (`prices_seen`) come from the discovery reads and, with
+  a `SqlFetchCache`, from `CacheReader.cheapest(good, system, since=now - price_max_age)` (filled by scouting ships;
+  only markets that export or exchange the good count). If any candidate has a known price, the cheapest of those
+  wins (then the shorter trip); otherwise the shortest trip ship -> market -> destination, exports before exchanges.
+  Without a cache (or with one that has no reader) only the distance rule and the discovery reads apply. The choice is
+  stored per good (`sellers`) so that a resumed run buys where the first one did.
+- **Rounds:** `Call(TravelState(dest=seller, dock=True))`, read the market there (price, `tradeVolume`), read the
+  agent's credits, then buy `min(tradeVolume, units still to buy, free hold)` per step until the term's remaining
+  units are held or the hold is full; `Call(TravelState(dest=destination))`, deliver, repeat. Then the next term;
+  finally fulfill. Cargo of other goods is left alone (it only reduces the free space).
+- **Permanent failures** (`ContractError`): good not sold in the system, not for sale at the chosen market, price above
+  `max_unit_price`, credits below `units still to buy x current price` (checked once per market visit, before
+  buying), a hold full of other goods, no usable contract with `negotiate=False`. Prices rise as we buy, so the server can still refuse a later purchase (4600,
+  permanent). A failed trip fails the contract.
+- **Crash safety.** Every decision comes from `_next(state)`, which looks only at the ship's cargo and the contract's
+  progress (`unitsFulfilled`) as last read, never at a count of what we think we did. Reconcile does nothing in the
+  read-only phases or while a finished trip waits to be consumed; after a mutating phase (negotiate, accept, purchase,
+  deliver, fulfill, dock) it sends the actor back to `SHIP`, which re-reads the ship and the contract (2 GETs), and
+  `_next` continues from the truth. A purchase the server applied unseen shows up as cargo, so the missing units are
+  bought, not the whole batch again; a delivery shows up as `unitsFulfilled` and less cargo; an accept or fulfill as
+  the contract's flags; a negotiation as a contract in the list (re-listed since its id was never seen). The market
+  price and the credits are re-read after a resync, too. The crash-replay tests compare credits, cargo, contract
+  progress and market prices (which rise with every purchase in the FakeServer), so a double purchase or delivery
+  would show, with and without the SQL cache. `bought`/`spent`/`delivered`/`earned` are bookkeeping only and miss a
+  request whose response was lost.
+- **The `contract` job** (`JOBS`, params `contract_id`, `negotiate`, `max_unit_price`): declines ships without a hold.
+  A contract that fails as infeasible (any `ContractError`) is remembered in process memory for
+  `INFEASIBLE_COOLDOWN` (1 h, `recently_infeasible()`), and meanwhile the job declines for every ship (or, with a
+  `contract_id`, for that contract): the agent holds one contract at a time, so another ship would fail on the same
+  one, and the dispatcher's per-ship backoff alone would retry it on each ship in turn. Other failures (a failed
+  trip, the API) are left to the dispatcher's backoff. The memory is not persisted; after a restart only the backoff
+  applies. A fulfilled contract is followed by a negotiated one, so a job never finishes at once without work. Two
+  ships given the job without `contract_id` pick the same contract; the second fails on the contract lease.
+
+- **Checked live** (X1-DG43, 43 IRON_ORE to H54, command ship with a 40-unit hold): the contract was picked from the
+  list, 27 markets read, accepted (+1,447), IRON_ORE bought at the exchange B7 (52/unit, `tradeVolume` 180, so
+  40 units in one purchase), delivered 40, a second round trip bought and delivered the last 3, fulfilled (+7,082).
+  Spent 2,236 on goods and about 800 on fuel; net +5,501 credits, 84 requests for the resumed part plus ~50 before.
+  The process was killed mid-flight to H54 with 40 units aboard; `resume_all()` resumed the stored tree, the hop
+  reconciled (one GET of the ship), docked, delivered the 40 once and carried on: no repeated purchase or delivery.
+  All response bodies validated against the models. The burst of market reads drew two 429s, which the scheduler
+  absorbed (paused and retried; a 429 is never applied, so retrying the navigate was safe).
+- **Known costs:** a remainder smaller than the hold costs a full extra round trip (here 3 units: about 9 minutes and
+  ~300 credits of fuel); the destination H54 *imports* IRON_ORE, and if imports can be bought (unverified) buying the
+  remainder there would be cheaper. Without a cache, discovery reads every market once per actor and the first
+  TravelTo needing a fuel stop reads them all again; with `SqlFetchCache` both share one read per `STATIC_MAX_AGE`.
+
 ### Headquarters HTTP API (`hq/`)
 A FastAPI app, `create_app(services=None, settings=None)` (`hq/app.py`), run with `python -m hq` (uvicorn). It holds
 the `Dispatcher` and calls it; the dispatcher does not import HQ. The app gets everything from an `HQServices`
@@ -476,6 +542,14 @@ Then add a crash-replay test with `assert_crash_safe`.
 - **Route planning:** `TravelTo` plans CRUISE only. DRIFT (1 fuel, slow) would reach waypoints with no fuel in range
   and BURN would be faster; `routing.py` already has their formulas, the planner would add the mode to each edge.
   Trips between systems (jump gates, warp) are not planned.
+- **Contracts:** sellers are chosen by distance unless the cache has recent prices (scouting fills them); a scouting
+  job that keeps the candidate markets' prices fresh would make cheapest-first buying the rule, and allow an estimate of the total cost (price rises per purchase) before accepting. Not built: mining or
+  siphoning for goods that are not sold, selling unrelated cargo to make room, negotiating at the HQ when the ship is
+  elsewhere, TRANSPORT/SHUTTLE contracts, several ships per contract (one `Spawn`ed buyer per ship), a profitability
+  check (payment vs. purchase and fuel cost) before accepting.
+- **Stranded ships:** `TravelTo` plans CRUISE only, so a ship with too little fuel to reach any market has no route
+  (the live command ship once had 70 fuel at a waypoint 270+ units from every market). DRIFT costs 1 fuel per hop and
+  would rescue it; the live drift matched the DRIFT formula in `routing.py` to the second.
 - **Measured clock offset:** the fixed 1 s `wait_margin` covers the skew seen so far. The `Date` header is a poor
   source (it lagged the rate limiter's clock by up to ~0.9 s); the scheduler's offset estimate from
   `X-RateLimit-Reset` (`stats().clock_offset_seconds`, ~0 here) could be checked against ship arrival times.
