@@ -1,4 +1,4 @@
-from typing import List
+from typing import List, Tuple
 
 from client.httpx_wrapping.internal_client import InternalClient
 from models.systems.market import Market
@@ -27,16 +27,20 @@ class Systems:
         :param traits: Only waypoints with this trait, e.g. "MARKETPLACE".
         :param limit: Page size (the API allows 1-20, default 10); larger pages mean fewer requests.
         """
+        waypoints, _total = await self.list_waypoints_with_total(system_symbol, count, traits, limit)
+        return waypoints
+
+    async def list_waypoints_with_total(self, system_symbol: str, count: int = -1, traits: str | None = None,
+                                        limit: int | None = None) -> Tuple[List[Waypoint], int]:
+        """`list_waypoints` plus the query's total (`meta.total`): the list is complete if it has that many."""
         params = {}
         if traits is not None:
             params["traits"] = traits
         if limit is not None:
             params["limit"] = str(limit)
-        waypoints: List[Waypoint] = await self._client.get_paginated_list(response_item_type=Waypoint,
-                                                                          url=f"/systems/{system_symbol}/waypoints",
-                                                                          params=params or None,
-                                                                          max_count=count)
-        return waypoints
+        return await self._client.get_paginated_list_with_total(response_item_type=Waypoint,
+                                                                url=f"/systems/{system_symbol}/waypoints",
+                                                                params=params or None, max_count=count)
 
     async def get_waypoint(self, system_symbol: str, waypoint_symbol) -> Waypoint:
         waypoint: Waypoint = await self._client.get(response_type=Waypoint,

@@ -1,11 +1,11 @@
 """
 TravelTo: get a ship to any waypoint of its current system, refuelling on the way when one tank is not enough.
 
-1. Gather (one API call per step): the ship (position, fuel, tank, engine speed); the system's waypoints (one
-   `list_waypoints` call that pages internally through idempotent GETs, 20 per page; its traits show the
+1. Gather, each through a fetch sub-actor (actors/fetch.py; one API call each without a cache): the ship (position,
+   fuel, tank, engine speed; always fresh); the system's waypoints (all pages, 20 per request; its traits show the
    marketplaces). If the fastest route ignoring fuel fits the fuel on board, it is optimal and no market is read.
-   Otherwise every marketplace's market is read, one per step (cursor on the state): it sells fuel if FUEL is in
-   its `exports` or `exchange`.
+   Otherwise every marketplace's market is read, one per `Call` (cursor on the state): it sells fuel if FUEL is in
+   its `exports` or `exchange`. Waypoints and markets accept cached answers up to STATIC_MAX_AGE old.
 2. Plan with Dijkstra over (waypoint, fuel) (actors/routing.py), fastest CRUISE time first. No route: NoRouteError,
    which this actor treats as permanent.
 3. Execute: the route is a list of hops on the state; each is a `Call(NavigateState(...))` and the cursor advances
@@ -20,10 +20,11 @@ Reconcile (after a restart or a failed step, once a route exists): re-read the s
 is (or will be, if in transit) with the fuel it really has. By optimality the replanned route is the rest of the old
 one when the ship is on it, so this both resynchronises the cursor and recovers from the ship being off-route.
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Literal
 
+from actors.fetch import FetchMarketState, FetchShipState, FetchWaypointsState
 from actors.navigate import NavigateState
 from actors.routing import Hop, plan_route
 from client.errors import INSUFFICIENT_FUEL, is_permanent_error
@@ -32,6 +33,8 @@ from runtime.leases import ship_lease
 from runtime.state import BaseState, ChildFailed, Status, finished_sub
 
 MAX_HOP_FAILURES = 2  # failed hops a trip replans around before it gives up
+# How old a cached answer may be for what rarely changes: waypoint coordinates and traits, whether a market sells fuel.
+STATIC_MAX_AGE = timedelta(days=1)
 
 
 class NoRouteError(Exception):
@@ -39,12 +42,15 @@ class NoRouteError(Exception):
 
 
 class TravelPhase(StrEnum):
-    SHIP = "SHIP"
-    WAYPOINTS = "WAYPOINTS"
-    MARKET = "MARKET"
+    SHIP = "SHIP"  # fetch the ship
+    WAYPOINTS = "WAYPOINTS"  # read it, fetch the waypoints
+    PLAN = "PLAN"  # read them, plan (or go read markets)
+    MARKET = "MARKET"  # fetch the next market
+    MARKET_READ = "MARKET_READ"  # read it
     HOP = "HOP"
     NEXT = "NEXT"
-    REPLAN = "REPLAN"
+    REPLAN = "REPLAN"  # fetch the ship again
+    REPLANNED = "REPLANNED"  # read it, plan again
 
 
 class TravelState(BaseState):
@@ -115,28 +121,35 @@ def _see_ship(s: TravelState, ship) -> None:
         s.nav_status, s.location, s.arrival = "IN_ORBIT", nav.route.destination.symbol, nav.route.arrival
 
 
-async def read_ship(s: TravelState, ctx: StepContext) -> Outcome:
-    ship = await ctx.api.fleet.get_ship(s.ship)
-    _see_ship(s, ship)
+async def fetch_ship(s: TravelState, ctx: StepContext) -> Outcome:
+    return Call(FetchShipState(ship=s.ship), then=TravelPhase.WAYPOINTS)
+
+
+async def fetch_waypoints(s: TravelState, ctx: StepContext) -> Outcome:
+    _see_ship(s, finished_sub(s, FetchShipState).result)
     if not s.dest.startswith(f"{s.system}-"):
         raise NoRouteError(f"{s.dest} is not in the ship's system {s.system}; TravelTo does not jump or warp")
-    return TravelPhase.WAYPOINTS
+    return Call(FetchWaypointsState(system=s.system, max_age=STATIC_MAX_AGE), then=TravelPhase.PLAN)
 
 
 async def read_waypoints(s: TravelState, ctx: StepContext) -> Outcome:
-    # One call that fetches every page (idempotent GETs, so a crash part-way just repeats them).
-    waypoints = await ctx.api.systems.list_waypoints(s.system, limit=20)
+    waypoints = finished_sub(s, FetchWaypointsState).result
     s.coords = {w.symbol: (w.x, w.y) for w in waypoints}
     s.marketplaces = sorted(w.symbol for w in waypoints if any(t.symbol == "MARKETPLACE" for t in w.traits or []))
     s.markets_read = not s.marketplaces
     return _plan(s)
 
 
+async def fetch_market(s: TravelState, ctx: StepContext) -> Outcome:
+    order = FetchMarketState(system=s.system, waypoint=s.marketplaces[s.market_cursor], max_age=STATIC_MAX_AGE)
+    return Call(order, then=TravelPhase.MARKET_READ)
+
+
 async def read_market(s: TravelState, ctx: StepContext) -> Outcome:
-    symbol = s.marketplaces[s.market_cursor]
-    market = await ctx.api.systems.get_market(s.system, symbol)
+    fetched = finished_sub(s, FetchMarketState)
+    market = fetched.result
     if any(item.symbol == "FUEL" for item in [*market.exports, *market.exchange]):  # imports are not for sale
-        s.fuel_stations.append(symbol)
+        s.fuel_stations.append(fetched.waypoint)
     s.market_cursor += 1
     if s.market_cursor < len(s.marketplaces):
         return TravelPhase.MARKET
@@ -172,8 +185,11 @@ async def next_hop(s: TravelState, ctx: StepContext) -> Outcome:
 
 
 async def replan(s: TravelState, ctx: StepContext) -> Outcome:
-    ship = await ctx.api.fleet.get_ship(s.ship)
-    _see_ship(s, ship)
+    return Call(FetchShipState(ship=s.ship), then=TravelPhase.REPLANNED)
+
+
+async def replanned(s: TravelState, ctx: StepContext) -> Outcome:
+    _see_ship(s, finished_sub(s, FetchShipState).result)
     s.replans += 1
     return _plan(s)
 
@@ -181,12 +197,15 @@ async def replan(s: TravelState, ctx: StepContext) -> Outcome:
 class TravelTo(Actor[TravelState]):
     State = TravelState
     steps = {
-        TravelPhase.SHIP: read_ship,
-        TravelPhase.WAYPOINTS: read_waypoints,
-        TravelPhase.MARKET: read_market,
+        TravelPhase.SHIP: fetch_ship,
+        TravelPhase.WAYPOINTS: fetch_waypoints,
+        TravelPhase.PLAN: read_waypoints,
+        TravelPhase.MARKET: fetch_market,
+        TravelPhase.MARKET_READ: read_market,
         TravelPhase.HOP: hop,
         TravelPhase.NEXT: next_hop,
         TravelPhase.REPLAN: replan,
+        TravelPhase.REPLANNED: replanned,
     }
 
     @staticmethod
@@ -197,8 +216,9 @@ class TravelTo(Actor[TravelState]):
     async def reconcile(s: TravelState, ctx: StepContext) -> None:
         """
         Before a route exists the steps only read, and nothing but this actor moves the ship (it holds the lease), so
-        there is nothing to fix. A finished hop waiting to be consumed is the truth already. Otherwise (between
-        hops) re-read the ship and replan from where it really is.
+        there is nothing to fix. A finished sub-actor (hop or fetch) waiting to be consumed is the truth already.
+        Otherwise (between hops) re-read the ship and replan from where it really is. This is a direct GET: reconcile
+        cannot `Call` a fetch actor.
         """
         if s.hops is None or s.sub is not None:
             return

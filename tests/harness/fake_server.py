@@ -147,6 +147,10 @@ class FakeServer:
         if self.on_request is not None:
             self.on_request(self.calls[-1])
         body = json.loads(request.content) if request.content else {}
+        if request.method == "GET" and path == "/my/agent":
+            return _ok(self._agent_json())
+        if request.method == "GET" and path == "/my/ships":
+            return _page(request.url.params, [self._ship_json(s) for s in self.ships.values()])
         for method, pattern, handler in self._routes():
             match = re.fullmatch(pattern, path)
             if match and method == request.method:
@@ -161,8 +165,6 @@ class FakeServer:
                 if contract is None:
                     return _error(404, 4506, "contract not found")
                 return handler(contract, body)
-        if request.method == "GET" and path == "/my/agent":
-            return _ok(self._agent_json())
         if request.method == "GET" and path == "/my/contracts":
             return _page(request.url.params, [self._contract_json(c) for c in self.contracts.values()])
         for method, pattern, handler in self._system_routes():

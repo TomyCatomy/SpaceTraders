@@ -20,6 +20,7 @@ from client.scheduler import ApiScheduler
 from client.systems import Systems
 from harness.fake_server import FakeServer
 from runtime.actor import StepContext
+from runtime.fetch_cache import FetchCache
 from runtime.state import BaseState, Status
 from runtime.store import StateStore
 from runtime.supervisor import Supervisor
@@ -56,14 +57,16 @@ def make_api(transport: httpx.AsyncBaseTransport, scheduler: ApiScheduler | None
 
 
 async def run_actor(server: FakeServer, store: StateStore, state: BaseState | None = None, actor_id: str | None = None,
-                    crash_at: int | None = None, mode: Mode = "before") -> tuple[BaseState, int]:
+                    crash_at: int | None = None, mode: Mode = "before",
+                    cache: Callable[[StateStore], FetchCache] | None = None) -> tuple[BaseState, int]:
     """
     Run a new actor (`state`) or resume a stored one (`actor_id`, together with every other unfinished actor in the
     store, as a restarted process would) under a Supervisor until it finishes.
-    Returns the final state and the number of requests made.
+    Returns the final state and the number of requests made. `cache` builds the context's FetchCache from the store
+    (e.g. `lambda store: SqlFetchCache(store.engine)`, so the cache survives the "restart" with the store).
     """
     transport = CrashingTransport(server, crash_at, mode)
-    ctx = StepContext(make_api(transport), server.clock)
+    ctx = StepContext(make_api(transport), server.clock, cache=None if cache is None else cache(store))
     async with Supervisor(ctx, store) as supervisor:
         if state is not None:
             supervisor.add(state)
@@ -74,6 +77,15 @@ async def run_actor(server: FakeServer, store: StateStore, state: BaseState | No
     return final, transport.count
 
 
+def stored_claims(store: StateStore) -> dict[str, list[str]]:
+    """The leases the stored unfinished actors imply, in the shape of `store.leases()`."""
+    out: dict[str, list[str]] = {}
+    for state in store.load(Status.RUNNING):
+        for resource in state.tree_claims():
+            out.setdefault(resource, []).append(state.actor_id)
+    return {resource: sorted(holders) for resource, holders in sorted(out.items())}
+
+
 @dataclass
 class ReplayReport:
     reference_calls: int
@@ -81,15 +93,18 @@ class ReplayReport:
 
 
 async def assert_crash_safe(make_world: Callable[[], FakeServer],
-                            make_state: Callable[[], BaseState]) -> ReplayReport:
+                            make_state: Callable[[], BaseState],
+                            cache: Callable[[StateStore], FetchCache] | None = None) -> ReplayReport:
     """
     Run the actor once without crashes to get the reference outcome. Then, for every request index and both crash
     modes, crash there, resume from the store, and require the same outcome as the reference run: the same game
-    state and the same number of stored actors (so a resumed parent never spawns duplicates).
+    state and the same number of stored actors (so a resumed parent never spawns duplicates). The stored leases
+    must match the stored states right after the crash, and be gone at the end. With `cache`, every run uses a cache
+    on its own store (passed to `run_actor`).
     """
     world = make_world()
     reference_store = StateStore.in_memory()
-    final, reference_calls = await run_actor(world, reference_store, state=make_state())
+    final, reference_calls = await run_actor(world, reference_store, state=make_state(), cache=cache)
     assert final.status is Status.DONE, f"reference run did not finish: {final.last_error}"
     expected = world.snapshot()
     expected_actors = len(reference_store.load())
@@ -99,15 +114,17 @@ async def assert_crash_safe(make_world: Callable[[], FakeServer],
         for crash_at in range(reference_calls):
             world, store, state = make_world(), StateStore.in_memory(), make_state()
             try:
-                await run_actor(world, store, state=state, crash_at=crash_at, mode=mode)
+                await run_actor(world, store, state=state, crash_at=crash_at, mode=mode, cache=cache)
             except Crash:
                 pass
             else:
                 raise AssertionError(f"expected a crash at request {crash_at} ({mode})")
-            resumed, _ = await run_actor(world, store, actor_id=state.actor_id)
             where = f"crash {mode} request {crash_at}"
+            assert store.leases() == stored_claims(store), f"{where}: stored leases disagree with stored states"
+            resumed, _ = await run_actor(world, store, actor_id=state.actor_id, cache=cache)
             assert resumed.status is Status.DONE, f"{where}: resumed run ended {resumed.status}: {resumed.last_error}"
             assert world.snapshot() == expected, f"{where}: outcome differs from the uninterrupted run"
             assert len(store.load()) == expected_actors, f"{where}: spawned a different number of actors"
+            assert store.leases() == {}, f"{where}: leases left behind"
             scenarios += 1
     return ReplayReport(reference_calls, scenarios)
