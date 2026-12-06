@@ -16,6 +16,7 @@ from datetime import timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, ClassVar, Generic, TypeVar
 
+from client.errors import is_permanent_error
 from client.scheduler import Priority, request_listener, request_priority
 from runtime.clock import Clock, sleep_until
 from runtime.state import BaseState, ChildFailed, Status
@@ -43,6 +44,9 @@ Outcome = StrEnum | Call | None
 class StepContext:
     api: "Client"
     clock: Clock
+    # Extra wait after `busy_until`. Arrival and cooldown times come from the server's clock but are waited out on
+    # ours, which was measured 0.5-1 s ahead; without a margin the next step can reach the server too early.
+    wait_margin: timedelta = timedelta(seconds=1)
 
 
 Step = Callable[[Any, StepContext], Awaitable[Outcome]]
@@ -61,6 +65,8 @@ class Actor(Generic[S]):
     Class attributes:
     - `priority`: API priority of requests made while this actor is the top-level actor.
     - `max_failures`: consecutive failures of one step before the actor is marked FAILED.
+    - `is_permanent`: whether a step error can never succeed on retry; the node then fails at once instead of
+      retrying. Defaults to the API's permanent error codes (`client/errors.py`).
     - `reconcile`: optional async (state, ctx) -> None, run before the first step after loading from storage and
       after every failed step. It must bring the state in line with the server (e.g. by fetching the ship), since
       the server may have applied a request whose response we never processed.
@@ -73,6 +79,10 @@ class Actor(Generic[S]):
     @staticmethod
     async def reconcile(state: Any, ctx: StepContext) -> None:
         return None
+
+    @staticmethod
+    def is_permanent(error: Exception) -> bool:
+        return is_permanent_error(error)
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -132,7 +142,8 @@ class ActorRunner:
         request_listener.set(listener)
         while not self.state.finished:
             leaf = self.state.active_path()[-1]
-            await sleep_until(self._ctx.clock, leaf.busy_until)
+            if leaf.busy_until is not None:
+                await sleep_until(self._ctx.clock, leaf.busy_until + self._ctx.wait_margin)
             listener.node = leaf
             await self._step()
             self._store.save(self.state)
@@ -156,8 +167,8 @@ class ActorRunner:
         except ChildFailed as error:
             self._fail(permanent=True, error=error)
             return
-        except Exception as error:  # noqa: BLE001 - any step error is retried after reconciling
-            self._fail(permanent=False, error=error)
+        except Exception as error:  # noqa: BLE001 - other step errors are retried after reconciling
+            self._fail(permanent=actor.is_permanent(error), error=error)
             return
 
         if consuming_sub:

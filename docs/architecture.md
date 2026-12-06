@@ -26,7 +26,11 @@ and staying observable.
   work and cancelled callers cost nothing.
 - Priority comes from the `request_priority` ContextVar, which the runner sets once per actor task, so domain
   wrappers need no priority parameter. `request_listener` lets the runner show what an actor is waiting on.
-- On 429 the whole dispatcher pauses for `Retry-After` (every request would be refused), drains saved tokens, and
+- Two buckets: a per-second bucket (2/s, capacity 2) used first, and the server's extra burst pool (30 requests,
+  refilling at 30/60 s) used only when the first is empty. That allows 32 requests at once after an idle spell and
+  2.5/s sustained. Checked live: 110 requests in two rounds, no 429. The server refilled the pool faster than this
+  model assumes, so the model is conservative.
+- On 429 the whole dispatcher pauses for `Retry-After` (every request would be refused), drains both buckets, and
   requeues the request at the front.
 - `InternalClient` routes through it when given one; without a scheduler requests go straight out.
 
@@ -43,11 +47,18 @@ and staying observable.
   for done. The runner owns the loop, so step locals die by construction.
 - **Each step runs on a deep copy** of the state and is committed only if it returns, then saved. A step that
   raises leaves no partial changes.
-- `busy_until` on a state makes the runner sleep before the next step (transit, cooldowns), with no polling.
+- `busy_until` on a state makes the runner sleep before the next step (transit, cooldowns), with no polling. It
+  sleeps `StepContext.wait_margin` (default 1 s) longer, because those times come from the server's clock and ours
+  was measured 0.5 to 1 s ahead of it.
 - **Reconcile:** after loading from storage, and after any failed step, the runner calls the actor's
   `reconcile(state, ctx)` before continuing. A crash or a timeout can happen after the server applied a request but
   before we saved, so the actor re-reads the truth (usually one `GET` of the ship) and fixes its phase.
-- Failures retry with exponential backoff (2s, 4s, ... up to 60s) and mark the node `FAILED` after `max_failures`.
+- **Permanent errors fail at once.** `client/errors.py` lists the API error codes that no retry can fix (not enough
+  fuel or credits, invalid destination, missing equipment, bad token, ...). Errors that come from a stale view of
+  the ship (in transit, not docked, not in orbit, on cooldown) are not on the list. An actor can override
+  `is_permanent(error)`.
+- Other failures retry with exponential backoff (2s, 4s, ... up to 60s) and mark the node `FAILED` after
+  `max_failures`.
   A failed sub-actor is handed back to its parent; `finished_sub()` raises `ChildFailed`, which fails the parent
   immediately unless it passes `allow_failed=True` and handles the failure.
 
@@ -119,17 +130,13 @@ Then add a crash-replay test with `assert_crash_safe`.
   Not needed for `Call`, where the child uses its parent's ship.
 - **Status endpoint:** a small HTTP app (aiohttp or FastAPI) on the same event loop serving `supervisor.snapshot()`
   and `scheduler.stats()` (queue depth by priority, calls/min, 429 count, oldest wait). The data is already there.
-- **Burst modelling:** the scheduler uses one bucket (default 2/s, capacity 2). The server also grants a 30-request
-  burst pool. A second bucket fed from `X-RateLimit-Remaining` / `X-RateLimit-Reset` would use it.
+- **Tighter burst model:** the server refilled the burst pool faster than the 0.5/s we assume (see above).
+  Learning the real refill from `X-RateLimit-Reset` could squeeze out more requests.
 - **Static data cache:** systems, waypoints and their traits rarely change; cache them on disk, shared by all actors.
 - **Route planning:** `NavigateTo` is one hop. Long trips need a planner that chains hops through fuel markets (and
   flight modes), likely a `TravelTo` actor that `Call`s `NavigateTo` per hop.
-- **Error classification:** today every step error is retried with backoff and a reconcile (`max_failures` 5). Known
-  permanent errors (e.g. insufficient fuel or credits) should fail immediately to save calls.
-- **Clock skew:** arrival and cooldown times come from the server, but the runner waits for them on the local
-  clock. If the local clock is *ahead* of the server, the step after arrival can go out before the server considers
-  the ship arrived; it then fails once and reconciles (2 wasted calls). The first live run measured the local clock
-  0.5 to 1 s ahead. Fix: estimate the offset from the `Date` header, or wait an extra second after `busy_until`.
+- **Measured clock offset:** the fixed 1 s `wait_margin` covers the skew seen so far. Estimating the offset from
+  the `Date` header would adapt to other machines and waste less time.
 - **State migrations:** `schema_version` is stored on every state; add a per-kind migration hook before changing a
   state class incompatibly.
 - **Several processes on one IP** would each think they own the full rate limit. Run all agents in one process, or

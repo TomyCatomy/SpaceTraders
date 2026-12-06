@@ -17,7 +17,7 @@ pytest                       # all tests (asyncio_mode=auto, so async tests need
 pytest tests/test_internal_client.py::test_get_unwraps_data_envelope   # single test
 ```
 
-CI (`.github/workflows/ci.yml`) runs `ruff check .` and `pytest` on pushes to `master` and on PRs. Tests use `httpx.MockTransport`; no network access is needed.
+CI (`.github/workflows/ci.yml`) runs `ruff check .` and `pytest` on pushes to `master` and on PRs. Tests use `httpx.MockTransport`; no network access is needed. `scripts/live_smoke.py` runs against the real API with the agent token from `.env`.
 
 ## Architecture
 
@@ -37,13 +37,14 @@ Domain wrappers (`client/agent.py`, etc.) call `InternalClient` (`client/httpx_w
 - `get_paginated_list` uses `Meta.total` from page 1, then fetches pages 2..N via a `page` query param. It builds a dynamic `RootModel` list type per call and supports `max_count`.
 - `post_data` wraps the body in `Data(data=...)`, while `post` sends the model as is. Bodies are serialized with `exclude_none=True`.
 
-Rate limiting: `client/scheduler.py` defines `ApiScheduler`, a process-wide priority queue + token bucket. `InternalClient` routes requests through it when constructed with one (`Client.get_client(..., scheduler=...)`). The API limit is per IP, so share one scheduler per process. Request priority comes from the `request_priority` ContextVar, set per actor by the runner.
+Rate limiting: `client/scheduler.py` defines `ApiScheduler`, a process-wide priority queue with a per-second token bucket plus the server's 30-request burst pool. `InternalClient` routes requests through it when constructed with one (`Client.get_client(..., scheduler=...)`). The API limit is per IP, so share one scheduler per process. Request priority comes from the `request_priority` ContextVar, set per actor by the runner.
 
 ### Actor rules
 
 - Steps do one thing (at most one API call, no `await` in loops) and return the next phase, `Call(...)`, or `None`. Anything that must survive a restart goes on the state, never in locals.
 - API calls are written only directly in a step or `reconcile` (`await ctx.api.fleet.dock(...)`), never in helpers, aliases or nested functions. `runtime/step_lint.py` enforces all of this.
 - Each step runs on a deep copy of the state and commits only on success; `reconcile` runs after a load and after any failed step.
+- Step errors whose API error code is in `client/errors.py` `PERMANENT_ERROR_CODES` fail the node at once; others retry with backoff after a reconcile. `busy_until` is waited out plus `StepContext.wait_margin` (1 s).
 - New state `kind`s must be unique, and their modules must be imported before stored states are loaded.
 
 ### Gotchas

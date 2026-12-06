@@ -46,7 +46,7 @@ async def test_never_exceeds_rate():
     clock = FakeClock()
     log = []
     make = recorder(clock, log)
-    async with ApiScheduler(rate=2, burst=2, clock=clock) as scheduler:
+    async with ApiScheduler(rate=2, burst=2, pool=0, clock=clock) as scheduler:
         await asyncio.gather(*(scheduler.submit(make(str(i))) for i in range(10)))
     times = [t for _, t in log]
     # Any window starting at a send may contain at most burst + rate * window requests.
@@ -141,3 +141,28 @@ async def test_internal_client_routes_through_scheduler():
         assert await InternalClient(http, scheduler).get(Item, "/item") == Item(id=1)
         assert scheduler.stats().sent == 1
     assert seen == ["GET /item"]
+
+
+async def test_burst_pool_is_used_only_when_the_per_second_bucket_is_empty():
+    clock = FakeClock()
+    log = []
+    make = recorder(clock, log)
+    async with ApiScheduler(rate=2, burst=2, pool=30, pool_period=60, clock=clock) as scheduler:
+        await asyncio.gather(*(scheduler.submit(make(str(i))) for i in range(32)))
+        start = log[0][1]
+        assert all(t == start for _, t in log)  # 2 per-second tokens + 30 pool tokens go out at once
+        assert scheduler.stats().pool_tokens < 1
+        await asyncio.gather(*(scheduler.submit(make(f"late{i}")) for i in range(25)))
+    late = [t for label, t in log if label.startswith("late")]
+    elapsed = (late[-1] - start).total_seconds()
+    # Afterwards both buckets refill together: 2/s + 0.5/s = 2.5 requests per second.
+    assert 25 / 2.5 - 1 <= elapsed <= 25 / 2 + 1
+
+
+async def test_429_drains_the_pool_too():
+    clock = FakeClock()
+    log = []
+    make = recorder(clock, log, responses={("a", 0): (429, {"retry-after": "1"})})
+    async with ApiScheduler(rate=2, burst=1, pool=30, clock=clock) as scheduler:
+        await scheduler.submit(make("a"))
+        assert scheduler.stats().pool_tokens <= 1
