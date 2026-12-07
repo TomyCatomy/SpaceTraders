@@ -70,5 +70,7 @@ Rate limiting: `client/scheduler.py` defines `ApiScheduler`, a process-wide prio
 - Market prices (`tradeGoods`: price, `tradeVolume`) are only returned while one of the agent's ships is at the
   waypoint; `exports`/`imports`/`exchange` are always there. The FakeServer does the same, and can drift prices with
   time (`add_good(..., drift=)`).
-- A ship's flight mode (`fleet.set_flight_mode`) persists for every later navigate; the actors assume CRUISE.
+- A ship's flight mode (`fleet.set_flight_mode`) persists for every later navigate. NavigateTo sets the mode of each
+  hop (CRUISE unless TravelTo planned DRIFT) when the ship is not known to be in it, so a ship may be left in DRIFT
+  after a trip; anything that navigates without NavigateTo must set the mode itself.
 - Cache tables have no migrations: after changing `runtime/cache_tables.py`, delete `state.cache.db` (it is rebuilt from the API). A cached `FetchMarket` answer is the latest read as returned (price-less unless a ship was there); last known prices are in `CacheReader.market()`/`prices()` with their own `prices_at`. List fetches are served only from complete list snapshots, never from item rows; call `invalidate_list` after changing a list's membership (buying a ship).

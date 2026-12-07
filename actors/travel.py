@@ -2,15 +2,21 @@
 TravelTo: get a ship to any waypoint of its current system, refuelling on the way when one tank is not enough.
 
 1. Gather, each through a fetch sub-actor (actors/fetch.py; one API call each without a cache): the ship (position,
-   fuel, tank, engine speed; always fresh); the system's waypoints (all pages, 20 per request; its traits show the
-   marketplaces). If the fastest route ignoring fuel fits the fuel on board, it is optimal and no market is read.
-   Otherwise every marketplace's market is read, one per `Call` (cursor on the state): it sells fuel if FUEL is in
-   its `exports` or `exchange`. Waypoints and markets accept cached answers up to STATIC_MAX_AGE old.
-2. Plan with Dijkstra over (waypoint, fuel) (actors/routing.py), fastest CRUISE time first. No route: NoRouteError,
-   which this actor treats as permanent.
+   fuel, tank, engine speed, flight mode; always fresh); the system's waypoints (all pages, 20 per request; its traits
+   show the marketplaces). Markets are read only as far as the plan needs them, one per `Call` (cursor on the state),
+   nearest the destination first: a market sells fuel if FUEL is in its `exports` or `exchange`. Waypoints and
+   markets accept cached answers up to STATIC_MAX_AGE old.
+2. Plan (actors/routing.py): Dijkstra over (waypoint, fuel), CRUISE first, DRIFT only when no CRUISE-only route
+   exists (`allow_drift`). With `keep_escape_fuel` (default) the ship must arrive with the escape reserve: enough
+   fuel to cruise from the destination to its nearest fuel station (0 where fuel is sold), so it is never stranded
+   there. The fastest CRUISE route ignoring fuel is optimal as is when it fits the fuel on board and keeps the
+   reserve; deciding that may need markets: none when the arrival fuel reaches a known fuel station, else the next
+   nearest market until it does, or until it is clear that it cannot (then all markets, for a full plan). No route:
+   NoRouteError, which this actor treats as permanent.
 3. Execute: the route is a list of hops on the state; each is a `Call(NavigateState(...))` and the cursor advances
-   when it returns. A hop docks and refuels only where the plan refuels; the last hop docks if `dock`. What the
-   previous hop learnt about the ship (status, position, fuel) is passed on, so no hop re-reads the ship.
+   when it returns. A hop flies in its planned flight mode (NavigateTo sets the ship's mode when it differs), docks
+   and refuels only where the plan refuels; the last hop docks if `dock`. What the previous hop learnt about the ship
+   (status, position, fuel, flight mode) is passed on, so no hop re-reads the ship.
 
 A hop that fails is replanned from a fresh read of the ship (REPLAN), when replanning can help: the hop failed for
 lack of fuel (4203: the plan's fuel was stale), or it failed only after exhausting its retries on temporary errors.
@@ -26,7 +32,7 @@ from typing import Literal
 
 from actors.fetch import FetchMarketState, FetchShipState, FetchWaypointsState
 from actors.navigate import NavigateState
-from actors.routing import Hop, plan_route
+from actors.routing import PLANNED_MODES, Hop, Route, distance, escape_fuel, fuel_cost, plan_route
 from client.errors import INSUFFICIENT_FUEL, is_permanent_error
 from runtime.actor import Actor, Call, Outcome, StepContext
 from runtime.leases import ship_lease
@@ -60,6 +66,8 @@ class TravelState(BaseState):
     ship: str
     dest: str
     dock: bool = True  # dock at the destination
+    keep_escape_fuel: bool = True  # arrive with the fuel to cruise on to a fuel station; False for one-way trips
+    allow_drift: bool = True  # plan DRIFT hops when no CRUISE-only route exists
 
     # The ship, as last seen. `location` is where it is, or where it is going while `arrival` is in the future.
     system: str | None = None
@@ -69,10 +77,11 @@ class TravelState(BaseState):
     fuel: int | None = None
     fuel_capacity: int | None = None
     speed: int | None = None
+    flight_mode: str | None = None
 
     # The system.
     coords: dict[str, tuple[int, int]] | None = None
-    marketplaces: list[str] = []
+    marketplaces: list[str] = []  # nearest the destination first
     market_cursor: int = 0  # next marketplace to read
     fuel_stations: list[str] = []  # marketplaces read so far that sell fuel
     markets_read: bool = False
@@ -82,6 +91,7 @@ class TravelState(BaseState):
     hops: list[Hop] | None = None
     cursor: int = 0  # index of the hop to fly next
     planned_seconds: int | None = None  # flight time of the current plan
+    arrival_fuel: int | None = None  # fuel the current plan arrives with
     replans: int = 0
     hop_failures: int = 0  # failed hops replanned around
 
@@ -90,7 +100,7 @@ class TravelState(BaseState):
 
 
 def _plan(s: TravelState) -> Outcome:
-    """Plan from the ship's position, reading the markets first if fuel stops may be needed."""
+    """Plan from the ship's position, reading (more) markets first if fuel stops or the escape reserve need them."""
     common = dict(coords=s.coords, start=s.location, dest=s.dest, fuel=s.fuel, fuel_capacity=s.fuel_capacity,
                   speed=s.speed)
     if s.dest not in s.coords:
@@ -98,17 +108,56 @@ def _plan(s: TravelState) -> Outcome:
     route = plan_route(**common, ignore_fuel=True)
     if route is None:
         raise NoRouteError(f"{s.location} or {s.dest} is not a waypoint of {s.system}")
-    if s.fuel_capacity > 0 and route.fuel > s.fuel:  # the fastest route needs more fuel than the ship has
-        if not s.markets_read:
-            return TravelPhase.MARKET
-        route = plan_route(**common, fuel_stations=s.fuel_stations)
-        if route is None:
-            raise NoRouteError(f"{s.dest} is out of reach from {s.location} with {s.fuel}/{s.fuel_capacity} fuel; "
-                               f"fuel is sold at {s.fuel_stations}")
+    if s.fuel_capacity > 0 and s.location != s.dest:
+        fits = route.fuel <= s.fuel
+        if fits and s.keep_escape_fuel:
+            fits = _keeps_reserve(s, s.fuel - route.fuel)
+            if fits is None:
+                return TravelPhase.MARKET  # the next market may settle it
+        if not fits:
+            if not s.markets_read:
+                return TravelPhase.MARKET
+            route = _plan_with_fuel(s, common)
     # An empty route still runs one hop to the ship's own position, so that it docks if asked.
     s.origin, s.hops, s.cursor = s.location, route.hops or [Hop(waypoint=s.dest)], 0
     s.planned_seconds = route.seconds
+    s.arrival_fuel = route.arrival_fuel(s.fuel, s.fuel_capacity)
     return TravelPhase.HOP
+
+
+def _keeps_reserve(s: TravelState, arrival: int) -> bool | None:
+    """
+    Whether arriving with `arrival` fuel keeps the escape reserve, from the markets read so far; None if a market not
+    read yet (the destination's own, or one within `arrival`) could change the answer.
+    """
+    if s.markets_read:
+        return arrival >= escape_fuel(s.coords, s.dest, s.fuel_stations, s.fuel_capacity)
+    unread = s.marketplaces[s.market_cursor:]
+    if s.dest in s.fuel_stations or any(_cruise_fuel(s, w) <= arrival for w in s.fuel_stations):
+        return True
+    if s.dest in unread or any(_cruise_fuel(s, w) <= arrival for w in unread):
+        return None
+    return False
+
+
+def _cruise_fuel(s: TravelState, waypoint: str) -> int:
+    return fuel_cost(distance(s.coords[s.dest], s.coords[waypoint]))
+
+
+def _plan_with_fuel(s: TravelState, common: dict) -> Route:
+    """The full plan, knowing every fuel station: fuel stops, the escape reserve and, if allowed, DRIFT."""
+    reserve = escape_fuel(s.coords, s.dest, s.fuel_stations, s.fuel_capacity) if s.keep_escape_fuel else 0
+    if reserve > s.fuel_capacity:
+        raise NoRouteError(f"{s.dest} is {reserve} fuel from the nearest fuel station, more than the tank "
+                           f"({s.fuel_capacity}): the ship could not leave it in CRUISE. Pass keep_escape_fuel=False "
+                           f"to go anyway")
+    modes = PLANNED_MODES if s.allow_drift else ("CRUISE",)
+    route = plan_route(**common, fuel_stations=s.fuel_stations, arrival_fuel=reserve, modes=modes)
+    if route is None:
+        kept = f", keeping {reserve} fuel to leave it again" if reserve else ""
+        raise NoRouteError(f"{s.dest} is out of reach from {s.location} with {s.fuel}/{s.fuel_capacity} fuel "
+                           f"in {' or '.join(modes)}{kept}; fuel is sold at {s.fuel_stations}")
+    return route
 
 
 def _see_ship(s: TravelState, ship) -> None:
@@ -117,6 +166,7 @@ def _see_ship(s: TravelState, ship) -> None:
     nav = ship.nav
     s.system, s.nav_status, s.location, s.arrival = nav.systemSymbol, nav.status, nav.waypointSymbol, None
     s.fuel, s.fuel_capacity, s.speed = ship.fuel.current, ship.fuel.capacity, ship.engine.speed
+    s.flight_mode = nav.flightMode
     if nav.status == "IN_TRANSIT":
         s.nav_status, s.location, s.arrival = "IN_ORBIT", nav.route.destination.symbol, nav.route.arrival
 
@@ -135,7 +185,9 @@ async def fetch_waypoints(s: TravelState, ctx: StepContext) -> Outcome:
 async def read_waypoints(s: TravelState, ctx: StepContext) -> Outcome:
     waypoints = finished_sub(s, FetchWaypointsState).result
     s.coords = {w.symbol: (w.x, w.y) for w in waypoints}
-    s.marketplaces = sorted(w.symbol for w in waypoints if any(t.symbol == "MARKETPLACE" for t in w.traits or []))
+    markets = [w.symbol for w in waypoints if any(t.symbol == "MARKETPLACE" for t in w.traits or [])]
+    here = s.coords.get(s.dest)
+    s.marketplaces = sorted(markets, key=lambda w: (0.0 if here is None else distance(here, s.coords[w]), w))
     s.markets_read = not s.marketplaces
     return _plan(s)
 
@@ -151,9 +203,7 @@ async def read_market(s: TravelState, ctx: StepContext) -> Outcome:
     if any(item.symbol == "FUEL" for item in [*market.exports, *market.exchange]):  # imports are not for sale
         s.fuel_stations.append(fetched.waypoint)
     s.market_cursor += 1
-    if s.market_cursor < len(s.marketplaces):
-        return TravelPhase.MARKET
-    s.markets_read = True
+    s.markets_read = s.market_cursor >= len(s.marketplaces)
     return _plan(s)
 
 
@@ -165,7 +215,8 @@ async def hop(s: TravelState, ctx: StepContext) -> Outcome:
     step = s.hops[s.cursor]
     last = s.cursor == len(s.hops) - 1
     order = NavigateState(ship=s.ship, dest=step.waypoint, refuel=step.refuel, dock=step.refuel or (last and s.dock),
-                          nav_status=s.nav_status, location=s.location, fuel=s.fuel, fuel_capacity=s.fuel_capacity)
+                          flight_mode=step.mode, nav_status=s.nav_status, location=s.location, fuel=s.fuel,
+                          fuel_capacity=s.fuel_capacity, ship_mode=s.flight_mode)
     return Call(order, then=TravelPhase.NEXT)
 
 
@@ -177,7 +228,7 @@ async def next_hop(s: TravelState, ctx: StepContext) -> Outcome:
             raise ChildFailed(f"hop to {done.dest} failed: {done.last_error}")
         s.hop_failures += 1
         return TravelPhase.REPLAN
-    s.nav_status, s.location = done.nav_status, done.location
+    s.nav_status, s.location, s.flight_mode = done.nav_status, done.location, done.ship_mode
     if done.fuel is not None:
         s.fuel = done.fuel
     s.cursor += 1

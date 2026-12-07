@@ -23,9 +23,13 @@ MARKETS = ["X1-TEST-A1", "X1-TEST-D4", "X1-TEST-S1", "X1-TEST-S2"]
 READ_MARKETS = ["GET " + WAYPOINTS, *(f"GET {WAYPOINTS}/{m}/market" for m in MARKETS)]
 
 
-def travel_calls(start_docked: bool = True) -> list[str]:
-    """What a direct TravelTo trip asks: read ship and waypoints, (orbit), navigate, dock."""
-    return ["GET " + SHIP, "GET " + WAYPOINTS, *(["POST " + SHIP + "/orbit"] if start_docked else []),
+def travel_calls(dest: str, start_docked: bool = True) -> list[str]:
+    """
+    What a direct TravelTo trip asks: read ship and waypoints, the destination's market (it sells fuel, so the escape
+    reserve is 0), (orbit), navigate, dock.
+    """
+    return ["GET " + SHIP, "GET " + WAYPOINTS, f"GET {WAYPOINTS}/{dest}/market",
+            *(["POST " + SHIP + "/orbit"] if start_docked else []),
             "POST " + SHIP + "/navigate", "POST " + SHIP + "/dock"]
 
 
@@ -80,9 +84,9 @@ async def test_buys_at_the_nearest_seller_and_delivers_in_one_round():
     assert final.status is Status.DONE, final.last_error
     assert server.calls == [
         "GET " + SHIP, "GET " + CONTRACT, *READ_MARKETS, "POST " + CONTRACT + "/accept",
-        *travel_calls(), f"GET {WAYPOINTS}/X1-TEST-S1/market", "GET /my/agent",
+        *travel_calls("X1-TEST-S1"), f"GET {WAYPOINTS}/X1-TEST-S1/market", "GET /my/agent",
         "POST " + SHIP + "/purchase", "POST " + SHIP + "/purchase",  # 15 + 15: the trade volume limit
-        *travel_calls(), "POST " + CONTRACT + "/deliver", "POST " + CONTRACT + "/fulfill"]
+        *travel_calls("X1-TEST-D4"), "POST " + CONTRACT + "/deliver", "POST " + CONTRACT + "/fulfill"]
     assert final.sellers == {"IRON_ORE": "X1-TEST-S1"}
     assert (final.bought, final.spent, final.delivered, final.earned) == (30, 30 * 40, 30, 1_000 + 5_000)
     snap = server.snapshot()
@@ -175,8 +179,8 @@ async def test_delivers_without_reading_markets_when_the_goods_are_on_board():
     server = world(accepted=True, cargo={"IRON_ORE": 30})
     final = await run(server, order(contract_id="C1"))
     assert final.status is Status.DONE, final.last_error
-    assert server.calls == ["GET " + SHIP, "GET " + CONTRACT, *travel_calls(), "POST " + CONTRACT + "/deliver",
-                            "POST " + CONTRACT + "/fulfill"]
+    assert server.calls == ["GET " + SHIP, "GET " + CONTRACT, *travel_calls("X1-TEST-D4"),
+                            "POST " + CONTRACT + "/deliver", "POST " + CONTRACT + "/fulfill"]
 
 
 async def test_hold_full_of_other_goods_fails():
@@ -297,7 +301,8 @@ async def test_cache_shares_static_reads_with_travel_and_the_next_contract():
     _, uncached_calls = await run_actor(world(units=10), StateStore.in_memory(), order(contract_id="C1"))
     first, first_calls = await run_actor(server, store, order(contract_id="C1"), cache=sql_cache)
     assert first.status is Status.DONE, first.last_error
-    assert first_calls == uncached_calls - 2  # the two trips did not read the waypoints again
+    # the two trips read neither the waypoints nor their destination's market (escape reserve) again
+    assert first_calls == uncached_calls - 4
     assert server.calls.count("GET " + WAYPOINTS) == 1  # both trips took the contract's waypoint read from the cache
     server.calls.clear()
     server.contract("C2", ("IRON_ORE", "X1-TEST-D4", 10))

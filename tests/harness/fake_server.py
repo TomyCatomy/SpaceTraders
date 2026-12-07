@@ -3,7 +3,9 @@ In-memory SpaceTraders for tests. Implements only the endpoints actors use so fa
 
 Rules mirror the real API where it matters to actors (orbit/dock/navigate preconditions, fuel use, arrival time,
 refuel cost; contracts, market listings and prices, buying cargo). Fuel use and flight time use the same formulas as
-the planner (actors/routing.py). Ships in transit arrive lazily when a request observes them after arrival.
+the planner (actors/routing.py), in the ship's flight mode, which persists across navigates and is set with PATCH
+nav (refused here while in transit; the real API's behaviour there is unchecked and no actor does it). Ships in
+transit arrive lazily when a request observes them after arrival.
 
 Markets: a waypoint's `goods` are listed as exports / exchange / imports; like the real API, prices (`tradeGoods`)
 are only shown while one of the agent's ships is at the waypoint. Only exported and exchanged goods can be bought
@@ -70,6 +72,7 @@ class FakeShip:
     arrival: datetime | None = None
     cargo_capacity: int = 40
     cargo: dict[str, int] = field(default_factory=dict)
+    flight_mode: str = "CRUISE"
 
     @property
     def cargo_units(self) -> int:
@@ -149,6 +152,7 @@ class FakeServer:
         self._advance()
         return {"credits": self.credits,
                 "ships": {s.symbol: (s.status, s.location, s.fuel) for s in self.ships.values()},
+                "flight_modes": {s.symbol: s.flight_mode for s in self.ships.values()},
                 "cargo": {s.symbol: sorted(s.cargo.items()) for s in self.ships.values()},
                 "contracts": {c.id: (c.accepted, c.fulfilled, [t.fulfilled for t in c.terms])
                               for c in self.contracts.values()},
@@ -203,6 +207,7 @@ class FakeServer:
             ("POST", ship + "/orbit", self._orbit),
             ("POST", ship + "/dock", self._dock),
             ("POST", ship + "/navigate", self._navigate),
+            ("PATCH", ship + "/nav", self._set_flight_mode),
             ("POST", ship + "/refuel", self._refuel),
             ("GET", ship + "/cargo", lambda s, b: _ok(self._cargo_json(s))),
             ("POST", ship + "/purchase", self._purchase),
@@ -383,14 +388,23 @@ class FakeServer:
         if dest == ship.location:
             return _error(400, 4204, "ship is already at the destination")
         distance = self._distance(ship.location, dest)
-        cost = fuel_cost(distance, fuel_capacity=ship.fuel_capacity)
+        cost = fuel_cost(distance, ship.flight_mode, ship.fuel_capacity)
         if cost > ship.fuel:
             return _error(400, 4203, "insufficient fuel")
         ship.fuel -= cost
         ship.origin, ship.destination = ship.location, dest
         ship.departure = self.clock.now()
-        ship.arrival = ship.departure + timedelta(seconds=travel_seconds(distance, ship.speed))
+        ship.arrival = ship.departure + timedelta(seconds=travel_seconds(distance, ship.speed, ship.flight_mode))
         ship.status = "IN_TRANSIT"
+        return _ok({"nav": self._nav_json(ship), "fuel": self._fuel_json(ship), "events": []})
+
+    def _set_flight_mode(self, ship: FakeShip, body: dict) -> httpx.Response:
+        mode = body.get("flightMode")
+        if mode not in ("CRUISE", "DRIFT", "BURN", "STEALTH"):
+            return _error(422, 4000, f"invalid flight mode {mode}")
+        if ship.status == "IN_TRANSIT":
+            return _error(400, 4214, "ship is in transit")
+        ship.flight_mode = mode
         return _ok({"nav": self._nav_json(ship), "fuel": self._fuel_json(ship), "events": []})
 
     def _refuel(self, ship: FakeShip, body: dict) -> httpx.Response:
@@ -461,7 +475,7 @@ class FakeServer:
                       "departureTime": (ship.departure.isoformat() if ship.departure else now),
                       "arrival": (ship.arrival.isoformat() if ship.arrival else now)},
             "status": ship.status,
-            "flightMode": "CRUISE",
+            "flightMode": ship.flight_mode,
         }
 
     def _fuel_json(self, ship: FakeShip) -> dict:
