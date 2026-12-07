@@ -236,6 +236,7 @@ class ActorRunner:
                     continue
             await self._step()
             self._store.save(self.state)
+            self._committed()
 
     def _apply_changes(self) -> None:
         self._wake.clear()
@@ -253,12 +254,13 @@ class ActorRunner:
                     future.set_exception(error)
                 continue
             applied.append(future)
-        self.state = work
+        previous, self.state = self.state, work
         if was_paused and not work.paused:
             self._needs_reconcile = True  # the world may have changed while paused
         self._store.save(work)
         if work.finished:
             self.state.waiting_for = None
+        self._committed(previous)
         for future in applied:
             if not future.done():
                 future.set_result(work)
@@ -278,6 +280,11 @@ class ActorRunner:
             await asyncio.gather(*waits, return_exceptions=True)
         for task in done:
             task.result()  # re-raise what it raised (e.g. a fatal error seen by wait_any)
+
+    def _committed(self, previous: BaseState | None = None) -> None:
+        """Tell the supervisor (its event bus) about the state just saved; `previous` for a control change."""
+        if self._ctx.supervisor is not None:
+            self._ctx.supervisor.committed(self.state, previous)
 
     async def _park(self, leaf: BaseState) -> None:
         if leaf.busy_until is not None:

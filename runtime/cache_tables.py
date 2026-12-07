@@ -132,3 +132,34 @@ class AgentRow(CacheBase):
     credits: Mapped[int] = mapped_column(Integer)
     data: Mapped[str] = mapped_column(Text)  # models.agents.agent.Agent as JSON
     fetched_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+class SurveyRow(CacheBase):
+    """
+    A survey of an asteroid-type waypoint (POST /my/ships/{ship}/survey). `data` is the survey object exactly as the
+    API returned it: extracting with the survey must send it back verbatim. Valid until `expiration` (server time),
+    or until extractions exhaust it (the API then answers 4224 and the row should be dropped).
+    """
+    __tablename__ = "surveys"
+
+    signature: Mapped[str] = mapped_column(String, primary_key=True)
+    waypoint: Mapped[str] = mapped_column(String, index=True)  # the survey's `symbol`
+    system: Mapped[str] = mapped_column(String, index=True)
+    size: Mapped[str] = mapped_column(String)  # SMALL / MODERATE / LARGE
+    expiration: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+    deposits: Mapped[str] = mapped_column(Text)  # JSON list of the deposit symbols, repeats included, API order
+    data: Mapped[str] = mapped_column(Text)  # the raw survey JSON (models.fleet.survey.Survey.to_api())
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime)  # clock time of the survey request's answer
+
+
+class SurveyDepositRow(CacheBase):
+    """How many of a survey's deposits are one good: one row per (survey, good), for queries by good."""
+    __tablename__ = "survey_deposits"
+
+    signature: Mapped[str] = mapped_column(String, primary_key=True)
+    good: Mapped[str] = mapped_column(String, primary_key=True, index=True)
+    waypoint: Mapped[str] = mapped_column(String, index=True)
+    system: Mapped[str] = mapped_column(String, index=True)
+    count: Mapped[int] = mapped_column(Integer)  # deposits of this good in the survey
+    total: Mapped[int] = mapped_column(Integer)  # all deposits of the survey
+    expiration: Mapped[datetime] = mapped_column(UTCDateTime)  # copied from the survey, to filter without a join

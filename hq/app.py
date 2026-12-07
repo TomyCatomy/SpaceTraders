@@ -12,16 +12,19 @@ before exposing it any further. OpenAPI docs are served at /docs and /openapi.js
 Command results: `CommandResult` JSON. On failure (`ok=False`) the HTTP status follows `error_kind`: not_found 404,
 conflict 409 (lease held, actor finished or exists, dispatcher cannot be cancelled), invalid 422 (unknown kind or job,
 state or policy does not validate), unavailable 503, unsupported 501.
+
+Events: `GET /events` streams actor changes as Server-Sent Events (see `events` below and runtime/events.py).
 """
+import asyncio
 from collections import Counter
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import timedelta
 from typing import Annotated, Any
 
-from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from actors.dispatcher import DispatcherPolicy
 from hq.schemas import (
@@ -30,6 +33,7 @@ from hq.schemas import (
     ActorView,
     AgentView,
     DispatcherShip,
+    EventsSnapshot,
     GoodPrices,
     GoodPriceView,
     Health,
@@ -52,6 +56,7 @@ from runtime.control import (
     SetPolicy,
     StartActor,
 )
+from runtime.events import EventBus, EventFilter, EventType, RuntimeEvent
 
 ERROR_STATUS = {
     ErrorKind.NOT_FOUND: status.HTTP_404_NOT_FOUND,
@@ -78,7 +83,10 @@ def create_app(services: ServicesFactory | None = None, settings: HQSettings | N
     async def lifespan(app: FastAPI):
         async with factory() as hq:
             app.state.hq = hq
-            yield
+            try:
+                yield
+            finally:
+                close_event_streams(app)  # end every GET /events stream before the actors stop
         app.state.hq = None
 
     app = FastAPI(title="SpaceTraders HQ", version="0.1.0", lifespan=lifespan,
@@ -87,8 +95,16 @@ def create_app(services: ServicesFactory | None = None, settings: HQSettings | N
     if settings.cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"],
                            allow_headers=["*"])
-    _routes(app)
+    _routes(app, settings)
     return app
+
+
+def close_event_streams(app: FastAPI) -> None:
+    """End every open `GET /events` stream (each finishes its queued events, then the response ends). Call it when
+    the server begins to shut down: servers wait for open responses before running the lifespan's shutdown."""
+    hq = getattr(app.state, "hq", None)
+    if hq is not None and hq.events is not None:
+        hq.events.close()
 
 
 def get_services(request: Request) -> HQServices:
@@ -115,7 +131,7 @@ def command_response(result: CommandResult, success: int = status.HTTP_200_OK) -
     return JSONResponse(result.model_dump(mode="json"), status_code=code)
 
 
-def _routes(app: FastAPI) -> None:
+def _routes(app: FastAPI, settings: HQSettings) -> None:
 
     # --- health --------------------------------------------------------------------------------------------------
 
@@ -172,6 +188,77 @@ def _routes(app: FastAPI) -> None:
     async def run_command(hq: Services, command: Annotated[Command, Body()]) -> JSONResponse:
         """Any dispatcher command as JSON, discriminated by `type`: start, pause, resume, cancel, set_policy."""
         return command_response(await hq.dispatcher.execute(command))
+
+    # --- events --------------------------------------------------------------------------------------------------
+
+    @app.get("/events", response_class=StreamingResponse, tags=["events"], responses={200: {
+        "content": {"text/event-stream": {}}, "description": "Server-Sent Events: snapshot, then RuntimeEvents"}})
+    async def events(hq: Services,
+                     kind: Annotated[list[str] | None, Query(description="actor kinds (repeatable)")] = None,
+                     actor_id: Annotated[list[str] | None, Query(
+                         description="actors, with the actors they spawned (repeatable)")] = None,
+                     type: Annotated[list[str] | None, Query(description="event types, e.g. actor.finished")] = None,
+                     include_state: bool = False, snapshot: bool = True,
+                     last_event_id: Annotated[str | None, Header()] = None) -> StreamingResponse:
+        """
+        Actor changes as Server-Sent Events, instead of polling GET /actors. Each message has `event:` (the event
+        type, e.g. `actor.step`), `id:` (`<epoch>-<seq>`, monotonic) and `data:` (one JSON object: `RuntimeEvent`;
+        its whole `state` only with `include_state=true`). Types: `snapshot` (`EventsSnapshot`), `actor.started`,
+        `actor.step`, `actor.paused`, `actor.resumed`, `actor.cancelled`, `actor.updated`, `actor.finished`,
+        `dispatcher.job_started`, `dispatcher.ship_backoff`, `dispatcher.ship_held`, `lagged`.
+
+        On connect: a `snapshot` of the running actors (unless `snapshot=false`); or, with a `Last-Event-ID` header
+        from this process that is still in the recent history, the events missed since then. A client that falls
+        behind gets `lagged` (some events were dropped) followed by a fresh `snapshot`. Idle streams get a `:`
+        comment every HQ_EVENTS_HEARTBEAT seconds. Filters apply to events and snapshots alike.
+        """
+        bus = hq.events
+        if bus is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "no event bus configured")
+        event_filter = EventFilter(kinds=frozenset(kind) if kind else None,
+                                   actor_ids=frozenset(actor_id) if actor_id else None,
+                                   types=frozenset(type) if type else None)
+
+        def snapshot_message() -> str:
+            states = [a for a in hq.dispatcher.actors()
+                      if (not kind or a["kind"] in kind)
+                      and (not actor_id or a["actor_id"] in actor_id or a.get("parent_id") in actor_id)]
+            body = EventsSnapshot(seq=bus.seq, actors=[ActorView.from_state(a) for a in states])
+            return sse_message("snapshot", body.model_dump_json(), f"{bus.epoch}-{bus.seq}")
+
+        def event_message(event: RuntimeEvent) -> str:
+            data = event.model_dump_json(exclude=None if include_state else {"state"})
+            return sse_message(event.type.value, data, f"{bus.epoch}-{event.seq}")
+
+        async def stream():
+            sub = bus.subscribe(event_filter, max_queued=settings.events_queue_size, include_state=include_state)
+            try:
+                missed = _missed_events(bus, last_event_id)
+                if missed is not None:
+                    for event in missed:
+                        if event_filter.matches(event):
+                            yield event_message(event)
+                elif snapshot:
+                    yield snapshot_message()
+                elif last_event_id:  # cannot catch up and no snapshot wanted: tell the client to resync
+                    yield event_message(RuntimeEvent(type=EventType.LAGGED, seq=bus.seq, at=bus.now(),
+                                                     detail={"dropped": None, "reason": "Last-Event-ID not found"}))
+                while True:
+                    try:
+                        event = await asyncio.wait_for(sub.get(), settings.events_heartbeat_seconds)
+                    except TimeoutError:
+                        yield ": keep-alive\n\n"
+                        continue
+                    if event is None:  # the bus closed: shutting down
+                        return
+                    yield event_message(event)
+                    if event.type is EventType.LAGGED and snapshot:
+                        yield snapshot_message()
+            finally:
+                sub.close()
+
+        return StreamingResponse(stream(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     # --- dispatcher ----------------------------------------------------------------------------------------------
 
@@ -247,3 +334,20 @@ def _routes(app: FastAPI) -> None:
         return GoodPrices(good=good,
                           buy=[GoodPriceView(**asdict(p)) for p in cache.cheapest(good, system, since)],
                           sell=[GoodPriceView(**asdict(p)) for p in cache.best_sale(good, system, since)])
+
+
+def sse_message(event: str, data: str, id: str | None = None) -> str:
+    """One Server-Sent Events message."""
+    lines = ([f"id: {id}"] if id else []) + [f"event: {event}"] + [f"data: {line}" for line in data.split("\n")]
+    return "\n".join(lines) + "\n\n"
+
+
+def _missed_events(bus: EventBus, last_event_id: str | None) -> list[RuntimeEvent] | None:
+    """The events after a `Last-Event-ID` (`<epoch>-<seq>`), or None if there is none or it cannot be served (other
+    epoch, i.e. another process; malformed; older than the bus's history)."""
+    if not last_event_id:
+        return None
+    epoch, _, seq = last_event_id.strip().rpartition("-")
+    if epoch != bus.epoch or not seq.isdigit():
+        return None
+    return bus.since(int(seq))

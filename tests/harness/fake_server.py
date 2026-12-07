@@ -13,9 +13,16 @@ Any listed good can be sold, `volume` units at most per sale; each sale lowers i
 `snapshot()["sell_prices"]`), so a repeated sale shows too.
 Prices can also drift with time: every `drift_period` of the server's clock adds each good's `drift` to its price
 (at least 1), deterministically, so tests can watch fresh prices reach the cache (actors/scout.py).
+
+Surveys: `add_asteroid` adds a surveyable waypoint (type ASTEROID etc., deposit traits, the goods its surveys may
+find). A ship with surveyor mounts (`mounts=["MOUNT_SURVEYOR_I"]`, strength 1/2/3 for I/II/III) in orbit there gets
+one survey per point of strength, generated deterministically from the waypoint and its survey count, and a reactor
+cooldown of `survey_cooldown`; a survey (or extraction) during the cooldown answers 409 / 4000 like the real API.
+`GET /my/ships/{ship}/cooldown` answers 204 when there is none. `surveys` keeps every survey handed out.
 """
 import json
 import math
+import random
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -52,6 +59,9 @@ class FakeWaypoint:
     marketplace: bool = True
     fuel_listed_as: str = "exchange"  # where a marketplace lists FUEL: exchange / exports (sold) or imports (not sold)
     goods: dict[str, FakeGood] = field(default_factory=dict)
+    traits: list[str] = field(default_factory=list)  # besides MARKETPLACE (added when `marketplace`)
+    deposits: list[str] = field(default_factory=list)  # goods its surveys can find (repeats: more likely)
+    surveyed: int = 0  # surveys made here so far (seeds the next one)
 
 
 @dataclass
@@ -70,6 +80,9 @@ class FakeShip:
     arrival: datetime | None = None
     cargo_capacity: int = 40
     cargo: dict[str, int] = field(default_factory=dict)
+    mounts: list[str] = field(default_factory=list)  # e.g. MOUNT_SURVEYOR_I
+    cooldown_total: int = 0  # seconds of the last cooldown
+    cooldown_until: datetime | None = None
 
     @property
     def cargo_units(self) -> int:
@@ -111,6 +124,9 @@ class FakeServer:
     on_request: Callable[[str], None] | None = None  # called with "METHOD /path" before a request is handled
     drift_period: timedelta = timedelta(minutes=10)  # prices move by each good's `drift` once per period
     drifted_at: datetime | None = None  # start of the current drift period (set on the first observation)
+    survey_cooldown: int = 70  # seconds of reactor cooldown after a survey
+    survey_minutes: tuple[int, int] = (30, 90)  # a survey expires this many minutes after it was made (random)
+    surveys: dict[str, dict] = field(default_factory=dict)  # every survey handed out, by signature
 
     def add_waypoint(self, symbol: str, x: int, y: int, sells_fuel: bool = True, marketplace: bool | None = None,
                      fuel_listed_as: str = "exchange") -> FakeWaypoint:
@@ -121,6 +137,13 @@ class FakeServer:
         self.waypoints[symbol] = FakeWaypoint(symbol, x, y, sells_fuel=sells_fuel, marketplace=marketplace,
                                               fuel_listed_as=fuel_listed_as if sells_fuel else "imports")
         return self.waypoints[symbol]
+
+    def add_asteroid(self, symbol: str, x: int, y: int, deposits: list[str], type: str = "ASTEROID",
+                     traits: tuple[str, ...] = ("COMMON_METAL_DEPOSITS",)) -> FakeWaypoint:
+        """A surveyable waypoint without a market whose surveys find `deposits`."""
+        wp = self.add_waypoint(symbol, x, y, sells_fuel=False, marketplace=False)
+        wp.type, wp.traits, wp.deposits = type, list(traits), list(deposits)
+        return wp
 
     def add_ship(self, symbol: str, location: str, **kwargs) -> FakeShip:
         self.ships[symbol] = FakeShip(symbol, location, origin=location, destination=location, **kwargs)
@@ -208,6 +231,8 @@ class FakeServer:
             ("POST", ship + "/purchase", self._purchase),
             ("POST", ship + "/sell", self._sell),
             ("POST", ship + "/negotiate/contract", self._negotiate),
+            ("POST", ship + "/survey", self._survey),
+            ("GET", ship + "/cooldown", self._cooldown),
         ]
 
     def _contract_routes(self):
@@ -298,6 +323,49 @@ class FakeServer:
         good.sell = max(1, good.sell_price - good.sell_step)
         return _ok({"agent": self._agent_json(), "cargo": self._cargo_json(ship), "transaction": transaction},
                    status=201)
+
+    # --- surveys ----------------------------------------------------------------------------------------------
+
+    def _survey(self, ship: FakeShip, body: dict) -> httpx.Response:
+        strength = sum(SURVEYOR_STRENGTH.get(m, 0) for m in ship.mounts)
+        if not strength:
+            return _error(400, 4240, "ship has no surveyor mount")
+        if ship.status == "IN_TRANSIT":
+            return _error(400, 4214, "ship is in transit")
+        if ship.status != "IN_ORBIT":
+            return _error(400, 4223, "ship must be in orbit to survey")
+        wp = self.waypoints[ship.location]
+        if wp.type not in SURVEYABLE_TYPES or not wp.deposits:
+            return _error(400, 4222, "this waypoint cannot be surveyed")
+        if ship.cooldown_until is not None and ship.cooldown_until > self.clock.now():
+            return _error(409, 4000, "ship is on cooldown", data={"cooldown": self._cooldown_json(ship)})
+        surveys = [self._make_survey(wp) for _ in range(strength)]
+        ship.cooldown_total = self.survey_cooldown
+        ship.cooldown_until = self.clock.now() + timedelta(seconds=self.survey_cooldown)
+        return _ok({"cooldown": self._cooldown_json(ship), "surveys": surveys}, status=201)
+
+    def _make_survey(self, wp: FakeWaypoint) -> dict:
+        rng = random.Random(f"{wp.symbol}:{wp.surveyed}")
+        wp.surveyed += 1
+        expiration = self.clock.now() + timedelta(minutes=rng.randint(*self.survey_minutes))
+        survey = {"signature": f"{wp.symbol}-{wp.surveyed:03d}{rng.getrandbits(24):06X}", "symbol": wp.symbol,
+                  "deposits": [{"symbol": rng.choice(wp.deposits)} for _ in range(rng.randint(3, 6))],
+                  "expiration": _timestamp(expiration), "size": rng.choice(["SMALL", "MODERATE", "LARGE"])}
+        self.surveys[survey["signature"]] = survey
+        return survey
+
+    def _cooldown(self, ship: FakeShip, body: dict) -> httpx.Response:
+        if ship.cooldown_until is None or ship.cooldown_until <= self.clock.now():
+            return httpx.Response(204)
+        return _ok(self._cooldown_json(ship))
+
+    def _cooldown_json(self, ship: FakeShip) -> dict:
+        now = self.clock.now()
+        if ship.cooldown_until is None or ship.cooldown_until <= now:
+            return {"shipSymbol": ship.symbol, "totalSeconds": 0, "remainingSeconds": 0}
+        return {"shipSymbol": ship.symbol, "totalSeconds": ship.cooldown_total,
+                "remainingSeconds": math.ceil((ship.cooldown_until - now).total_seconds()),
+                "expiration": _timestamp(ship.cooldown_until)}
 
     # --- contracts --------------------------------------------------------------------------------------------
 
@@ -441,7 +509,7 @@ class FakeServer:
 
     @staticmethod
     def _traits(wp: FakeWaypoint) -> list[str]:
-        return ["MARKETPLACE"] if wp.marketplace else []
+        return (["MARKETPLACE"] if wp.marketplace else []) + wp.traits
 
     def _waypoint_json(self, wp: FakeWaypoint) -> dict:
         return {**self._route_waypoint(wp.symbol), "orbitals": [],
@@ -497,12 +565,23 @@ class FakeServer:
                       "fuelCapacity": ship.fuel_capacity},
             "reactor": {**part, "symbol": "REACTOR_FISSION_I", "powerOutput": 1},
             "engine": {**part, "symbol": "ENGINE_ION_DRIVE_I", "speed": ship.speed},
-            "cooldown": {"shipSymbol": ship.symbol, "totalSeconds": 0, "remainingSeconds": 0},
+            "cooldown": self._cooldown_json(ship),
             "modules": [],
-            "mounts": [],
+            "mounts": [{"symbol": m, "name": m.title(), "description": m, "requirements": {},
+                        **({"strength": SURVEYOR_STRENGTH[m]} if m in SURVEYOR_STRENGTH else {})}
+                       for m in ship.mounts],
             "cargo": self._cargo_json(ship),
             "fuel": self._fuel_json(ship),
         }
+
+
+SURVEYOR_STRENGTH = {"MOUNT_SURVEYOR_I": 1, "MOUNT_SURVEYOR_II": 2, "MOUNT_SURVEYOR_III": 3}
+SURVEYABLE_TYPES = {"ASTEROID", "ASTEROID_FIELD", "ENGINEERED_ASTEROID", "ASTEROID_BASE"}
+
+
+def _timestamp(when: datetime) -> str:
+    """Like the API: milliseconds and a Z, e.g. 2026-01-01T00:01:10.000Z."""
+    return when.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def _ok(data: dict, status: int = 200) -> httpx.Response:
@@ -518,5 +597,6 @@ def _page(params, items: list) -> httpx.Response:
                                      "meta": {"total": len(items), "page": page, "limit": limit}})
 
 
-def _error(status: int, code: int, message: str) -> httpx.Response:
-    return httpx.Response(status, json={"error": {"code": code, "message": message}})
+def _error(status: int, code: int, message: str, data: dict | None = None) -> httpx.Response:
+    error = {"code": code, "message": message, **({"data": data} if data is not None else {})}
+    return httpx.Response(status, json={"error": error})

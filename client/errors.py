@@ -9,6 +9,13 @@ retry usually succeeds or finishes the step.
 import httpx
 
 INSUFFICIENT_FUEL = 4203  # ShipInsufficientFuelError: permanent for the request, but a replan may find a fuel stop
+COOLDOWN_CONFLICT = 4000  # CooldownConflictError (409): the ship's reactor is cooling down; wait and retry
+SURVEY_VERIFICATION = 4220  # ShipSurveyVerificationError: the survey sent with an extract is not a valid survey
+SURVEY_EXPIRED = 4221  # ShipSurveyExpirationError
+SURVEY_EXHAUSTED = 4224  # ShipSurveyExhaustedError: extracted from too often (its size decides how often)
+# An extract with a survey that failed with one of these will never work with that survey: drop it from the cache
+# (`SqlFetchCache.drop_survey(signature)`) and extract with another one.
+SURVEY_UNUSABLE_CODES: frozenset[int] = frozenset({SURVEY_VERIFICATION, SURVEY_EXPIRED, SURVEY_EXHAUSTED})
 
 PERMANENT_ERROR_CODES: frozenset[int] = frozenset({
     3200,  # ResetError: the universe was reset; every token and symbol is gone
@@ -21,6 +28,7 @@ PERMANENT_ERROR_CODES: frozenset[int] = frozenset({
     4206,  # ShipExtractPermissionError
     4215,  # ShipMissingSensorArraysError
     4216,  # PurchaseShipCreditsError
+    4222,  # ShipSurveyWaypointTypeError: this waypoint cannot be surveyed
     4235,  # WarpInsideSystemError
     4237, 4238, 4239, 4240, 4241, 4242, 4243,  # missing refinery / surveyor / warp drive / processor / lasers
     4245,  # PurchaseShipNotPresentError

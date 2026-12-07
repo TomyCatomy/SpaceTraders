@@ -53,6 +53,13 @@ class InternalClient:
         response: Response = await self._send("GET", url, params=params)
         return InternalClient._extract_data_from_response(response_type, response)
 
+    async def get_or_none(self, response_type: Type[T], url: str, params: Dict[str, str] = None) -> T | None:
+        """Like `get`, but a 204 No Content answer (e.g. a ship without a cooldown) is None."""
+        response: Response = await self._send("GET", url, params=params)
+        if response.status_code == 204:
+            return None
+        return InternalClient._extract_data_from_response(response_type, response)
+
     async def get_paginated_list(self, response_item_type: Type[T], url: str,
                                  params: Dict[str, str] = None, max_count: int = -1) -> List[T]:
         items, _total = await self.get_paginated_list_with_total(response_item_type, url, params, max_count)
