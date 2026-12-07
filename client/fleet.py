@@ -7,6 +7,8 @@ from models.fleet.actions import (
     NavigateResponse,
     NavResponse,
     NavUpdateResponse,
+    PurchaseShipReq,
+    PurchaseShipResponse,
     RefuelReq,
     RefuelResponse,
     TradeCargoReq,
@@ -78,3 +80,9 @@ class Fleet:
     async def get_cooldown(self, ship_symbol: str) -> Cooldown | None:
         """The ship's reactor cooldown, or None if it has none (the API answers 204)."""
         return await self._client.get_or_none(Cooldown, url=f"/my/ships/{ship_symbol}/cooldown")
+
+    async def purchase_ship(self, ship_type: str, waypoint_symbol: str) -> PurchaseShipResponse:
+        """Buy a ship of `ship_type` at the shipyard `waypoint_symbol`, where one of our ships must be. Not idempotent:
+        every successful call buys another ship (it appears docked at the shipyard)."""
+        return await self._client.post(PurchaseShipResponse, url="/my/ships",
+                                       req_data=PurchaseShipReq(shipType=ship_type, waypointSymbol=waypoint_symbol))

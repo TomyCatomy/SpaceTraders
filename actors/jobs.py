@@ -19,9 +19,9 @@ when there is nothing to do, rather than return a job that finishes at once, bec
 and wakes the dispatcher, which would ask again.
 
 A factory that needs more than the ship to decide (e.g. cached market prices) registers with `wants_context=True`
-and is then called with a third argument, a `JobContext` (the dispatcher's clock time and the context's cache, with
-its `CacheReader` as `reader` when it has one). Two-argument factories are called as before. The `trade` job
-(actors/trade.py) is one:
+and is then called with a third argument, a `JobContext` (the dispatcher's clock time, the context's cache, with
+its `CacheReader` as `reader` when it has one, and the current leases). Two-argument factories are called as before.
+The `trade` job (actors/trade.py) is one:
 
     def trade_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> TradeState | None:
         if context.reader is None: return None   # nothing to plan from
@@ -79,6 +79,7 @@ class JobContext:
     """What a `wants_context` factory may look at besides the ship. Read only; factories still make no API calls."""
     now: datetime
     cache: Any = None  # the StepContext's FetchCache (e.g. SqlFetchCache), or None
+    leases: Mapping[str, list[str]] = field(default_factory=dict)  # resource -> holders (LeaseTable.snapshot())
     # The ships the dispatcher considers idle right now (this one included), for jobs that share work among ships.
     idle_ships: Mapping[str, ShipInfo] = field(default_factory=dict)
     # Returns the live states of the running top-level actors (e.g. to see what other jobs already cover).

@@ -163,3 +163,36 @@ class SurveyDepositRow(CacheBase):
     count: Mapped[int] = mapped_column(Integer)  # deposits of this good in the survey
     total: Mapped[int] = mapped_column(Integer)  # all deposits of the survey
     expiration: Mapped[datetime] = mapped_column(UTCDateTime)  # copied from the survey, to filter without a join
+
+
+class ShipyardRow(CacheBase):
+    """
+    A shipyard. `data` is the latest read exactly as returned; prices and specs (`ships`) are only in reads made
+    while one of our ships was there, so the latest read that had them is kept apart (`ships`, `prices_at`) and a
+    price-less read never erases them (as for markets).
+    """
+    __tablename__ = "shipyards"
+
+    symbol: Mapped[str] = mapped_column(String, primary_key=True)
+    system: Mapped[str] = mapped_column(String, index=True)
+    data: Mapped[str] = mapped_column(Text)  # models.systems.shipyard.Shipyard as JSON (latest read)
+    fetched_at: Mapped[datetime] = mapped_column(UTCDateTime)  # latest read, with or without prices
+    ships: Mapped[str | None] = mapped_column(Text, nullable=True)  # list[ShipyardShip] JSON of the last priced read
+    prices_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)  # when that read was made
+
+
+class ShipyardShipRow(CacheBase):
+    """
+    One ship type a shipyard sells (static, from every read: `shipTypes`) and its last known price (from the last
+    read with `ships`; null until one of our ships has been there).
+    """
+    __tablename__ = "shipyard_ships"
+
+    shipyard: Mapped[str] = mapped_column(String, primary_key=True)
+    ship_type: Mapped[str] = mapped_column(String, primary_key=True, index=True)
+    system: Mapped[str] = mapped_column(String, index=True)
+    listed_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    purchase_price: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    supply: Mapped[str | None] = mapped_column(String, nullable=True)
+    activity: Mapped[str | None] = mapped_column(String, nullable=True)
+    prices_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
