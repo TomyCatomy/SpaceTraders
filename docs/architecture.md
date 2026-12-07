@@ -114,20 +114,66 @@ order. It raises `ChildFailed` if any failed, unless `allow_failed=True`. After 
 - **Use `Call` for reuse and `Spawn` for parallelism.**
 
 ### Multi-hop travel: `TravelTo` (`actors/travel.py`, `actors/routing.py`)
-`TravelState(ship, dest, dock=True)` gets a ship to any waypoint of its system, refuelling on the way. It claims its
-ship for the whole trip; each hop is a `Call(NavigateState(...))` that uses the same lease.
+`TravelState(ship, dest, dock=True, keep_escape_fuel=True, allow_drift=True, use_cargo_fuel=True)` gets a ship to any waypoint of its
+system, refuelling on the way. It claims its ship for the whole trip; each hop is a `Call(NavigateState(...))` that
+uses the same lease.
 - **Gather** through fetch sub-actors (below), one `Call` each: the ship (fresh); the system's waypoints (all pages:
   several idempotent GETs in one step, accepted because a crash part-way just repeats them). Waypoint traits name the
-  marketplaces, so no separate `traits=MARKETPLACE` call is needed. If the fastest route ignoring fuel fits the fuel
-  on board it is optimal as is and no market is read; otherwise every market is read, one `Call` each: it sells fuel
-  if FUEL is in its `exports` or `exchange`. Waypoints and markets accept cached answers up to `STATIC_MAX_AGE`
-  (1 day) old, so with the SQL cache a second trip in the same system reads only the ship.
-- **Plan** (`plan_route`, pure): Dijkstra over (waypoint, fuel left). A hop is allowed if its fuel fits what the
-  ship departs with: its fuel, or a full tank where fuel is sold. Cost is (CRUISE seconds, refuels, hops). Probes
-  (fuel capacity 0) have no fuel constraint. No route raises `NoRouteError`, which `TravelTo.is_permanent` treats as
-  permanent. The formulas are in `actors/routing.py`; the FakeServer uses the same functions.
-- **Execute:** `hops` (each with a `refuel` flag) and `cursor` live on the state; one `Call` per hop, the cursor
-  advances when it returns. Only refuel stops dock; the last hop docks if `dock`. What a hop learnt about the ship
+  marketplaces, so no separate `traits=MARKETPLACE` call is needed. Markets are read only as far as the plan needs
+  them, one `Call` each, nearest the destination first (a market sells fuel if FUEL is in its `exports` or
+  `exchange`): none if the fastest route ignoring fuel fits the fuel on board and the reserve is kept without them;
+  otherwise the next market until that is settled, or all of them for a full plan. Waypoints and markets accept
+  cached answers up to `STATIC_MAX_AGE` (1 day) old, so with the SQL cache a second trip in the same system reads
+  only the ship.
+- **Escape reserve** (`keep_escape_fuel`, default on): the ship must arrive with the CRUISE fuel from the destination
+  to its nearest fuel station (`routing.escape_fuel`; 0 where fuel is sold, or with no fuel station at all; probes
+  are unaffected), so it can always leave again. This is a constraint on Dijkstra's accepting states, so the plan
+  refuels earlier or tops up to keep it, or drifts the last hop (1 fuel) if nothing else does. The fast route is
+  accepted without reading markets only when its arrival fuel reaches a known fuel station: a trip to a waypoint
+  that sells fuel reads that market (1 request, a cache hit with the SQL cache); a trip to one that does not reads
+  markets nearest it first until one in reach sells fuel, or all of them when none can. A destination farther from
+  fuel than the tank holds fails with `NoRouteError` (pass `keep_escape_fuel=False` for a deliberate one-way trip).
+  Why: the live command ship once planned A1 -> E45 (refuel) -> B28 correctly, but B28 sells no fuel and is 270+
+  units from every fuel market, so it arrived with 70/400 and could not leave in CRUISE.
+- **Plan** (`plan_route`, pure): Dijkstra over (waypoint, fuel left), each hop in CRUISE or DRIFT. A hop is allowed
+  if its fuel fits what the ship departs with: its fuel, or a full tank where fuel is sold. Cost is lexicographic
+  (DRIFT seconds, seconds, refuels, hops): a CRUISE-only route wins whenever one exists, and otherwise the route
+  drifts as little as possible, so a stranded ship cruises as far as its fuel goes, drifts to fuel, refuels and
+  cruises on. DRIFT can be turned off (`allow_drift=False`). Probes (fuel capacity 0) have no fuel constraint and
+  only cruise. No route raises `NoRouteError`, which `TravelTo.is_permanent` treats as permanent. The formulas are in
+  `actors/routing.py` (CRUISE and DRIFT matched live flights to the second); the FakeServer uses the same functions.
+- **Cargo fuel** (`use_cargo_fuel`, default on; ships with a tank of at least 100): FUEL carried in the hold refuels
+  the tank where no fuel is sold, so a trip needs fewer (or no) detours to fuel stations. 1 FUEL unit (market and
+  cargo) = 100 ship fuel (the refuel endpoint's description). The planner's state adds the FUEL in the hold and
+  whether it was bought yet: at the first fuel station the route stops at (the start counts) it fills the free room
+  in the hold with FUEL, and wherever fuel is not sold it may move whole units into the tank (`refuel` with
+  `units=100*n, fromCargo=true`; whole units only, so no fraction is lost; the API's handling of a fraction is
+  unchecked). The purchase is free in the search, so a cargo-fuel route is never slower than a station-hopping one,
+  and is then cut to what the route uses: the units moved on the way plus a top-up of the tank on arrival (the tank
+  ends less than 100 short of full and the hold without the fuel bought), less FUEL already in the hold, within the
+  free room. A route that moves no cargo fuel on the way buys none (a trip that fits the tank is unchanged). When the
+  hold is too small, it buys what fits and the plan still refuels at stations for the rest; with no room, it plans as
+  before. The cost ranks by time as before, then refuels, then fewer refuels from cargo, so on a tie no FUEL is
+  bought; the fuel's price is not weighed against time. Free room is whatever the hold has at the start, whatever
+  goods it carries. FUEL already in the hold (e.g. left by an interrupted trip) is used first. Executing: the hop to
+  the station docks, refuels from the market if planned, reads the market once for FUEL's `tradeVolume`, and buys in
+  steps of at most that until the hold holds `buy_fuel_to` FUEL units; a hop that moves cargo fuel docks and refuels
+  from cargo until the hold is down to `cargo_fuel_to`. Both targets are absolute, so after a crash NavigateTo's
+  reconcile reads the cargo and the tank and goes on from the truth, never buying or moving twice (crash replay
+  covers the trip, with one and several purchases). **Unchecked:** whether `fromCargo` needs the ship docked, or a
+  marketplace, is not documented (the spec only says a market refuel needs docking at a market selling fuel). The
+  plan docks first (any waypoint can be docked at) and assumes no market is needed; the FakeServer does the same. If
+  the live API refuses, the hop fails after its retries, the trip replans into the same plan and fails after
+  `MAX_HOP_FAILURES`; then `use_cargo_fuel=False` is the way round until the planner knows the rule. Check it live
+  (one docked `refuel(fromCargo)` away from a market) before relying on it.
+- **Flight mode:** each hop carries its mode and NavigateTo sets the ship's mode (`PATCH nav`, its own step) before
+  navigating when the ship is not known to be in it already. The ship's mode persists, so after a DRIFT hop it stays
+  in DRIFT until the next NavigateTo hop sets CRUISE; the mode a ship is in is read with every ship fetch and taken
+  from orbit, navigate and PATCH responses. An unknown mode counts as different (one extra request), so a hop never
+  flies in a mode an earlier trip left behind. Crash safety: setting the mode is idempotent; reconcile reads
+  `nav.flightMode`, so a crash between setting it and navigating skips straight to navigating.
+- **Execute:** `hops` (each with a `refuel` flag, FUEL to buy and FUEL to move from the hold) and `cursor` live on
+  the state; one `Call` per hop, the cursor advances when it returns. Only stops that refuel or buy FUEL dock; the last hop docks if `dock`. What a hop learnt about the ship
   is passed into the next `NavigateState`, so hops do not re-read the ship. A ship in transit at the start is
   planned from its destination while it flies; the first hop waits for the arrival.
 - **Reconcile** (once a route exists and no hop is in progress): one `GET` of the ship, then replan from where it
@@ -720,9 +766,10 @@ Then add a crash-replay test with `assert_crash_safe`.
   need the same.
 - **More cached reads:** shipyards, jump gates, systems (coordinates), contracts; cache pruning (markets of systems
   we left) and a price history table if trade planning needs trends rather than the last price.
-- **Route planning:** `TravelTo` plans CRUISE only. DRIFT (1 fuel, slow) would reach waypoints with no fuel in range
-  and BURN would be faster; `routing.py` already has their formulas, the planner would add the mode to each edge.
-  Trips between systems (jump gates, warp) are not planned.
+- **Route planning:** `TravelTo` plans CRUISE and DRIFT. BURN (twice the fuel, about twice as fast) is not planned:
+  `routing.py` has its formula, unchecked against live flights; it would be another mode per edge, with a cost that
+  trades fuel (and so refuel stops) for time. Trips between systems (jump gates, warp) are not planned. The escape
+  reserve is the direct CRUISE fuel to the nearest fuel station; a multi-hop escape could need slightly less.
 - **Contracts:** sellers are chosen by distance unless the cache has recent prices (scouting fills them); a scouting
   job that keeps the candidate markets' prices fresh would make cheapest-first buying the rule, and allow an estimate of the total cost (price rises per purchase) before accepting. Not built: mining or
   siphoning for goods that are not sold, selling unrelated cargo to make room, negotiating at the HQ when the ship is
@@ -742,9 +789,6 @@ Then add a crash-replay test with `assert_crash_safe`.
 - **Scouting:** restart a failed probe automatically (needs a "wait for any child" or a parent that is not blocked
   on `Spawn`); re-assign when probes are bought or markets appear; weight markets by trade volume or by what
   trading actors ask for; vary `refresh` per market (busy markets more often); scouting other systems (jumps).
-- **Stranded ships:** `TravelTo` plans CRUISE only, so a ship with too little fuel to reach any market has no route
-  (the live command ship once had 70 fuel at a waypoint 270+ units from every market). DRIFT costs 1 fuel per hop and
-  would rescue it; the live drift matched the DRIFT formula in `routing.py` to the second.
 - **Measured clock offset:** the fixed 1 s `wait_margin` covers the skew seen so far. The `Date` header is a poor
   source (it lagged the rate limiter's clock by up to ~0.9 s); the scheduler's offset estimate from
   `X-RateLimit-Reset` (`stats().clock_offset_seconds`, ~0 here) could be checked against ship arrival times.

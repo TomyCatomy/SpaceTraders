@@ -1,7 +1,8 @@
 import pytest
 
 from actors.navigate import NavigatePhase, NavigateState
-from harness.crash import assert_crash_safe, run_actor
+from actors.routing import travel_seconds
+from harness.crash import Crash, assert_crash_safe, run_actor
 from harness.fake_server import FakeServer
 from runtime.state import Status
 from runtime.store import StateStore
@@ -30,9 +31,47 @@ async def test_navigates_docks_and_refuels():
 async def test_known_orbit_status_skips_orbit_call():
     server = world(status="IN_ORBIT")
     await run_actor(server, StateStore.in_memory(),
-                    NavigateState(ship="SHIP-1", dest="X1-TEST-B2", dock=False, nav_status="IN_ORBIT"))
+                    NavigateState(ship="SHIP-1", dest="X1-TEST-B2", dock=False, nav_status="IN_ORBIT",
+                                  ship_mode="CRUISE"))
     assert server.calls == ["POST /my/ships/SHIP-1/navigate"]
     assert server.snapshot()["ships"]["SHIP-1"] == ("IN_ORBIT", "X1-TEST-B2", 350)
+
+
+async def test_unknown_flight_mode_is_set_before_navigating():
+    server = world(status="IN_ORBIT")
+    server.ships["SHIP-1"].flight_mode = "DRIFT"  # left so by an earlier trip
+    final, _ = await run_actor(server, StateStore.in_memory(),
+                               NavigateState(ship="SHIP-1", dest="X1-TEST-B2", dock=False, nav_status="IN_ORBIT"))
+    assert final.status is Status.DONE and final.ship_mode == "CRUISE"
+    assert server.calls == ["PATCH /my/ships/SHIP-1/nav", "POST /my/ships/SHIP-1/navigate"]
+    assert server.snapshot()["ships"]["SHIP-1"] == ("IN_ORBIT", "X1-TEST-B2", 350)
+
+
+async def test_drift_hop_sets_the_mode_and_spends_one_fuel():
+    server = world()
+    start = server.clock.now()
+    final, _ = await run_actor(server, StateStore.in_memory(),
+                               NavigateState(ship="SHIP-1", dest="X1-TEST-B2", flight_mode="DRIFT"))
+    assert final.status is Status.DONE and final.ship_mode == "DRIFT"
+    assert server.calls == ["POST /my/ships/SHIP-1/orbit", "PATCH /my/ships/SHIP-1/nav",
+                            "POST /my/ships/SHIP-1/navigate", "POST /my/ships/SHIP-1/dock"]
+    assert server.snapshot()["ships"]["SHIP-1"] == ("DOCKED", "X1-TEST-B2", 399)
+    assert (server.clock.now() - start).total_seconds() >= travel_seconds(50, 30, "DRIFT")
+
+
+async def test_crash_after_setting_the_mode_navigates_without_setting_it_again():
+    server = world(status="IN_ORBIT")
+    store = StateStore.in_memory()
+    state = NavigateState(ship="SHIP-1", dest="X1-TEST-B2", flight_mode="DRIFT", nav_status="IN_ORBIT",
+                          ship_mode="CRUISE")
+    with pytest.raises(Crash):  # PATCH applied, response lost
+        await run_actor(server, store, state, crash_at=0, mode="after")
+    assert server.snapshot()["flight_modes"]["SHIP-1"] == "DRIFT"
+    server.calls.clear()
+    final, _ = await run_actor(server, store, actor_id=state.actor_id)
+    assert final.status is Status.DONE
+    assert server.calls == ["GET /my/ships/SHIP-1", "POST /my/ships/SHIP-1/navigate", "POST /my/ships/SHIP-1/dock"]
+    assert server.snapshot()["ships"]["SHIP-1"] == ("DOCKED", "X1-TEST-B2", 399)
 
 
 async def test_waits_for_arrival_without_polling():
@@ -86,6 +125,13 @@ async def test_resume_mid_transit_just_waits():
     final, _ = await run_actor(server, store, actor_id=stale.actor_id)
     assert final.status is Status.DONE
     assert server.calls == ["GET /my/ships/SHIP-1", "POST /my/ships/SHIP-1/dock"]
+
+
+@pytest.mark.parametrize("start", ["DOCKED", "IN_ORBIT"])
+async def test_drift_hop_is_crash_safe(start):
+    report = await assert_crash_safe(lambda: world(status=start),
+                                     lambda: NavigateState(ship="SHIP-1", dest="X1-TEST-B2", flight_mode="DRIFT"))
+    assert report.scenarios == 2 * report.reference_calls > 0
 
 
 @pytest.mark.parametrize("refuel", [False, True])
