@@ -14,7 +14,9 @@ same rows again.
 What `lookup` returns for a single item is one past API answer and when it was read. Markets are the case where
 that matters: prices (`tradeGoods`) are only included while one of our ships is at the market, so a price-less read
 is cached as such, but the prices from the last priced read are kept and stay queryable through
-`CacheReader.market()` and the price queries, each with its own `prices_at`.
+`CacheReader.market()` and the price queries, each with its own `prices_at`. Shipyards work the same way: `shipTypes`
+are always returned, `ships` (prices and specs) only with one of our ships there (`CacheReader.shipyard()`,
+`shipyards_selling()`, `ship_prices()`, `ship_specs()`).
 
 List fetches (`FetchListState`: waypoints of a system, our ships) are answered only from a complete, fresh list
 snapshot of that exact query (`list_snapshots`: key, total, member keys, fetched_at), never from item rows alone,
@@ -67,6 +69,7 @@ from models.contracts.contract import Contract
 from models.fleet.ship import Fuel, Ship, ShipCargo, ShipCooldown, ShipNav
 from models.fleet.survey import Survey
 from models.systems.market import Market, TradeGood, Transaction
+from models.systems.shipyard import Shipyard, ShipyardShip
 from models.systems.waypoint import Waypoint
 from runtime.cache_tables import (
     AgentRow,
@@ -75,6 +78,8 @@ from runtime.cache_tables import (
     MarketGoodRow,
     MarketRow,
     ShipRow,
+    ShipyardRow,
+    ShipyardShipRow,
     SurveyDepositRow,
     SurveyRow,
     WaypointRow,
@@ -105,6 +110,7 @@ class ListSnapshot:
     fetched_at: datetime
 
 _TRADE_GOODS = TypeAdapter(list[TradeGood])
+_SHIPYARD_SHIPS = TypeAdapter(list[ShipyardShip])
 _LISTINGS = (("exports", "EXPORT"), ("imports", "IMPORT"), ("exchange", "EXCHANGE"))
 
 
@@ -120,6 +126,25 @@ class MarketView:
     market: Market
     fetched_at: datetime  # the latest read (listings)
     prices_at: datetime | None  # the read the trade goods come from; None if prices were never seen
+
+
+@dataclass(frozen=True)
+class ShipyardView:
+    """A shipyard as best known: the latest read, with the last known `ships` (prices, specs) if that read had none."""
+    shipyard: Shipyard
+    fetched_at: datetime  # the latest read (ship types)
+    prices_at: datetime | None  # the read `ships` come from; None if prices were never seen
+
+
+@dataclass(frozen=True)
+class ShipPrice:
+    shipyard: str
+    system: str
+    ship_type: str
+    purchase_price: int
+    supply: str | None
+    activity: str | None
+    prices_at: datetime
 
 
 @dataclass(frozen=True)
@@ -402,6 +427,59 @@ class CacheReader:
         return len(signatures)
 
 
+    # --- shipyards ------------------------------------------------------------------------------------------
+
+    def shipyard(self, waypoint: str) -> ShipyardView | None:
+        with Session(self.engine) as session:
+            row = session.get(ShipyardRow, waypoint)
+            if row is None:
+                return None
+            shipyard = Shipyard.model_validate_json(row.data)
+            if shipyard.ships is None and row.ships is not None:
+                shipyard.ships = _SHIPYARD_SHIPS.validate_json(row.ships)
+            return ShipyardView(shipyard, row.fetched_at, row.prices_at)
+
+    def shipyards(self, system: str) -> list[str]:
+        """Symbols of the cached shipyards of a system."""
+        with Session(self.engine) as session:
+            return list(session.scalars(select(ShipyardRow.symbol).where(ShipyardRow.system == system)
+                                        .order_by(ShipyardRow.symbol)))
+
+    def shipyards_selling(self, ship_type: str, system: str | None = None) -> list[str]:
+        """Cached shipyards whose `shipTypes` include `ship_type` (static: needs no prices)."""
+        query = (select(ShipyardShipRow.shipyard).where(ShipyardShipRow.ship_type == ship_type)
+                 .order_by(ShipyardShipRow.shipyard))
+        if system is not None:
+            query = query.where(ShipyardShipRow.system == system)
+        with Session(self.engine) as session:
+            return list(session.scalars(query))
+
+    def ship_prices(self, ship_type: str, system: str | None = None, since: datetime | None = None) -> list[ShipPrice]:
+        """Known prices of `ship_type` (optionally in `system`, seen at or after `since`): cheapest first."""
+        query = select(ShipyardShipRow).where(ShipyardShipRow.ship_type == ship_type,
+                                              ShipyardShipRow.prices_at.is_not(None))
+        if system is not None:
+            query = query.where(ShipyardShipRow.system == system)
+        if since is not None:
+            query = query.where(ShipyardShipRow.prices_at >= since)
+        with Session(self.engine) as session:
+            rows = [ShipPrice(r.shipyard, r.system, r.ship_type, r.purchase_price, r.supply, r.activity, r.prices_at)
+                    for r in session.scalars(query)]
+        return sorted(rows, key=lambda p: (p.purchase_price, p.shipyard))
+
+    def ship_specs(self, system: str | None = None) -> dict[str, ShipyardShip]:
+        """What a ship of each type comes with (frame, reactor, engine, modules, mounts), from the last priced read
+        of any cached shipyard (optionally in `system`); the newest read wins. Types never seen priced are missing."""
+        query = select(ShipyardRow).where(ShipyardRow.ships.is_not(None)).order_by(ShipyardRow.prices_at)
+        if system is not None:
+            query = query.where(ShipyardRow.system == system)
+        specs: dict[str, ShipyardShip] = {}
+        with Session(self.engine) as session:
+            for row in session.scalars(query):
+                specs.update({ship.type: ship for ship in _SHIPYARD_SHIPS.validate_json(row.ships)})
+        return specs
+
+
 class SqlFetchCache:
     """
     The `FetchCache` the fetch actors use (runtime/fetch_cache.py), on the `cache` schema of a runtime/db.py engine:
@@ -424,6 +502,8 @@ class SqlFetchCache:
                 hit = self.reader.waypoints(request.system, request.traits)
             case "fetch_market":
                 return self._lookup_market(request.waypoint)
+            case "fetch_shipyard":
+                return self._lookup_shipyard(request.waypoint)
             case "fetch_agent":
                 hit = self.reader.agent(self.agent_symbol)
             case "fetch_contract":
@@ -448,6 +528,8 @@ class SqlFetchCache:
                     _store_waypoints(session, request)
                 case "fetch_market":
                     _store_market(session, request.system, request.result, request.fetched_at)
+                case "fetch_shipyard":
+                    _store_shipyard(session, request.system, request.result, request.fetched_at)
                 case "fetch_agent":
                     _store_agent(session, request.result, request.fetched_at)
                 case "fetch_contract":
@@ -546,6 +628,12 @@ class SqlFetchCache:
         with Session(self.engine) as session:
             row = session.get(MarketRow, waypoint)
             return None if row is None else (Market.model_validate_json(row.data), row.fetched_at)
+
+    def _lookup_shipyard(self, waypoint: str) -> tuple[Shipyard, datetime] | None:
+        """The latest read as it was (without `ships` if it had none), like markets."""
+        with Session(self.engine) as session:
+            row = session.get(ShipyardRow, waypoint)
+            return None if row is None else (Shipyard.model_validate_json(row.data), row.fetched_at)
 
 
 # --- upserts (idempotent: storing the same read twice leaves the same rows) --------------------------------------
@@ -699,3 +787,38 @@ def _survey_view(row: SurveyRow) -> SurveyView:
 def _good_price(r: MarketGoodRow) -> GoodPrice:
     return GoodPrice(r.market, r.system, r.good, r.listing, r.purchase_price, r.sell_price, r.trade_volume, r.supply,
                      r.activity, r.prices_at, r.purchase_at, r.sell_at)
+
+
+def _store_shipyard(session: Session, system: str, shipyard: Shipyard, at: datetime) -> None:
+    """
+    Ship types always come from this read; prices and specs only if it has `ships`, else the known ones are kept. A
+    read older than the one stored (a retried step) changes nothing.
+    """
+    row = session.get(ShipyardRow, shipyard.symbol)
+    if row is not None and row.fetched_at > at:
+        return
+    if row is None:
+        row = ShipyardRow(symbol=shipyard.symbol)
+        session.add(row)
+    row.system, row.data, row.fetched_at = system, shipyard.model_dump_json(), at
+    if shipyard.ships is not None:
+        row.ships = json.dumps([ship.model_dump(mode="json") for ship in shipyard.ships])
+        row.prices_at = at
+
+    listed = {t.type for t in shipyard.shipTypes} | {ship.type for ship in shipyard.ships or []}
+    priced = {ship.type: ship for ship in shipyard.ships or []}
+    existing = {r.ship_type: r for r in session.scalars(
+        select(ShipyardShipRow).where(ShipyardShipRow.shipyard == shipyard.symbol))}
+    for ship_type, r in existing.items():
+        if ship_type not in listed:
+            session.delete(r)
+    for ship_type in listed:
+        r = existing.get(ship_type)
+        if r is None:
+            r = ShipyardShipRow(shipyard=shipyard.symbol, ship_type=ship_type)
+            session.add(r)
+        r.system, r.listed_at = system, at
+        if ship_type in priced:
+            ship = priced[ship_type]
+            r.purchase_price, r.supply, r.activity, r.prices_at = (ship.purchasePrice, ship.supply, ship.activity,
+                                                                   at)

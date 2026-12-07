@@ -1,6 +1,6 @@
 """
-Fetch actors: read one thing from the game (a ship, a system's waypoints, a market, our agent, our contracts) as a
-sub-actor.
+Fetch actors: read one thing from the game (a ship, a system's waypoints, a market, a shipyard, our agent, our
+contracts) as a sub-actor.
 
     return Call(FetchShipState(ship=s.ship), then=Phase.SAW_SHIP)
     ...
@@ -25,6 +25,7 @@ from models.agents.agent import Agent
 from models.contracts.contract import Contract
 from models.fleet.ship import Ship
 from models.systems.market import Market
+from models.systems.shipyard import Shipyard
 from models.systems.waypoint import Waypoint
 from runtime.actor import Actor, Outcome, StepContext
 from runtime.state import BaseState
@@ -96,6 +97,14 @@ class FetchMarketState(FetchState):
     system: str
     waypoint: str
     result: Market | None = None
+
+
+class FetchShipyardState(FetchState):
+    """A shipyard. `shipTypes` always; `ships` (prices and specs) only while one of our ships is at the waypoint."""
+    kind: Literal["fetch_shipyard"] = "fetch_shipyard"
+    system: str
+    waypoint: str
+    result: Shipyard | None = None
 
 
 class FetchAgentState(FetchState):
@@ -174,6 +183,13 @@ async def fetch_market(s: FetchMarketState, ctx: StepContext) -> Outcome:
     return _fetched(s, ctx)
 
 
+async def fetch_shipyard(s: FetchShipyardState, ctx: StepContext) -> Outcome:
+    if _from_cache(s, ctx):
+        return None
+    s.result = await ctx.api.systems.get_shipyard(s.system, s.waypoint)
+    return _fetched(s, ctx)
+
+
 async def fetch_agent(s: FetchAgentState, ctx: StepContext) -> Outcome:
     if _from_cache(s, ctx):
         return None
@@ -213,6 +229,11 @@ class FetchWaypoints(Actor[FetchWaypointsState]):
 class FetchMarket(Actor[FetchMarketState]):
     State = FetchMarketState
     steps = {FetchPhase.FETCH: fetch_market}
+
+
+class FetchShipyard(Actor[FetchShipyardState]):
+    State = FetchShipyardState
+    steps = {FetchPhase.FETCH: fetch_shipyard}
 
 
 class FetchAgent(Actor[FetchAgentState]):

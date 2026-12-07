@@ -2,6 +2,7 @@ from typing import List, Tuple
 
 from client.httpx_wrapping.internal_client import InternalClient
 from models.systems.market import Market
+from models.systems.shipyard import Shipyard
 from models.systems.system import System
 from models.systems.waypoint import Waypoint
 
@@ -51,3 +52,9 @@ class Systems:
         market: Market = await self._client.get(response_type=Market,
                                                 url=f"/systems/{system_symbol}/waypoints/{waypoint_symbol}/market")
         return market
+
+    async def get_shipyard(self, system_symbol: str, waypoint_symbol: str) -> Shipyard:
+        """The ship types a shipyard sells; prices and specs (`ships`) only while one of our ships is there. Find
+        shipyards with `list_waypoints(system, traits="SHIPYARD")`."""
+        return await self._client.get(response_type=Shipyard,
+                                      url=f"/systems/{system_symbol}/waypoints/{waypoint_symbol}/shipyard")

@@ -137,7 +137,7 @@ async def plan(s: DispatcherState, ctx: StepContext) -> Outcome:
             s.scan_error = fetch.last_error
     _settle(s, supervisor, now)
     if s.scan_error is None:
-        choice = _choose(s, supervisor, JobContext(now=now, cache=ctx.cache))
+        choice = _choose(s, supervisor, JobContext(now=now, cache=ctx.cache, leases=supervisor.leases.snapshot()))
         if choice is not None:
             s.pending_ship, s.pending_job, s.pending = choice
             return DispatcherPhase.START
