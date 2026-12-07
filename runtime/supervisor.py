@@ -48,6 +48,7 @@ class Supervisor:
         self._runners: dict[str, ActorRunner] = {}
         self._tasks: dict[str, asyncio.Task] = {}
         self._fatal: asyncio.Future | None = None
+        self._stopping = False  # set by stop(): no actor is started any more
         self._finish_listeners: list[Callable[[BaseState], None]] = []
         self.leases = LeaseTable()
         self.events = events or EventBus(clock=ctx.clock)
@@ -96,6 +97,14 @@ class Supervisor:
         an actor that does conflict is marked FAILED instead of being started.
         """
         states = [s for s in self._store.load(Status.RUNNING) if s.actor_id not in self._tasks]
+        parents = {s.actor_id: s.parent_id for s in states}
+
+        def depth(state: BaseState) -> int:  # ancestors first: a lease lent to a descendant needs its lineage known
+            n, parent = 0, state.parent_id
+            while parent in parents and n < len(parents):
+                n, parent = n + 1, parents[parent]
+            return n
+        states.sort(key=depth)
         started = 0
         for state in states:
             try:
@@ -170,7 +179,10 @@ class Supervisor:
         return states
 
     def _ensure_running(self, actor_ids: list[str]) -> None:
-        """Start each stored, unfinished actor among `actor_ids` that has no task (e.g. a child of a resumed parent)."""
+        """Start each stored, unfinished actor among `actor_ids` that has no task (e.g. a child of a resumed parent).
+        Not while stopping: a child whose task was just cancelled has no task either."""
+        if self._stopping:
+            return
         for actor_id in actor_ids:
             if actor_id not in self._tasks:
                 state = self._store.get(actor_id)
@@ -307,10 +319,15 @@ class Supervisor:
         self._store.delete(actor_id)
 
     async def stop(self) -> None:
-        tasks = list(self._tasks.values())
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        self._stopping = True
+        while self._tasks:  # until none is left, should one start meanwhile
+            tasks = list(self._tasks.values())
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            for actor_id in [a for a, t in self._tasks.items() if t.done()]:
+                del self._tasks[actor_id]
+        self._stopping = False
         self._tasks.clear()
         self._runners.clear()
         self.leases = LeaseTable()

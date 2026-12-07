@@ -207,3 +207,59 @@ async def test_resume_fails_an_actor_whose_lease_conflicts():
         assert supervisor.resume_all() == 1
     statuses = sorted(s.status for s in store.load())
     assert statuses == [Status.FAILED, Status.RUNNING]
+
+
+async def test_resume_leases_ancestors_before_the_descendants_they_lend_to():
+    store = StateStore.in_memory()
+    top = HoldState(ship="SHIP-1")
+    middle = HoldState(ship="SHIP-1", parent_id=top.actor_id)
+    leaf = HoldState(ship="SHIP-1", parent_id=middle.actor_id)
+    for state in (leaf, top, middle):  # loaded in that order: the middle one last
+        store.save(state)
+    server = world()
+    async with Supervisor(StepContext(make_api(server.transport()), server.clock), store) as supervisor:
+        assert supervisor.resume_all() == 3
+        assert sorted(supervisor.leases.snapshot()[S1]) == sorted([top.actor_id, middle.actor_id, leaf.actor_id])
+    assert all(s.status is Status.RUNNING for s in store.load())
+
+
+class WatchPhase(StrEnum):
+    SPAWN = "SPAWN"
+    WATCH = "WATCH"
+
+
+class WatchState(BaseState):
+    """Spawns a never-ending HoldState per ship and waits for any of them."""
+    kind: Literal["test_watch"] = "test_watch"
+    phase: WatchPhase = WatchPhase.SPAWN
+    ships: list[str]
+
+
+async def watch_spawn(s: WatchState, ctx: StepContext) -> Outcome:
+    return Spawn([HoldState(ship=ship) for ship in s.ships], then=WatchPhase.WATCH, wait="any")
+
+
+async def watch_any(s: WatchState, ctx: StepContext) -> Outcome:
+    return WatchPhase.WATCH
+
+
+class Watch(Actor[WatchState]):
+    State = WatchState
+    steps = {WatchPhase.SPAWN: watch_spawn, WatchPhase.WATCH: watch_any}
+
+
+async def test_stop_does_not_restart_children_whose_tasks_it_cancelled():
+    server, store = world(), StateStore.in_memory()
+    async with Supervisor(StepContext(make_api(server.transport()), server.clock), store) as supervisor:
+        parent = WatchState(ships=["SHIP-1", "SHIP-2"])
+        supervisor.add(parent)
+        await settle()
+        children = store.children_of(parent.actor_id)
+        assert len(supervisor.running()) == 3
+        stopping = asyncio.ensure_future(supervisor.stop())
+        while any(supervisor.is_running(c) for c in children):  # cancelled, as stop goes on
+            await asyncio.sleep(0)
+        await asyncio.wait_for(supervisor.wait_any(children), 1)  # what the parent does on seeing them end
+        await stopping
+        assert supervisor.running() == []
+    assert not [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]

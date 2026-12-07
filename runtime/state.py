@@ -45,6 +45,7 @@ class BaseState(BaseModel):
     # Set by a step: run no further step until the actor is nudged (`Supervisor.nudge`) or `busy_until` passes, if
     # set. For actors that wait on events, like the dispatcher. A nudge during the step that sets it counts, and a
     # resumed actor reconciles without waiting (a nudge may have been lost). Cleared by a failure: backoff is a timer.
+    # A node waiting for any spawned child (`wait="any"`) that also sets it wakes on a nudge too.
     awaiting_nudge: bool = False
     paused: bool = False  # top-level only: set by `Supervisor.pause`; no step runs until `Supervisor.resume`
     failures: int = 0  # consecutive failed attempts of the current step
@@ -110,6 +111,15 @@ class BaseState(BaseModel):
     def tree_claims(self) -> set[str]:
         """Claims of this node and every sub-actor it has called: what its top-level actor must lease."""
         return set().union(*(node.claims() for node in self.walk()))
+
+    def pending_parts(self) -> list["BaseState"]:
+        """Templates of sub-actors this node will still `Call` (a composite actor's parts not started yet). Changes for
+        a part may be written into them too (runtime/parts.py). None by default."""
+        return []
+
+    def done_parts(self) -> list["BaseState"]:
+        """Final states of the sub-actors this node has finished and kept, in order. None by default."""
+        return []
 
     def walk(self) -> Iterator["BaseState"]:
         node: BaseState | None = self

@@ -192,8 +192,8 @@ async def test_navigate_updates_a_cached_ship():
 
 
 async def test_contract_run_leaves_ship_contract_and_agent_cached():
-    server, store = contract_world(), StateStore.in_memory()
-    final, _ = await run_actor(server, store, contract_order(contract_id="C1"), cache=sql_cache)
+    server, store = contract_world(units=30, ships=1), StateStore.in_memory()
+    final, _ = await run_actor(server, store, contract_order(), cache=sql_cache)
     assert final.status is Status.DONE, final.last_error
     cache = sql_cache(store)
     assert_cache_matches(server, cache)

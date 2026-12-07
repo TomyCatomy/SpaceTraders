@@ -480,60 +480,95 @@ initial policy; it nudges the actor whenever an actor that held a lease finishes
   not change fleet membership; whatever buys ships should `invalidate_list` the cache's ship list and may call
   `dispatcher.rescan()`.
 
-### Contracts: `FulfillContract` (`actors/contract.py`)
-`ContractState(ship, contract_id=None, negotiate=True, max_unit_price=None, price_max_age=1h)` completes a
-PROCUREMENT contract with one ship by buying the goods and delivering them. It claims the ship and, once known, the
-contract (`contract_lease`), so two actors never work one contract.
-- **Reads go through fetch actors** (`Call(Fetch...State)`, consumed by a `SAW_*` phase): the ship, the contract
-  (`FetchContractState`) or the list (`FetchContractsState`; both fresh, `max_age=None`) and the agent's credits fresh
-  (`max_age=None`); the waypoints and the market listings read to find sellers with `STATIC_MAX_AGE`, like TravelTo;
-  the market at the seller fresh, for its prices. Only the mutating calls (dock, negotiate, accept, purchase, deliver,
-  fulfill) are made directly. Without a cache the requests are the same as before. With `SqlFetchCache` the system's
-  waypoints are read once for the contract and all its trips (FakeServer one-round contract: 21 requests instead of
-  23), and a later contract or trip in the same system skips the market discovery too (16; in X1-DG43 that is 28
-  requests per contract, plus up to 28 per trip that needs a fuel stop).
-- **Contract:** read the ship (position, cargo), then the given contract, or the agent's contracts: the first usable
-  one (unfulfilled PROCUREMENT before its deadlines, accepted ones first). With none, dock and negotiate one at the
-  ship's waypoint (which needs a faction there; the actor does not fly to one). Other contract types fail.
-- **Feasibility before accepting:** read the waypoints and every marketplace (one per step, like `TravelTo`). A
-  market sells a good it lists under `exports` or `exchange`. Every open term's good needs a seller, or the actor
-  fails *without accepting*. Then accept.
-- **Choosing the seller:** prices (`tradeGoods`) are only shown at markets where the agent has a ship, so "cheapest"
-  is known only where a ship has been recently. Known prices (`prices_seen`) come from the discovery reads and, with
-  a `SqlFetchCache`, from `CacheReader.cheapest(good, system, since=now - price_max_age)` (filled by scouting ships;
-  only markets that export or exchange the good count). If any candidate has a known price, the cheapest of those
-  wins (then the shorter trip); otherwise the shortest trip ship -> market -> destination, exports before exchanges.
-  Without a cache (or with one that has no reader) only the distance rule and the discovery reads apply. The choice is
-  stored per good (`sellers`) so that a resumed run buys where the first one did.
-- **Rounds:** `Call(TravelState(dest=seller, dock=True))`, read the market there (price, `tradeVolume`), read the
-  agent's credits, then buy `min(tradeVolume, units still to buy, free hold)` per step until the term's remaining
-  units are held or the hold is full; `Call(TravelState(dest=destination))`, deliver, repeat. Then the next term;
-  finally fulfill. Cargo of other goods is left alone (it only reduces the free space).
-- **Permanent failures** (`ContractError`): good not sold in the system, not for sale at the chosen market, price above
-  `max_unit_price`, credits below `units still to buy x current price` (checked once per market visit, before
-  buying), a hold full of other goods, no usable contract with `negotiate=False`. Prices rise as we buy, so the server can still refuse a later purchase (4600,
-  permanent). A failed trip fails the contract.
-- **Crash safety.** Every decision comes from `_next(state)`, which looks only at the ship's cargo and the contract's
-  progress (`unitsFulfilled`) as last read, never at a count of what we think we did. Reconcile does nothing in the
-  read-only phases or while a finished trip waits to be consumed; after a mutating phase (negotiate, accept, purchase,
-  deliver, fulfill, dock) it sends the actor back to `SHIP`, which re-reads the ship and the contract (2 GETs), and
-  `_next` continues from the truth. A purchase the server applied unseen shows up as cargo, so the missing units are
-  bought, not the whole batch again; a delivery shows up as `unitsFulfilled` and less cargo; an accept or fulfill as
-  the contract's flags; a negotiation as a contract in the list (re-listed since its id was never seen). The market
-  price and the credits are re-read after a resync, too. The crash-replay tests compare credits, cargo, contract
-  progress and market prices (which rise with every purchase in the FakeServer), so a double purchase or delivery
-  would show, with and without the SQL cache. `bought`/`spent`/`delivered`/`earned` are bookkeeping only and miss a
-  request whose response was lost.
-- **The `contract` job** (`JOBS`, params `contract_id`, `negotiate`, `max_unit_price`): declines ships without a hold.
-  A contract that fails as infeasible (any `ContractError`) is remembered in process memory for
-  `INFEASIBLE_COOLDOWN` (1 h, `recently_infeasible()`), and meanwhile the job declines for every ship (or, with a
-  `contract_id`, for that contract): the agent holds one contract at a time, so another ship would fail on the same
-  one, and the dispatcher's per-ship backoff alone would retry it on each ship in turn. Other failures (a failed
-  trip, the API) are left to the dispatcher's backoff. The memory is not persisted; after a restart only the backoff
-  applies. A fulfilled contract is followed by a negotiated one, so a job never finishes at once without work. Two
-  ships given the job without `contract_id` pick the same contract; the second fails on the contract lease.
+### Contracts and suppliers (`actors/contract_plan.py`, `contract.py`, `supply.py`, `multi_step.py`, `deliver.py`, `mining.py`)
+A contract is worked in three layers: a **planner** decides where each good comes from, a **consumer** decides how
+much flows from each source, and **suppliers** move a good from its source to the contract.
 
-- **Checked live** (X1-DG43, 43 IRON_ORE to H54, command ship with a 40-unit hold): the contract was picked from the
+- **Suppliers** (`SupplierState`, `actors/supply.py`): "get the good to waypoint X, then do Y with it". A supplier
+  moves one `good` in one batch of at most `units` (its cap), and ends the line with its `dropoff` (Y), a
+  `DropOffState` it `Call`s with the ship that holds the good. While it runs it reports `pipeline`: units acquired or
+  still to acquire and not yet dropped off (it errs high). `cut_supply(units)` (a `Supervisor.update` change) lowers
+  a running batch's cap at once: acquisition stops there, what is aboard still goes on. `ships()` and
+  `capacity(holds)` tell the consumer which ships a batch commands and how much it can carry. A finished batch
+  reports `acquired`, `dropped` and `left` (still aboard).
+  Every actor a supplier runs for a ship is a **CyclicalActor** (below): one cycle per batch, the drop-off (Y)
+  appended to the task of the ships that carry the good to the end of the line with a **SequenceActor**. The
+  consumer sets `prepare` (INIT on a supplier's first batch, else RESET), which the supplier passes on.
+  - `DirectTradeSupplier` (kind `direct_trade_supply`): one ship, one cyclical actor whose task is
+    `SequenceActor([BuyGood at market, drop-off])`.
+  - `MultiStepSupplier` (kind `multi_step_supply`, `actors/multi_step.py`): `steps`, a list of lists of
+    `CyclicalState` templates (one per ship), and `meet` (where step i hands over to step i + 1; by default where
+    the first step acquires). A first-step template's task holds its acquisition (any `AcquireState`: mining in
+    practice, but not only). The supplier fills in each leg: the task becomes `SequenceActor([...template task,
+    end])` where the end is an `OfferState` (stand by at the meeting point until emptied or released) or, for the
+    last step, the drop-off; a later step's start condition is a `ReceiveState` (stand by at the meeting point until
+    the hold is full, or released once every giver has finished). **The supplier does every hand-over**: a leg that
+    is ready (at the meeting point, in orbit, waiting) nudges it; it pairs a ready giver holding the good with the
+    ready receiver with the most room, transfers (one per step), and writes both holds into the legs
+    (`Supervisor.update`). Legs never transfer between themselves. A later-step leg that finished its task while the
+    step before still runs is restarted (RESET), so a hauler comes back for more; offers still waiting once every
+    receiver is done for good are released (the rest stays aboard: `left`). The supplier splits its cap over the
+    first step by hold size and spawns every leg at once (`wait="any"`, also woken by nudges). It holds every ship's
+    lease and lends it to the legs; it only transfers between legs that are waiting, which make no request then.
+- **CyclicalActor** (kind `cyclical`, `actors/cyclical.py`): one cycle of one ship's work, then it ends; its parent
+  starts a new one for the next cycle. Parts, each an actor template or None (skipped): `init`, `reset`,
+  `terminate`, `start` (a `ConditionState`: DONE with `fulfilled`; None means true at once) and `task`. The
+  `prepare` flag (`Prepare`: INIT, RESET by default, TERMINATE) picks what runs first: `init` or `reset`, then the
+  condition, then the task; TERMINATE runs `terminate` instead and ends there. An unfulfilled condition (or
+  `request_stop`) ends the cycle without the task. Finished parts are kept in `results`.
+- **SequenceActor** (`actors/sequence.py`): `SequenceBase` runs steps one after the other as sub-actors of one
+  tree (so a ship's lease passes from step to step), with hooks to build each step from what the earlier ones learnt
+  (`build_step`, `step_done`), to handle a failed step (`step_failed`, default: fail) and to wait before a step
+  (`before_step`). `SequenceState` (kind `sequence`) is the plain one over a list of actor templates; `TravelTo` is
+  one whose steps are its route's hops. Composite actors expose their parts through `BaseState.pending_parts()` and
+  `done_parts()`, which the generic helpers of `runtime/parts.py` use (`for_each_part`, `apply_to_parts`,
+  `result_nodes`, `history`), so neither actor knows the other.
+- **Drop-offs** (`DropOffState`): `ship`, `good`, `max_units`; report `dropped` and the hold. `DeliverContract`
+  (kind `contract_deliver`, `actors/deliver.py`) reads the ship and the contract, travels to the term's destination
+  (docked) and delivers `min(held, still needed, cap)`; it claims only the ship (the consumer holds the contract, and
+  several drop-offs deliver side by side). The `deliver` job runs it for an idle ship. Storage and sales are future Ys.
+- **Acquisitions** (`AcquireState`: `ship`, `good`, `at`, `units` more to get; report `held`, `gained`, the ship):
+  `BuyGood` (kind `acquire_buy`: travel, read the market fresh, buy in `tradeVolume` lots) and `MineGood` (kind
+  `acquire_mine`, `actors/mining.py`: travel, orbit, jettison other yields, survey when it can and no cached survey
+  has the good, extract with the best cached survey; DONE at `units` gained or a full hold). Both fix `start_held` at
+  their first read and decide from the hold, so lowering `units` while they run stops them.
+- **The consumer** (`FulfillContract`, kind `contract`, `actors/contract.py`): `ContractState(contract_id,
+  suppliers)` for an accepted contract. It reads every ship once (holds), then plans in rounds: take the running
+  batches' pipelines, read the contract fresh, and per good `uncovered = still needed - pipelines`. Positive: shared
+  over the idle suppliers of the good (no ship in a running batch; a ship may serve several suppliers, one batch at a
+  time; lately failed suppliers last), each batch capped by its capacity, spawned with `units`, `holds` and a
+  `DeliverContractState` drop-off. Negative: the running batches are cut, latest first. It plans again when a batch
+  finishes or after `poll`, and fulfills once nothing is needed and nothing runs. Pipelines are taken before the
+  contract is read, so a delivery in between counts twice: the plan acquires too little rather than too much, and
+  catches up the next round. A supplier is given up after `max_failures` failed batches in a row without a delivery;
+  a good with every supplier given up fails the contract (ContractError).
+- **The planner** (`PlanContract`, kind `contract_plan`): `ContractPlanState(ship, contract_id=None, negotiate=True,
+  max_unit_price=None, price_max_age=1h, buyers=[], miners=[], haulers=[], prefer_mining=False)` picks the contract
+  (the given one, else the first usable one, accepted first, else negotiates at the ship's waypoint), reads the
+  waypoints and every market (`STATIC_MAX_AGE`), finds a source per good *before accepting*, accepts, and `Call`s
+  FulfillContract. A sold good gets a seller (the cheapest known recent price, from the reads and
+  `CacheReader.cheapest`, else the shortest trip, exports first) and one DirectTradeSupplier per buying ship (the ship
+  and `buyers`). A good no market sells (or any, with `prefer_mining`) gets an asteroid (best cached survey yield,
+  else deposit traits) and one MultiStepSupplier: the miners, then the haulers if any (else the miners deliver).
+- **Crash safety.** Every actor decides from what it last read (cargo, the contract's `unitsFulfilled`, the other
+  ships), never from counts of what it did; reconcile sends an actor back to a fresh read after a mutating request
+  (purchase, extract, transfer, deliver, accept, fulfill, ...), so a request applied unseen shows as cargo or progress
+  and is not repeated. Batches and legs are saved with their parent when spawned; the supplier's releases and the
+  holds it writes after a transfer are `Supervisor.update` changes awaited before its step commits. A transfer lost
+  to a crash or a failure makes both legs read their ships again; a reloaded leg reads its ship and nudges again, and
+  a reloaded supplier looks at once. Every actor has a crash-replay test.
+- **Jobs.** `contract` (params `contract_id`, `negotiate`, `max_unit_price`, `buyers`, `miners`, `haulers`,
+  `prefer_mining`) declines ships without a hold. `mine_contract` (`wants_context`; params `miners`, `haulers` counts,
+  `contract_id`) starts a `contract` plan with `prefer_mining` and no negotiating once enough idle miners (laser and
+  hold) and haulers (hold, tank, no laser) of the system exist, the offered ship among them; it declines while a plan
+  or contract runs or the contract is leased. A contract that fails as infeasible (any `ContractError`) is remembered
+  in process memory for `INFEASIBLE_COOLDOWN` (1 h, `recently_infeasible()`), and both jobs decline meanwhile.
+- **Not yet:** selling or storing what is left aboard (`left`), a storage drop-off between mining and contracts,
+  selling jettisoned ores, several asteroids, moving miners off an exhausted asteroid; the earlier `MineContract`
+  sell mode (mine and sell at a market) is gone until a "sell" drop-off exists.
+
+- **Checked live** with the earlier single-ship FulfillContract (before suppliers; X1-DG43, 43 IRON_ORE to H54,
+  command ship with a 40-unit hold): the contract was picked from the
   list, 27 markets read, accepted (+1,447), IRON_ORE bought at the exchange B7 (52/unit, `tradeVolume` 180, so
   40 units in one purchase), delivered 40, a second round trip bought and delivered the last 3, fulfilled (+7,082).
   Spent 2,236 on goods and about 800 on fuel; net +5,501 credits, 84 requests for the resumed part plus ~50 before.
@@ -541,10 +576,6 @@ contract (`contract_lease`), so two actors never work one contract.
   reconciled (one GET of the ship), docked, delivered the 40 once and carried on: no repeated purchase or delivery.
   All response bodies validated against the models. The burst of market reads drew two 429s, which the scheduler
   absorbed (paused and retried; a 429 is never applied, so retrying the navigate was safe).
-- **Known costs:** a remainder smaller than the hold costs a full extra round trip (here 3 units: about 9 minutes and
-  ~300 credits of fuel); the destination H54 *imports* IRON_ORE, and if imports can be bought (unverified) buying the
-  remainder there would be cheaper. Without a cache, discovery reads every market once per actor and the first
-  TravelTo needing a fuel stop reads them all again; with `SqlFetchCache` both share one read per `STATIC_MAX_AGE`.
 
 ### Trade routes: `TradeRoute` (`actors/trade.py`)
 `TradeState(ship, min_profit=500, credit_reserve=0, price_max_age=1h, rounds=1)` buys a good where it is cheap and
@@ -805,84 +836,9 @@ the cache; the survey must then be sent back verbatim (`POST .../extract/survey`
   round-tripped through the cache unchanged; `waypoint_yield` ranked it. The ship was left in orbit at BE5F (it sells
   fuel) with 10 fuel.
 
-### Mining a contract: `MineContract` (`actors/mining.py`)
-`MineContractState(miners=[...], haulers=[...], contract_id=None, waypoint=None, survey=True, keep=["FUEL"],
-poll=2 min, max_wait=15 min, max_restarts=3)` works one PROCUREMENT contract with X miner ships that stay at one
-asteroid and Y haulers that carry the good to the delivery waypoint ("the miners don't have to actually move").
-Without a contract (`sell=good, sell_at=market, quota=units`) the haulers sell at a market instead, until `quota`
-units are sold (the live demonstration below).
-- **Coordinator** (kind `mine_contract`; claims every ship until it spawns, then only the ships of children waiting
-  for a restart, plus the contract lease): SHIPS (`FetchShips`, fresh: each ship exists, one system, holds; miners
-  need a `MOUNT_MINING_LASER*`) -> the contract (`FetchContract`, or the first usable PROCUREMENT from
-  `FetchContracts`) -> its first open term (good, destination, units) -> the mine: `waypoint`, else the best one the
-  cached surveys show for the good (`CacheReader.waypoint_yield`, `picked_by: "surveys"`), else `pick_waypoint` over
-  the waypoints (deposit traits; `"traits"`) -> ACCEPT if needed (after the mine is known, so an order without an
-  asteroid fails unaccepted) -> SPAWN one `ContractMiner` per miner and one `ContractHauler` per hauler with
-  `Spawn(wait="any")` -> COLLECT. A failed child is restarted after `restart_backoff` (1, 2, 4 ... 60 min, as
-  ScoutMarkets; the parent holds its ship meanwhile), and given up after `max_restarts` restarts in a row without
-  progress or if another actor took the ship; once every miner or every hauler is given up, the others are stopped
-  and the coordinator fails. A hauler that ends DONE has seen the term complete: the coordinator asks every running
-  child to stop (`Supervisor.update(child, request_stop)`: `stop_requested`, applied between the child's steps; a
-  trip or read in progress completes first; the children end DONE), waits for them, and re-reads the contract
-  (CHECK): the next open term starts another round (same ships; the mine is picked again for a new good unless
-  `waypoint` was given), else FULFILL. Bookkeeping (`extracted`, `transferred`, `delivered`, `sold`, `jettisoned`,
-  `earned`) is summed from the finished children.
-- **Miner** (`MinerState`, kind `contract_miner`): SHIP (`FetchShip`) -> travel once (`TravelState(dock=False,
-  use_cargo_fuel=False)`), orbit -> then `_miner_next` decides from the ship as last seen: jettison goods other than
-  the contract's and `keep` (one good per step, all units; selling them would need a trip to a market that buys
-  them, which this version does not plan); if it holds the good and has not looked since the hold last gained it,
-  read every ship (`FetchShips`, fresh: the haulers' positions, nav status and free room, and its own hold, in one
-  snapshot) and transfer `min(held, room)` to the hauler in orbit at the waypoint with the most room; with room left,
-  survey (a surveyor mount, a cache with `store_surveys`, `survey=True`, and no cached survey of the waypoint with the
-  good valid for 30 s more; after a survey without the good it extracts 3 times before surveying again), else
-  extract: the cooldown is waited out with `busy_until`, then the best cached survey for the good (`best_survey`,
-  valid for 30 s more) is used if there is one (`extract_with_survey(survey.to_api())`; only its signature is kept on
-  the state, the survey is loaded from the cache), else a plain extract. A survey refused with
-  `SURVEY_UNUSABLE_CODES` or 4270 (another waypoint) is dropped from the cache (`drop_survey`) and the next best one
-  is used. With a full hold and nothing to hand over it waits for a hauler's nudge or `poll`. Runs until stopped.
-- **Hauler** (`HaulerState`, kind `contract_hauler`): SHIP, CONTRACT (fresh; `need` = the term's units still to
-  deliver) -> to the mine (`dock=False`), orbit, then wait (`awaiting_nudge`, `busy_until` = `poll`, or the end of
-  `max_wait` once it holds something), re-reading every ship on each wake (its own hold, and the good the other
-  haulers carry). It leaves for the destination (`dock=True`) when it holds `need` less what the other haulers carry,
-  or its hold is full, or it has waited `max_wait` since it started loading (`loading_since`, on the state, so the
-  timeout survives a restart) with something aboard. Docked at the destination with the good, it always unloads:
-  deliver `min(held, need)` (the response's contract updates `need`), or, selling, read the market (fresh:
-  `tradeVolume`) and sell `min(held, tradeVolume)` per step until the hold is empty. DONE when `need` reaches 0, else
-  back to the mine, where it re-reads the contract (other haulers may have delivered).
-- **Hand-over and nudges.** Miners push (a transfer is the sending ship's action, and each actor commands only its
-  own ship). The API requires the same waypoint, both docked or both in orbit (4271), the units in the sender's hold
-  and room in the receiver's (4217); the response shows both holds (`cargo`, `targetCargo`; the hauler's goes to the
-  cache with `note_cargo`). A transfer refused for the receiver's position or hold (`TRANSFER_TARGET_CODES`: 4217,
-  4234, 4271) is not a failure: the miner looks again after its next extraction. Miners nudge the receiving hauler
-  after a transfer, and a hauler nudges the miners when it starts loading (`Supervisor.nudge`, found by kind, ship and
-  `parent_id` in `supervisor.running()`): in memory only, to save waiting. A nudge lost to a restart costs nothing:
-  a reloaded actor that was waiting for one reconciles and looks at once.
-- **Crash safety.** Decisions come from holds and positions as last read, never from counts of what was done. After a
-  failed or interrupted direct request (orbit, jettison, transfer, survey, extract, deliver, or a wait), reconcile
-  sends the actor back to SHIP, which re-reads the ship (the hauler also the contract). A transfer whose response
-  was lost shows as less of the good on the miner (and, at the next listing, more on the hauler), so only the rest
-  is transferred; a delivery shows as `unitsFulfilled`. After a sale, the hauler's reconcile reads the ship itself
-  (one GET) and counts the drop of the good in its hold as sold, so the quota that ends a selling run counts a sale
-  whose response was lost (the hauler alone commands its ship). Cooldowns come from the ship's `cooldown` after a
-  restart, so no request hits one (the tests count no 409). The coordinator's reconcile sends ACCEPT and FULFILL
-  back to CHECK (re-read the contract) and restores its restart timer in COLLECT; stopping is idempotent
-  (`request_stop` is a no-op on a finished child). `extracted`/`transferred`/`delivered`/`earned` are bookkeeping and
-  miss a request whose response was lost.
-- **Leftovers.** Miners mine until stopped, so up to a hold per miner (and anything a hauler could not deliver) is
-  left aboard when the term completes. That is also why the crash-replay world (`MiningWorld`) leaves the miners'
-  cargo out of the comparison: how much they hold when stopped depends on how a crash shifted the actors'
-  interleaving (`FakeClock` jumps time for every sleeper). Everything else must match: contract, credits, the
-  hauler's hold, every ship's position, nav status and fuel; the end-to-end test also checks that what was extracted
-  equals what was delivered plus what is still held (nothing lost or doubled).
-- **The `mine_contract` job** (`wants_context`; params `miners`, `haulers` (counts, default 1 each), `contract_id`,
-  `waypoint`, `survey`, `keep`, `poll`, `max_wait` (seconds)). The dispatcher hands out one ship at a time, so the job
-  is a policy rule that starts the multi-ship actor only once enough ships are idle: offered a miner or a hauler, it
-  takes the first `miners` idle ships of the system with a laser and a hold and the first `haulers` with a hold and a
-  tank but no laser (`JobContext.idle_ships`, by symbol), and returns one state claiming all of them if the offered
-  ship is among them. The dispatcher records the job under the offered ship; the other ships are busy through their
-  leases. It declines while a `mine_contract` or `contract` actor runs (one contract at a time) or the given contract
-  is leased. A failed run backs off only the offered ship, so another group may be tried; for a specific fleet,
-  start it with `POST /actors` (`{"kind": "mine_contract", "miners": [...], "haulers": [...], ...}`) instead.
+### Mining (`actors/mining.py`, `actors/multi_step.py`)
+Mining is a `MineGood` acquisition inside a MultiStepSupplier (see Contracts and suppliers): X miners stay at one
+asteroid, and the supplier moves the good from them into Y haulers in orbit there, which deliver it. The API and FakeServer details:
 - **Client and models:** `fleet.extract(ship)`, `fleet.extract_with_survey(ship, survey)` (body `survey.to_api()`;
   `InternalClient.post` sends a dict verbatim) -> `ExtractResponse(extraction.yield_ (alias "yield"), cooldown,
   cargo, modifiers, events)`; `fleet.transfer(ship, good, units, to_ship)` -> `TransferCargoResponse(cargo,
@@ -912,7 +868,8 @@ has `Call`ed), so a called sub-actor uses its caller's lease. The Supervisor che
 
 Two actors may hold the same resource only if one is an ancestor of the other: a parent that spawns a child for its
 own ship is waiting meanwhile, so the lease is lent to the child. The table is in memory; the store mirrors it in the `leases`
-table (see Persisted leases), and `resume_all()` rebuilds it from the unfinished actors. Rule: put a ship into the state in one step and use it from the next, so it is leased
+table (see Persisted leases), and `resume_all()` rebuilds it from the unfinished actors, ancestors first (a
+lease lent to a descendant is only recognised once the lineage between them is known). Rule: put a ship into the state in one step and use it from the next, so it is leased
 before the first request.
 
 ### Persistence (`runtime/store.py`)
@@ -925,6 +882,8 @@ after a schema change.
 
 ### Supervisor (`runtime/supervisor.py`)
 `add()` and `resume_all()` start runners in tasks named `actor:<kind>:<id>`; `spawn()` does the same for children.
+`stop()` cancels every task and starts nothing meanwhile (a parent seeing a cancelled child end would otherwise
+start it again).
 `wait()` / `wait_all()` return final states (`wait_any()` / `finished()` back `Spawn(wait="any")`; `running()`
 lists live states), `pause()` / `resume()` / `cancel()` control actors (see Control),
 `remove()` kills and deletes an actor and its children, and
@@ -1005,12 +964,12 @@ Then add a crash-replay test with `assert_crash_safe`.
   reserve is the direct CRUISE fuel to the nearest fuel station; a multi-hop escape could need slightly less.
 - **Contracts:** sellers are chosen by distance unless the cache has recent prices (scouting fills them); a scouting
   job that keeps the candidate markets' prices fresh would make cheapest-first buying the rule, and allow an estimate of the total cost (price rises per purchase) before accepting. Not built: mining or
-  siphoning for goods that are not sold (mining is built: `MineContract`), selling unrelated cargo to make room,
-  negotiating at the HQ when the ship is elsewhere, TRANSPORT/SHUTTLE contracts, several ships per contract (one `Spawn`ed buyer per ship), a profitability
+  siphoning for goods that are not sold (mining is built: a MultiStepSupplier), selling unrelated cargo to make room,
+  negotiating at the HQ when the ship is elsewhere, TRANSPORT/SHUTTLE contracts, a profitability
   check (payment vs. purchase and fuel cost) before accepting.
 - **Mining:** not built: selling the goods miners jettison (a hauler trip to a market that buys them, worth it for
-  valuable ores) and the leftovers when a term completes (miners mine until stopped; a miner could stop once what is
-  held and delivered covers the term, from the listing it already reads); several waypoints, or moving miners when a
+  valuable ores) and the leftovers of a batch (`left`: extraction overshoots the cap by up to one yield per miner,
+  and givers keep what no receiver took); a storage drop-off between mining and contracts; several waypoints, or moving miners when a
   waypoint is exhausted or destabilized (4253 is retried with the runner's backoff today); siphoning gas (HYDROCARBON
   contracts) with `MOUNT_GAS_SIPHON`; refining; picking the miner/hauler split from yields and trip times; a separate
   surveyor actor feeding the miners (today a miner with a surveyor surveys only when no valid survey has the good);
