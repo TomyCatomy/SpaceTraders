@@ -17,6 +17,10 @@ An idle ship is one no actor holds a lease on (paused actors keep theirs), that 
 not `held` (its dispatcher job was cancelled) and not backing off after its jobs failed. Policy rules are tried in
 order; the first whose filters match and whose job factory returns a state wins (actors/jobs.py).
 
+Events (runtime/events.py): besides the usual actor events, it publishes `dispatcher.job_started` when START starts a
+job, `dispatcher.ship_backoff` when a job failed and the ship waits, and `dispatcher.ship_held` when a job was
+cancelled. They are published from inside its steps, so they are informational (a discarded step may repeat one).
+
 Crash safety: which ships are busy is never taken from the dispatcher's own state but from the leases, so a job
 started just before a crash is seen as busy afterwards. A job is chosen in one step (PLAN: stored as `pending`) and
 started in the next (START), which does not start it again if its row already exists; so no job is started twice.
@@ -33,6 +37,7 @@ from actors.jobs import JOBS, JobContext, JobRegistry, ShipInfo
 from client.scheduler import Priority
 from runtime.actor import Actor, Call, Outcome, StepContext, actor_for
 from runtime.control import CommandResult, Conflict, ErrorKind, SetPolicy, StartActor, SupervisorControl
+from runtime.events import EventType
 from runtime.leases import LeaseConflict, ship_lease
 from runtime.state import BaseState, Status, finished_sub, state_from_dict
 from runtime.supervisor import Supervisor
@@ -147,6 +152,8 @@ async def start(s: DispatcherState, ctx: StepContext) -> Outcome:
         try:
             supervisor.add(job)
             started = True
+            supervisor.emit(EventType.JOB_STARTED, s, detail={"ship": ship, "job": s.pending_job,
+                                                              "job_actor_id": job.actor_id, "job_kind": job.kind})
         except LeaseConflict as error:  # taken since PLAN (e.g. by a manual command): choose again
             log.info("dispatcher: %s for %s not started: %s", s.pending_job, ship, error)
     if started:
@@ -185,8 +192,13 @@ def _settle(s: DispatcherState, supervisor: Supervisor, now: datetime) -> None:
         elif job.status is Status.FAILED:
             failures = s.job_failures[ship] = s.job_failures.get(ship, 0) + 1
             s.retry_after[ship] = now + job_backoff(failures)
+            supervisor.emit(EventType.SHIP_BACKOFF, s, detail={
+                "ship": ship, "job": assignment.job, "job_actor_id": assignment.actor_id, "failures": failures,
+                "retry_after": s.retry_after[ship].isoformat(), "outcome": s.last_outcome[ship]})
         elif job.status is Status.CANCELLED and ship not in s.held:
             s.held.append(ship)
+            supervisor.emit(EventType.SHIP_HELD, s, detail={"ship": ship, "job": assignment.job,
+                                                            "job_actor_id": assignment.actor_id})
 
 
 def _choose(s: DispatcherState, supervisor: Supervisor, context: JobContext) -> tuple[str, str, BaseState] | None:

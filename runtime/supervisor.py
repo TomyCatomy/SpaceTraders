@@ -5,6 +5,7 @@ import logging
 from typing import Any, Callable
 
 from runtime.actor import ActorRunner, Change, StepContext
+from runtime.events import EventBus, EventType, RuntimeEvent
 from runtime.leases import LeaseConflict, LeaseTable
 from runtime.state import BaseState, Status, cancel_tree
 from runtime.store import StateStore
@@ -33,9 +34,13 @@ class Supervisor:
     Control (`pause`, `resume`, `cancel`, and the general `update`) changes an actor's committed state between two of
     its steps and saves it, so its effect survives a restart. All three act on the actor and, recursively, on the
     actors it spawned. `remove()` is different: it kills the tasks and deletes the rows (no history).
+
+    `events` (runtime/events.py) publishes what happens to the actors: started, every committed step, control
+    changes, finished. Publishing never blocks or fails an actor.
     """
 
-    def __init__(self, ctx: StepContext, store: StateStore, max_restarts: int = 3, restart_delay: float = 5.0):
+    def __init__(self, ctx: StepContext, store: StateStore, max_restarts: int = 3, restart_delay: float = 5.0,
+                 events: EventBus | None = None):
         self._ctx = dataclasses.replace(ctx, supervisor=self)
         self._store = store
         self._max_restarts = max_restarts
@@ -45,6 +50,7 @@ class Supervisor:
         self._fatal: asyncio.Future | None = None
         self._finish_listeners: list[Callable[[BaseState], None]] = []
         self.leases = LeaseTable()
+        self.events = events or EventBus(clock=ctx.clock)
 
     @property
     def store(self) -> StateStore:
@@ -166,10 +172,13 @@ class Supervisor:
         if state is None:
             raise KeyError(actor_id)
         if not state.finished:
+            previous = state.model_copy()
             change(state)
             self._store.save(state)
+            self.committed(state, previous)
             if state.finished:
                 self.leases.release(actor_id)
+                self.emit(EventType.FINISHED, state)
         return state
 
     async def pause(self, actor_id: str) -> list[BaseState]:
@@ -212,6 +221,33 @@ class Supervisor:
         """Call `listener(final_state)` whenever a top-level actor finishes (DONE, FAILED or CANCELLED)."""
         self._finish_listeners.append(listener)
 
+    def remove_finish_listener(self, listener: Callable[[BaseState], None]) -> None:
+        """Undo `add_finish_listener` (no-op if it is not registered)."""
+        if listener in self._finish_listeners:
+            self._finish_listeners.remove(listener)
+
+    # --- events --------------------------------------------------------------------------------------------------
+
+    def emit(self, type: EventType, state: BaseState, **fields: Any) -> None:
+        """Publish an event about a top-level actor (`RuntimeEvent.for_actor`). Never raises."""
+        try:
+            bus = self.events
+            bus.publish(RuntimeEvent.for_actor(type, state, bus.now(), include_state=bus.wants_state, **fields))
+        except Exception:  # noqa: BLE001 - observers must never break an actor
+            log.exception("could not publish %s for actor %s", type, state.actor_id)
+
+    def committed(self, state: BaseState, previous: BaseState | None = None) -> None:
+        """Called by the runner right after it saved a committed state: after a step (`previous` None) or after a
+        control change (`previous`: the state before it). Publishes the matching event."""
+        if previous is None:
+            self.emit(EventType.STEP, state)
+        elif state.finished and not previous.finished:
+            self.emit(EventType.CANCELLED, state)
+        elif state.paused != previous.paused:
+            self.emit(EventType.PAUSED if state.paused else EventType.RESUMED, state)
+        else:
+            self.emit(EventType.UPDATED, state)
+
     async def remove(self, actor_id: str) -> None:
         """Kill an actor and every actor it spawned (recursively) and delete their rows. Prefer `cancel()`."""
         # The actor first, then its children: a parent still running while a child is being stopped could restart
@@ -252,6 +288,7 @@ class Supervisor:
         task = asyncio.create_task(self._supervise(runner), name=f"actor:{state.kind}:{state.actor_id}")
         self._tasks[state.actor_id] = task
         task.add_done_callback(lambda _t, actor_id=state.actor_id: self._forget(actor_id, _t))
+        self.emit(EventType.STARTED, state, resumed=resumed)
 
     def _forget(self, actor_id: str, task: asyncio.Task) -> None:
         runner = self._runners.get(actor_id)
@@ -272,6 +309,7 @@ class Supervisor:
                 fatal.set_exception(error)
             return
         if runner is not None and runner.state.finished:
+            self.emit(EventType.FINISHED, runner.state)
             for listener in list(self._finish_listeners):
                 try:
                     listener(runner.state)
@@ -300,6 +338,7 @@ class Supervisor:
                 for change, future in old.take_changes():
                     runner.submit(change).add_done_callback(lambda f, future=future: _relay(f, future))
                 self._runners[actor_id] = runner
+                self.emit(EventType.STARTED, saved, resumed=True, detail={"restarts": restarts})
 
 
 def _pause(state: BaseState) -> None:

@@ -258,6 +258,8 @@ indexed columns for queries; timestamps are the clock time of the API read, stor
 | `markets` | `symbol` (waypoint) | `system`, `data` + `fetched_at` (latest read), `trade_goods` + `prices_at` (latest read with prices) |
 | `market_goods` | `market`, `good` | `system`, `listing` (EXPORT/IMPORT/EXCHANGE), `listed_at`, `purchase_price`, `sell_price`, `trade_volume`, `supply`, `activity`, `prices_at` |
 | `agents` | `symbol` | `headquarters`, `credits`, `data`, `fetched_at` |
+| `surveys` | `signature` | `waypoint`, `system`, `size`, `expiration`, `deposits` (JSON list of symbols, repeats kept), `data` (the raw survey JSON), `created_at` |
+| `survey_deposits` | `signature`, `good` | `waypoint`, `system`, `count` (deposits of the good), `total` (all deposits), `expiration` |
 
 `CacheReader`: `ship(symbol)`, `ships(system=, waypoint=)`, `agent(symbol=None)` (each a `Cached(value,
 fetched_at)`), `fleet()` (all ships, from the complete ships snapshot); `waypoints(system, traits=None)` (from a
@@ -267,7 +269,11 @@ complete snapshot, else None), `waypoints_with_trait(system, trait)` (every cach
 `prices_at`), `markets(system)`, `markets_trading(good, system=, listing=)` (static: needs no prices), and the price
 queries `prices` / `cheapest` (lowest `purchase_price` first: where to buy) / `best_sale` (highest `sell_price`
 first: where to sell), each `(good, system=None, since=None)` returning `GoodPrice` rows with their `prices_at`, and
-`system_prices(system, since=None)` (every good's, for trade planning).
+`system_prices(system, since=None)` (every good's, for trade planning). Surveys (filled by `SurveyWaypoint`, below,
+not by a fetch actor): `surveys(waypoint=None, system=None, good=None, valid_at=None)`, `survey(signature)`,
+`best_survey(waypoint, good, now=None)`, `waypoint_yield(system, good, now=None)`, `survey_count(waypoint=None,
+system=None, goods=None, valid_at=None)`; writes: `SqlFetchCache.store_surveys(surveys, at)`, `drop_survey(signature)`,
+`prune_surveys(now)`. See Surveys.
 
 Behaviour:
 - **Upserts, idempotent.** `store` replaces the rows of what it read; storing the same read twice (a step retried
@@ -334,8 +340,29 @@ changed in the store directly. Built on it, each acting on the actor and, recurs
 The step in flight always finishes first, so a command takes up to one step (one API call, possibly queued behind the
 rate limit). Related runtime additions: `awaiting_nudge` on a state (set by a step: run no further step until
 `Supervisor.nudge(actor_id)` or `busy_until`, whichever is first; a resumed actor reconciles without waiting),
-`Supervisor.is_parked()`, `add_finish_listener(fn)` (called with the final state of every top-level actor that
-finishes), and `get(actor_id)` (live state, else stored).
+`Supervisor.is_parked()`, `add_finish_listener(fn)` / `remove_finish_listener(fn)` (called with the final state of
+every top-level actor that finishes), and `get(actor_id)` (live state, else stored).
+
+### Events (`runtime/events.py`)
+`supervisor.events` is an `EventBus` that publishes a `RuntimeEvent` (pydantic, JSON-ready) for what happens to
+top-level actors: `actor.started` (added, spawned, or resumed from the store / restarted: `resumed`),
+`actor.step` (after every committed step, reconcile or failed attempt), `actor.paused`, `actor.resumed`,
+`actor.cancelled`, `actor.updated` (other control changes, e.g. a policy), `actor.finished` (DONE / FAILED /
+CANCELLED, with `last_error` and `error_code`). The dispatcher adds `dispatcher.job_started`,
+`dispatcher.ship_backoff` and `dispatcher.ship_held` (published from its steps: informational). An actor event
+carries `actor_id, kind, parent_id, phase, status, paused, waiting_for, busy_until, failures, last_error, error_code`,
+`summary` (the active path, e.g. `trade:BUY > travel:HOP > navigate:ORBIT`), `claims` (the tree's leases; empty once
+finished, so lease changes need no event of their own), `detail`, and the whole `state` only if a subscriber asked for
+it (`include_state`; the dump is skipped otherwise). Every event gets a monotonic `seq`.
+
+The runner reports to the Supervisor (`Supervisor.committed(state, previous)`) right after it saved a step or a
+control change; `_start` and `_forget` publish started and finished. `subscribe(EventFilter(kinds, actor_ids,
+types), max_queued, include_state)` returns a `Subscription` (`await get()`, `async for`, `close()`, or `with`).
+Publishing never blocks or raises into an actor: each subscription has a bounded queue, and when it is full further
+events for it are dropped and counted; once it has read what was queued it gets one `lagged` event
+(`detail.dropped`) and should resync from a snapshot. The bus keeps the last 1000 events: `since(seq)` returns the
+events after `seq`, or None if they are gone (or `seq` is from another `epoch`, i.e. process). Events are
+published after the save, so after a crash the store is the truth; `waiting_for` changes alone are not events.
 
 ### Control seam (`runtime/control.py`)
 `DispatcherControl` is the dispatcher's public control API. Front ends such as the HTTP headquarters app hold a
@@ -379,8 +406,8 @@ initial policy; it nudges the actor whenever an actor that held a lease finishes
   with `wants_context=True` and is called as `factory(ShipInfo, params, JobContext)`: `JobContext(now, cache)` carries
   the dispatcher's clock time and the context's `FetchCache`, with its `CacheReader` as `.reader` (None without a
   cache). Two-argument factories are unchanged; `Job.build(ship, params, context)` calls either kind. Built in:
-  `station` (TravelTo `params.waypoint` unless there); `contract` and `trade` live with their actors. Scout jobs plug in
-  the same way without editing the dispatcher.
+  `station` (TravelTo `params.waypoint` unless there); `contract`, `trade` and `survey` live with their actors. Scout
+  jobs plug in the same way without editing the dispatcher.
 - The dispatcher refuses to be cancelled (pause it or set `enabled: false`) and to start a second dispatcher. It does
   not change fleet membership; whatever buys ships should `invalidate_list` the cache's ship list and may call
   `dispatcher.rescan()`.
@@ -527,6 +554,22 @@ Shutdown unwinds in reverse (actors cancelled between steps, nothing extra saved
 | `GET /agent` | the cached agent (seeded at startup) |
 | `GET /systems/{system}/markets`, `GET /markets/{waypoint}` | cached markets, with the last known trade goods and `prices_at` |
 | `GET /goods/{good}/prices?system=&max_age_seconds=` | `buy` (`CacheReader.cheapest`) and `sell` (`best_sale`) |
+| `GET /events?kind=&actor_id=&type=&include_state=&snapshot=` | Server-Sent Events of actor changes (below) |
+
+**Event stream.** `GET /events` (`text/event-stream`, a plain `StreamingResponse`) relays the Supervisor's event bus
+(`HQServices.events`, by default the dispatcher's). Each message has `event:` (the `RuntimeEvent` type, e.g.
+`actor.step`), `id:` (`<epoch>-<seq>`, monotonic within a process) and one `data:` line of JSON (`RuntimeEvent`,
+without `state` unless `include_state=true`). On connect it first sends `snapshot` (`EventsSnapshot`: `seq` and the
+running actors as `ActorView`s, taken at the same moment as the subscription, so applying the events that follow
+keeps a client consistent); `snapshot=false` skips it. Filters (repeatable): `kind` (top-level actor kind),
+`actor_id` (also matches the actors it spawned), `type`; they apply to the snapshot too. A browser `EventSource`
+reconnects with `Last-Event-ID`: if that id is from this process and still in the bus's history, the missed events
+are replayed instead of the snapshot; otherwise a fresh snapshot (or, with `snapshot=false`, a `lagged` message)
+tells it to resync. A client too slow for its queue (`HQ_EVENTS_QUEUE`, 1000) gets `lagged` followed by a new
+`snapshot`. An idle stream gets a `: keep-alive` comment every `HQ_EVENTS_HEARTBEAT` seconds (15), which is also how
+a vanished client is noticed (the send fails). On shutdown `close_event_streams(app)` ends every stream: `python -m
+hq` calls it on the shutdown signal (`HQServer.handle_exit`; uvicorn waits for open responses before the lifespan
+ends), and the lifespan calls it on exit.
 
 Command endpoints answer `CommandResult`; when `ok` is false the status comes from `error_kind`: not_found 404,
 conflict 409 (lease held, actor finished or exists, the dispatcher cannot be cancelled), invalid 422 (unknown kind or
@@ -573,6 +616,57 @@ go nowhere.
   The FakeServer can drift prices (`add_good(..., drift=)`, per `drift_period`) so the tests see new prices land.
 - **Live** (one round, parked probe at X1-DG43-H55, SQL cache): 8 requests (ships; 5 waypoint pages; the probe's
   trip read the waypoints from the cache and found it already there, 1 ship GET; 1 market read with 3 priced goods).
+
+### Surveys: `SurveyWaypoint` (`actors/survey.py`)
+A survey (`POST /my/ships/{ship}/survey`, needs a surveyor mount, the ship in orbit at an asteroid-type waypoint) lists
+the deposits a later extraction with it draws from (a good repeated = more likely), with a `size` (SMALL / MODERATE /
+LARGE: how many extractions before it is exhausted) and an `expiration`. Mining picks the waypoint and the survey from
+the cache; the survey must then be sent back verbatim (`POST .../extract/survey`; the server checks its signature).
+- **Models and client** (`models/fleet/survey.py`): `Survey(signature, symbol, deposits, expiration, size)` keeps the
+  exact JSON object it was parsed from (`to_api()`: timestamp text and unknown fields untouched; also after a round
+  trip through the cache), plus `goods()` and `share(good)`. `fleet.create_survey(ship)` ->
+  `CreateSurveyResponse(cooldown, surveys)`; `fleet.get_cooldown(ship)` -> `Cooldown` or None (the API answers 204
+  without one; `InternalClient.get_or_none`). `client/errors.py`: `COOLDOWN_CONFLICT` (4000, 409, not permanent),
+  `SURVEY_UNUSABLE_CODES` (4220 verification, 4221 expired, 4224 exhausted: drop the survey); 4222 (waypoint cannot be
+  surveyed) is permanent, as is 4240 (no surveyor).
+- **Cache** (tables above): `store_surveys` upserts by signature, so a retried step writes the same rows. Queries
+  ignore surveys expiring at or before `valid_at` (None: the real time; pass the clock's time, plus a margin if the
+  survey must last). `best_survey(waypoint, good, now)`: highest share of the good, then the larger size, then the
+  later expiration (`survey_rank`). `waypoint_yield(system, good, now)`: one `WaypointYield(waypoint, surveys,
+  deposits, best_share, best_signature, score)` per waypoint with a valid survey holding the good, `score` = sum of
+  share x size rank (1/2/3), best first: which waypoints hold a lot of it. `drop_survey(signature)` after an extraction
+  fails with one of `SURVEY_UNUSABLE_CODES`; `prune_surveys(now)` deletes expired rows (optional, queries skip them).
+- **`SurveyState(ship, waypoint=None, goods=[], max_surveys=None, target_valid=None, min_validity=10 min)`**, claims
+  the ship. Phases: SHIP (`FetchShip`, fresh) -> SAW_SHIP (no surveyor or another system: `SurveyError`, permanent)
+  -> [`FetchWaypoints` (STATIC_MAX_AGE) -> PICK: `pick_waypoint`, pure: asteroid types (`SURVEYABLE_TYPES`), most
+  wanted goods suggested by the deposit traits first (`TRAIT_GOODS`, approximate: live, a COMMON_METAL asteroid's
+  surveys also held SILICON_CRYSTALS and ICE_WATER), not STRIPPED, nearest] -> TRAVEL (`TravelState(dock=False)`,
+  skipped when there) -> ARRIVED -> ORBIT (only if the trip did not end in orbit) -> SURVEY, repeated. SURVEY checks
+  the stop conditions (`max_surveys` requests made; or `target_valid` surveys of the waypoint with a wanted good valid
+  for `min_validity` more, counted in the cache plus `own`; neither: until cancelled), waits out the cooldown with
+  `busy_until` (no request), else surveys once, stores the surveys if the context's cache has `store_surveys`, and
+  sets `busy_until` to the new cooldown's end (not after the last survey). Bookkeeping: `surveys_made`,
+  `surveys_found`, `last_signatures`, `last_best_share`, `stop_reason`. Priority MOVEMENT (one request per cooldown;
+  surveys expire, so they should not starve behind scouting).
+- **Crash safety:** a survey is not idempotent on the server, but repeating one only costs the cooldown. Reconcile (in
+  ORBIT and SURVEY) reads the ship once: position and status send it back to TRAVEL or ORBIT, and its `cooldown` is
+  waited out, so a survey whose answer was lost is never followed by a request during the cooldown (the crash-replay
+  test counts 409s: none). Lost surveys are simply lost.
+- **The `survey` job** (`wants_context`; params `waypoint`, `goods`, `target` (default 10; null: until cancelled),
+  `min_validity` (s, default 600), `max_surveys`): only ships with `ShipInfo.can_survey`; declines a waypoint in
+  another system, and, with a cache, when `target` valid surveys of the waypoint are cached (with no `waypoint`: of
+  the one `pick_waypoint` would choose from the cached waypoint list, else of the whole system). So a policy rule keeps
+  `target` surveys in stock: the job ends at the target and is started again once enough have expired.
+- `ShipInfo` gained `mounts` (symbols; empty for scans stored before) and the computed `can_survey`.
+- **FakeServer:** `add_asteroid(symbol, x, y, deposits, type=, traits=)`; ships take `mounts=`; a surveyor in orbit
+  gets one survey per point of strength (I/II/III: 1/2/3), deterministic from the waypoint and its survey count, and a
+  `survey_cooldown` (70 s; live it was 90 s with a SURVEYOR_II); a survey during it answers 409 / 4000;
+  `GET .../cooldown` answers 204 without one; preconditions 4240 / 4223 / 4214 / 4222 as the API. `server.surveys` holds every survey handed out.
+- **Live** (X1-DG43, command ship with MOUNT_SURVEYOR_II, SQL cache): H54 -> BE5F (engineered asteroid, 33 units, about
+  40 s), orbit, one survey: 2 SMALL surveys of 4 and 7 deposits valid about 51 min, cooldown 90 s, 10 requests (the
+  ship twice: SurveyWaypoint and TravelTo each read it; 5 waypoint pages). Raw survey JSON (millisecond timestamps)
+  round-tripped through the cache unchanged; `waypoint_yield` ranked it. The ship was left in orbit at BE5F (it sells
+  fuel) with 10 fuel.
 
 ### Resource leases (`runtime/leases.py`)
 At most one actor commands a ship at a time. A state declares what it needs with `claims()`; `NavigateState` claims
@@ -657,9 +751,9 @@ Then add a crash-replay test with `assert_crash_safe`.
 - **Schema migrations** for the `actors` table (e.g. Alembic) once there is a `state.db` worth keeping.
 - **HQ authentication (required before exposing HQ beyond localhost):** e.g. a bearer token from the environment
   checked by a FastAPI dependency on every route (read-only and command scopes later), and HTTPS via a reverse proxy.
-- **HQ event stream:** Server-Sent Events (or a websocket) of actor changes for the web app, instead of polling
-  `GET /actors`. Finishes are cheap (one `add_finish_listener` fanning out to per-subscriber queues); step-level
-  changes need a hook in the runner (e.g. after each committed step) that the Supervisor relays.
+- **More events:** ship and market changes (from the cache, e.g. after a fetch actor stored them) and scheduler
+  stats are not streamed; `GET /events` covers actors only. Events are not persisted, so the replay window is the
+  last 1000 events of the running process.
 - **Tighter burst model:** the pool's real refill rate is still unmeasured (the earlier "faster refill" was the
   per-connection limiter, see above), and its state only shows as a 429. Measuring it on one pinned connection,
   or deliberately spreading requests over several connections, could squeeze out more requests; so could a
@@ -688,6 +782,10 @@ Then add a crash-replay test with `assert_crash_safe`.
   hold with a second good on the same leg), buying at one market and selling at several, a learned price-impact model
   per market (supply/activity, from a price history) instead of the fixed `price_step`, steering the scouts toward the
   markets that trade routes use, and fuel stops in the trip time estimate.
+- **Surveys and mining:** extraction (`POST .../extract`, `.../extract/survey` with `Survey.to_api()`) and a mining
+  actor that takes `best_survey`, drops a survey on `SURVEY_UNUSABLE_CODES` and counts extractions against its size;
+  `pick_waypoint` could weigh `waypoint_yield` of already cached surveys and fuel/trip time, not only traits and
+  distance; several surveyors per waypoint (`Spawn`); `prune_surveys` on a timer.
 - **Scouting:** restart a failed probe automatically (needs a "wait for any child" or a parent that is not blocked
   on `Spawn`); re-assign when probes are bought or markets appear; weight markets by trade volume or by what
   trading actors ask for; vary `refresh` per market (busy markets more often); scouting other systems (jumps).

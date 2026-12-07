@@ -32,6 +32,13 @@ class ActorView(BaseModel):
         return cls(**fields, state=state)
 
 
+class EventsSnapshot(BaseModel):
+    """`GET /events` `snapshot` message: the running actors (as GET /actors, filtered like the stream) as of event
+    `seq`; apply the events after it."""
+    seq: int
+    actors: list[ActorView]
+
+
 class ActorCounts(BaseModel):
     running: int  # running top-level actors, paused ones included
     paused: int
