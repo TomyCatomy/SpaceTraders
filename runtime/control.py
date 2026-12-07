@@ -39,6 +39,7 @@ from typing import Annotated, Any, Literal, Protocol
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from runtime.actor import actor_for
+from runtime.events import EventBus
 from runtime.leases import SHIP_PREFIX, LeaseConflict
 from runtime.state import BaseState, state_from_dict
 from runtime.supervisor import Supervisor
@@ -184,6 +185,11 @@ class SupervisorControl:
                                  error_kind=kind)
         return CommandResult(ok=True, actor_id=actor_id, actor_ids=[s.actor_id for s in states],
                              state=states[0].model_dump(mode="json"))
+
+    @property
+    def events(self) -> EventBus:
+        """The supervisor's event bus (runtime/events.py), for front ends that stream actor changes."""
+        return self._supervisor.events
 
     def actors(self) -> list[dict[str, Any]]:
         return self._supervisor.snapshot()

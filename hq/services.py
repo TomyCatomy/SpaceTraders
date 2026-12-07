@@ -27,6 +27,7 @@ from hq.settings import HQSettings
 from runtime.actor import StepContext
 from runtime.cache import CacheReader, SqlFetchCache
 from runtime.clock import Clock, RealClock
+from runtime.events import EventBus
 from runtime.store import StateStore
 from runtime.supervisor import Supervisor
 
@@ -38,6 +39,11 @@ class HQServices:
     scheduler: ApiScheduler | None = None  # for /health; None: not reported
     agent_symbol: str | None = None  # which agent /agent shows when the cache holds several
     clock: Clock = field(default_factory=RealClock)  # for age filters; use the actors' clock
+    events: EventBus | None = None  # for GET /events; default: the dispatcher's (its supervisor's) bus
+
+    def __post_init__(self) -> None:
+        if self.events is None:
+            self.events = getattr(self.dispatcher, "events", None)
 
 
 ServicesFactory = Callable[[], AbstractAsyncContextManager[HQServices]]
