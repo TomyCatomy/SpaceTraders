@@ -27,6 +27,7 @@ from actors.routing import FUEL_UNIT
 from runtime.actor import Actor, Outcome, StepContext
 from runtime.leases import ship_lease
 from runtime.state import BaseState, Status
+from runtime.writeback import note_market, note_response, note_ship
 
 
 class NavigatePhase(StrEnum):
@@ -103,7 +104,9 @@ async def orbit(s: NavigateState, ctx: StepContext) -> Outcome:
     if s.location == s.dest:
         return _after_arrival(s)
     if s.nav_status != "IN_ORBIT":
-        nav = (await ctx.api.fleet.orbit(s.ship)).nav
+        result = await ctx.api.fleet.orbit(s.ship)
+        note_response(ctx, s.ship, result)
+        nav = result.nav
         s.nav_status, s.location, s.ship_mode = nav.status, nav.waypointSymbol, nav.flightMode
         if s.location == s.dest:
             return _after_arrival(s)
@@ -111,13 +114,15 @@ async def orbit(s: NavigateState, ctx: StepContext) -> Outcome:
 
 
 async def set_mode(s: NavigateState, ctx: StepContext) -> Outcome:
-    nav = (await ctx.api.fleet.set_flight_mode(s.ship, s.flight_mode)).nav
-    s.ship_mode = nav.flightMode
+    result = await ctx.api.fleet.set_flight_mode(s.ship, s.flight_mode)
+    note_response(ctx, s.ship, result)
+    s.ship_mode = result.nav.flightMode
     return NavigatePhase.NAVIGATE
 
 
 async def navigate(s: NavigateState, ctx: StepContext) -> Outcome:
     result = await ctx.api.fleet.navigate(s.ship, s.dest)
+    note_response(ctx, s.ship, result)
     s.nav_status, s.ship_mode = result.nav.status, result.nav.flightMode
     s.arrival = result.nav.route.arrival
     s.fuel, s.fuel_capacity = result.fuel.current, result.fuel.capacity
@@ -131,19 +136,22 @@ async def arrive(s: NavigateState, ctx: StepContext) -> Outcome:
 
 
 async def dock(s: NavigateState, ctx: StepContext) -> Outcome:
-    nav = (await ctx.api.fleet.dock(s.ship)).nav
-    s.nav_status, s.location = nav.status, nav.waypointSymbol
+    result = await ctx.api.fleet.dock(s.ship)
+    note_response(ctx, s.ship, result)
+    s.nav_status, s.location = result.nav.status, result.nav.waypointSymbol
     return _after_dock(s)
 
 
 async def refuel(s: NavigateState, ctx: StepContext) -> Outcome:
     result = await ctx.api.fleet.refuel(s.ship)
+    note_response(ctx, s.ship, result)
     s.fuel, s.fuel_capacity = result.fuel.current, result.fuel.capacity
     return _after_dock(s)
 
 
 async def fuel_market(s: NavigateState, ctx: StepContext) -> Outcome:
     market = await ctx.api.systems.get_market(s.dest.rsplit("-", 1)[0], s.dest)
+    note_market(ctx, s.dest.rsplit("-", 1)[0], market)
     fuel = next((g for g in market.tradeGoods or [] if g.symbol == "FUEL"), None)
     if fuel is None:
         raise RuntimeError(f"{s.dest} shows no FUEL price with the ship there")
@@ -156,6 +164,7 @@ async def buy_fuel(s: NavigateState, ctx: StepContext) -> Outcome:
         raise RuntimeError("the FUEL in the hold is unknown")
     units = min(s.buy_fuel_to - s.cargo_fuel, s.fuel_trade_volume)
     result = await ctx.api.fleet.purchase(s.ship, "FUEL", units)
+    note_response(ctx, s.ship, result)
     s.cargo_fuel = cargo_fuel(result.cargo)
     return _after_dock(s)
 
@@ -165,6 +174,7 @@ async def refuel_from_cargo(s: NavigateState, ctx: StepContext) -> Outcome:
         raise RuntimeError("the FUEL in the hold is unknown")
     units = s.cargo_fuel - s.cargo_fuel_to
     result = await ctx.api.fleet.refuel(s.ship, units=units * FUEL_UNIT, from_cargo=True)
+    note_response(ctx, s.ship, result)
     s.fuel, s.fuel_capacity = result.fuel.current, result.fuel.capacity
     s.cargo_fuel = s.cargo_fuel - units if result.cargo is None else cargo_fuel(result.cargo)
     return _after_dock(s)
@@ -188,6 +198,7 @@ class NavigateTo(Actor[NavigateState]):
     async def reconcile(s: NavigateState, ctx: StepContext) -> None:
         """Re-derive the phase from the ship's real state (one GET)."""
         ship = await ctx.api.fleet.get_ship(s.ship)
+        note_ship(ctx, ship)
         nav = ship.nav
         s.nav_status, s.location, s.ship_mode = nav.status, nav.waypointSymbol, nav.flightMode
         s.fuel, s.fuel_capacity = ship.fuel.current, ship.fuel.capacity

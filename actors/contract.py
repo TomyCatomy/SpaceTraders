@@ -55,6 +55,7 @@ from runtime.actor import Actor, Call, Outcome, StepContext
 from runtime.clock import Clock
 from runtime.leases import contract_lease, ship_lease
 from runtime.state import BaseState, finished_sub
+from runtime.writeback import note_contract, note_response
 
 PRICE_MAX_AGE = timedelta(hours=1)  # cached prices younger than this count as known when choosing a seller
 INFEASIBLE_COOLDOWN = timedelta(hours=1)  # how long the contract job declines after an infeasible contract
@@ -348,14 +349,16 @@ async def saw_contracts(s: ContractState, ctx: StepContext) -> Outcome:
 
 
 async def negotiate_dock(s: ContractState, ctx: StepContext) -> Outcome:
-    nav = (await ctx.api.fleet.dock(s.ship)).nav
-    s.nav_status, s.location = nav.status, nav.waypointSymbol
+    result = await ctx.api.fleet.dock(s.ship)
+    note_response(ctx, s.ship, result)
+    s.nav_status, s.location = result.nav.status, result.nav.waypointSymbol
     return ContractPhase.NEGOTIATE
 
 
 @_remembers_infeasible
 async def negotiate(s: ContractState, ctx: StepContext) -> Outcome:
     contract = await ctx.api.contracts.negotiate(s.ship)
+    note_contract(ctx, contract)
     s.negotiated = True
     _see_contract(s, contract)
     return _next(s)
@@ -405,6 +408,7 @@ async def saw_markets(s: ContractState, ctx: StepContext) -> Outcome:
 @_remembers_infeasible
 async def accept(s: ContractState, ctx: StepContext) -> Outcome:
     result = await ctx.api.contracts.accept(s.contract_id)
+    note_response(ctx, None, result)
     _see_contract(s, result.contract)
     s.earned += s.on_accepted
     return _next(s)
@@ -454,6 +458,7 @@ async def buy(s: ContractState, ctx: StepContext) -> Outcome:
     good, _, to_buy = _term_numbers(s)
     units = min(s.trade_volume, to_buy, _free(s))
     result = await ctx.api.fleet.purchase(s.ship, good, units)
+    note_response(ctx, s.ship, result)
     _see_cargo(s, result.cargo)
     s.credits = result.agent.credits
     s.bought += result.transaction.units
@@ -466,6 +471,7 @@ async def deliver(s: ContractState, ctx: StepContext) -> Outcome:
     good, need, _ = _term_numbers(s)
     units = min(need, s.cargo.get(good, 0))
     result = await ctx.api.contracts.deliver(s.contract_id, s.ship, good, units)
+    note_response(ctx, s.ship, result)
     _see_contract(s, result.contract)
     _see_cargo(s, result.cargo)
     s.delivered += units
@@ -474,6 +480,7 @@ async def deliver(s: ContractState, ctx: StepContext) -> Outcome:
 
 async def fulfill(s: ContractState, ctx: StepContext) -> Outcome:
     result = await ctx.api.contracts.fulfill(s.contract_id)
+    note_response(ctx, None, result)
     s.accepted, s.fulfilled = result.contract.accepted, result.contract.fulfilled
     s.earned += s.on_fulfilled
     return None

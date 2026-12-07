@@ -24,6 +24,29 @@ evaluated on the cached items (waypoint `traits`). The answer's `fetched_at` is 
 newest cached copies (at least that new). `invalidate_list(key)` drops a snapshot after an action that changes
 membership (buying a ship).
 
+Write-back: actors also hand the cache what their action responses show (`note_*` below; called through
+runtime/writeback.py, which skips a cache without them), so a later `max_age` fetch is answered without a request:
+- Ships: `note_ship_parts(symbol, at, nav=, fuel=, cargo=, cooldown=)` replaces those parts of the cached ship, each
+  only if `at` is not older than that part's own timestamp. A ship never read in full is skipped (an action response
+  is not a whole ship): the write returns False and nothing is stored. A ship's `fetched_at` (what `lookup` and
+  `CacheReader.ship` give) is the OLDEST of its nav / fuel / cargo / cooldown timestamps, so patching one part never
+  makes the whole ship look fresher than its stalest part; the rest (crew, frame, engine, mounts, ...) is as of the
+  last full read (`ShipRow.read_at`), as nothing we do changes it except wear.
+- Agent: `note_agent(agent, at)` from purchase / sell / refuel / accept / fulfill responses (the whole agent).
+- Prices: `note_transaction(transaction, at)` records the price per unit of one of our purchases (refuels included)
+  or sales as that good's purchase or sell price at that market (`market_goods`), only that side and only if not
+  older than what is known. A good the cache never saw listed there, and a free transaction (refuel from cargo), are
+  skipped. `prices_at` is the older side's time, so the price queries' `since` filters stay honest; `market()` keeps
+  showing the last full read.
+- Contracts: `note_contract(contract, at)` from accept / deliver / fulfill / negotiate (each returns the whole
+  contract); contract reads are stored too, and `FetchContractState` with a `max_age` is answered from them.
+- `note_ship(ship, at)` and `note_market(system, market, at)` store full reads made outside a fetch actor (reconcile
+  GETs, NavigateTo's FUEL market read), exactly as a fetch would.
+Timestamps are clock times of the response (like fetches), not the API's own `timestamp` fields. Every write is an
+idempotent upsert that ignores data older than what is stored, so a replayed step is harmless; it runs in its own
+transaction after the request, so a crash may lose it (the next read refreshes it). Actors keep what they decide on
+in their own state: the cache is never the only record.
+
 Surveys are not fetches: `SurveyWaypoint` (actors/survey.py) writes them with `store_surveys`; the reader's
 `surveys` / `best_survey` / `waypoint_yield` skip expired ones, and a mining actor drops an exhausted one with
 `drop_survey`. The raw survey JSON is kept, since extracting with a survey must send it back verbatim.
@@ -40,12 +63,14 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from models.agents.agent import Agent
-from models.fleet.ship import Ship
+from models.contracts.contract import Contract
+from models.fleet.ship import Fuel, Ship, ShipCargo, ShipCooldown, ShipNav
 from models.fleet.survey import Survey
-from models.systems.market import Market, TradeGood
+from models.systems.market import Market, TradeGood, Transaction
 from models.systems.waypoint import Waypoint
 from runtime.cache_tables import (
     AgentRow,
+    ContractRow,
     ListSnapshotRow,
     MarketGoodRow,
     MarketRow,
@@ -108,7 +133,9 @@ class GoodPrice:
     trade_volume: int | None
     supply: str | None
     activity: str | None
-    prices_at: datetime
+    prices_at: datetime  # the older of purchase_at and sell_at
+    purchase_at: datetime | None = None  # when purchase_price was seen (a full read or one of our purchases)
+    sell_at: datetime | None = None  # when sell_price was seen (a full read or one of our sales)
 
 
 SIZE_RANK = {"SMALL": 1, "MODERATE": 2, "LARGE": 3}  # more extractions before a larger survey is exhausted
@@ -193,7 +220,18 @@ class CacheReader:
             row = session.scalars(query).first()
             return None if row is None else Cached(Agent.model_validate_json(row.data), row.fetched_at)
 
-    # --- waypoints ------------------------------------------------------------------------------------------
+    def contract(self, contract_id: str) -> Cached[Contract] | None:
+        with Session(self.engine) as session:
+            row = session.get(ContractRow, contract_id)
+            return None if row is None else Cached(Contract.model_validate_json(row.data), row.fetched_at)
+
+    def contracts(self) -> list[Cached[Contract]]:
+        """Every cached contract (no completeness: contracts never read may exist), by id."""
+        with Session(self.engine) as session:
+            return [Cached(Contract.model_validate_json(r.data), r.fetched_at)
+                    for r in session.scalars(select(ContractRow).order_by(ContractRow.id))]
+
+    # --- fleet ----------------------------------------------------------------------------------------------
 
     def fleet(self) -> Cached[list[Ship]] | None:
         """All our ships from the complete ships snapshot (`FetchShipsState`), or None if there is none."""
@@ -281,8 +319,7 @@ class CacheReader:
         if since is not None:
             query = query.where(MarketGoodRow.prices_at >= since)
         with Session(self.engine) as session:
-            return [GoodPrice(r.market, r.system, r.good, r.listing, r.purchase_price, r.sell_price, r.trade_volume,
-                              r.supply, r.activity, r.prices_at) for r in session.scalars(query)]
+            return [_good_price(r) for r in session.scalars(query)]
 
     def system_prices(self, system: str, since: datetime | None = None) -> list[GoodPrice]:
         """Every known price of every good in `system` (seen at or after `since`), by market then good."""
@@ -291,8 +328,7 @@ class CacheReader:
         if since is not None:
             query = query.where(MarketGoodRow.prices_at >= since)
         with Session(self.engine) as session:
-            return [GoodPrice(r.market, r.system, r.good, r.listing, r.purchase_price, r.sell_price, r.trade_volume,
-                              r.supply, r.activity, r.prices_at) for r in session.scalars(query)]
+            return [_good_price(r) for r in session.scalars(query)]
 
     def cheapest(self, good: str, system: str | None = None, since: datetime | None = None) -> list[GoodPrice]:
         """Where to buy `good`: known prices, cheapest purchase price first."""
@@ -390,6 +426,8 @@ class SqlFetchCache:
                 return self._lookup_market(request.waypoint)
             case "fetch_agent":
                 hit = self.reader.agent(self.agent_symbol)
+            case "fetch_contract":
+                hit = self.reader.contract(request.contract_id)
             case _:
                 return None
         return None if hit is None else (hit.value, hit.fetched_at)
@@ -412,6 +450,62 @@ class SqlFetchCache:
                     _store_market(session, request.system, request.result, request.fetched_at)
                 case "fetch_agent":
                     _store_agent(session, request.result, request.fetched_at)
+                case "fetch_contract":
+                    _store_contract(session, request.result, request.fetched_at)
+                case "fetch_contracts":
+                    for contract in request.result:
+                        _store_contract(session, contract, request.fetched_at)
+
+    # --- write-back (see the module docstring) ----------------------------------------------------------------
+
+    def note_ship(self, ship: Ship, at: datetime) -> None:
+        """A full ship read made outside a fetch actor (e.g. a reconcile GET)."""
+        with Session(self.engine) as session, session.begin():
+            _store_ship(session, ship, at)
+
+    def note_ship_parts(self, symbol: str, at: datetime, *, nav: ShipNav | None = None, fuel: Fuel | None = None,
+                        cargo: ShipCargo | None = None, cooldown: ShipCooldown | None = None) -> bool:
+        """
+        Replace the given parts of a cached ship, as an action response at `at` showed them. Each part is replaced
+        only if `at` is not older than its own timestamp. False (nothing stored) if the ship was never read in full.
+        """
+        parts = {"nav": nav, "fuel": fuel, "cargo": cargo, "cooldown": cooldown}
+        with Session(self.engine) as session, session.begin():
+            return _upsert_ship(session, symbol, at, None, {k: v for k, v in parts.items() if v is not None})
+
+    def note_agent(self, agent: Agent, at: datetime) -> None:
+        with Session(self.engine) as session, session.begin():
+            _store_agent(session, agent, at)
+
+    def note_contract(self, contract: Contract, at: datetime) -> None:
+        with Session(self.engine) as session, session.begin():
+            _store_contract(session, contract, at)
+
+    def note_market(self, system: str, market: Market, at: datetime) -> None:
+        """A full market read made outside a fetch actor."""
+        with Session(self.engine) as session, session.begin():
+            _store_market(session, system, market, at)
+
+    def note_transaction(self, transaction: Transaction, at: datetime) -> bool:
+        """
+        Record the price of one of our purchases or sales (refuels included) as that good's purchase or sell price
+        at the transaction's market. Skipped (False) for a free transaction (refuel from cargo), another type, a good
+        the cache has never seen listed there, or when that side's known price is newer than `at`.
+        """
+        side = {"PURCHASE": "purchase", "SELL": "sell"}.get(transaction.type)
+        if side is None or transaction.pricePerUnit <= 0:
+            return False
+        with Session(self.engine) as session, session.begin():
+            row = session.get(MarketGoodRow, (transaction.waypointSymbol, transaction.tradeSymbol))
+            if row is None:
+                return False
+            seen = getattr(row, f"{side}_at")
+            if seen is not None and seen > at:
+                return False
+            setattr(row, f"{side}_price", transaction.pricePerUnit)
+            setattr(row, f"{side}_at", at)
+            row.prices_at = _older(row.purchase_at, row.sell_at)
+            return True
 
     def invalidate_list(self, key: str) -> None:
         """
@@ -456,14 +550,61 @@ class SqlFetchCache:
 
 # --- upserts (idempotent: storing the same read twice leaves the same rows) --------------------------------------
 
+SHIP_PARTS = ("nav", "fuel", "cargo", "cooldown")  # the parts of a ship that action responses carry
+
+
+def _older(a: datetime | None, b: datetime | None) -> datetime | None:
+    return None if a is None or b is None else min(a, b)
+
+
 def _store_ship(session: Session, ship: Ship, at: datetime) -> None:
-    session.merge(ShipRow(symbol=ship.symbol, system=ship.nav.systemSymbol, waypoint=ship.nav.waypointSymbol,
-                          status=ship.nav.status, data=ship.model_dump_json(), fetched_at=at))
+    _upsert_ship(session, ship.symbol, at, ship, {})
+
+
+def _upsert_ship(session: Session, symbol: str, at: datetime, full: Ship | None, parts: dict[str, Any]) -> bool:
+    """
+    Merge a full read (`full`) and/or some parts (`parts`) seen at `at` into the cached ship: every part, and the
+    rest of the ship, is replaced only by data at least as new as what is stored. Without a row, only a full read
+    is stored (False otherwise).
+    """
+    row = session.get(ShipRow, symbol)
+    if row is None:
+        if full is None:
+            return False
+        row = ShipRow(symbol=symbol, read_at=at, **{f"{p}_at": at for p in SHIP_PARTS})
+        session.add(row)
+        ship = full
+    else:
+        ship = Ship.model_validate_json(row.data)
+        if full is not None:
+            if at >= row.read_at:  # the static parts; parts known newer than this read are kept
+                ship = full.model_copy(update={p: getattr(ship, p) for p in SHIP_PARTS if getattr(row, f"{p}_at") > at})
+                row.read_at = at
+            parts = {p: getattr(full, p) for p in SHIP_PARTS}
+        for part, value in parts.items():
+            if at >= getattr(row, f"{part}_at"):
+                ship = ship.model_copy(update={part: value})
+                setattr(row, f"{part}_at", at)
+    row.system, row.waypoint, row.status = ship.nav.systemSymbol, ship.nav.waypointSymbol, ship.nav.status
+    row.data = ship.model_dump_json()
+    row.fetched_at = min(getattr(row, f"{p}_at") for p in SHIP_PARTS)
+    return True
 
 
 def _store_agent(session: Session, agent: Agent, at: datetime) -> None:
+    row = session.get(AgentRow, agent.symbol)
+    if row is not None and row.fetched_at > at:
+        return
     session.merge(AgentRow(symbol=agent.symbol, headquarters=agent.headquarters, credits=agent.credits,
                            data=agent.model_dump_json(), fetched_at=at))
+
+
+def _store_contract(session: Session, contract: Contract, at: datetime) -> None:
+    row = session.get(ContractRow, contract.id)
+    if row is not None and row.fetched_at > at:
+        return
+    session.merge(ContractRow(id=contract.id, type=contract.type, accepted=contract.accepted,
+                              fulfilled=contract.fulfilled, data=contract.model_dump_json(), fetched_at=at))
 
 
 def _store_snapshot(session: Session, key: str, base: str, request: Any) -> None:
@@ -527,10 +668,14 @@ def _store_market(session: Session, system: str, market: Market, at: datetime) -
             r = MarketGoodRow(market=market.symbol, good=good)
             session.add(r)
         r.system, r.listing, r.listed_at = system, listing, at
-        if good in prices:
+        if good in prices:  # each side unless one of our transactions there saw a newer price
             g = prices[good]
-            r.purchase_price, r.sell_price, r.trade_volume = g.purchasePrice, g.sellPrice, g.tradeVolume
-            r.supply, r.activity, r.prices_at = g.supply, g.activity, at
+            r.trade_volume, r.supply, r.activity = g.tradeVolume, g.supply, g.activity
+            if r.purchase_at is None or r.purchase_at <= at:
+                r.purchase_price, r.purchase_at = g.purchasePrice, at
+            if r.sell_at is None or r.sell_at <= at:
+                r.sell_price, r.sell_at = g.sellPrice, at
+            r.prices_at = _older(r.purchase_at, r.sell_at)
 
 
 def _store_survey(session: Session, survey: Survey, at: datetime) -> None:
@@ -549,3 +694,8 @@ def _survey_view(row: SurveyRow) -> SurveyView:
     return SurveyView(survey=Survey.model_validate_json(row.data), waypoint=row.waypoint, system=row.system,
                       size=row.size, expiration=row.expiration, deposits=json.loads(row.deposits),
                       created_at=row.created_at)
+
+
+def _good_price(r: MarketGoodRow) -> GoodPrice:
+    return GoodPrice(r.market, r.system, r.good, r.listing, r.purchase_price, r.sell_price, r.trade_volume, r.supply,
+                     r.activity, r.prices_at, r.purchase_at, r.sell_at)
