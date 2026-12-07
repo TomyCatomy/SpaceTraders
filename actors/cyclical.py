@@ -3,8 +3,11 @@ CyclicalActor: one cycle of a ship's work, from parts that are actors.
 
 `CyclicalState` (kind `cyclical`) runs once and ends; its parent starts a new one for the next cycle, choosing with
 the `prepare` flag (`Prepare`, default RESET) what runs first:
-1. Prepare: INIT runs the `init` actor (a first cycle), RESET runs the `reset` actor; TERMINATE runs the `terminate`
-   actor and then ends at once (no condition, no task: the ship's last cycle, e.g. back home).
+1. Prepare: INIT runs the `init` actor (the first cycle: get to where a cycle begins), RESET runs the `reset`
+   actor (every later cycle: back to square one, e.g. the trip back to where the task's trip begins); TERMINATE runs
+   the `terminate` actor and then ends at once, with no condition and no task. The parent picks TERMINATE when no
+   more work will come: the ship need not get back to square one, but winds down (e.g. sells what is left, or waits
+   somewhere useful for its next lease).
 2. Wait for the start condition: `Call` the `start` actor (a `ConditionState`, DONE once the condition holds, with
    `fulfilled`). None: the condition is true at once (a source step with no prerequisites).
 3. Run the `task` actor.
@@ -48,7 +51,7 @@ class Prepare(StrEnum):
     """What a cyclical actor runs before its condition and task."""
     INIT = "INIT"
     RESET = "RESET"
-    TERMINATE = "TERMINATE"  # instead of the cycle: run `terminate`, then end
+    TERMINATE = "TERMINATE"  # no more work: run `terminate` instead of the cycle, then end
 
 
 class CyclePhase(StrEnum):
@@ -65,9 +68,9 @@ class CyclicalState(BaseState):
 
     ship: str
     prepare: Prepare = Prepare.RESET
-    init: SerializeAsAny[BaseState] | None = None
-    reset: SerializeAsAny[BaseState] | None = None
-    terminate: SerializeAsAny[BaseState] | None = None
+    init: SerializeAsAny[BaseState] | None = None  # get to where a cycle begins
+    reset: SerializeAsAny[BaseState] | None = None  # back to square one before a later cycle
+    terminate: SerializeAsAny[BaseState] | None = None  # wind down: no more cycles will come
     start: SerializeAsAny[ConditionState] | None = None  # None: the condition is always true
     task: SerializeAsAny[BaseState] | None = None
     stop_requested: bool = False  # skip what is left of the cycle

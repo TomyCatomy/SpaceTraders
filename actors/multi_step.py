@@ -25,6 +25,9 @@ holds into the legs' states (`Supervisor.update`) so that each sees whether it i
 the same waypoint, both in orbit (4271) and room in the receiver (4217); a transfer refused for that makes both legs
 read their ships again.
 
+A batch with `prepare` TERMINATE (the consumer needs no more) spawns every template as is, so each ship runs only its
+`terminate` part.
+
 **Cycles**: a cyclical actor runs one cycle and ends; the supplier restarts a later step's leg (`prepare` RESET) when
 it has finished its task while the step before still runs, so a hauler comes back for more. Once every leg of a step
 has finished, the next step's waiting receivers are released (they go with what they hold, or end without their task
@@ -363,11 +366,20 @@ def _add(s: MultiStepSupplierState, i: int, leg: CyclicalState) -> None:
 
 
 async def multi_spawn(s: MultiStepSupplierState, ctx: StepContext) -> Outcome:
+    s.legs = [[] for _ in s.steps]
+    if s.prepare is Prepare.TERMINATE:  # no more work: each ship runs only its terminate part
+        s.pipeline = 0
+        built = []
+        for i, step in enumerate(s.steps):
+            for template in step:
+                leg = template.model_copy(deep=True, update={"actor_id": uuid4().hex, "prepare": Prepare.TERMINATE})
+                _add(s, i, leg)
+                built.append(leg)
+        return Spawn(built, then=MultiPhase.COLLECT, wait="any")
     if s.dropoff is None:
         raise SupplyError("no drop-off: the consumer sets one on every batch")
     s.pipeline = s.units
     shares = _shares(s.units, [s.holds.get(leg.ship, 0) for leg in s.steps[0]])
-    s.legs = [[] for _ in s.steps]
     built = []
     for i, step in enumerate(s.steps):
         for j, template in enumerate(step):
@@ -480,7 +492,7 @@ async def multi_collect(s: MultiStepSupplierState, ctx: StepContext) -> Outcome:
     if running_children(s):
         s.awaiting_nudge = True
         return MultiPhase.COLLECT
-    if s.problems and s.dropped == 0:
+    if s.problems and s.dropped == 0 and s.prepare is not Prepare.TERMINATE:
         raise SupplyError("; ".join(s.problems))
     s.pipeline = 0
     return None

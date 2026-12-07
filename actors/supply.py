@@ -26,11 +26,13 @@ end). DeliverContract (actors/deliver.py) delivers to a contract; storage drop-o
 
 **Every actor a supplier runs for a ship is a cyclical actor** (`CyclicalState`, actors/cyclical.py): one cycle per
 batch, its task ending with the drop-off (Y) where the ship carries the good to the end of the line. The consumer
-sets the supplier's `prepare` flag (INIT on a supplier's first batch), which the supplier passes on.
+sets the supplier's `prepare` flag, which the supplier passes on: INIT on a supplier's first batch, RESET on the
+next ones, and TERMINATE once no more is needed (a batch that only runs each ship's `terminate` part: no
+acquisition, no drop-off). What the parts are is up to whoever builds the supplier (actors/contract_plan.py).
 
 **DirectTradeSupplier** (`DirectTradeSupplierState`, kind `direct_trade_supply`): one ship, one cyclical actor whose
-task is a `SequenceState` of buying the good at `market` (`BuyGoodState`) and the drop-off. MultiStepSupplier
-(actors/multi_step.py) chains ships.
+task is a `SequenceState` of buying the good at `market` (`BuyGoodState`) and the drop-off; its `init`, `reset` and
+`terminate` parts are the supplier's own fields. MultiStepSupplier (actors/multi_step.py) chains ships.
 
 Crash safety: an acquisition fixes `start_held` at its first read of the ship, and every decision compares the cargo
 as last read with `start_held + units`, never a counter; reconcile re-reads the ship after a failed or lost request,
@@ -294,18 +296,22 @@ class TradePhase(StrEnum):
 
 
 class DirectTradeSupplierState(SupplierState):
-    """One ship, one cyclical actor: its task buys the good at `market`, then drops it off."""
+    """One ship, one cyclical actor: its task buys the good at `market`, then drops it off. Its other parts are
+    whatever whoever builds the supplier gives (`init`, `reset`, `terminate`; None: skipped)."""
     kind: Literal["direct_trade_supply"] = "direct_trade_supply"
     phase: TradePhase = TradePhase.START
 
     ship: str
     market: str
     max_unit_price: int | None = None
+    init: SerializeAsAny[BaseState] | None = None
+    reset: SerializeAsAny[BaseState] | None = None
+    terminate: SerializeAsAny[BaseState] | None = None
 
     spent: int = 0
     cycle: SerializeAsAny[CyclicalState] | None = None  # the ship's cyclical actor, once finished
 
-    @field_validator("cycle", mode="before")
+    @field_validator("cycle", "init", "reset", "terminate", mode="before")
     @classmethod
     def _load_cycle(cls, value: Any) -> Any:
         return load_state(value)
@@ -332,6 +338,10 @@ class DirectTradeSupplierState(SupplierState):
 
 
 async def trade_start(s: DirectTradeSupplierState, ctx: StepContext) -> Outcome:
+    parts = {"init": s.init, "reset": s.reset, "terminate": s.terminate}
+    if s.prepare is Prepare.TERMINATE:  # no more work: only the ship's terminate part
+        s.pipeline = 0
+        return Call(CyclicalState(ship=s.ship, prepare=s.prepare, **parts), then=TradePhase.DONE_CYCLE)
     s.pipeline = s.units
     if s.units <= 0:
         return None
@@ -339,8 +349,8 @@ async def trade_start(s: DirectTradeSupplierState, ctx: StepContext) -> Outcome:
         raise SupplyError("no drop-off: the consumer sets one on every batch")
     buy = BuyGoodState(ship=s.ship, good=s.good, at=s.market, units=s.units, max_unit_price=s.max_unit_price)
     drop = s.dropoff.model_copy(deep=True, update={"ship": s.ship, "good": s.good})
-    cycle = CyclicalState(ship=s.ship, prepare=s.prepare, task=SequenceState(ship=s.ship, steps=[buy, drop]))
-    return Call(cycle, then=TradePhase.DONE_CYCLE)
+    task = SequenceState(ship=s.ship, steps=[buy, drop])
+    return Call(CyclicalState(ship=s.ship, prepare=s.prepare, task=task, **parts), then=TradePhase.DONE_CYCLE)
 
 
 async def trade_done_cycle(s: DirectTradeSupplierState, ctx: StepContext) -> Outcome:
