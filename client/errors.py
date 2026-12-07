@@ -16,6 +16,19 @@ SURVEY_EXHAUSTED = 4224  # ShipSurveyExhaustedError: extracted from too often (i
 # An extract with a survey that failed with one of these will never work with that survey: drop it from the cache
 # (`SqlFetchCache.drop_survey(signature)`) and extract with another one.
 SURVEY_UNUSABLE_CODES: frozenset[int] = frozenset({SURVEY_VERIFICATION, SURVEY_EXPIRED, SURVEY_EXHAUSTED})
+SURVEY_WRONG_WAYPOINT = 4270  # ShipExtractInvalidSurveyLocationError: the survey is of another waypoint (not dropped)
+
+# Mining and cargo. None of these is permanent: each comes from a stale view of a hold, a position or the waypoint.
+CARGO_EXCEEDS_LIMIT = 4217  # ShipCargoExceedsLimitError: the (receiving) hold has no room for that many units
+CARGO_MISSING = 4218  # ShipCargoMissingError: the ship does not hold that good
+CARGO_UNIT_COUNT = 4219  # ShipCargoUnitCountError: it holds fewer units than asked for
+CARGO_FULL = 4228  # ShipCargoFullError: extracting into a full hold
+TRANSFER_LOCATION = 4234  # ShipTransferLocationConflict: the receiver is not at the same waypoint (left, in transit)
+TRANSFER_DOCKED_ORBIT = 4271  # ShipTransferDockedOrbitConflict: one ship docked, the other in orbit
+EXTRACT_DESTABILIZED = 4253  # ShipExtractDestabilizedError: the waypoint is over-mined for now; it recovers
+# A transfer that failed with one of these failed because of the receiving ship's position or hold: look again
+# (re-read both ships) rather than retry the same request.
+TRANSFER_TARGET_CODES: frozenset[int] = frozenset({CARGO_EXCEEDS_LIMIT, TRANSFER_LOCATION, TRANSFER_DOCKED_ORBIT})
 
 PERMANENT_ERROR_CODES: frozenset[int] = frozenset({
     3200,  # ResetError: the universe was reset; every token and symbol is gone
@@ -29,6 +42,7 @@ PERMANENT_ERROR_CODES: frozenset[int] = frozenset({
     4215,  # ShipMissingSensorArraysError
     4216,  # PurchaseShipCreditsError
     4222,  # ShipSurveyWaypointTypeError: this waypoint cannot be surveyed
+    4231, 4232, 4233,  # transfer: receiving ship not found / another agent's / the same ship
     4235,  # WarpInsideSystemError
     4237, 4238, 4239, 4240, 4241, 4242, 4243,  # missing refinery / surveyor / warp drive / processor / lasers
     4245,  # PurchaseShipNotPresentError
@@ -39,6 +53,7 @@ PERMANENT_ERROR_CODES: frozenset[int] = frozenset({
     4254, 4255, 4256,  # invalid jump origin / waypoint, origin under construction
     4257, 4258,  # missing gas processor / siphons
     4259, 4260,  # siphon invalid waypoint / permission
+    4261,  # WaypointNoYieldError: nothing to extract here
     4262,  # ShipJumpDestinationUnderConstructionError
     4263, 4264,  # scrap / repair need a shipyard trait
     4265,  # AgentInsufficientCreditsError

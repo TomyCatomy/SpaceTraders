@@ -39,8 +39,12 @@ class InternalClient:
         req_content: Data = Data(data=req_data)
         return await self.post(response_type, url, req_content)
 
-    async def post(self, response_type: Type[T], url: str, req_data: BaseModel | None = None) -> T:
-        req_json = None if req_data is None else req_data.model_dump(mode="json", exclude_none=True)
+    async def post(self, response_type: Type[T], url: str, req_data: BaseModel | dict | None = None) -> T:
+        """`req_data`: a model (serialized with `exclude_none`), or a dict sent verbatim (e.g. a survey)."""
+        if req_data is None or isinstance(req_data, dict):
+            req_json = req_data
+        else:
+            req_json = req_data.model_dump(mode="json", exclude_none=True)
         response: Response = await self._send("POST", url, json=req_json)
         return InternalClient._extract_data_from_response(response_type, response)
 
