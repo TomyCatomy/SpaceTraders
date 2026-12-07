@@ -5,10 +5,12 @@ requires-python = ">=3.11"
 dependencies = ["fastapi>=0.115", "httpx", "httpx_auth", "pydantic>=2", "sqlalchemy>=2", "uvicorn"]
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-asyncio", "ruff"]
+dev = ["pytest", "pytest-asyncio", "pytest-xdist", "ruff"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+# Parallel by default: the crash-replay tests are CPU-bound. `-n0` runs serially (needed for --pdb).
+addopts = "-n auto --dist worksteal"
 testpaths = ["tests"]
 pythonpath = ["."]
 
