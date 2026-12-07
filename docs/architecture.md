@@ -152,6 +152,7 @@ ship = finished_sub(s, FetchShipState).result                           # in the
 | `FetchShipsState` (`fetch_ships`) | (`max_count`) | `list[Ship]` (all pages) |
 | `FetchWaypointsState` (`fetch_waypoints`) | `system`, `traits` (optional filter), (`max_count`) | `list[Waypoint]` (all pages) |
 | `FetchMarketState` (`fetch_market`) | `system`, `waypoint` | `Market` |
+| `FetchShipyardState` (`fetch_shipyard`) | `system`, `waypoint` | `Shipyard` (`ships`: prices and specs, only with a ship there) |
 | `FetchAgentState` (`fetch_agent`) | | `Agent` |
 
 All derive from `FetchState`: `max_age: timedelta | None = None`, `result`, `fetched_at` (clock time of the API
@@ -214,6 +215,8 @@ indexed columns for queries; timestamps are the clock time of the API read, stor
 | `agents` | `symbol` | `headquarters`, `credits`, `data`, `fetched_at` |
 | `surveys` | `signature` | `waypoint`, `system`, `size`, `expiration`, `deposits` (JSON list of symbols, repeats kept), `data` (the raw survey JSON), `created_at` |
 | `survey_deposits` | `signature`, `good` | `waypoint`, `system`, `count` (deposits of the good), `total` (all deposits), `expiration` |
+| `shipyards` | `symbol` (waypoint) | `system`, `data` + `fetched_at` (latest read), `ships` + `prices_at` (latest read with `ships`) |
+| `shipyard_ships` | `shipyard`, `ship_type` | `system`, `listed_at`, `purchase_price`, `supply`, `activity`, `prices_at` |
 
 `CacheReader`: `ship(symbol)`, `ships(system=, waypoint=)`, `agent(symbol=None)` (each a `Cached(value,
 fetched_at)`), `fleet()` (all ships, from the complete ships snapshot); `waypoints(system, traits=None)` (from a
@@ -228,6 +231,11 @@ not by a fetch actor): `surveys(waypoint=None, system=None, good=None, valid_at=
 `best_survey(waypoint, good, now=None)`, `waypoint_yield(system, good, now=None)`, `survey_count(waypoint=None,
 system=None, goods=None, valid_at=None)`; writes: `SqlFetchCache.store_surveys(surveys, at)`, `drop_survey(signature)`,
 `prune_surveys(now)`. See Surveys.
+Shipyards, like markets: `shipyard(waypoint)`
+(a `ShipyardView` with the last known `ships` merged in, `fetched_at`, `prices_at`), `shipyards(system)`,
+`shipyards_selling(ship_type, system=)` (static), `ship_prices(ship_type, system=, since=)` (`ShipPrice` rows,
+cheapest first) and `ship_specs(system=)` (type -> `ShipyardShip`, what a bought ship comes with, from the newest
+priced read). A price-less shipyard read never erases known prices or specs.
 
 Behaviour:
 - **Upserts, idempotent.** `store` replaces the rows of what it read; storing the same read twice (a step retried
@@ -359,9 +367,10 @@ initial policy; it nudges the actor whenever an actor that held a lease finishes
   ends at once (a finished job frees the ship and wakes the dispatcher). A factory that needs cached data registers
   with `wants_context=True` and is called as `factory(ShipInfo, params, JobContext)`: `JobContext(now, cache)` carries
   the dispatcher's clock time and the context's `FetchCache`, with its `CacheReader` as `.reader` (None without a
-  cache). Two-argument factories are unchanged; `Job.build(ship, params, context)` calls either kind. Built in:
-  `station` (TravelTo `params.waypoint` unless there); `contract`, `trade` and `survey` live with their actors. Scout
-  jobs plug in the same way without editing the dispatcher.
+  cache) and `leases` (the Supervisor's `LeaseTable.snapshot()`, e.g. to decline while another actor holds a
+  resource). Two-argument factories are unchanged; `Job.build(ship, params, context)` calls either kind. Built in:
+  `station` (TravelTo `params.waypoint` unless there); `contract`, `trade`, `survey` and `buy_ships` live with their actors.
+  Scout jobs plug in the same way without editing the dispatcher.
 - The dispatcher refuses to be cancelled (pause it or set `enabled: false`) and to start a second dispatcher. It does
   not change fleet membership; whatever buys ships should `invalidate_list` the cache's ship list and may call
   `dispatcher.rescan()`.
@@ -478,6 +487,52 @@ sells it where it pays more, inside the ship's system, from known prices. It cla
   all 27 markets (34 requests) showed prices only at those two waypoints, and no good bought at one sells for more at
   the other: the planner found no route, so nothing was traded. Trading there needs scouted prices: the agent has one
   probe, and `ScoutMarkets` (below) with more probes would keep the candidate markets' prices within `price_max_age`.
+
+### Buying ships: `BuyShips` (`actors/buy_ships.py`)
+`BuyShipsState(order={"SHIP_MINING_DRONE": 2, "SHIP_LIGHT_HAULER": 2}, ship=None, system=None, max_total_price=None,
+credit_reserve=0, fleet_target=False, dock=True, price_max_age=1h)` buys ships. The API sells a ship only while one of
+ours is at the shipyard (`POST /my/ships {shipType, waypointSymbol}`; the new ship appears docked there), and shows
+prices and specs (`ships`) only then too, so one ship is the **presence ship**: `ship`, or, if None, the unleased ship
+of the system that reaches the first shipyard soonest (satellites first on a tie), picked from the fleet listing and
+the Supervisor's leases. The actor claims it once chosen, and always claims `BUY_SHIPS_LEASE` (`"buy_ships"`), so only
+one order runs at a time (two would count each other's ships).
+- **Phases:** SHIPS (`FetchShips`, fresh; the first listing is `before`, the ships that existed) -> the system (given,
+  else the presence ship's, else the headquarters') -> `FetchWaypoints(traits=SHIPYARD)` and each `FetchShipyard`
+  (STATIC_MAX_AGE; `shipTypes` is static) -> per type, in the order's order: choose a shipyard (cheapest known price
+  from those reads and `CacheReader.ship_prices` within `price_max_age`, else the nearest; fixed per type), PICK the
+  presence ship if needed, `Call(TravelState(dock=True))`, read the shipyard fresh (price, and every type's spec),
+  read the credits fresh once per visit, BUY one ship per step, read the shipyard again (the price rises), repeat.
+- **Budget:** a type is skipped (`skipped[type]` = why) when its next ship would leave fewer credits than
+  `credit_reserve`, push `spent` above `max_total_price`, or is not sold in the system / at the shipyard; the actor ends
+  DONE when each type is bought or skipped. So the order's order is its priority when money runs out.
+- **Crash safety:** what is still needed is counted from the fleet, never from a counter: ships of each ordered type
+  that are not in `before` (with `fleet_target`, all ships: `order` is then the fleet size wanted). A ship's type is the
+  purchase response's when it was seen, else its spec signature (frame, reactor, engine, sorted mounts and modules)
+  matched against the specs the shipyard showed (`signatures`; a type is only bought after its shipyard was read with
+  specs, so the signature is always known in time). After BUY fails or is interrupted, reconcile goes back to SHIPS:
+  the fresh listing shows a ship sold to us unseen, which is counted (added to `bought` with `estimated: true` at the
+  last quote) and not bought again. Crash-replay tests (with and without the SQL cache, and with the ship picked by
+  the actor) compare credits, the fleet and the shipyard prices (each purchase raises them in the FakeServer). Ships
+  bought meanwhile by anyone else count too if they match an ordered type. A modified ship (mounts changed) no longer
+  matches its type's signature.
+- **After each purchase** the cache's ship list is invalidated (`SqlFetchCache.invalidate_list(SHIPS_LIST_KEY)`) and
+  every running dispatcher actor is nudged (found in `supervisor.snapshot()` by kind), so it rescans and can give the
+  new ships jobs at once rather than when the order finishes.
+- **The `buy_ships` job** (params `order` = fleet size wanted per type, `system`, `max_total_price` (per run),
+  `credit_reserve`; `wants_context`) uses the idle ship it is offered as the presence ship and builds
+  `BuyShipsState(fleet_target=True)`. Restrict the rule to suitable ships (e.g. `frames: ["FRAME_PROBE"]`). It declines
+  while any actor holds `BUY_SHIPS_LEASE` (`JobContext.leases`), without a cache or a complete cached ship list (the
+  dispatcher's scan writes it), for a ship in another system, when the cached fleet already has the order (counted
+  with the specs of cached priced shipyard reads; a type never seen priced counts as 0, and the actor then recounts at
+  the shipyard and ends without buying if satisfied), when no cached shipyard sells a missing type (if the cache knows
+  the system's shipyards), and when the cached credits minus the reserve pay for no missing type at its known price.
+  So a satisfied or unaffordable order is not restarted in a loop. One-off orders go through `POST /actors` with
+  `{"kind": "buy_ships", "order": {...}, ...}`.
+- **Checked live** (X1-DG43, agent with 180,137 credits, reserve 20,000): shipyards A2 (LIGHT_SHUTTLE 109,252,
+  LIGHT_HAULER 421,672, PROBE 35,183), H55 (MINING_DRONE 42,931, SURVEYOR 26,811), C41 (PROBE, SIPHON_DRONE). Two
+  miners and a hauler did not fit, so the satellite bought one LIGHT_SHUTTLE (40 cargo, the best cargo per credit) at
+  A2 and one MINING_DRONE (MOUNT_MINING_LASER_I, 15 cargo) at H55; 27,954 credits left. The signatures of the live
+  ships matched the shipyards' specs, so the lost-response recovery works on real data.
 
 ### Headquarters HTTP API (`hq/`)
 A FastAPI app, `create_app(services=None, settings=None)` (`hq/app.py`), run with `python -m hq` (uvicorn). It holds
@@ -715,10 +770,9 @@ Then add a crash-replay test with `assert_crash_safe`.
 - **Cache updates from actors:** actors that learn a ship's state as a side effect (NavigateTo's nav and fuel,
   refuel and trade responses) could write it to `cache.ships` (and market transactions to `market_goods`), so
   observers see current positions without extra GETs. Today only fetch actors fill the cache.
-- **Invalidate on membership changes:** nothing calls `invalidate_list` yet; the ship-buying (and, later,
-  scrapping) actors should, in the step after the purchase succeeds. Snapshots of other lists (contracts) will
-  need the same.
-- **More cached reads:** shipyards, jump gates, systems (coordinates), contracts; cache pruning (markets of systems
+- **Invalidate on membership changes:** `BuyShips` calls `invalidate_list(SHIPS_LIST_KEY)` after each purchase; a
+  scrapping actor should too. Snapshots of other lists (contracts) will need the same.
+- **More cached reads:** jump gates, systems (coordinates), contracts; cache pruning (markets of systems
   we left) and a price history table if trade planning needs trends rather than the last price.
 - **Route planning:** `TravelTo` plans CRUISE only. DRIFT (1 fuel, slow) would reach waypoints with no fuel in range
   and BURN would be faster; `routing.py` already has their formulas, the planner would add the mode to each edge.

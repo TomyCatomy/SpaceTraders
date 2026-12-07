@@ -1,11 +1,13 @@
-"""Request and response bodies of ship actions (orbit, dock, navigate, flight mode, refuel, purchase, sell)."""
+"""Request and response bodies of ship actions (orbit, dock, navigate, flight mode, refuel, purchase, sell) and of
+buying a ship (POST /my/ships)."""
 from typing import List, Optional
 
 from pydantic import BaseModel
 
 from models.agents.agent import Agent
-from models.fleet.ship import Fuel, ShipCargo, ShipNav
+from models.fleet.ship import Fuel, Ship, ShipCargo, ShipNav
 from models.systems.market import Transaction
+from models.systems.shipyard import ShipyardTransaction
 
 
 class NavigateReq(BaseModel):
@@ -61,3 +63,15 @@ class TradeCargoResponse(BaseModel):
 
 PurchaseCargoReq = SellCargoReq = TradeCargoReq
 PurchaseCargoResponse = SellCargoResponse = TradeCargoResponse
+
+
+class PurchaseShipReq(BaseModel):
+    """Body of POST /my/ships. One of the agent's ships must be at `waypointSymbol`, a shipyard selling `shipType`."""
+    shipType: str  # e.g. SHIP_MINING_DRONE
+    waypointSymbol: str
+
+
+class PurchaseShipResponse(BaseModel):
+    agent: Agent
+    ship: Ship
+    transaction: ShipyardTransaction

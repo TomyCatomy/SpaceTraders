@@ -19,12 +19,18 @@ find). A ship with surveyor mounts (`mounts=["MOUNT_SURVEYOR_I"]`, strength 1/2/
 one survey per point of strength, generated deterministically from the waypoint and its survey count, and a reactor
 cooldown of `survey_cooldown`; a survey (or extraction) during the cooldown answers 409 / 4000 like the real API.
 `GET /my/ships/{ship}/cooldown` answers 204 when there is none. `surveys` keeps every survey handed out.
+
+Shipyards (`add_shipyard`): a waypoint with ship types for sale has the SHIPYARD trait. Like the real API, a shipyard
+read always lists `shipTypes`, and `ships` (prices and specs) only while one of the agent's ships is there. Buying
+(`POST /my/ships`) needs one of our ships at the shipyard and the credits; the new ship appears docked there, named
+`<agent>-<n>`, built from the type's spec, and the type's price rises by its `price_step`, so a repeated purchase shows
+in `snapshot()` (the fleet and `ship_prices`).
 """
 import json
 import math
 import random
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -50,6 +56,22 @@ class FakeGood:
 
 
 @dataclass
+class FakeShipType:
+    """A ship type a shipyard sells, and what a ship of that type is built with."""
+    price: int = 50_000
+    price_step: int = 0  # price rise after each purchase
+    role: str = "EXCAVATOR"
+    frame: str = "FRAME_DRONE"
+    reactor: str = "REACTOR_CHEMICAL_I"
+    engine: str = "ENGINE_IMPULSE_DRIVE_I"
+    speed: int = 9
+    fuel_capacity: int = 80
+    cargo_capacity: int = 15
+    mounts: tuple[str, ...] = ("MOUNT_MINING_LASER_I",)
+    modules: tuple[str, ...] = ("MODULE_CARGO_HOLD_I", "MODULE_MINERAL_PROCESSOR_I")
+
+
+@dataclass
 class FakeWaypoint:
     symbol: str
     x: int
@@ -62,6 +84,7 @@ class FakeWaypoint:
     traits: list[str] = field(default_factory=list)  # besides MARKETPLACE (added when `marketplace`)
     deposits: list[str] = field(default_factory=list)  # goods its surveys can find (repeats: more likely)
     surveyed: int = 0  # surveys made here so far (seeds the next one)
+    shipyard: dict[str, FakeShipType] = field(default_factory=dict)  # ship type -> spec; empty: no shipyard
 
 
 @dataclass
@@ -83,6 +106,9 @@ class FakeShip:
     mounts: list[str] = field(default_factory=list)  # e.g. MOUNT_SURVEYOR_I
     cooldown_total: int = 0  # seconds of the last cooldown
     cooldown_until: datetime | None = None
+    reactor: str = "REACTOR_FISSION_I"
+    engine: str = "ENGINE_ION_DRIVE_I"
+    modules: list[str] = field(default_factory=list)
 
     @property
     def cargo_units(self) -> int:
@@ -155,6 +181,11 @@ class FakeServer:
                                                         sell_step=sell_step)
         return self.waypoints[waypoint].goods[good]
 
+    def add_shipyard(self, waypoint: str, ship_type: str, **spec) -> FakeShipType:
+        """Sell `ship_type` at `waypoint` (which gets the SHIPYARD trait); `spec`: FakeShipType fields."""
+        self.waypoints[waypoint].shipyard[ship_type] = FakeShipType(**spec)
+        return self.waypoints[waypoint].shipyard[ship_type]
+
     def contract(self, id: str, *terms: tuple[str, str, int], offer: bool = False, **kwargs) -> FakeContract:
         """A contract with delivery terms (good, destination, units required); an offer is handed out by
         negotiate instead of existing now."""
@@ -177,7 +208,10 @@ class FakeServer:
                               for c in self.contracts.values()},
                 "prices": {(w.symbol, g): good.price for w in self.waypoints.values() for g, good in w.goods.items()},
                 "sell_prices": {(w.symbol, g): good.sell_price for w in self.waypoints.values()
-                                for g, good in w.goods.items()}}
+                                for g, good in w.goods.items()},
+                "fleet": {s.symbol: (s.role, s.frame, tuple(s.mounts)) for s in self.ships.values()},
+                "ship_prices": {(w.symbol, t): spec.price for w in self.waypoints.values()
+                                for t, spec in w.shipyard.items()}}
 
     # --- HTTP -------------------------------------------------------------------------------------------------
 
@@ -192,6 +226,8 @@ class FakeServer:
             return _ok(self._agent_json())
         if request.method == "GET" and path == "/my/ships":
             return _page(request.url.params, [self._ship_json(s) for s in self.ships.values()])
+        if request.method == "POST" and path == "/my/ships":
+            return self._purchase_ship(body)
         for method, pattern, handler in self._routes():
             match = re.fullmatch(pattern, path)
             if match and method == request.method:
@@ -249,6 +285,7 @@ class FakeServer:
         return [
             ("GET", waypoints, self._list_waypoints),
             ("GET", waypoints + r"/([^/]+)/market", self._market),
+            ("GET", waypoints + r"/([^/]+)/shipyard", self._shipyard),
         ]
 
     def _list_waypoints(self, params, *_) -> httpx.Response:
@@ -276,6 +313,48 @@ class FakeServer:
                 for good, info in [("FUEL", fuel), *wp.goods.items()]]
             market["transactions"] = []
         return _ok(market)
+
+    def _present(self, waypoint: str) -> bool:
+        return any(s.location == waypoint and s.status != "IN_TRANSIT" for s in self.ships.values())
+
+    def _shipyard(self, params, symbol: str) -> httpx.Response:
+        wp = self.waypoints.get(symbol)
+        if wp is None or not wp.shipyard:
+            return _error(404, 4001, "no shipyard at this waypoint")
+        shipyard = {"symbol": symbol, "shipTypes": [{"type": t} for t in wp.shipyard], "modificationsFee": 100}
+        if self._present(symbol):
+            shipyard["ships"] = [
+                {"type": t, "name": t.title(), "description": t, "supply": "MODERATE", "activity": "WEAK",
+                 "purchasePrice": spec.price, "crew": {"required": 0, "capacity": 0},
+                 **_parts_json(spec.frame, spec.reactor, spec.engine, spec.speed, spec.fuel_capacity, spec.mounts,
+                               spec.modules)}
+                for t, spec in wp.shipyard.items()]
+            shipyard["transactions"] = []
+        return _ok(shipyard)
+
+    def _purchase_ship(self, body: dict) -> httpx.Response:
+        ship_type, symbol = body.get("shipType"), body.get("waypointSymbol")
+        wp = self.waypoints.get(symbol)
+        if wp is None or ship_type not in wp.shipyard:
+            return _error(400, 4605, f"{ship_type} is not sold at {symbol}")
+        if not self._present(symbol):
+            return _error(400, 4245, "a ship of the agent must be at the shipyard")
+        spec = wp.shipyard[ship_type]
+        if spec.price > self.credits:
+            return _error(400, 4216, "insufficient funds")
+        self.credits -= spec.price
+        n = len(self.ships) + 1
+        while f"TESTER-{n}" in self.ships:
+            n += 1
+        ship = self.add_ship(f"TESTER-{n}", symbol, status="DOCKED", fuel=spec.fuel_capacity,
+                             fuel_capacity=spec.fuel_capacity, speed=spec.speed, role=spec.role, frame=spec.frame,
+                             cargo_capacity=spec.cargo_capacity, reactor=spec.reactor, engine=spec.engine,
+                             mounts=list(spec.mounts), modules=list(spec.modules))
+        transaction = {"waypointSymbol": symbol, "shipSymbol": ship_type, "shipType": ship_type, "price": spec.price,
+                       "agentSymbol": "TESTER", "timestamp": self.clock.now().isoformat()}
+        spec.price += spec.price_step
+        return _ok({"agent": self._agent_json(), "ship": self._ship_json(ship), "transaction": transaction},
+                   status=201)
 
     def _purchase(self, ship: FakeShip, body: dict) -> httpx.Response:
         symbol, units = body.get("symbol"), body.get("units", 0)
@@ -509,7 +588,7 @@ class FakeServer:
 
     @staticmethod
     def _traits(wp: FakeWaypoint) -> list[str]:
-        return (["MARKETPLACE"] if wp.marketplace else []) + wp.traits
+        return (["MARKETPLACE"] if wp.marketplace else []) + (["SHIPYARD"] if wp.shipyard else []) + wp.traits
 
     def _waypoint_json(self, wp: FakeWaypoint) -> dict:
         return {**self._route_waypoint(wp.symbol), "orbitals": [],
@@ -555,21 +634,14 @@ class FakeServer:
                 "expiration": c.deadline_to_accept.isoformat(), "deadlineToAccept": c.deadline_to_accept.isoformat()}
 
     def _ship_json(self, ship: FakeShip) -> dict:
-        part = {"name": "p", "description": "d", "condition": 1.0, "integrity": 1.0, "requirements": {}}
         return {
             "symbol": ship.symbol,
             "registration": {"name": ship.symbol, "factionSymbol": "COSMIC", "role": ship.role},
             "nav": self._nav_json(ship),
             "crew": {"current": 1, "required": 1, "capacity": 1, "rotation": "STRICT", "morale": 100, "wages": 0},
-            "frame": {**part, "symbol": ship.frame, "moduleSlots": 1, "mountingPoints": 1,
-                      "fuelCapacity": ship.fuel_capacity},
-            "reactor": {**part, "symbol": "REACTOR_FISSION_I", "powerOutput": 1},
-            "engine": {**part, "symbol": "ENGINE_ION_DRIVE_I", "speed": ship.speed},
+            **_parts_json(ship.frame, ship.reactor, ship.engine, ship.speed, ship.fuel_capacity, ship.mounts,
+                          ship.modules),
             "cooldown": self._cooldown_json(ship),
-            "modules": [],
-            "mounts": [{"symbol": m, "name": m.title(), "description": m, "requirements": {},
-                        **({"strength": SURVEYOR_STRENGTH[m]} if m in SURVEYOR_STRENGTH else {})}
-                       for m in ship.mounts],
             "cargo": self._cargo_json(ship),
             "fuel": self._fuel_json(ship),
         }
@@ -582,6 +654,21 @@ SURVEYABLE_TYPES = {"ASTEROID", "ASTEROID_FIELD", "ENGINEERED_ASTEROID", "ASTERO
 def _timestamp(when: datetime) -> str:
     """Like the API: milliseconds and a Z, e.g. 2026-01-01T00:01:10.000Z."""
     return when.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _parts_json(frame: str, reactor: str, engine: str, speed: int, fuel_capacity: int, mounts: Sequence[str],
+                modules: Sequence[str]) -> dict:
+    """Frame, reactor, engine, mounts and modules, as a ship and a shipyard's `ships` entry both show them."""
+    part = {"name": "p", "description": "d", "condition": 1.0, "integrity": 1.0, "requirements": {}}
+    item = {"name": "p", "description": "d", "requirements": {}}
+    return {
+        "frame": {**part, "symbol": frame, "moduleSlots": 1, "mountingPoints": 1, "fuelCapacity": fuel_capacity},
+        "reactor": {**part, "symbol": reactor, "powerOutput": 1},
+        "engine": {**part, "symbol": engine, "speed": speed},
+        "modules": [{**item, "symbol": m} for m in modules],
+        "mounts": [{**item, "symbol": m, **({"strength": SURVEYOR_STRENGTH[m]} if m in SURVEYOR_STRENGTH else {})}
+                   for m in mounts],
+    }
 
 
 def _ok(data: dict, status: int = 200) -> httpx.Response:
