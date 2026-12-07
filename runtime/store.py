@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import DateTime, String, Text, delete, literal, select
+from sqlalchemy import DateTime, String, Text, delete, insert, literal, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
@@ -72,16 +72,22 @@ class StateStore:
 
     def save_many(self, states: list[BaseState]) -> None:
         """Save several top-level actors in one transaction: all of them or none (used when spawning)."""
+        # Core statements on one connection rather than ORM `Session.merge` (a SELECT, then a unit-of-work flush):
+        # this runs after every actor step, and the ORM path was most of a step's cost.
         now = datetime.now(UTC)
-        with Session(self.engine) as session, session.begin():
+        actors, leases = ActorRow.__table__, LeaseRow.__table__
+        with self.engine.begin() as connection:
             for state in states:
-                session.merge(ActorRow(actor_id=state.actor_id, kind=state.kind, status=state.status.value,
-                                       parent_id=state.parent_id, state=state.model_dump_json(exclude={"waiting_for"}),
-                                       updated_at=now))
+                values = dict(kind=state.kind, status=state.status.value, parent_id=state.parent_id,
+                              state=state.model_dump_json(exclude={"waiting_for"}), updated_at=now)
+                updated = connection.execute(update(actors).where(actors.c.actor_id == state.actor_id), values)
+                if updated.rowcount == 0:
+                    connection.execute(insert(actors), dict(actor_id=state.actor_id, **values))
                 # The leases a stored state implies: its tree's claims while it runs, nothing once it has finished.
-                session.execute(delete(LeaseRow).where(LeaseRow.actor_id == state.actor_id))
-                if not state.finished:
-                    session.add_all(LeaseRow(resource=r, actor_id=state.actor_id) for r in sorted(state.tree_claims()))
+                connection.execute(delete(leases).where(leases.c.actor_id == state.actor_id))
+                claims = [] if state.finished else sorted(state.tree_claims())
+                if claims:
+                    connection.execute(insert(leases), [dict(resource=r, actor_id=state.actor_id) for r in claims])
 
     def leases(self) -> dict[str, list[str]]:
         """resource -> actors holding it, as stored (same shape as `LeaseTable.snapshot()`)."""

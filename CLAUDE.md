@@ -13,7 +13,8 @@ Imports are absolute from the repo root (`from client...`, `from models...`), so
 ```
 pip install -e ".[dev]"      # dependencies are declared in pyproject.toml
 ruff check .                 # lint (rules E, F, I; line length 120)
-pytest                       # all tests (asyncio_mode=auto, so async tests need no decorator)
+pytest                       # all tests, in parallel (pytest-xdist, -n auto); asyncio_mode=auto, so async tests need no decorator
+pytest -n0 --pdb             # serially, e.g. to debug
 pytest tests/test_internal_client.py::test_get_unwraps_data_envelope   # single test
 ```
 
