@@ -122,14 +122,7 @@ class Supervisor:
         If any actor dies of a BaseException (the process is being killed), that exception is raised here too, so
         waiters do not hang on an actor that will never finish.
         """
-        for actor_id in actor_ids:
-            if actor_id not in self._tasks:
-                state = self._store.get(actor_id)
-                if state is None:
-                    raise KeyError(actor_id)
-                if not state.finished:
-                    self.leases.lease(state.actor_id, state.parent_id, state.tree_claims())
-                    self._start(state, resumed=True)
+        self._ensure_running(actor_ids)
         pending = {self._tasks[a] for a in actor_ids if a in self._tasks}
         while pending:
             fatal = self._fatal_future()
@@ -140,12 +133,63 @@ class Supervisor:
         states = [self._store.get(a) for a in actor_ids]
         return states  # type: ignore[return-value]  # each id was checked above or saved by its runner
 
+    async def wait_any(self, actor_ids: list[str]) -> None:
+        """
+        Wait until at least one of the actors has finished (at once if one already has). Starts stored, unfinished
+        actors without a task first, and raises a BaseException that killed an actor, like `wait_all`.
+        """
+        self._ensure_running(actor_ids)
+        pending = {self._tasks[a] for a in actor_ids if a in self._tasks}
+        if len(pending) < len(actor_ids):
+            return  # one has no task: it is finished
+        while True:
+            fatal = self._fatal_future()
+            done, _ = await asyncio.wait(pending | {fatal}, return_when=asyncio.FIRST_COMPLETED)
+            if fatal.done():
+                raise fatal.exception()
+            if done:
+                return
+
+    def finished(self, actor_ids: list[str]) -> list[BaseState]:
+        """
+        The stored final states of those of the actors that have finished, in the given order. An actor counts only
+        once its task has ended, and its leases are released by then, so its ship can be given to a new actor at once.
+        """
+        states = []
+        for actor_id in actor_ids:
+            task = self._tasks.get(actor_id)
+            if task is not None and not task.done():
+                continue
+            state = self._store.get(actor_id)
+            if state is None:
+                raise KeyError(actor_id)
+            if state.finished:
+                if task is not None:
+                    self.leases.release(actor_id)  # the task's done callback (`_forget`) may not have run yet
+                states.append(state)
+        return states
+
+    def _ensure_running(self, actor_ids: list[str]) -> None:
+        """Start each stored, unfinished actor among `actor_ids` that has no task (e.g. a child of a resumed parent)."""
+        for actor_id in actor_ids:
+            if actor_id not in self._tasks:
+                state = self._store.get(actor_id)
+                if state is None:
+                    raise KeyError(actor_id)
+                if not state.finished:
+                    self.leases.lease(state.actor_id, state.parent_id, state.tree_claims())
+                    self._start(state, resumed=True)
+
     # --- control -------------------------------------------------------------------------------------------------
 
     def get(self, actor_id: str) -> BaseState | None:
         """The live state of a running top-level actor, else its stored state (finished ones too), else None."""
         runner = self._runners.get(actor_id)
         return runner.state if runner is not None else self._store.get(actor_id)
+
+    def running(self) -> list[BaseState]:
+        """Live states of the running top-level actors (spawned ones included)."""
+        return [runner.state for runner in self._runners.values()]
 
     def is_running(self, actor_id: str) -> bool:
         return actor_id in self._tasks

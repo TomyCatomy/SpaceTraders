@@ -25,6 +25,7 @@ Crash safety: which ships are busy is never taken from the dispatcher's own stat
 started just before a crash is seen as busy afterwards. A job is chosen in one step (PLAN: stored as `pending`) and
 started in the next (START), which does not start it again if its row already exists; so no job is started twice.
 """
+import dataclasses
 import logging
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -207,10 +208,11 @@ def _choose(s: DispatcherState, supervisor: Supervisor, context: JobContext) -> 
     if not s.policy.enabled:
         return None
     leased = supervisor.leases.snapshot()
-    for symbol, ship in sorted(s.ships.items()):
-        if (ship_lease(symbol) in leased or symbol in s.assignments or symbol in s.policy.reserved
-                or symbol in s.held or s.retry_after.get(symbol, now) > now):
-            continue
+    idle = {symbol: ship for symbol, ship in sorted(s.ships.items())
+            if not (ship_lease(symbol) in leased or symbol in s.assignments or symbol in s.policy.reserved
+                    or symbol in s.held or s.retry_after.get(symbol, now) > now)}
+    context = dataclasses.replace(context, idle_ships=idle, running_states=supervisor.running)
+    for symbol, ship in idle.items():
         for rule in s.policy.rules:
             if not rule.matches(ship):
                 continue
