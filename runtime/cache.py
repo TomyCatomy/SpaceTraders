@@ -226,6 +226,16 @@ class CacheReader:
             return [GoodPrice(r.market, r.system, r.good, r.listing, r.purchase_price, r.sell_price, r.trade_volume,
                               r.supply, r.activity, r.prices_at) for r in session.scalars(query)]
 
+    def system_prices(self, system: str, since: datetime | None = None) -> list[GoodPrice]:
+        """Every known price of every good in `system` (seen at or after `since`), by market then good."""
+        query = (select(MarketGoodRow).where(MarketGoodRow.system == system, MarketGoodRow.prices_at.is_not(None))
+                 .order_by(MarketGoodRow.market, MarketGoodRow.good))
+        if since is not None:
+            query = query.where(MarketGoodRow.prices_at >= since)
+        with Session(self.engine) as session:
+            return [GoodPrice(r.market, r.system, r.good, r.listing, r.purchase_price, r.sell_price, r.trade_volume,
+                              r.supply, r.activity, r.prices_at) for r in session.scalars(query)]
+
     def cheapest(self, good: str, system: str | None = None, since: datetime | None = None) -> list[GoodPrice]:
         """Where to buy `good`: known prices, cheapest purchase price first."""
         return sorted(self.prices(good, system, since), key=lambda p: (p.purchase_price, p.market))

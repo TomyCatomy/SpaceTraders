@@ -220,7 +220,8 @@ complete snapshot, else None), `waypoints_with_trait(system, trait)` (every cach
 `market(waypoint)` (a `MarketView`: the latest read with the last known trade goods merged in, `fetched_at`,
 `prices_at`), `markets(system)`, `markets_trading(good, system=, listing=)` (static: needs no prices), and the price
 queries `prices` / `cheapest` (lowest `purchase_price` first: where to buy) / `best_sale` (highest `sell_price`
-first: where to sell), each `(good, system=None, since=None)` returning `GoodPrice` rows with their `prices_at`.
+first: where to sell), each `(good, system=None, since=None)` returning `GoodPrice` rows with their `prices_at`, and
+`system_prices(system, since=None)` (every good's, for trade planning).
 
 Behaviour:
 - **Upserts, idempotent.** `store` replaces the rows of what it read; storing the same read twice (a step retried
@@ -328,8 +329,12 @@ initial policy; it nudges the actor whenever an actor that held a lease finishes
 - **Job registry**: `JOBS.register(name, factory, description)` at import time of the module defining the actor;
   `factory(ShipInfo, params) -> BaseState | None` is pure and quick, returns a new top-level state that claims the
   ship (else it is not started), or None to decline. Decline when there is nothing to do rather than return a job that
-  ends at once (a finished job frees the ship and wakes the dispatcher). Built in: `station` (TravelTo
-  `params.waypoint` unless there). Contract, trade and scout jobs plug in the same way without editing the dispatcher.
+  ends at once (a finished job frees the ship and wakes the dispatcher). A factory that needs cached data registers
+  with `wants_context=True` and is called as `factory(ShipInfo, params, JobContext)`: `JobContext(now, cache)` carries
+  the dispatcher's clock time and the context's `FetchCache`, with its `CacheReader` as `.reader` (None without a
+  cache). Two-argument factories are unchanged; `Job.build(ship, params, context)` calls either kind. Built in:
+  `station` (TravelTo `params.waypoint` unless there); `contract` and `trade` live with their actors. Scout jobs plug in
+  the same way without editing the dispatcher.
 - The dispatcher refuses to be cancelled (pause it or set `enabled: false`) and to start a second dispatcher. It does
   not change fleet membership; whatever buys ships should `invalidate_list` the cache's ship list and may call
   `dispatcher.rescan()`.
@@ -399,6 +404,53 @@ contract (`contract_lease`), so two actors never work one contract.
   ~300 credits of fuel); the destination H54 *imports* IRON_ORE, and if imports can be bought (unverified) buying the
   remainder there would be cheaper. Without a cache, discovery reads every market once per actor and the first
   TravelTo needing a fuel stop reads them all again; with `SqlFetchCache` both share one read per `STATIC_MAX_AGE`.
+
+### Trade routes: `TradeRoute` (`actors/trade.py`)
+`TradeState(ship, min_profit=500, credit_reserve=0, price_max_age=1h, rounds=1)` buys a good where it is cheap and
+sells it where it pays more, inside the ship's system, from known prices. It claims the ship.
+- **Planner** (`plan_trades`, pure, unit tested): every (good, buy market, sell market) from the known quotes seen
+  within `price_max_age`: the cache's (`CacheReader.system_prices`, filled by scouts and by every fresh market read)
+  merged with the actor's own reads (`quotes`, newest per market and good; a caller without a cache may seed it).
+  Bought only where the good is an EXPORT or EXCHANGE (imports are not sold to us, as for contracts); sold anywhere it
+  is listed. Units: at most the free hold, at most `max_batches` (3) transactions of `tradeVolume` per side, and what
+  the credits above `credit_reserve` buy after fuel. **Price drift** is modelled conservatively: each transaction of
+  `tradeVolume` units moves the price by `price_step` (5%) against us (purchase up, sale down), and units are added
+  only while the next one still earns something (`trade_units`). Fuel: CRUISE fuel of the direct flights
+  ship -> buy -> sell (routing.py formulas) at the cheapest known FUEL price (default 100 per market unit); the trip
+  back is not counted (the next round starts there). Time: those two flights plus 60 s per round. Ranked by profit per
+  hour, then profit; only routes with `profit >= min_profit` count.
+- **No route:** the actor finishes **DONE** with `reason` set (not a failure: nothing is wrong, there is just nothing
+  worth doing). The `trade` job's factory declines in the same case from the cache, so the dispatcher does not start a
+  job that ends at once; a run that ends without trading is also remembered for `NO_TRADE_COOLDOWN` (30 min,
+  `recently_idle(ship)`, process memory) and the factory declines that ship meanwhile, which covers the case where the
+  cache looked better than the fresh reads (a stale cached price).
+- **Phases:** SHIP (fresh) -> waypoints (STATIC_MAX_AGE) -> CREDITS (fresh) -> PLAN (no API call) ->
+  `Call(TravelState(buy market, dock=True))` -> MARKET (fresh) -> re-check: with the fresh purchase price (the first
+  trip is sunk) the round must still clear `min_profit`, else, if nothing is bought yet, the plan is dropped and PLAN
+  runs again from here with the fresh price known (at most `MAX_REPLANS` = 3 per round, then DONE) -> CREDITS (fresh)
+  -> BUY `min(tradeVolume, target - held, free hold, (credits - reserve) // price)` per step until the target is held,
+  the hold is full, the credits run out, or the next price (estimated as the last `pricePerUnit` plus `price_step`)
+  reaches the expected sale price -> `Call(TravelState(sell market))` -> MARKET (fresh) -> SELL `min(tradeVolume,
+  held)` per step until none is left (whatever the price did: holding cargo helps no one; a sell market that no
+  longer trades the good fails with `TradeError`, permanent). Then the next round (`rounds`; None: until no route
+  clears `min_profit`), planned from fresh data.
+- **Crash safety:** as in FulfillContract, `_next` decides only from the ship's cargo as last read, `target_units`
+  (held at planning + planned units) and `selling` (set in the step that decides to leave the buy market, so selling
+  part of the load never makes the actor buy again). After BUY or SELL reconcile goes back to SHIP: the ship is
+  re-read, and the market price and the credits are read again before the next transaction, so a purchase the server
+  applied unseen shows as cargo (only the rest is bought) and a sale as less cargo. Crash-replay tests (with the SQL
+  cache, one and two rounds, and without a cache from seeded quotes) compare credits, cargo and both prices of the
+  FakeServer, which move with every purchase and sale (`price_step`, `sell_step`), so a double transaction would show.
+  `bought`/`spent`/`sold`/`earned`/`profit` are bookkeeping only (they miss a transaction whose response was lost and
+  exclude fuel).
+- **The `trade` job** (params `min_profit`, `credit_reserve`, `price_max_age` in seconds, `rounds`; `wants_context`):
+  declines ships without a hold or with a full one, without a cache, when the cache knows no route that clears
+  `min_profit` (cached prices within `price_max_age`, cached waypoint coordinates, the cached agent's credits; the
+  cached ship's speed or 30), and during the ship's no-trade cooldown.
+- **Checked live** (X1-DG43, read-only): with the command ship docked at H54 and the satellite at H55, a fresh read of
+  all 27 markets (34 requests) showed prices only at those two waypoints, and no good bought at one sells for more at
+  the other: the planner found no route, so nothing was traded. Trading there needs scouted prices: the agent has one
+  probe, and `ScoutMarkets` (below) with more probes would keep the candidate markets' prices within `price_max_age`.
 
 ### Headquarters HTTP API (`hq/`)
 A FastAPI app, `create_app(services=None, settings=None)` (`hq/app.py`), run with `python -m hq` (uvicorn). It holds
@@ -582,6 +634,13 @@ Then add a crash-replay test with `assert_crash_safe`.
   siphoning for goods that are not sold, selling unrelated cargo to make room, negotiating at the HQ when the ship is
   elsewhere, TRANSPORT/SHUTTLE contracts, several ships per contract (one `Spawn`ed buyer per ship), a profitability
   check (payment vs. purchase and fuel cost) before accepting.
+- **Trade routes:** a trade round's transactions move prices that the cache only learns at the next fresh read of
+  that market, so a following job may fly to a buy market whose price has already risen (it then re-checks and drops
+  the plan; the dispatcher test shows it). Writing transaction results (or a cheap read after the last transaction)
+  into `market_goods` would avoid that trip. Not built: trades across systems, several goods per round (filling the
+  hold with a second good on the same leg), buying at one market and selling at several, a learned price-impact model
+  per market (supply/activity, from a price history) instead of the fixed `price_step`, steering the scouts toward the
+  markets that trade routes use, and fuel stops in the trip time estimate.
 - **Scouting:** restart a failed probe automatically (needs a "wait for any child" or a parent that is not blocked
   on `Spawn`); re-assign when probes are bought or markets appear; weight markets by trade volume or by what
   trading actors ask for; vary `refresh` per market (busy markets more often); scouting other systems (jumps).

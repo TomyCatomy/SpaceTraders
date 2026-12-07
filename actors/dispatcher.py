@@ -29,7 +29,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, SerializeAsAny, ValidationError, field_validator
 
 from actors.fetch import FetchShipsState
-from actors.jobs import JOBS, JobRegistry, ShipInfo
+from actors.jobs import JOBS, JobContext, JobRegistry, ShipInfo
 from client.scheduler import Priority
 from runtime.actor import Actor, Call, Outcome, StepContext, actor_for
 from runtime.control import CommandResult, Conflict, ErrorKind, SetPolicy, StartActor, SupervisorControl
@@ -131,7 +131,7 @@ async def plan(s: DispatcherState, ctx: StepContext) -> Outcome:
             s.scan_error = fetch.last_error
     _settle(s, supervisor, now)
     if s.scan_error is None:
-        choice = _choose(s, supervisor, now)
+        choice = _choose(s, supervisor, JobContext(now=now, cache=ctx.cache))
         if choice is not None:
             s.pending_ship, s.pending_job, s.pending = choice
             return DispatcherPhase.START
@@ -189,8 +189,9 @@ def _settle(s: DispatcherState, supervisor: Supervisor, now: datetime) -> None:
             s.held.append(ship)
 
 
-def _choose(s: DispatcherState, supervisor: Supervisor, now: datetime) -> tuple[str, str, BaseState] | None:
+def _choose(s: DispatcherState, supervisor: Supervisor, context: JobContext) -> tuple[str, str, BaseState] | None:
     """The first idle ship that a rule gives a job: (ship, job kind, job state)."""
+    now = context.now
     if not s.policy.enabled:
         return None
     leased = supervisor.leases.snapshot()
@@ -201,15 +202,15 @@ def _choose(s: DispatcherState, supervisor: Supervisor, now: datetime) -> tuple[
         for rule in s.policy.rules:
             if not rule.matches(ship):
                 continue
-            job = _build(rule, ship)
+            job = _build(rule, ship, context)
             if job is not None:
                 return symbol, rule.job, job
     return None
 
 
-def _build(rule: JobRule, ship: ShipInfo) -> BaseState | None:
+def _build(rule: JobRule, ship: ShipInfo, context: JobContext) -> BaseState | None:
     try:
-        job = JOBS.get(rule.job).factory(ship, rule.params)
+        job = JOBS.get(rule.job).build(ship, rule.params, context)
     except Exception:  # noqa: BLE001 - a bad rule or factory must not stop the dispatcher
         log.exception("dispatcher: job %s failed to build for %s", rule.job, ship.symbol)
         return None

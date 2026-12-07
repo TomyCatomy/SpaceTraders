@@ -9,6 +9,8 @@ Markets: a waypoint's `goods` are listed as exports / exchange / imports; like t
 are only shown while one of the agent's ships is at the waypoint. Only exported and exchanged goods can be bought
 here (whether the real API sells imports is an open question, see docs/architecture.md). A purchase is limited to
 the good's `volume` (tradeVolume) and raises its price by `price_step`, so a repeated purchase shows in `snapshot()`.
+Any listed good can be sold, `volume` units at most per sale; each sale lowers its sell price by `sell_step` (shown in
+`snapshot()["sell_prices"]`), so a repeated sale shows too.
 Prices can also drift with time: every `drift_period` of the server's clock adds each good's `drift` to its price
 (at least 1), deterministically, so tests can watch fresh prices reach the cache (actors/scout.py).
 """
@@ -32,6 +34,12 @@ class FakeGood:
     volume: int = 20  # tradeVolume: most units per transaction
     price_step: int = 0  # price rise after each purchase
     drift: int = 0  # price change per FakeServer.drift_period (may be negative)
+    sell: int | None = None  # sellPrice; None: 90% of the purchase price
+    sell_step: int = 0  # sell price fall after each sale
+
+    @property
+    def sell_price(self) -> int:
+        return max(1, self.price * 9 // 10) if self.sell is None else self.sell
 
 
 @dataclass
@@ -119,8 +127,9 @@ class FakeServer:
         return self.ships[symbol]
 
     def add_good(self, waypoint: str, good: str, type: str = "EXPORT", price: int = 50, volume: int = 20,
-                 price_step: int = 0, drift: int = 0) -> FakeGood:
-        self.waypoints[waypoint].goods[good] = FakeGood(type, price, volume, price_step, drift)
+                 price_step: int = 0, drift: int = 0, sell: int | None = None, sell_step: int = 0) -> FakeGood:
+        self.waypoints[waypoint].goods[good] = FakeGood(type, price, volume, price_step, drift=drift, sell=sell,
+                                                        sell_step=sell_step)
         return self.waypoints[waypoint].goods[good]
 
     def contract(self, id: str, *terms: tuple[str, str, int], offer: bool = False, **kwargs) -> FakeContract:
@@ -143,7 +152,9 @@ class FakeServer:
                 "cargo": {s.symbol: sorted(s.cargo.items()) for s in self.ships.values()},
                 "contracts": {c.id: (c.accepted, c.fulfilled, [t.fulfilled for t in c.terms])
                               for c in self.contracts.values()},
-                "prices": {(w.symbol, g): good.price for w in self.waypoints.values() for g, good in w.goods.items()}}
+                "prices": {(w.symbol, g): good.price for w in self.waypoints.values() for g, good in w.goods.items()},
+                "sell_prices": {(w.symbol, g): good.sell_price for w in self.waypoints.values()
+                                for g, good in w.goods.items()}}
 
     # --- HTTP -------------------------------------------------------------------------------------------------
 
@@ -195,6 +206,7 @@ class FakeServer:
             ("POST", ship + "/refuel", self._refuel),
             ("GET", ship + "/cargo", lambda s, b: _ok(self._cargo_json(s))),
             ("POST", ship + "/purchase", self._purchase),
+            ("POST", ship + "/sell", self._sell),
             ("POST", ship + "/negotiate/contract", self._negotiate),
         ]
 
@@ -235,7 +247,7 @@ class FakeServer:
                             self.fuel_price, 180)
             market["tradeGoods"] = [
                 {"symbol": good, "type": info.type, "tradeVolume": info.volume, "supply": "MODERATE",
-                 "activity": "WEAK", "purchasePrice": info.price, "sellPrice": max(1, info.price * 9 // 10)}
+                 "activity": "WEAK", "purchasePrice": info.price, "sellPrice": info.sell_price}
                 for good, info in [("FUEL", fuel), *wp.goods.items()]]
             market["transactions"] = []
         return _ok(market)
@@ -260,6 +272,30 @@ class FakeServer:
                        "type": "PURCHASE", "units": units, "pricePerUnit": good.price, "totalPrice": price,
                        "timestamp": self.clock.now().isoformat()}
         good.price += good.price_step
+        return _ok({"agent": self._agent_json(), "cargo": self._cargo_json(ship), "transaction": transaction},
+                   status=201)
+
+    def _sell(self, ship: FakeShip, body: dict) -> httpx.Response:
+        """Any good the market lists can be sold there; each sale lowers its sell price by `sell_step`."""
+        symbol, units = body.get("symbol"), body.get("units", 0)
+        if ship.status != "DOCKED":
+            return _error(400, 4244, "ship is not docked")
+        good = self.waypoints[ship.location].goods.get(symbol)
+        if good is None:
+            return _error(400, 4602, f"{symbol} is not traded here")
+        if not 1 <= units <= good.volume:
+            return _error(400, 4604, f"at most {good.volume} units per transaction")
+        if ship.cargo.get(symbol, 0) < units:
+            return _error(400, 4219, f"the ship does not hold {units} {symbol}")
+        price = good.sell_price * units
+        self.credits += price
+        ship.cargo[symbol] -= units
+        if not ship.cargo[symbol]:
+            del ship.cargo[symbol]
+        transaction = {"waypointSymbol": ship.location, "shipSymbol": ship.symbol, "tradeSymbol": symbol,
+                       "type": "SELL", "units": units, "pricePerUnit": good.sell_price, "totalPrice": price,
+                       "timestamp": self.clock.now().isoformat()}
+        good.sell = max(1, good.sell_price - good.sell_step)
         return _ok({"agent": self._agent_json(), "cargo": self._cargo_json(ship), "transaction": transaction},
                    status=201)
 

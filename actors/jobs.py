@@ -5,10 +5,10 @@ A job kind is a name and a factory. The factory gets the ship as the dispatcher 
 parameters of the policy rule that chose the job, and returns the state of a new top-level actor for that ship, or
 None to decline (nothing to do for this ship right now; the dispatcher then tries the next matching rule):
 
-    def make_trade(ship: ShipInfo, params: dict[str, Any]) -> BaseState | None:
-        return TradeState(ship=ship.symbol, ...)
+    def make_mine(ship: ShipInfo, params: dict[str, Any]) -> BaseState | None:
+        return MineState(ship=ship.symbol, ...)
 
-    JOBS.register("trade", make_trade, "buy low, sell high")
+    JOBS.register("mine", make_mine, "extract ore")
 
 Register at import time of the module that defines the actor, and import that module before the dispatcher runs (as
 for state kinds). The returned state must claim the ship (`ship_lease(ship.symbol)` in its `tree_claims()`): the
@@ -17,9 +17,20 @@ lease is how the dispatcher knows the ship is busy; a state that does not claim 
 Factories are pure and quick (no API calls, no awaits): they run inside a dispatcher step. A factory should decline
 when there is nothing to do, rather than return a job that finishes at once, because a finished job frees the ship
 and wakes the dispatcher, which would ask again.
+
+A factory that needs more than the ship to decide (e.g. cached market prices) registers with `wants_context=True`
+and is then called with a third argument, a `JobContext` (the dispatcher's clock time and the context's cache, with
+its `CacheReader` as `reader` when it has one). Two-argument factories are called as before. The `trade` job
+(actors/trade.py) is one:
+
+    def trade_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> TradeState | None:
+        if context.reader is None: return None   # nothing to plan from
+        ...
+
+    JOBS.register("trade", trade_job, "...", wants_context=True)
 """
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Callable
 
 from pydantic import BaseModel
@@ -51,7 +62,20 @@ class ShipInfo(BaseModel):
                    cargo_units=ship.cargo.units, cargo_capacity=ship.cargo.capacity)
 
 
-JobFactory = Callable[[ShipInfo, dict[str, Any]], BaseState | None]
+@dataclass(frozen=True)
+class JobContext:
+    """What a `wants_context` factory may look at besides the ship. Read only; factories still make no API calls."""
+    now: datetime
+    cache: Any = None  # the StepContext's FetchCache (e.g. SqlFetchCache), or None
+
+    @property
+    def reader(self) -> Any:
+        """The cache's `CacheReader` (runtime/cache.py), or None when there is no cache or it has no reader."""
+        return getattr(self.cache, "reader", None)
+
+
+# (ship, params) -> state | None, or with `wants_context=True` (ship, params, JobContext) -> state | None
+JobFactory = Callable[..., BaseState | None]
 
 
 @dataclass(frozen=True)
@@ -59,17 +83,26 @@ class Job:
     name: str
     factory: JobFactory
     description: str = ""
+    wants_context: bool = False  # call the factory with a JobContext as third argument
+
+    def build(self, ship: ShipInfo, params: dict[str, Any], context: JobContext | None = None) -> BaseState | None:
+        """Run the factory. A `wants_context` factory needs `context`; it gets an empty one (no cache) without."""
+        if not self.wants_context:
+            return self.factory(ship, params)
+        if context is None:
+            context = JobContext(now=datetime.now(timezone.utc))
+        return self.factory(ship, params, context)
 
 
 class JobRegistry:
     def __init__(self) -> None:
         self._jobs: dict[str, Job] = {}
 
-    def register(self, name: str, factory: JobFactory, description: str = "") -> Job:
+    def register(self, name: str, factory: JobFactory, description: str = "", *, wants_context: bool = False) -> Job:
         existing = self._jobs.get(name)
         if existing is not None and existing.factory.__qualname__ != factory.__qualname__:
             raise ValueError(f"job kind {name!r} already registered by {existing.factory.__qualname__}")
-        self._jobs[name] = Job(name, factory, description)
+        self._jobs[name] = Job(name, factory, description, wants_context)
         return self._jobs[name]
 
     def get(self, name: str) -> Job:
