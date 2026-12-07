@@ -114,7 +114,7 @@ order. It raises `ChildFailed` if any failed, unless `allow_failed=True`. After 
 - **Use `Call` for reuse and `Spawn` for parallelism.**
 
 ### Multi-hop travel: `TravelTo` (`actors/travel.py`, `actors/routing.py`)
-`TravelState(ship, dest, dock=True, keep_escape_fuel=True, allow_drift=True)` gets a ship to any waypoint of its
+`TravelState(ship, dest, dock=True, keep_escape_fuel=True, allow_drift=True, use_cargo_fuel=True)` gets a ship to any waypoint of its
 system, refuelling on the way. It claims its ship for the whole trip; each hop is a `Call(NavigateState(...))` that
 uses the same lease.
 - **Gather** through fetch sub-actors (below), one `Call` each: the ship (fresh); the system's waypoints (all pages:
@@ -142,14 +142,38 @@ uses the same lease.
   cruises on. DRIFT can be turned off (`allow_drift=False`). Probes (fuel capacity 0) have no fuel constraint and
   only cruise. No route raises `NoRouteError`, which `TravelTo.is_permanent` treats as permanent. The formulas are in
   `actors/routing.py` (CRUISE and DRIFT matched live flights to the second); the FakeServer uses the same functions.
+- **Cargo fuel** (`use_cargo_fuel`, default on; ships with a tank of at least 100): FUEL carried in the hold refuels
+  the tank where no fuel is sold, so a trip needs fewer (or no) detours to fuel stations. 1 FUEL unit (market and
+  cargo) = 100 ship fuel (the refuel endpoint's description). The planner's state adds the FUEL in the hold and
+  whether it was bought yet: at the first fuel station the route stops at (the start counts) it fills the free room
+  in the hold with FUEL, and wherever fuel is not sold it may move whole units into the tank (`refuel` with
+  `units=100*n, fromCargo=true`; whole units only, so no fraction is lost; the API's handling of a fraction is
+  unchecked). The purchase is free in the search, so a cargo-fuel route is never slower than a station-hopping one,
+  and is then cut to what the route uses: the units moved on the way plus a top-up of the tank on arrival (the tank
+  ends less than 100 short of full and the hold without the fuel bought), less FUEL already in the hold, within the
+  free room. A route that moves no cargo fuel on the way buys none (a trip that fits the tank is unchanged). When the
+  hold is too small, it buys what fits and the plan still refuels at stations for the rest; with no room, it plans as
+  before. The cost ranks by time as before, then refuels, then fewer refuels from cargo, so on a tie no FUEL is
+  bought; the fuel's price is not weighed against time. Free room is whatever the hold has at the start, whatever
+  goods it carries. FUEL already in the hold (e.g. left by an interrupted trip) is used first. Executing: the hop to
+  the station docks, refuels from the market if planned, reads the market once for FUEL's `tradeVolume`, and buys in
+  steps of at most that until the hold holds `buy_fuel_to` FUEL units; a hop that moves cargo fuel docks and refuels
+  from cargo until the hold is down to `cargo_fuel_to`. Both targets are absolute, so after a crash NavigateTo's
+  reconcile reads the cargo and the tank and goes on from the truth, never buying or moving twice (crash replay
+  covers the trip, with one and several purchases). **Unchecked:** whether `fromCargo` needs the ship docked, or a
+  marketplace, is not documented (the spec only says a market refuel needs docking at a market selling fuel). The
+  plan docks first (any waypoint can be docked at) and assumes no market is needed; the FakeServer does the same. If
+  the live API refuses, the hop fails after its retries, the trip replans into the same plan and fails after
+  `MAX_HOP_FAILURES`; then `use_cargo_fuel=False` is the way round until the planner knows the rule. Check it live
+  (one docked `refuel(fromCargo)` away from a market) before relying on it.
 - **Flight mode:** each hop carries its mode and NavigateTo sets the ship's mode (`PATCH nav`, its own step) before
   navigating when the ship is not known to be in it already. The ship's mode persists, so after a DRIFT hop it stays
   in DRIFT until the next NavigateTo hop sets CRUISE; the mode a ship is in is read with every ship fetch and taken
   from orbit, navigate and PATCH responses. An unknown mode counts as different (one extra request), so a hop never
   flies in a mode an earlier trip left behind. Crash safety: setting the mode is idempotent; reconcile reads
   `nav.flightMode`, so a crash between setting it and navigating skips straight to navigating.
-- **Execute:** `hops` (each with a `refuel` flag) and `cursor` live on the state; one `Call` per hop, the cursor
-  advances when it returns. Only refuel stops dock; the last hop docks if `dock`. What a hop learnt about the ship
+- **Execute:** `hops` (each with a `refuel` flag, FUEL to buy and FUEL to move from the hold) and `cursor` live on
+  the state; one `Call` per hop, the cursor advances when it returns. Only stops that refuel or buy FUEL dock; the last hop docks if `dock`. What a hop learnt about the ship
   is passed into the next `NavigateState`, so hops do not re-read the ship. A ship in transit at the start is
   planned from its destination while it flies; the first hop waits for the arrival.
 - **Reconcile** (once a route exists and no hop is in progress): one `GET` of the ship, then replan from where it

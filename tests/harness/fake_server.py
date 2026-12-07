@@ -7,6 +7,10 @@ the planner (actors/routing.py), in the ship's flight mode, which persists acros
 nav (refused here while in transit; the real API's behaviour there is unchecked and no actor does it). Ships in
 transit arrive lazily when a request observes them after arrival.
 
+Fuel: refuel buys from the market (to a full tank) where fuel is sold; FUEL can also be bought as cargo there
+(`fuel_price` per unit, at most `fuel_volume` units per purchase), and `refuel` with `fromCargo` moves it into the tank
+anywhere the ship is docked (each started 100 ship fuel takes one unit).
+
 Markets: a waypoint's `goods` are listed as exports / exchange / imports; like the real API, prices (`tradeGoods`)
 are only shown while one of the agent's ships is at the waypoint. Only exported and exchanged goods can be bought
 here (whether the real API sells imports is an open question, see docs/architecture.md). A purchase is limited to
@@ -105,6 +109,7 @@ class FakeServer:
     clock: FakeClock = field(default_factory=FakeClock)
     credits: int = 100_000
     fuel_price: int = 72  # per 100 fuel units, i.e. one market unit
+    fuel_volume: int = 180  # FUEL's tradeVolume: most units per purchase as cargo
     system: str = "X1-TEST"
     waypoints: dict[str, FakeWaypoint] = field(default_factory=dict)
     ships: dict[str, FakeShip] = field(default_factory=dict)
@@ -249,7 +254,7 @@ class FakeServer:
         market = {"symbol": symbol, **listings}
         if any(s.location == symbol and s.status != "IN_TRANSIT" for s in self.ships.values()):
             fuel = FakeGood({"exports": "EXPORT", "imports": "IMPORT", "exchange": "EXCHANGE"}[wp.fuel_listed_as],
-                            self.fuel_price, 180)
+                            self.fuel_price, self.fuel_volume)
             market["tradeGoods"] = [
                 {"symbol": good, "type": info.type, "tradeVolume": info.volume, "supply": "MODERATE",
                  "activity": "WEAK", "purchasePrice": info.price, "sellPrice": info.sell_price}
@@ -261,7 +266,10 @@ class FakeServer:
         symbol, units = body.get("symbol"), body.get("units", 0)
         if ship.status != "DOCKED":
             return _error(400, 4244, "ship is not docked")
-        good = self.waypoints[ship.location].goods.get(symbol)
+        wp = self.waypoints[ship.location]
+        good = wp.goods.get(symbol)
+        if symbol == "FUEL" and wp.sells_fuel:  # FUEL as cargo, at the market's fuel price
+            good = FakeGood("EXCHANGE", self.fuel_price, self.fuel_volume)
         if good is None or good.type == "IMPORT":
             return _error(400, 4601, f"{symbol} is not sold here")
         if not 1 <= units <= good.volume:
@@ -410,6 +418,8 @@ class FakeServer:
     def _refuel(self, ship: FakeShip, body: dict) -> httpx.Response:
         if ship.status != "DOCKED":
             return _error(400, 4244, "ship is not docked")
+        if body.get("fromCargo"):
+            return self._refuel_from_cargo(ship, body.get("units"))
         if not self.waypoints[ship.location].sells_fuel:
             return _error(400, 4601, "no fuel sold here")
         units = ship.fuel_capacity - ship.fuel
@@ -425,6 +435,28 @@ class FakeServer:
                        "type": "PURCHASE", "units": market_units, "pricePerUnit": self.fuel_price,
                        "totalPrice": price, "timestamp": self.clock.now().isoformat()}
         return _ok({"agent": self._agent_json(), "fuel": self._fuel_json(ship), "transaction": transaction})
+
+    def _refuel_from_cargo(self, ship: FakeShip, units: int | None) -> httpx.Response:
+        """
+        Docked, anywhere (the real API's rules here are unchecked: see docs/architecture.md). `units` is ship fuel;
+        each started 100 takes one FUEL unit from the hold, and the tank stops at its capacity.
+        """
+        room = ship.fuel_capacity - ship.fuel
+        units = room if units is None else units
+        if room <= 0:
+            return _error(400, 4211, "ship is already full")
+        market_units = math.ceil(units / 100)
+        if ship.cargo.get("FUEL", 0) < market_units:
+            return _error(400, 4219, f"the ship does not hold {market_units} FUEL")
+        ship.cargo["FUEL"] -= market_units
+        if not ship.cargo["FUEL"]:
+            del ship.cargo["FUEL"]
+        ship.fuel = min(ship.fuel_capacity, ship.fuel + units)
+        transaction = {"waypointSymbol": ship.location, "shipSymbol": ship.symbol, "tradeSymbol": "FUEL",
+                       "type": "PURCHASE", "units": market_units, "pricePerUnit": 0, "totalPrice": 0,
+                       "timestamp": self.clock.now().isoformat()}
+        return _ok({"agent": self._agent_json(), "fuel": self._fuel_json(ship), "cargo": self._cargo_json(ship),
+                    "transaction": transaction})
 
     # --- state ------------------------------------------------------------------------------------------------
 
