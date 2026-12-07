@@ -24,7 +24,7 @@ from runtime.actor import StepContext
 from runtime.cache import SqlFetchCache
 from runtime.control import SupervisorControl
 from runtime.events import EventType, RuntimeEvent
-from runtime.state import _STATE_TYPES
+from runtime.state.base import _STATE_TYPES
 from runtime.store import StateStore
 from runtime.supervisor import Supervisor
 

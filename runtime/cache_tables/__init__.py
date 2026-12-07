@@ -1,0 +1,20 @@
+"""
+Tables of the `cache` schema (runtime/db.py): copies of game data, rebuildable from the API at any time.
+
+Filled by `SqlFetchCache` and read by `CacheReader` (runtime/cache.py); nothing else should write them. Every row
+keeps the API payload as JSON (`data`, for fidelity: it is what `lookup` returns) plus the columns queries need,
+indexed. Timestamps are clock times of the API read, stored as UTC.
+
+No migrations: after changing a column here, delete `state.cache.db` (it is rebuilt from the API).
+
+`runtime.leases` joins `ships` by symbol (`StateStore.lease_holders_with_ships()`): keep `ShipRow.symbol`.
+"""
+from runtime.cache_tables.columns import UTCDateTime
+from runtime.cache_tables.fleet import AgentRow, ContractRow, ListSnapshotRow, ShipRow
+from runtime.cache_tables.markets import MarketGoodRow, MarketRow, ShipyardRow, ShipyardShipRow
+from runtime.cache_tables.systems import SurveyDepositRow, SurveyRow, WaypointRow, WaypointTraitRow
+
+__all__ = [
+    "AgentRow", "ContractRow", "ListSnapshotRow", "MarketGoodRow", "MarketRow", "ShipRow", "ShipyardRow",
+    "ShipyardShipRow", "SurveyDepositRow", "SurveyRow", "UTCDateTime", "WaypointRow", "WaypointTraitRow",
+]

@@ -1,0 +1,46 @@
+"""
+Fetch actors: read one thing from the game (a ship, a system's waypoints, a market, a shipyard, our agent, our
+contracts) as a sub-actor.
+
+    return Call(FetchShipState(ship=s.ship), then=Phase.SAW_SHIP)
+    ...
+    ship = finished_sub(s, FetchShipState).result   # models.fleet.ship.Ship
+
+Callers say how stale an answer they accept with `max_age`: None (the default) asks for the server's current answer;
+a timedelta accepts a cached answer fetched at most that long ago. Use None for anything that changes under us
+(ship position, fuel, cargo, credits) and a long age for what rarely changes (waypoint coordinates and traits).
+
+The cache hook is `StepContext.cache` (protocol and contract: runtime/fetch_cache.py). With no cache set, every
+fetch makes exactly one API call. With a cache set on the context (`SqlFetchCache`, runtime/cache.py) every fetch
+actor consults and fills it in `_from_cache()` / `_fetched()` below, before and after its API call; callers do not
+change. The result lives in the caller's persisted state (in `sub`) only until the caller's `then` step consumes it.
+
+Fetch actors only read, so they claim nothing and need no reconcile: after a crash the fetch simply runs again.
+"""
+from actors.fetch.actors import (
+    FetchAgent,
+    FetchContract,
+    FetchContracts,
+    FetchMarket,
+    FetchShip,
+    FetchShips,
+    FetchShipyard,
+    FetchWaypoints,
+)
+from actors.fetch.states import (
+    FetchAgentState,
+    FetchContractsState,
+    FetchContractState,
+    FetchMarketState,
+    FetchShipsState,
+    FetchShipState,
+    FetchShipyardState,
+    FetchState,
+    FetchWaypointsState,
+)
+
+__all__ = [
+    "FetchAgent", "FetchAgentState", "FetchContract", "FetchContractState", "FetchContracts", "FetchContractsState",
+    "FetchMarket", "FetchMarketState", "FetchShip", "FetchShipState", "FetchShips", "FetchShipsState",
+    "FetchShipyard", "FetchShipyardState", "FetchState", "FetchWaypoints", "FetchWaypointsState",
+]
