@@ -480,6 +480,41 @@ initial policy; it nudges the actor whenever an actor that held a lease finishes
   not change fleet membership; whatever buys ships should `invalidate_list` the cache's ship list and may call
   `dispatcher.rescan()`.
 
+### Multi-ship actors (`actors/multi_ship.py`)
+A **pool** (`MultiShipState`, kind `multi_ship`, `MultiShipActor`) runs one actor `template` (any state with a `ship`
+field) on a set of ships that changes while it runs. It is created with the template and ship `prerequisites`
+(`ShipPrerequisites`: `roles`, `frames`, `mounts` (prefixes), `system`, `min_cargo_capacity`, `min_fuel_capacity`,
+`can_survey`; `problems(ShipInfo)` says what is missing), and is driven through **`MultiShipControl(supervisor,
+fleet)`**, where `fleet()` returns the fleet as the caller knows it (symbol -> `ShipInfo`, e.g. the dispatcher's scan):
+
+- `start(template, prerequisites, ships=..., repeat=, max_restarts=, finish_when_idle=)` -> actor id;
+- `await add_ships(id, "S1" | ["S1", "S2"])`: the ships join; the pool leases them at once and starts a copy of the
+  template on each (`with_ship`, spawned with `wait="any"`);
+- `await remove_ships(id, ids)` and `await remove_ship_count(id, n)` -> the freed ids: the ships leave, their running
+  copies are cancelled, and when the call returns nothing holds them, so they can go to another actor at once. By
+  count, the pool picks (`removal_order`): stalled ships, then ships waiting for a restart, then running ones, newest
+  first.
+
+Every erroneous call raises an `AllocationError` subclass and changes nothing (all or nothing): `UnknownShip`,
+`PrerequisitesNotMet`, `ShipLeased` (another actor holds it), `ShipAlreadyHeld`, `ShipNotHeld`, `NotEnoughShips`,
+`NotAPool` (unknown, finished, not running or not a pool), and plain `AllocationError` for duplicate ids or a bad
+count. Each call is one `Supervisor.update` change, applied between two of the pool's steps, that checks, updates the
+pool's entry in the `LeaseTable` and the state together, and is saved with the state (the store writes the lease rows
+in the same transaction); changes apply one at a time, so concurrent calls never pick the same ship. Adding nudges
+the pool (it waits with `awaiting_nudge` as well as on its copies).
+
+The pool claims every ship it holds, so its copies hold them on loan and a ship is never unleased between two copies.
+A copy ending DONE is started again (`repeat`, default on; off: the ship stays idle); FAILED is restarted after 1, 2,
+4 ... 60 min, up to `max_restarts` in a row, then the ship is `stalled` (idle, still leased by the pool, reason in
+`stalled`/`problems`); a copy cancelled on its own leaves its ship stalled. The pool runs until cancelled (which
+cancels its copies), or with `finish_when_idle` until every ship is stalled (with `repeat=False`: the template ran
+once on each ship; crash-replay tested). Crash safety of removal: the cancelled copy's id waits in `dropped` until the
+pool sees it end; a pool reloaded after a crash cancels what is still in `dropped` in `reconcile`, and starts copies
+for ships added just before the crash.
+
+This is the mechanism for moving ships between actors at run time; nothing decides the moves yet (see Roadmap, Ship
+allocation). There are no HQ endpoints or commands for pools yet.
+
 ### Contracts and suppliers (`actors/contract_plan.py`, `contract.py`, `supply.py`, `multi_step.py`, `deliver.py`, `mining.py`)
 A contract is worked in three layers: a **planner** decides where each good comes from, a **consumer** decides how
 much flows from each source, and **suppliers** move a good from its source to the contract.
@@ -937,6 +972,16 @@ Then add a crash-replay test with `assert_crash_safe`.
 
 ## Roadmap (planned, not built yet)
 
+- **Ship allocation by utility (the direction for multi-ship actors):** today the dispatcher gives an idle ship the
+  first job whose rule matches, and a job keeps its ships until it ends. The goal is a dynamic allocation system:
+  jobs and multi-ship actors (pools, `actors/multi_ship.py`) each report a utility score for having one more ship and
+  for losing one (marginal value, e.g. expected credits per hour from cached prices, contract deadlines, idle time),
+  and an allocator moves ships between them (`remove_ships` / `remove_ship_count` from one, `add_ships` to another)
+  whenever a move raises the total utility by more than the cost of moving (travel, an interrupted cycle, hysteresis
+  against flapping). Built so far: pools and their add/remove interface. Next steps, little by little: utility
+  reporting on pools and jobs; a graceful remove (let the copy finish its cycle, e.g. `request_stop`, instead of
+  cancelling it); HQ endpoints and commands for pools; the allocator itself (in or beside the dispatcher), first
+  only for idle ships, then moving busy ones; making existing multi-ship work (ScoutMarkets, suppliers) pools.
 - **Waiting for a lease:** a conflicting `Call`, `Spawn` or `add()` fails today. Queueing it until the ship is free
   would let work for one ship be submitted ahead of time (watch out for deadlocks between actors waiting on each
   other).

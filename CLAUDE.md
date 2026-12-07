@@ -59,7 +59,10 @@ Five top-level packages (design and roadmap: `docs/architecture.md`):
   priority, so prices reach the cache; the `scout` job gives each idle probe the markets no running probe covers),
   `buy_ships.py` (`BuyShips`: buys an order of
   ship types with a "presence" ship at the shipyard, one purchase per step; counts what is still needed from the
-  fleet listing, never from counters; the `buy_ships` job grows the fleet to a target), `routing.py` holds
+  fleet listing, never from counters; the `buy_ships` job grows the fleet to a target), `multi_ship.py` (`MultiShipState` pools: an actor template run on a changing set of ships that
+  meet `ShipPrerequisites`; `MultiShipControl` adds ships by id or id list, removes them by id or by count (returning the
+  freed ids), and raises an `AllocationError` on any erroneous request; the base for allocating ships by utility),
+  `routing.py` holds
   the pure fuel/time formulas and the Dijkstra planner; the test FakeServer uses the same formulas. `survey.py`
   (`SurveyWaypoint` + `survey` job): a surveyor ship surveys an asteroid, paced by its cooldown, into the cache's
   `surveys` tables (`CacheReader.best_survey` / `waypoint_yield`, `SqlFetchCache.drop_survey`). `mining.py`
@@ -91,6 +94,9 @@ Rate limiting: `client/scheduler.py` defines `ApiScheduler`, a process-wide prio
   with a `SequenceActor`. Composite actors expose their parts with `BaseState.pending_parts()` / `done_parts()`;
   reach them with the helpers in `runtime/parts.py` (`for_each_part`, `apply_to_parts`, `history`), never by
   naming another composite's type.
+- **Ship allocation (the direction):** ships should move between jobs and actors by a utility score, through
+  multi-ship actors (`actors/multi_ship.py`); see the Roadmap's "Ship allocation by utility" in `docs/architecture.md`.
+  The pool interface is built; utility scores and the allocator are not.
 - **No direct handoffs.** Moving cargo (or anything else) between two ships is done by the actor above both of them
   (as `MultiStepSupplier` does), never directly between sibling actors, unless it cannot be avoided and the user
   has agreed to it.
