@@ -56,7 +56,11 @@ class BaseState(BaseModel):
     resume: str | None = None  # phase to continue at when `sub` finishes
     parent_id: str | None = None  # set on spawned actors: the top-level actor that spawned them
     children: list[str] = []  # spawned actors this node waits for before running its current phase
-    spawned: list[SerializeAsAny["BaseState"]] = []  # their final states, present only while the phase consumes them
+    # Wait for any one of `children` (`Spawn(..., wait="any")`) rather than all; also wakes when `busy_until` passes.
+    wait_any: bool = False
+    # Final states of finished children, present only while the phase consumes them: all of them after a
+    # `wait="all"` wait, the ones that finished since the last step after a `wait="any"` wait (maybe none).
+    spawned: list[SerializeAsAny["BaseState"]] = []
 
     @classmethod
     def __pydantic_init_subclass__(cls, **kwargs: Any) -> None:
@@ -152,6 +156,27 @@ def finished_children(state: BaseState, expected: type[S], allow_failed: bool = 
     if failed and not allow_failed:
         raise ChildFailed("; ".join(f"{c.kind} {c.actor_id} {c.status.lower()}: {c.last_error}" for c in failed))
     return children
+
+
+def newly_finished_children(state: BaseState, expected: type[S], allow_failed: bool = False) -> list[S]:
+    """
+    For a node waiting with `Spawn(..., wait="any")`: the children that finished since its last step, in spawn order
+    (empty when it woke because `busy_until` passed). Their ids leave `children` when this step commits; the others
+    keep running and are waited for again. Raises ChildFailed for a FAILED or CANCELLED one unless `allow_failed`.
+    """
+    children = state.spawned
+    if not all(isinstance(c, expected) and c.finished for c in children):
+        raise TypeError(f"expected finished {expected.__name__} children, found {[type(c).__name__ for c in children]}")
+    failed = [c for c in children if c.status is not Status.DONE]
+    if failed and not allow_failed:
+        raise ChildFailed("; ".join(f"{c.kind} {c.actor_id} {c.status.lower()}: {c.last_error}" for c in failed))
+    return children
+
+
+def running_children(state: BaseState) -> list[str]:
+    """Ids of the spawned children still running (or not yet seen finished): `children` minus `spawned`."""
+    done = {c.actor_id for c in state.spawned}
+    return [c for c in state.children if c not in done]
 
 
 def state_from_dict(data: dict[str, Any]) -> BaseState:

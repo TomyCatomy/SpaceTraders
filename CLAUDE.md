@@ -36,9 +36,11 @@ Five top-level packages (design and roadmap: `docs/architecture.md`):
   pays; the `trade` job), `dispatcher.py` (`DispatcherActor`, a persistent actor assigning jobs to idle
   ships per policy, and `Dispatcher`, the long-running object implementing `DispatcherControl`), `jobs.py` (`JOBS`
   registry: job kind -> state factory; register new job kinds there, never edit the dispatcher; a factory registered
-  with `wants_context=True` also gets a `JobContext` with the cache reader), `scout.py`
-  (`ScoutMarkets` spawns one `ScoutProbe` per probe; each parks at or rotates through its markets and re-reads them
-  once per `refresh` at BACKGROUND priority, so prices reach the cache), `routing.py` holds
+  with `wants_context=True` also gets a `JobContext` with the cache reader, the idle ships and the running actors),
+  `scout.py` (`ScoutMarkets` spawns one `ScoutProbe` per probe with `wait="any"` and restarts failed ones with
+  backoff; each probe parks at or rotates through its markets and re-reads them once per `refresh` at BACKGROUND
+  priority, so prices reach the cache; the `scout` job gives each idle probe the markets no running probe covers),
+  `routing.py` holds
   the pure fuel/time formulas and the Dijkstra planner; the test FakeServer uses the same formulas.
 - `hq/` – the headquarters HTTP API (FastAPI): `app.py` (`create_app(services=None, settings=None)`, the endpoints; `CommandResult.error_kind` maps to 404/409/422/503/501), `services.py` (`HQServices`: dispatcher, `CacheReader`, scheduler, clock; `live_services(settings)` wires the real process), `settings.py` (env vars), `schemas.py` (response models), `__main__.py` (uvicorn). HQ calls the `Dispatcher`; nothing in `runtime/` or `actors/` imports `hq`. Tests (`tests/test_hq.py`) pass their own services factory (FakeServer, in-memory store) and call the app over `httpx.ASGITransport`.
 
@@ -55,7 +57,7 @@ Rate limiting: `client/scheduler.py` defines `ApiScheduler`, a process-wide prio
 
 ### Actor rules
 
-- Steps do one thing (at most one API call, no `await` in loops) and return the next phase, `Call(...)` (sub-actor, for reuse), `Spawn([...])` (parallel top-level children, for parallelism; needs a Supervisor), or `None`. Anything that must survive a restart goes on the state, never in locals.
+- Steps do one thing (at most one API call, no `await` in loops) and return the next phase, `Call(...)` (sub-actor, for reuse), `Spawn([...])` (parallel top-level children, for parallelism; needs a Supervisor; `wait="any"` resumes whenever any child finishes or `busy_until` passes, see `newly_finished_children`, and may spawn more), or `None`. Anything that must survive a restart goes on the state, never in locals.
 - API calls are written only directly in a step or `reconcile` (`await ctx.api.fleet.dock(...)`), never in helpers, aliases or nested functions. `runtime/step_lint.py` enforces all of this.
 - Each step runs on a deep copy of the state and commits only on success; `reconcile` runs after a load and after any failed step.
 - Step errors whose API error code is in `client/errors.py` `PERMANENT_ERROR_CODES` fail the node at once; others retry with backoff after a reconcile. `busy_until` is waited out plus `StepContext.wait_margin` (1 s).

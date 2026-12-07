@@ -28,10 +28,14 @@ its `CacheReader` as `reader` when it has one). Two-argument factories are calle
         ...
 
     JOBS.register("trade", trade_job, "...", wants_context=True)
+
+`JobContext` also carries `idle_ships` (every ship the dispatcher considers idle now, this one included) and
+`running()` (live states of the running top-level actors), for jobs that split work among ships without a shared
+parent; the `scout` job (actors/scout.py) uses both.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 from pydantic import BaseModel
 
@@ -67,6 +71,14 @@ class JobContext:
     """What a `wants_context` factory may look at besides the ship. Read only; factories still make no API calls."""
     now: datetime
     cache: Any = None  # the StepContext's FetchCache (e.g. SqlFetchCache), or None
+    # The ships the dispatcher considers idle right now (this one included), for jobs that share work among ships.
+    idle_ships: Mapping[str, ShipInfo] = field(default_factory=dict)
+    # Returns the live states of the running top-level actors (e.g. to see what other jobs already cover).
+    running_states: Callable[[], list[BaseState]] | None = None
+
+    def running(self) -> list[BaseState]:
+        """Live states of the running top-level actors; [] when the context was built without them."""
+        return [] if self.running_states is None else list(self.running_states())
 
     @property
     def reader(self) -> Any:
