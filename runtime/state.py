@@ -43,7 +43,8 @@ class BaseState(BaseModel):
     status: Status = Status.RUNNING
     busy_until: datetime | None = None  # the runner sleeps until then before running the next step
     # Set by a step: run no further step until the actor is nudged (`Supervisor.nudge`) or `busy_until` passes, if
-    # set. For actors that wait on events, like the dispatcher. A resumed actor reconciles without waiting.
+    # set. For actors that wait on events, like the dispatcher. A nudge during the step that sets it counts, and a
+    # resumed actor reconciles without waiting (a nudge may have been lost). Cleared by a failure: backoff is a timer.
     awaiting_nudge: bool = False
     paused: bool = False  # top-level only: set by `Supervisor.pause`; no step runs until `Supervisor.resume`
     failures: int = 0  # consecutive failed attempts of the current step
