@@ -3,6 +3,8 @@ from typing import List, Tuple
 from client.httpx_wrapping.internal_client import InternalClient
 from models.fleet.actions import (
     FlightModeReq,
+    JettisonReq,
+    JettisonResponse,
     NavigateReq,
     NavigateResponse,
     NavResponse,
@@ -17,7 +19,7 @@ from models.fleet.actions import (
     TransferCargoResponse,
 )
 from models.fleet.ship import Ship, ShipCargo
-from models.fleet.survey import Cooldown, CreateSurveyResponse
+from models.fleet.survey import Cooldown, CreateSurveyResponse, ExtractResponse, Survey
 
 
 class Fleet:
@@ -85,6 +87,22 @@ class Fleet:
         extract (409, error 4000).
         """
         return await self._client.post(CreateSurveyResponse, url=f"/my/ships/{ship_symbol}/survey")
+
+    async def extract(self, ship_symbol: str, survey: Survey | None = None) -> ExtractResponse:
+        """
+        Mine the waypoint the ship orbits (needs a mining laser; an asteroid-type waypoint), with `survey` to target its
+        deposits (sent verbatim: `Survey.to_api()`). Not idempotent: each call adds a yield and starts a cooldown.
+        A survey the server rejects fails with one of `client.errors.SURVEY_UNUSABLE_CODES`.
+        """
+        if survey is None:
+            return await self._client.post(ExtractResponse, url=f"/my/ships/{ship_symbol}/extract")
+        return await self._client.post_json(ExtractResponse, url=f"/my/ships/{ship_symbol}/extract/survey",
+                                            body=survey.to_api())
+
+    async def jettison(self, ship_symbol: str, trade_symbol: str, units: int) -> JettisonResponse:
+        """Throw cargo away (anywhere, docked or not). Not idempotent."""
+        return await self._client.post(JettisonResponse, url=f"/my/ships/{ship_symbol}/jettison",
+                                       req_data=JettisonReq(symbol=trade_symbol, units=units))
 
     async def get_cooldown(self, ship_symbol: str) -> Cooldown | None:
         """The ship's reactor cooldown, or None if it has none (the API answers 204)."""

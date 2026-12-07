@@ -24,6 +24,8 @@ Surveys: `add_asteroid` adds a surveyable waypoint (type ASTEROID etc., deposit 
 find). A ship with surveyor mounts (`mounts=["MOUNT_SURVEYOR_I"]`, strength 1/2/3 for I/II/III) in orbit there gets
 one survey per point of strength, generated deterministically from the waypoint and its survey count, and a reactor
 cooldown of `survey_cooldown`; a survey (or extraction) during the cooldown answers 409 / 4000 like the real API.
+A ship with mining lasers (`mounts=["MOUNT_MINING_LASER_I"]`) in orbit there extracts deterministic yields (with or
+without one of our surveys) and gets a cooldown of `extract_cooldown`; `jettison` throws cargo away.
 `GET /my/ships/{ship}/cooldown` answers 204 when there is none. `surveys` keeps every survey handed out.
 
 Shipyards (`add_shipyard`): a waypoint with ship types for sale has the SHIPYARD trait. Like the real API, a shipyard
@@ -90,6 +92,7 @@ class FakeWaypoint:
     traits: list[str] = field(default_factory=list)  # besides MARKETPLACE (added when `marketplace`)
     deposits: list[str] = field(default_factory=list)  # goods its surveys can find (repeats: more likely)
     surveyed: int = 0  # surveys made here so far (seeds the next one)
+    extracted: int = 0  # extractions made here so far (seeds the next one)
     shipyard: dict[str, FakeShipType] = field(default_factory=dict)  # ship type -> spec; empty: no shipyard
 
 
@@ -159,6 +162,7 @@ class FakeServer:
     drift_period: timedelta = timedelta(minutes=10)  # prices move by each good's `drift` once per period
     drifted_at: datetime | None = None  # start of the current drift period (set on the first observation)
     survey_cooldown: int = 70  # seconds of reactor cooldown after a survey
+    extract_cooldown: int = 80  # seconds of reactor cooldown after an extraction
     survey_minutes: tuple[int, int] = (30, 90)  # a survey expires this many minutes after it was made (random)
     surveys: dict[str, dict] = field(default_factory=dict)  # every survey handed out, by signature
 
@@ -277,6 +281,9 @@ class FakeServer:
             ("POST", ship + "/purchase", self._purchase),
             ("POST", ship + "/sell", self._sell),
             ("POST", ship + "/transfer", self._transfer),
+            ("POST", ship + "/jettison", self._jettison),
+            ("POST", ship + "/extract", self._extract),
+            ("POST", ship + "/extract/survey", self._extract),
             ("POST", ship + "/negotiate/contract", self._negotiate),
             ("POST", ship + "/survey", self._survey),
             ("GET", ship + "/cooldown", self._cooldown),
@@ -439,6 +446,54 @@ class FakeServer:
             del ship.cargo[symbol]
         target.cargo[symbol] = target.cargo.get(symbol, 0) + units
         return _ok({"cargo": self._cargo_json(ship), "targetCargo": self._cargo_json(target)})
+
+    def _jettison(self, ship: FakeShip, body: dict) -> httpx.Response:
+        symbol, units = body.get("symbol"), body.get("units", 0)
+        if units < 1 or ship.cargo.get(symbol, 0) < units:
+            return _error(400, 4219, f"the ship does not hold {units} {symbol}")
+        ship.cargo[symbol] -= units
+        if not ship.cargo[symbol]:
+            del ship.cargo[symbol]
+        return _ok({"cargo": self._cargo_json(ship)})
+
+    def _extract(self, ship: FakeShip, body: dict) -> httpx.Response:
+        """
+        Mine with the ship's lasers (MINING_LASER_STRENGTH): a yield of one good, picked deterministically from the
+        waypoint's deposits (or, with a survey, the survey's) and its extraction count, 2-6 units per laser point,
+        cut to the free room. A survey must be one we handed out, unchanged and unexpired.
+        """
+        strength = sum(MINING_LASER_STRENGTH.get(m, 0) for m in ship.mounts)
+        if not strength:
+            return _error(400, 4243, "ship has no mining laser")
+        if ship.status == "IN_TRANSIT":
+            return _error(400, 4214, "ship is in transit")
+        if ship.status != "IN_ORBIT":
+            return _error(400, 4236, "ship must be in orbit to extract")
+        wp = self.waypoints[ship.location]
+        if wp.type not in SURVEYABLE_TYPES or not wp.deposits:
+            return _error(400, 4205, "this waypoint cannot be mined")
+        if ship.cooldown_until is not None and ship.cooldown_until > self.clock.now():
+            return _error(409, 4000, "ship is on cooldown", data={"cooldown": self._cooldown_json(ship)})
+        deposits = wp.deposits
+        if body:
+            survey = self.surveys.get(body.get("signature"))
+            if survey is None or survey != body or survey["symbol"] != wp.symbol:
+                return _error(400, 4220, "invalid survey")
+            if datetime.fromisoformat(survey["expiration"].replace("Z", "+00:00")) <= self.clock.now():
+                return _error(400, 4221, "survey has expired")
+            deposits = [d["symbol"] for d in survey["deposits"]]
+        room = ship.cargo_capacity - ship.cargo_units
+        if room <= 0:
+            return _error(400, 4228, "cargo hold is full")
+        rng = random.Random(f"{wp.symbol}:extract:{wp.extracted}")
+        wp.extracted += 1
+        good, units = rng.choice(deposits), min(room, rng.randint(2, 6) * strength)
+        ship.cargo[good] = ship.cargo.get(good, 0) + units
+        ship.cooldown_total = self.extract_cooldown
+        ship.cooldown_until = self.clock.now() + timedelta(seconds=self.extract_cooldown)
+        return _ok({"extraction": {"shipSymbol": ship.symbol, "yield": {"symbol": good, "units": units}},
+                    "cooldown": self._cooldown_json(ship), "cargo": self._cargo_json(ship), "events": []},
+                   status=201)
 
     def _survey(self, ship: FakeShip, body: dict) -> httpx.Response:
         strength = sum(SURVEYOR_STRENGTH.get(m, 0) for m in ship.mounts)
@@ -715,6 +770,7 @@ class FakeServer:
         }
 
 
+MINING_LASER_STRENGTH = {"MOUNT_MINING_LASER_I": 1, "MOUNT_MINING_LASER_II": 2, "MOUNT_MINING_LASER_III": 3}
 SURVEYOR_STRENGTH = {"MOUNT_SURVEYOR_I": 1, "MOUNT_SURVEYOR_II": 2, "MOUNT_SURVEYOR_III": 3}
 SURVEYABLE_TYPES = {"ASTEROID", "ASTEROID_FIELD", "ENGINEERED_ASTEROID", "ASTEROID_BASE"}
 

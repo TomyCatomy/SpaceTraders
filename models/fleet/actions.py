@@ -1,5 +1,5 @@
 """Request and response bodies of ship actions (orbit, dock, navigate, flight mode, refuel, purchase, sell,
-transfer) and of
+transfer, jettison) and of
 buying a ship (POST /my/ships)."""
 from typing import List, Optional
 
@@ -73,6 +73,15 @@ class TransferCargoReq(BaseModel):
 class TransferCargoResponse(BaseModel):
     cargo: ShipCargo  # the transferring ship's cargo, after the transfer
     targetCargo: ShipCargo  # the receiving ship's cargo, after the transfer
+
+
+class JettisonReq(BaseModel):
+    symbol: str
+    units: int  # >= 1
+
+
+class JettisonResponse(BaseModel):
+    cargo: ShipCargo
 
 
 PurchaseCargoReq = SellCargoReq = TradeCargoReq

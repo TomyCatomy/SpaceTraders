@@ -35,7 +35,8 @@ runner's 1 s margin) and a batch finishing wakes the planner; the finished batch
 
 Fails permanently (ContractError) when the contract is not accepted or not PROCUREMENT, when a good still needed has
 no supplier left, or when the hauler's hold is full of other goods. Such a failure is also remembered for a while
-(`recently_infeasible`), so the `contract` job declines instead of starting the same doomed contract again.
+(`recently_infeasible`), so the `contract` and `haul_contract` jobs decline instead of starting the same doomed
+contract again.
 """
 import functools
 import math
@@ -75,7 +76,8 @@ class ContractPhase(StrEnum):
     ARRIVED = "ARRIVED"
     SUPPLIER = "SUPPLIER"
     SAW_SUPPLIER = "SAW_SUPPLIER"
-    DOCK_SUPPLIER = "DOCK_SUPPLIER"
+    ORBIT = "ORBIT"  # put the hauler in orbit, like the supplier ship (transfers need the same status)
+    DOCK = "DOCK"  # dock the hauler, like the supplier ship
     TRANSFER = "TRANSFER"
     SUPPLIED = "SUPPLIED"
     DELIVER = "DELIVER"
@@ -84,7 +86,7 @@ class ContractPhase(StrEnum):
 
 # Phases whose request changes the game. A crash or failure there may have been applied by the server unseen, so
 # reconcile re-reads the hauler and the contract first.
-MUTATING = frozenset({ContractPhase.DOCK_SUPPLIER, ContractPhase.TRANSFER, ContractPhase.DELIVER,
+MUTATING = frozenset({ContractPhase.ORBIT, ContractPhase.DOCK, ContractPhase.TRANSFER, ContractPhase.DELIVER,
                       ContractPhase.FULFILL})
 
 
@@ -171,7 +173,7 @@ class _Infeasible:
     reason: str
 
 
-_INFEASIBLE: dict[str, _Infeasible] = {}  # contract id -> why and until when
+_INFEASIBLE: dict[str | None, _Infeasible] = {}  # contract id (None: no usable contract) -> why and until when
 
 
 def recently_infeasible(contract_id: str | None = None) -> str | None:
@@ -297,9 +299,9 @@ def _batches(s: ContractState) -> list[SupplierState]:
     return children
 
 
-def _travel(s: ContractState, dest: str) -> Outcome:
+def _travel(s: ContractState, dest: str, dock: bool = True) -> Outcome:
     s.checked = None
-    return Call(TravelState(ship=s.ship, dest=dest, dock=True), then=ContractPhase.ARRIVED)
+    return Call(TravelState(ship=s.ship, dest=dest, dock=dock), then=ContractPhase.ARRIVED)
 
 
 def _next(s: ContractState) -> Outcome:
@@ -313,7 +315,8 @@ def _next(s: ContractState) -> Outcome:
         return ContractPhase.FULFILL
     for term in terms:
         good = term.tradeSymbol
-        if not _live(s, good, own_ship=True) and not _live(s, good, own_ship=False):
+        short = term.unitsRequired - term.unitsFulfilled > s.cargo.get(good, 0)
+        if short and not _live(s, good, own_ship=True) and not _live(s, good, own_ship=False):
             dropped = [s.supply[i].dropped for i, sup in enumerate(s.suppliers) if sup.good == good]
             raise ContractError(f"no supplier left for {good}" + (f" ({'; '.join(dropped)})" if dropped else ""))
     batches = _batches(s)
@@ -334,12 +337,12 @@ def _next(s: ContractState) -> Outcome:
         here = [i for i in ready if s.supply[i].location == s.location]
         i = s.pending = (here or ready)[0]
         slot = s.supply[i]
-        if not _docked_at(s, slot.location):
-            return _travel(s, slot.location)
+        if s.location != slot.location or s.nav_status == "IN_TRANSIT":
+            return _travel(s, slot.location, dock=slot.nav_status != "IN_ORBIT")  # meet it as it is: miners orbit
         if s.checked != i:
             return ContractPhase.SUPPLIER  # read its ship: what it holds now, where, docked or not
-        if slot.nav_status != "DOCKED":
-            return ContractPhase.DOCK_SUPPLIER
+        if slot.nav_status != s.nav_status:
+            return ContractPhase.ORBIT if slot.nav_status == "IN_ORBIT" else ContractPhase.DOCK
         return ContractPhase.TRANSFER
 
     uncovered = need - held - _covered(s, good)
@@ -389,7 +392,7 @@ async def wait(s: ContractState, ctx: StepContext) -> Outcome:
 @_step
 async def arrived(s: ContractState, ctx: StepContext) -> Outcome:
     trip = finished_sub(s, TravelState)
-    s.location, s.nav_status, s.checked = trip.dest, "DOCKED", None
+    s.location, s.nav_status, s.checked = trip.dest, trip.nav_status, None
     s.cargo.pop("FUEL", None)  # the trip may have bought FUEL into the hold and used it: take its last count
     if trip.cargo_fuel:
         s.cargo["FUEL"] = trip.cargo_fuel
@@ -414,10 +417,16 @@ async def saw_supplier(s: ContractState, ctx: StepContext) -> Outcome:
 
 
 @_step
-async def dock_supplier(s: ContractState, ctx: StepContext) -> Outcome:
-    nav = (await ctx.api.fleet.dock(s.suppliers[s.pending].ship)).nav
-    slot = s.supply[s.pending]
-    slot.location, slot.nav_status = nav.waypointSymbol, nav.status
+async def orbit(s: ContractState, ctx: StepContext) -> Outcome:
+    nav = (await ctx.api.fleet.orbit(s.ship)).nav
+    s.location, s.nav_status = nav.waypointSymbol, nav.status
+    return _next(s)
+
+
+@_step
+async def dock(s: ContractState, ctx: StepContext) -> Outcome:
+    nav = (await ctx.api.fleet.dock(s.ship)).nav
+    s.location, s.nav_status = nav.waypointSymbol, nav.status
     return _next(s)
 
 
@@ -480,7 +489,8 @@ class FulfillContract(Actor[ContractState]):
         ContractPhase.ARRIVED: arrived,
         ContractPhase.SUPPLIER: fetch_supplier,
         ContractPhase.SAW_SUPPLIER: saw_supplier,
-        ContractPhase.DOCK_SUPPLIER: dock_supplier,
+        ContractPhase.ORBIT: orbit,
+        ContractPhase.DOCK: dock,
         ContractPhase.TRANSFER: transfer,
         ContractPhase.SUPPLIED: supplied,
         ContractPhase.DELIVER: deliver,
@@ -509,9 +519,9 @@ class FulfillContract(Actor[ContractState]):
         s.phase = ContractPhase.SHIP
 
 
-# --- the `contract` job (actors/jobs.py) ----------------------------------------------------------------------------
+# --- the `haul_contract` job (actors/jobs.py; the planning `contract` job is in actors/contract_plan.py) ----------
 
-def contract_job(ship: ShipInfo, params: dict[str, Any]) -> ContractState | None:
+def haul_contract_job(ship: ShipInfo, params: dict[str, Any]) -> ContractState | None:
     """
     Ship an accepted procurement contract with this ship as the hauler. Params: `contract_id` (required) and
     `suppliers` (required): a list of supplier states as JSON (each with `kind`, `good`, `pickup` and, for an
@@ -529,6 +539,6 @@ def contract_job(ship: ShipInfo, params: dict[str, Any]) -> ContractState | None
     return ContractState(ship=ship.symbol, contract_id=contract_id, suppliers=suppliers)
 
 
-JOBS.register("contract", contract_job,
+JOBS.register("haul_contract", haul_contract_job,
               "haul an accepted PROCUREMENT contract's goods from its suppliers to the destinations "
               "(params: contract_id, suppliers)")

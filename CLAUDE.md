@@ -30,11 +30,13 @@ Five top-level packages (design and roadmap: `docs/architecture.md`):
 - `runtime/` – actor runtime: `state.py` (persistent `BaseState` trees), `actor.py` (`Actor` base, `ActorRunner`, `Call`, `Spawn`), `store.py` (SQLAlchemy `StateStore`: `actors` and `leases` tables), `db.py` (`RuntimeBase`/`CacheBase`: `runtime` and `cache` schemas; on SQLite the cache is `state.cache.db`, attached), `cache_tables.py` (cache tables: ships, systems, waypoints, waypoint traits, markets, market goods with prices, shipyards and their ship types with prices, agents), `fetch_cache.py` (`FetchCache` hook, set as `StepContext.cache`), `cache.py` (`SqlFetchCache(store.engine)`, the persistent `FetchCache`, with `invalidate_list(key)`; `CacheReader` queries such as `cheapest(good)`), `control.py` (`Command`s and `DispatcherControl`, the dispatcher's control API), `events.py` (`supervisor.events`: a non-blocking `EventBus` of `RuntimeEvent`s, published after every committed step, control change, start and finish; bounded per-subscriber queues that drop and send `lagged` instead of blocking), `supervisor.py`, `leases.py`, `clock.py`, `step_lint.py`.
 - `actors/` – concrete actors: `fetch.py` (`FetchShip`, `FetchShips`, `FetchWaypoints`, `FetchMarket`, `FetchShipyard`, `FetchAgent`, `FetchContract`, `FetchContracts`: one read each as a `Call`-able sub-actor with a typed `result` and a `max_age`), `navigate.py` (`NavigateTo`, one hop; sets the flight mode, buys FUEL as cargo and refuels from it when told), `travel.py` (`TravelTo`, multi-hop with refuel
   stops, FUEL carried in the hold, an escape fuel reserve on arrival and DRIFT when CRUISE cannot get there; one
-  `Call` of `NavigateTo` per hop), `contract.py` (`FulfillContract`: ships an accepted PROCUREMENT contract with
-  one hauler; the caller gives the contract and its suppliers; own-ship suppliers are `Spawn`ed and the goods
-  transferred ship to ship, hand-off suppliers are `Call`ed with the hauler's ship; registered as the `contract`
-  job), `supply.py` (`SupplierState`, the supplier interface: `good`, `pickup`, `ship`, `units`; `BuySupplier` buys
-  at its pickup market), `trade.py` (`TradeRoute`: the pure planner `plan_trades` picks the best
+  `Call` of `NavigateTo` per hop), `contract_plan.py` (`PlanContract`: picks or negotiates a PROCUREMENT
+  contract, finds a seller per good (cheapest known, else nearest) or an asteroid for `miners`, builds the
+  suppliers, accepts, then `Call`s FulfillContract; the `contract` job), `contract.py` (`FulfillContract`: ships an
+  accepted contract with one hauler from the suppliers it is given; own-ship suppliers are `Spawn`ed and the goods
+  transferred ship to ship, hand-off suppliers are `Call`ed with the hauler's ship; the `haul_contract` job),
+  `supply.py` (`SupplierState`, the supplier interface: `good`, `pickup`, `ship`, `units`; `BuySupplier` buys at its
+  pickup market, `MineSupplier` extracts at an asteroid with the best cached survey and jettisons other yields), `trade.py` (`TradeRoute`: the pure planner `plan_trades` picks the best
   good/buy/sell route from cached prices, then buys, travels and sells in rounds; DONE with a `reason` when no route
   pays; the `trade` job), `dispatcher.py` (`DispatcherActor`, a persistent actor assigning jobs to idle
   ships per policy, and `Dispatcher`, the long-running object implementing `DispatcherControl`), `jobs.py` (`JOBS`

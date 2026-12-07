@@ -2,7 +2,7 @@ import httpx
 import pytest
 
 import actors.contract as contract_module
-from actors.contract import INFEASIBLE_COOLDOWN, ContractPhase, ContractState, contract_job
+from actors.contract import INFEASIBLE_COOLDOWN, ContractPhase, ContractState, haul_contract_job
 from actors.jobs import JOBS, ShipInfo
 from actors.navigate import NavigateState
 from actors.supply import BuySupplierState
@@ -183,7 +183,7 @@ async def test_supplier_batches_repeat_when_its_hold_is_smaller_than_the_order()
     assert server.snapshot()["contracts"]["C1"] == (True, True, [50])
 
 
-async def test_supplier_ship_with_the_goods_in_orbit_is_docked_for_the_transfer():
+async def test_hauler_meets_a_supplier_ship_in_orbit_in_orbit():
     server = world(units=20, suppliers=1)
     supplier = server.ships["SUP-1"]
     supplier.location = supplier.origin = supplier.destination = "X1-TEST-S1"
@@ -191,7 +191,9 @@ async def test_supplier_ship_with_the_goods_in_orbit_is_docked_for_the_transfer(
     final = await run(server, order(buyer(ship="SUP-1")))
     assert final.status is Status.DONE, final.last_error
     assert not any(c.endswith("/purchase") for c in server.calls)  # it already held enough
-    assert "POST /my/ships/SUP-1/dock" in server.calls
+    assert "POST /my/ships/SUP-1/dock" not in server.calls  # the hauler orbits to match it instead
+    transfer = server.calls.index("POST /my/ships/SUP-1/transfer")
+    assert server.calls[transfer - 2:transfer] == ["POST " + SHIP + "/navigate", "GET /my/ships/SUP-1"]
     assert server.snapshot()["cargo"]["SUP-1"] == [("IRON_ORE", 5)]  # only what the contract needed
 
 
@@ -365,26 +367,26 @@ SUPPLIERS = [{"kind": "buy_supply", "good": "IRON_ORE", "pickup": "X1-TEST-S1", 
              {"kind": "buy_supply", "good": "IRON_ORE", "pickup": "X1-TEST-S2", "max_unit_price": 60}]
 
 
-def test_contract_job_is_registered_and_needs_a_contract_suppliers_and_a_hold():
-    assert JOBS.get("contract").factory is contract_job
+def test_haul_contract_job_is_registered_and_needs_a_contract_suppliers_and_a_hold():
+    assert JOBS.get("haul_contract").factory is haul_contract_job
     params = {"contract_id": "C1", "suppliers": SUPPLIERS}
-    assert contract_job(ship_info(cargo_capacity=0), params) is None
-    assert contract_job(ship_info(), {"suppliers": SUPPLIERS}) is None
-    assert contract_job(ship_info(), {"contract_id": "C1"}) is None
-    assert contract_job(ship_info("SUP-1"), params) is None  # a supplier ship is not the hauler
-    job = contract_job(ship_info(), params)
+    assert haul_contract_job(ship_info(cargo_capacity=0), params) is None
+    assert haul_contract_job(ship_info(), {"suppliers": SUPPLIERS}) is None
+    assert haul_contract_job(ship_info(), {"contract_id": "C1"}) is None
+    assert haul_contract_job(ship_info("SUP-1"), params) is None  # a supplier ship is not the hauler
+    job = haul_contract_job(ship_info(), params)
     assert (job.ship, job.contract_id) == ("SHIP-1", "C1")
     assert [type(s) for s in job.suppliers] == [BuySupplierState, BuySupplierState]
     assert job.suppliers[1].max_unit_price == 60
     assert {"ship:SHIP-1", "ship:SUP-1", "contract:C1"} <= job.tree_claims()
 
 
-async def test_contract_job_declines_for_a_while_after_an_infeasible_contract():
+async def test_haul_contract_job_declines_for_a_while_after_an_infeasible_contract():
     server = world()
     params = {"contract_id": "C1", "suppliers": [{"kind": "buy_supply", "good": "IRON_ORE", "pickup": "X1-TEST-D4"}]}
-    final = await run(server, contract_job(ship_info(), params))
+    final = await run(server, haul_contract_job(ship_info(), params))
     assert final.status is Status.FAILED and "no supplier left" in final.last_error
-    assert contract_job(ship_info("SHIP-2"), params) is None
-    assert contract_job(ship_info(), {**params, "contract_id": "OTHER"}) is not None
+    assert haul_contract_job(ship_info("SHIP-2"), params) is None
+    assert haul_contract_job(ship_info(), {**params, "contract_id": "OTHER"}) is not None
     server.clock.advance(INFEASIBLE_COOLDOWN.total_seconds())
-    assert contract_job(ship_info(), params) is not None
+    assert haul_contract_job(ship_info(), params) is not None
