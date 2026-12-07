@@ -276,6 +276,7 @@ class FakeServer:
             ("GET", ship + "/cargo", lambda s, b: _ok(self._cargo_json(s))),
             ("POST", ship + "/purchase", self._purchase),
             ("POST", ship + "/sell", self._sell),
+            ("POST", ship + "/transfer", self._transfer),
             ("POST", ship + "/negotiate/contract", self._negotiate),
             ("POST", ship + "/survey", self._survey),
             ("GET", ship + "/cooldown", self._cooldown),
@@ -417,6 +418,27 @@ class FakeServer:
                    status=201)
 
     # --- surveys ----------------------------------------------------------------------------------------------
+
+    def _transfer(self, ship: FakeShip, body: dict) -> httpx.Response:
+        """Ship-to-ship cargo transfer, with the API's rules (same waypoint, same nav status, room in the target)."""
+        symbol, units, target = body.get("tradeSymbol"), body.get("units", 0), self.ships.get(body.get("shipSymbol"))
+        if target is None:
+            return _error(404, 4231, "target ship not found")
+        if target is ship:
+            return _error(400, 4233, "cannot transfer to the same ship")
+        if "IN_TRANSIT" in (ship.status, target.status) or ship.location != target.location:
+            return _error(400, 4234, "ships are not at the same waypoint")
+        if ship.status != target.status:
+            return _error(400, 4271, "ships must both be docked or both in orbit")
+        if units < 1 or ship.cargo.get(symbol, 0) < units:
+            return _error(400, 4219, f"the ship does not hold {units} {symbol}")
+        if target.cargo_units + units > target.cargo_capacity:
+            return _error(400, 4217, "cargo exceeds the target's capacity")
+        ship.cargo[symbol] -= units
+        if not ship.cargo[symbol]:
+            del ship.cargo[symbol]
+        target.cargo[symbol] = target.cargo.get(symbol, 0) + units
+        return _ok({"cargo": self._cargo_json(ship), "targetCargo": self._cargo_json(target)})
 
     def _survey(self, ship: FakeShip, body: dict) -> httpx.Response:
         strength = sum(SURVEYOR_STRENGTH.get(m, 0) for m in ship.mounts)

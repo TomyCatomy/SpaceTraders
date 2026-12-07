@@ -13,6 +13,8 @@ from models.fleet.actions import (
     RefuelResponse,
     TradeCargoReq,
     TradeCargoResponse,
+    TransferCargoReq,
+    TransferCargoResponse,
 )
 from models.fleet.ship import Ship, ShipCargo
 from models.fleet.survey import Cooldown, CreateSurveyResponse
@@ -68,6 +70,13 @@ class Fleet:
     async def sell(self, ship_symbol: str, trade_symbol: str, units: int) -> TradeCargoResponse:
         return await self._client.post(TradeCargoResponse, url=f"/my/ships/{ship_symbol}/sell",
                                        req_data=TradeCargoReq(symbol=trade_symbol, units=units))
+
+    async def transfer(self, ship_symbol: str, trade_symbol: str, units: int, to_ship: str) -> TransferCargoResponse:
+        """Move cargo from `ship_symbol` to `to_ship`. Both must be at the same waypoint and both docked or both in
+        orbit, and the receiver must have room. Not idempotent."""
+        return await self._client.post(TransferCargoResponse, url=f"/my/ships/{ship_symbol}/transfer",
+                                       req_data=TransferCargoReq(tradeSymbol=trade_symbol, units=units,
+                                                                 shipSymbol=to_ship))
 
     async def create_survey(self, ship_symbol: str) -> CreateSurveyResponse:
         """

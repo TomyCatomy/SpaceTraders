@@ -1,5 +1,3 @@
-from datetime import timedelta
-
 import httpx
 import pytest
 
@@ -7,6 +5,7 @@ import actors.contract as contract_module
 from actors.contract import INFEASIBLE_COOLDOWN, ContractPhase, ContractState, contract_job
 from actors.jobs import JOBS, ShipInfo
 from actors.navigate import NavigateState
+from actors.supply import BuySupplierState
 from harness.crash import assert_crash_safe, make_api, run_actor
 from harness.fake_server import FakeServer
 from runtime.actor import StepContext
@@ -19,41 +18,39 @@ from runtime.supervisor import Supervisor
 SHIP = "/my/ships/SHIP-1"
 WAYPOINTS = "/systems/X1-TEST/waypoints"
 CONTRACT = "/my/contracts/C1"
-MARKETS = ["X1-TEST-A1", "X1-TEST-D4", "X1-TEST-S1", "X1-TEST-S2"]
-READ_MARKETS = ["GET " + WAYPOINTS, *(f"GET {WAYPOINTS}/{m}/market" for m in MARKETS)]
 
 
-def travel_calls(dest: str, start_docked: bool = True) -> list[str]:
+def travel_calls(dest: str, ship: str = SHIP, start_docked: bool = True) -> list[str]:
     """
     What a direct TravelTo trip asks: read ship and waypoints, the destination's market (it sells fuel, so the escape
     reserve is 0), (orbit), navigate, dock.
     """
-    return ["GET " + SHIP, "GET " + WAYPOINTS, f"GET {WAYPOINTS}/{dest}/market",
-            *(["POST " + SHIP + "/orbit"] if start_docked else []),
-            "POST " + SHIP + "/navigate", "POST " + SHIP + "/dock"]
+    return ["GET " + ship, "GET " + WAYPOINTS, f"GET {WAYPOINTS}/{dest}/market",
+            *(["POST " + ship + "/orbit"] if start_docked else []),
+            "POST " + ship + "/navigate", "POST " + ship + "/dock"]
 
 
-def world(units: int = 30, accepted: bool = False, contract: bool = True, price_step: int = 0, credits: int = 100_000,
-          cargo: dict[str, int] | None = None, status: str = "DOCKED") -> FakeServer:
+def world(units: int = 30, accepted: bool = True, price_step: int = 0, credits: int = 100_000,
+          cargo: dict[str, int] | None = None, suppliers: int = 0) -> FakeServer:
     """
     A1 (start) -- S1 (30, 0) exports IRON_ORE at 40, 15 per transaction -- D4 (60, 0) wants it (imports it).
-    S2 (0, 50) exchanges IRON_ORE cheaper (30), but is a longer trip and its price is not visible from afar.
-    Every waypoint sells fuel; the ship's hold takes 40 units.
+    S2 (0, 50) exchanges IRON_ORE at 30. Every waypoint sells fuel; the hauler SHIP-1 takes 40 units, and
+    `suppliers` supplier ships SUP-1, SUP-2, ... wait at A1 with 40-unit holds.
     """
     server = FakeServer(credits=credits)
     server.add_waypoint("X1-TEST-A1", 0, 0)
     server.add_waypoint("X1-TEST-S1", 30, 0)
     server.add_waypoint("X1-TEST-S2", 0, 50)
     server.add_waypoint("X1-TEST-D4", 60, 0)
-    server.add_waypoint("X1-TEST-Z9", 500, 500, sells_fuel=False)  # no market
     server.add_good("X1-TEST-S1", "IRON_ORE", "EXPORT", price=40, volume=15, price_step=price_step)
     server.add_good("X1-TEST-S2", "IRON_ORE", "EXCHANGE", price=30, volume=15, price_step=price_step)
     server.add_good("X1-TEST-D4", "IRON_ORE", "IMPORT", price=90, volume=15)
     server.add_good("X1-TEST-S2", "GOLD_ORE", "IMPORT", price=90, volume=15)
-    server.add_ship("SHIP-1", "X1-TEST-A1", status=status)
+    server.add_ship("SHIP-1", "X1-TEST-A1")
     server.ships["SHIP-1"].cargo = dict(cargo or {})
-    if contract:
-        server.contract("C1", ("IRON_ORE", "X1-TEST-D4", units), accepted=accepted)
+    for n in range(1, suppliers + 1):
+        server.add_ship(f"SUP-{n}", "X1-TEST-A1")
+    server.contract("C1", ("IRON_ORE", "X1-TEST-D4", units), accepted=accepted)
     return server
 
 
@@ -68,8 +65,12 @@ def sql_cache(store: StateStore) -> SqlFetchCache:
     return SqlFetchCache(store.engine)
 
 
-def order(**kwargs) -> ContractState:
-    return ContractState(ship="SHIP-1", **kwargs)
+def buyer(pickup: str = "X1-TEST-S1", ship: str | None = None, **kwargs) -> BuySupplierState:
+    return BuySupplierState(good="IRON_ORE", pickup=pickup, ship=ship, **kwargs)
+
+
+def order(*suppliers: BuySupplierState, **kwargs) -> ContractState:
+    return ContractState(ship="SHIP-1", contract_id="C1", suppliers=list(suppliers or [buyer()]), **kwargs)
 
 
 async def run(server: FakeServer, state: ContractState) -> ContractState:
@@ -78,19 +79,21 @@ async def run(server: FakeServer, state: ContractState) -> ContractState:
     return final
 
 
-async def test_buys_at_the_nearest_seller_and_delivers_in_one_round():
+# --- hand-off suppliers: the hauler's ship buys -------------------------------------------------------------------
+
+async def test_hand_off_supplier_buys_into_the_hauler_and_it_delivers():
     server = world()
-    final = await run(server, order(contract_id="C1"))
+    final = await run(server, order())
     assert final.status is Status.DONE, final.last_error
     assert server.calls == [
-        "GET " + SHIP, "GET " + CONTRACT, *READ_MARKETS, "POST " + CONTRACT + "/accept",
-        *travel_calls("X1-TEST-S1"), f"GET {WAYPOINTS}/X1-TEST-S1/market", "GET /my/agent",
+        "GET " + SHIP, "GET " + CONTRACT,
+        "GET " + SHIP, *travel_calls("X1-TEST-S1"), "GET " + SHIP, f"GET {WAYPOINTS}/X1-TEST-S1/market",
         "POST " + SHIP + "/purchase", "POST " + SHIP + "/purchase",  # 15 + 15: the trade volume limit
         *travel_calls("X1-TEST-D4"), "POST " + CONTRACT + "/deliver", "POST " + CONTRACT + "/fulfill"]
-    assert final.sellers == {"IRON_ORE": "X1-TEST-S1"}
-    assert (final.bought, final.spent, final.delivered, final.earned) == (30, 30 * 40, 30, 1_000 + 5_000)
+    assert (final.handed_off, final.transferred, final.delivered, final.earned) == (30, 0, 30, 5_000)
+    assert final.supply[0].received == 30 and final.supply[0].batches == 0
     snap = server.snapshot()
-    assert snap["credits"] == 100_000 + 1_000 - 30 * 40 + 5_000  # no refuel needed
+    assert snap["credits"] == 100_000 - 30 * 40 + 5_000
     assert snap["contracts"] == {"C1": (True, True, [30])}
     assert snap["cargo"] == {"SHIP-1": []}
     assert snap["ships"]["SHIP-1"][:2] == ("DOCKED", "X1-TEST-D4")
@@ -98,263 +101,256 @@ async def test_buys_at_the_nearest_seller_and_delivers_in_one_round():
 
 async def test_several_rounds_when_the_hold_is_smaller_than_the_order():
     server = world(units=100, price_step=1)
-    final = await run(server, order(contract_id="C1"))
+    final = await run(server, order())
     assert final.status is Status.DONE, final.last_error
     purchases = [c for c in server.calls if c.endswith("/purchase")]
     assert len(purchases) == 3 + 3 + 2  # rounds of 40, 40, 20 units, at most 15 per purchase
     assert server.calls.count("POST " + CONTRACT + "/deliver") == 3
-    assert final.bought == final.delivered == 100
-    assert server.snapshot()["prices"][("X1-TEST-S1", "IRON_ORE")] == 40 + len(purchases)
+    assert final.handed_off == final.delivered == 100
     assert server.snapshot()["contracts"]["C1"] == (True, True, [100])
-    # Each purchase raised the price by one: rounds of 15 + 15 + 10, 15 + 15 + 10, 15 + 5 units.
-    assert final.spent == sum(p * n for p, n in zip(range(40, 48), [15, 15, 10, 15, 15, 10, 15, 5]))
-
-
-async def test_finds_its_contract_when_none_is_given():
-    server = world(accepted=True)
-    server.contract("OLD", ("IRON_ORE", "X1-TEST-D4", 5), fulfilled=True, accepted=True)
-    server.contract("LATE", ("IRON_ORE", "X1-TEST-D4", 5), deadline_to_accept=server.clock.now() - timedelta(1))
-    final = await run(server, order())
-    assert final.status is Status.DONE, final.last_error
-    assert final.contract_id == "C1" and not final.negotiated
-    assert "POST " + CONTRACT + "/accept" not in server.calls  # already accepted
-    assert server.calls[:2] == ["GET " + SHIP, "GET /my/contracts"]
-    assert server.snapshot()["contracts"]["C1"] == (True, True, [30])
-
-
-async def test_prefers_an_accepted_contract():
-    server = world(contract=False)
-    server.contract("OFFER", ("IRON_ORE", "X1-TEST-D4", 5))
-    server.contract("TAKEN", ("IRON_ORE", "X1-TEST-D4", 5), accepted=True)
-    final = await run(server, order())
-    assert final.contract_id == "TAKEN" and final.status is Status.DONE
-
-
-async def test_negotiates_a_contract_when_there_is_none():
-    server = world(contract=False, status="IN_ORBIT")
-    server.contract("NEW", ("IRON_ORE", "X1-TEST-D4", 10), offer=True)
-    final = await run(server, order())
-    assert final.status is Status.DONE, final.last_error
-    assert final.contract_id == "NEW" and final.negotiated
-    assert server.calls[:4] == ["GET " + SHIP, "GET /my/contracts", "POST " + SHIP + "/dock",
-                                "POST " + SHIP + "/negotiate/contract"]
-    assert server.snapshot()["contracts"] == {"NEW": (True, True, [10])}
-
-
-async def test_good_not_sold_in_the_system_fails_before_accepting():
-    server = world(contract=False)
-    server.contract("C1", ("GOLD_ORE", "X1-TEST-D4", 10))  # S2 only imports it
-    final = await run(server, order(contract_id="C1"))
-    assert final.status is Status.FAILED and final.failed_permanently and final.failures == 1
-    assert "ContractError" in final.last_error and "GOLD_ORE is not sold in X1-TEST" in final.last_error
-    assert server.calls == ["GET " + SHIP, "GET " + CONTRACT, *READ_MARKETS]
-    assert server.snapshot()["contracts"]["C1"] == (False, False, [0])
-
-
-async def test_too_few_credits_fails_before_buying():
-    server = world(credits=100)  # +1000 on accepting; 30 units at 40 cost 1200
-    final = await run(server, order(contract_id="C1"))
-    assert final.status is Status.FAILED and final.failed_permanently
-    assert "not enough credits" in final.last_error
-    assert server.calls[-1] == "GET /my/agent"
-    assert not any(c.endswith("/purchase") for c in server.calls)
-
-
-async def test_price_above_the_limit_fails_before_buying():
-    server = world()
-    final = await run(server, order(contract_id="C1", max_unit_price=39))
-    assert final.status is Status.FAILED and "above the limit 39" in final.last_error
-    assert server.calls[-1] == f"GET {WAYPOINTS}/X1-TEST-S1/market"
 
 
 async def test_uses_the_cargo_already_on_board():
-    server = world(accepted=True, cargo={"IRON_ORE": 12, "FOOD": 8})
-    final = await run(server, order(contract_id="C1"))
+    server = world(cargo={"IRON_ORE": 12, "FOOD": 8})
+    final = await run(server, order())
     assert final.status is Status.DONE, final.last_error
-    assert final.bought == 18 and final.delivered == 30
+    assert final.handed_off == 18 and final.delivered == 30
     assert server.snapshot()["cargo"] == {"SHIP-1": [("FOOD", 8)]}  # other cargo is left alone
 
 
-async def test_delivers_without_reading_markets_when_the_goods_are_on_board():
-    server = world(accepted=True, cargo={"IRON_ORE": 30})
-    final = await run(server, order(contract_id="C1"))
+async def test_delivers_without_any_supplier_work_when_the_goods_are_on_board():
+    server = world(cargo={"IRON_ORE": 30})
+    final = await run(server, order())
     assert final.status is Status.DONE, final.last_error
     assert server.calls == ["GET " + SHIP, "GET " + CONTRACT, *travel_calls("X1-TEST-D4"),
                             "POST " + CONTRACT + "/deliver", "POST " + CONTRACT + "/fulfill"]
 
 
-async def test_hold_full_of_other_goods_fails():
-    server = world(accepted=True, cargo={"FOOD": 40})
-    final = await run(server, order(contract_id="C1"))
-    assert final.status is Status.FAILED and "hold is full" in final.last_error
+async def test_the_first_hand_off_supplier_in_the_list_is_used():
+    server = world()
+    final = await run(server, order(buyer("X1-TEST-S2"), buyer("X1-TEST-S1")))
+    assert final.status is Status.DONE, final.last_error
+    assert server.snapshot()["credits"] == 100_000 - 30 * 30 + 5_000
+    assert [slot.received for slot in final.supply] == [30, 0]
 
 
-async def test_fulfilled_contract_is_done_after_reading_it():
-    server = world(accepted=True)
-    server.contracts["C1"].fulfilled = True
-    final = await run(server, order(contract_id="C1"))
-    assert final.status is Status.DONE
+async def test_a_failing_supplier_is_dropped_and_the_next_one_is_used():
+    server = world()
+    final = await run(server, order(buyer("X1-TEST-S1", max_unit_price=39), buyer("X1-TEST-S2")))
+    assert final.status is Status.DONE, final.last_error
+    assert "above the limit 39" in final.supply[0].dropped and final.supply[1].dropped is None
+    assert [slot.received for slot in final.supply] == [0, 30]
+
+
+# --- own-ship suppliers: separate ships, then a transfer -------------------------------------------------------------
+
+async def test_own_ship_supplier_fills_its_hold_and_transfers_to_the_hauler():
+    server = world(suppliers=1)
+    final = await run(server, order(buyer(ship="SUP-1")))
+    assert final.status is Status.DONE, final.last_error
+    sup = "/my/ships/SUP-1"
+    assert server.calls.count(f"POST {sup}/purchase") == 2
+    assert not any(c == f"POST {SHIP}/purchase" for c in server.calls)  # the hauler buys nothing
+    transfer = server.calls.index(f"POST {sup}/transfer")
+    assert server.calls[transfer - 1] == "GET " + sup  # the supplier ship is read before every transfer
+    assert server.calls[-2:] == ["POST " + CONTRACT + "/deliver", "POST " + CONTRACT + "/fulfill"]
+    assert (final.transferred, final.handed_off, final.delivered) == (30, 0, 30)
+    assert final.supply[0].batches == 1 and final.supply[0].received == 30
+    snap = server.snapshot()
+    assert snap["contracts"] == {"C1": (True, True, [30])}
+    assert snap["cargo"] == {"SHIP-1": [], "SUP-1": []}
+    assert snap["ships"]["SUP-1"][:2] == ("DOCKED", "X1-TEST-S1")  # left at its pickup point
+
+
+async def test_own_ship_suppliers_share_the_work():
+    server = world(units=60, suppliers=2)
+    final = await run(server, order(buyer("X1-TEST-S1", ship="SUP-1"), buyer("X1-TEST-S2", ship="SUP-2")))
+    assert final.status is Status.DONE, final.last_error
+    assert [slot.received for slot in final.supply] == [30, 30]
+    assert server.calls.count("POST " + CONTRACT + "/deliver") == 2  # the hauler's hold takes 40 at a time
+    snap = server.snapshot()
+    assert snap["contracts"]["C1"] == (True, True, [60])
+    assert snap["credits"] == 100_000 - 30 * 40 - 30 * 30 + 5_000
+    assert snap["cargo"] == {"SHIP-1": [], "SUP-1": [], "SUP-2": []}
+
+
+async def test_supplier_batches_repeat_when_its_hold_is_smaller_than_the_order():
+    server = world(units=50, suppliers=1)
+    server.ships["SUP-1"].cargo_capacity = 20
+    final = await run(server, order(buyer(ship="SUP-1")))
+    assert final.status is Status.DONE, final.last_error
+    assert final.supply[0].batches == 3 and final.supply[0].received == 50  # 20 + 20 + 10
+    assert server.snapshot()["contracts"]["C1"] == (True, True, [50])
+
+
+async def test_supplier_ship_with_the_goods_in_orbit_is_docked_for_the_transfer():
+    server = world(units=20, suppliers=1)
+    supplier = server.ships["SUP-1"]
+    supplier.location = supplier.origin = supplier.destination = "X1-TEST-S1"
+    supplier.status, supplier.cargo = "IN_ORBIT", {"IRON_ORE": 25}
+    final = await run(server, order(buyer(ship="SUP-1")))
+    assert final.status is Status.DONE, final.last_error
+    assert not any(c.endswith("/purchase") for c in server.calls)  # it already held enough
+    assert "POST /my/ships/SUP-1/dock" in server.calls
+    assert server.snapshot()["cargo"]["SUP-1"] == [("IRON_ORE", 5)]  # only what the contract needed
+
+
+async def test_failed_own_ship_supplier_falls_back_to_a_hand_off_supplier():
+    server = world(suppliers=1)
+    final = await run(server, order(buyer("X1-TEST-D4", ship="SUP-1"), buyer("X1-TEST-S1")))
+    assert final.status is Status.DONE, final.last_error
+    assert "IRON_ORE is not for sale at X1-TEST-D4" in final.supply[0].dropped
+    assert final.handed_off == 30 and final.transferred == 0
+
+
+# --- failures --------------------------------------------------------------------------------------------------------
+
+async def test_no_supplier_left_fails_the_contract():
+    server = world()
+    final = await run(server, order(buyer("X1-TEST-D4")))
+    assert final.status is Status.FAILED and final.failed_permanently
+    assert "ContractError" in final.last_error and "no supplier left for IRON_ORE" in final.last_error
+    assert "not for sale at X1-TEST-D4" in final.last_error
+    assert server.snapshot()["contracts"]["C1"] == (True, False, [0])
+
+
+async def test_a_good_without_a_supplier_fails_before_any_work():
+    server = world()
+    final = await run(server, order(BuySupplierState(good="GOLD_ORE", pickup="X1-TEST-S2")))
+    assert final.status is Status.FAILED and "no supplier left for IRON_ORE" in final.last_error
+    assert server.calls == ["GET " + SHIP, "GET " + CONTRACT]
+
+
+async def test_a_contract_that_is_not_accepted_is_refused():
+    server = world(accepted=False)
+    final = await run(server, order())
+    assert final.status is Status.FAILED and "is not accepted" in final.last_error
     assert server.calls == ["GET " + SHIP, "GET " + CONTRACT]
 
 
 async def test_other_contract_types_are_refused():
-    server = world(contract=False)
-    server.contract("C1", ("IRON_ORE", "X1-TEST-D4", 10), type="TRANSPORT")
-    final = await run(server, order(contract_id="C1"))
+    server = world()
+    server.contracts["C1"].type = "TRANSPORT"
+    final = await run(server, order())
     assert final.status is Status.FAILED and "only PROCUREMENT" in final.last_error
 
 
-async def test_cheapest_visible_price_wins_over_distance():
+async def test_hold_full_of_other_goods_fails():
+    server = world(cargo={"FOOD": 40})
+    final = await run(server, order())
+    assert final.status is Status.FAILED and "hold is full" in final.last_error
+
+
+async def test_fulfilled_contract_is_done_after_reading_it():
     server = world()
-    server.add_ship("PROBE-1", "X1-TEST-S1", fuel=0, fuel_capacity=0)  # our ships make both prices visible
-    server.add_ship("PROBE-2", "X1-TEST-S2", fuel=0, fuel_capacity=0)
-    final = await run(server, order(contract_id="C1"))
-    assert final.status is Status.DONE, final.last_error
-    assert final.sellers == {"IRON_ORE": "X1-TEST-S2"} and final.spent == 30 * 30
+    server.contracts["C1"].fulfilled = True
+    final = await run(server, order())
+    assert final.status is Status.DONE
+    assert server.calls == ["GET " + SHIP, "GET " + CONTRACT]
+
+
+def test_supplier_ships_are_checked():
+    with pytest.raises(ValueError, match="cannot also be a supplier ship"):
+        order(buyer(ship="SHIP-1"))
+    with pytest.raises(ValueError, match="must differ"):
+        order(buyer(ship="SUP-1"), buyer("X1-TEST-S2", ship="SUP-1"))
+
+
+def test_state_round_trips_with_its_suppliers():
+    state = order(buyer(ship="SUP-1", max_unit_price=50), buyer("X1-TEST-S2"))
+    loaded = ContractState.model_validate_json(state.model_dump_json())
+    assert loaded.suppliers == state.suppliers and loaded.supply == state.supply
+    assert isinstance(loaded.suppliers[0], BuySupplierState) and loaded.suppliers[0].max_unit_price == 50
 
 
 # --- crash safety --------------------------------------------------------------------------------------------------
 
 
-async def test_resume_after_a_lost_purchase_response_does_not_buy_again():
-    server, store = world(units=20), StateStore.in_memory()
-    # The purchase was applied (15 units on board, credits spent) but the process died before saving it.
-    reference = await run(world(units=20), order(contract_id="C1"))
-    state = order(contract_id="C1", phase=ContractPhase.BUY)
-    for field in ("system", "coords", "marketplaces", "sells", "sellers", "deliveries", "cargo_capacity"):
-        setattr(state, field, getattr(reference, field))
-    state.markets_read, state.accepted, state.market_cursor = True, True, len(MARKETS)
-    state.deliveries[0].unitsFulfilled = 0
-    state.location, state.nav_status, state.price, state.trade_volume, state.credits = (
-        "X1-TEST-S1", "DOCKED", 40, 15, 101_000)
-    server.contracts["C1"].accepted = True
+async def test_resume_after_a_lost_transfer_response_does_not_transfer_again():
+    server, store = world(units=20, suppliers=1), StateStore.in_memory()
+    supplier = server.ships["SUP-1"]
+    supplier.location = supplier.origin = supplier.destination = "X1-TEST-S1"
     server.ships["SHIP-1"].location = "X1-TEST-S1"
-    server.ships["SHIP-1"].cargo = {"IRON_ORE": 15}
+    # The transfer was applied (20 units moved) but the process died before saving it.
+    server.ships["SHIP-1"].cargo = {"IRON_ORE": 20}
+    state = order(buyer(ship="SUP-1"), phase=ContractPhase.TRANSFER, pending=0, checked=0, system="X1-TEST",
+                  location="X1-TEST-S1", nav_status="DOCKED", cargo_capacity=40, accepted=True)
+    state.deliveries = (await make_api(server.transport()).contracts.get_contract("C1")).terms.deliver
+    state.supply[0].stock, state.supply[0].location, state.supply[0].nav_status = 20, "X1-TEST-S1", "DOCKED"
+    server.calls.clear()
     store.save(state)
     final, _ = await run_actor(server, store, actor_id=state.actor_id)
     assert final.status is Status.DONE, final.last_error
-    assert server.calls[:4] == ["GET " + SHIP, "GET " + CONTRACT, f"GET {WAYPOINTS}/X1-TEST-S1/market",
-                                "GET /my/agent"]
-    assert final.bought == 5  # only the missing 5, not another 15
+    assert not any(c.endswith("/transfer") for c in server.calls)
+    assert server.snapshot()["contracts"]["C1"] == (True, True, [20])
 
 
 @pytest.mark.parametrize("units,price_step", [(30, 0), (60, 1)])
-async def test_contract_is_crash_safe(units, price_step):
-    report = await assert_crash_safe(lambda: world(units=units, price_step=price_step),
-                                     lambda: order(contract_id="C1"))
+async def test_hand_off_contract_is_crash_safe(units, price_step):
+    report = await assert_crash_safe(lambda: world(units=units, price_step=price_step), lambda: order())
     assert report.scenarios == 2 * report.reference_calls > 20
 
 
-async def test_negotiated_contract_is_crash_safe():
+async def test_own_ship_contract_is_crash_safe():
+    report = await assert_crash_safe(lambda: world(units=50, suppliers=1), lambda: order(buyer(ship="SUP-1")))
+    assert report.scenarios == 2 * report.reference_calls > 20
+
+
+async def test_contract_with_two_supplier_ships_is_crash_safe():
     def make_world() -> FakeServer:
-        server = world(contract=False, status="IN_ORBIT", cargo={"IRON_ORE": 5}, price_step=2)
-        server.contract("NEW", ("IRON_ORE", "X1-TEST-D4", 50), offer=True)
+        server = world(units=60, suppliers=2)
+        server.ships["SUP-1"].cargo = {"IRON_ORE": 4}
         return server
-    await assert_crash_safe(make_world, order)
+    await assert_crash_safe(make_world, lambda: order(buyer("X1-TEST-S1", ship="SUP-1"),
+                                                      buyer("X1-TEST-S2", ship="SUP-2")))
+
+
+async def test_contract_is_crash_safe_with_the_cache():
+    await assert_crash_safe(lambda: world(units=50, suppliers=1),
+                            lambda: order(buyer(ship="SUP-1"), buyer("X1-TEST-S2")), cache=sql_cache)
 
 
 # --- leases and the fake server ------------------------------------------------------------------------------------
 
 
-async def test_contract_holds_its_ship_and_its_contract():
-    server, store = world(), StateStore.in_memory()
+async def test_contract_holds_its_ships_and_its_contract():
+    server, store = world(suppliers=1), StateStore.in_memory()
     server.add_ship("SHIP-2", "X1-TEST-A1")
     async with Supervisor(StepContext(make_api(server.transport()), server.clock), store) as supervisor:
-        work = order(contract_id="C1")
+        work = order(buyer(ship="SUP-1"))
         supervisor.add(work)
         with pytest.raises(LeaseConflict):
             supervisor.add(NavigateState(ship="SHIP-1", dest="X1-TEST-D4"))
         with pytest.raises(LeaseConflict):
-            supervisor.add(ContractState(ship="SHIP-2", contract_id="C1"))
+            supervisor.add(NavigateState(ship="SUP-1", dest="X1-TEST-D4"))  # held between batches too
+        with pytest.raises(LeaseConflict):
+            supervisor.add(ContractState(ship="SHIP-2", contract_id="C1", suppliers=[buyer()]))
         assert (await supervisor.wait(work.actor_id)).status is Status.DONE
 
 
-async def test_fake_market_trading_rules():
-    server = world()
+async def test_fake_transfer_rules():
+    server = world(suppliers=1)
+    server.ships["SUP-1"].cargo = {"IRON_ORE": 10}
     game = make_api(server.transport())
-    market = await game.systems.get_market("X1-TEST", "X1-TEST-S1")
-    assert market.tradeGoods is None and [i.symbol for i in market.exports] == ["IRON_ORE"]  # no ship there
-    market = await game.systems.get_market("X1-TEST", "X1-TEST-A1")
-    assert [g.symbol for g in market.tradeGoods] == ["FUEL"]  # SHIP-1 is there
-    server.ships["SHIP-1"].location = "X1-TEST-D4"
-    with pytest.raises(httpx.HTTPStatusError) as refused:
-        await game.fleet.purchase("SHIP-1", "IRON_ORE", 1)
-    assert refused.value.response.json()["error"]["code"] == 4601  # D4 only imports it
-    server.ships["SHIP-1"].location = "X1-TEST-S1"
-    with pytest.raises(httpx.HTTPStatusError) as refused:
-        await game.fleet.purchase("SHIP-1", "IRON_ORE", 16)
-    assert refused.value.response.json()["error"]["code"] == 4604  # above the trade volume
-    bought = await game.fleet.purchase("SHIP-1", "IRON_ORE", 15)
-    assert bought.transaction.totalPrice == 600 and bought.agent.credits == 100_000 - 600
-    assert (await game.fleet.get_cargo("SHIP-1")).units == 15
-    await game.contracts.accept("C1")
-    with pytest.raises(httpx.HTTPStatusError) as refused:
-        await game.contracts.deliver("C1", "SHIP-1", "IRON_ORE", 15)
-    assert refused.value.response.json()["error"]["code"] == 4510  # not at the destination
 
+    async def refused(**kwargs) -> int:
+        args = {"ship_symbol": "SUP-1", "trade_symbol": "IRON_ORE", "units": 5, "to_ship": "SHIP-1", **kwargs}
+        with pytest.raises(httpx.HTTPStatusError) as error:
+            await game.fleet.transfer(**args)
+        return error.value.response.json()["error"]["code"]
 
-# --- with the cache ------------------------------------------------------------------------------------------------
-
-
-async def test_cache_shares_static_reads_with_travel_and_the_next_contract():
-    server, store = world(units=10), StateStore.in_memory()
-    _, uncached_calls = await run_actor(world(units=10), StateStore.in_memory(), order(contract_id="C1"))
-    first, first_calls = await run_actor(server, store, order(contract_id="C1"), cache=sql_cache)
-    assert first.status is Status.DONE, first.last_error
-    # the two trips read neither the waypoints nor their destination's market (escape reserve) again
-    assert first_calls == uncached_calls - 4
-    assert server.calls.count("GET " + WAYPOINTS) == 1  # both trips took the contract's waypoint read from the cache
-    server.calls.clear()
-    server.contract("C2", ("IRON_ORE", "X1-TEST-D4", 10))
-    second, second_calls = await run_actor(server, store, order(contract_id="C2"), cache=sql_cache)
-    assert second.status is Status.DONE, second.last_error
-    assert not any(c.startswith("GET " + WAYPOINTS) and "S1/market" not in c for c in server.calls)
-    assert second_calls == first_calls - len(READ_MARKETS)  # no discovery either
-    assert server.calls.count(f"GET {WAYPOINTS}/X1-TEST-S1/market") == 1  # the price at the seller is read fresh
-
-
-async def scout(server: FakeServer, store: StateStore, *markets: str) -> None:
-    """A probe visits `markets` and reads them through the cache, which keeps their prices."""
-    from actors.fetch import FetchMarketState
-    probe = server.add_ship("PROBE-1", markets[0], fuel=0, fuel_capacity=0)
-    for market in markets:
-        probe.location = market
-        final, _ = await run_actor(server, store, FetchMarketState(system="X1-TEST", waypoint=market), cache=sql_cache)
-        assert final.result.tradeGoods
-    del server.ships["PROBE-1"]
-
-
-async def test_recent_cached_prices_pick_the_cheapest_seller():
-    server, store = world(), StateStore.in_memory()
-    await scout(server, store, "X1-TEST-S1", "X1-TEST-S2")
-    final, _ = await run_actor(server, store, order(contract_id="C1"), cache=sql_cache)
-    assert final.status is Status.DONE, final.last_error
-    assert final.prices_seen == {"X1-TEST-S1": {"IRON_ORE": 40}, "X1-TEST-S2": {"IRON_ORE": 30}}
-    assert final.sellers == {"IRON_ORE": "X1-TEST-S2"} and final.spent == 30 * 30
-
-
-async def test_old_cached_prices_are_ignored():
-    server, store = world(), StateStore.in_memory()
-    await scout(server, store, "X1-TEST-S2")
-    server.clock.advance(2 * 3600)  # older than PRICE_MAX_AGE
-    final, _ = await run_actor(server, store, order(contract_id="C1"), cache=sql_cache)
-    assert final.status is Status.DONE, final.last_error
-    assert final.prices_seen == {} and final.sellers == {"IRON_ORE": "X1-TEST-S1"}  # the distance rule
-
-
-@pytest.mark.parametrize("units,price_step", [(30, 0), (60, 1)])
-async def test_contract_is_crash_safe_with_the_cache(units, price_step):
-    report = await assert_crash_safe(lambda: world(units=units, price_step=price_step),
-                                     lambda: order(contract_id="C1"), cache=sql_cache)
-    assert report.scenarios == 2 * report.reference_calls > 20
-
-
-async def test_negotiated_contract_is_crash_safe_with_the_cache():
-    def make_world() -> FakeServer:
-        server = world(contract=False, status="IN_ORBIT", cargo={"IRON_ORE": 5}, price_step=2)
-        server.contract("NEW", ("IRON_ORE", "X1-TEST-D4", 50), offer=True)
-        return server
-    await assert_crash_safe(make_world, order, cache=sql_cache)
+    assert await refused(units=11) == 4219
+    assert await refused(to_ship="SUP-1") == 4233
+    server.ships["SHIP-1"].status = "IN_ORBIT"
+    assert await refused() == 4271
+    server.ships["SHIP-1"].status, server.ships["SHIP-1"].location = "DOCKED", "X1-TEST-S1"
+    assert await refused() == 4234
+    server.ships["SHIP-1"].location = "X1-TEST-A1"
+    server.ships["SHIP-1"].cargo = {"FOOD": 38}
+    assert await refused() == 4217
+    server.ships["SHIP-1"].cargo = {}
+    result = await game.fleet.transfer("SUP-1", "IRON_ORE", 6, "SHIP-1")
+    assert result.cargo.units == 4 and result.targetCargo.units == 6
 
 
 # --- the contract job ------------------------------------------------------------------------------------------------
@@ -365,28 +361,30 @@ def ship_info(symbol: str = "SHIP-1", cargo_capacity: int = 40) -> ShipInfo:
                     nav_status="DOCKED", cargo_capacity=cargo_capacity)
 
 
-def test_contract_job_is_registered_and_needs_a_hold():
+SUPPLIERS = [{"kind": "buy_supply", "good": "IRON_ORE", "pickup": "X1-TEST-S1", "ship": "SUP-1"},
+             {"kind": "buy_supply", "good": "IRON_ORE", "pickup": "X1-TEST-S2", "max_unit_price": 60}]
+
+
+def test_contract_job_is_registered_and_needs_a_contract_suppliers_and_a_hold():
     assert JOBS.get("contract").factory is contract_job
-    assert contract_job(ship_info(cargo_capacity=0), {}) is None
-    job = contract_job(ship_info(), {"contract_id": "C1", "max_unit_price": 60, "negotiate": False})
-    assert (job.ship, job.contract_id, job.max_unit_price, job.negotiate) == ("SHIP-1", "C1", 60, False)
-    assert "ship:SHIP-1" in job.tree_claims()
+    params = {"contract_id": "C1", "suppliers": SUPPLIERS}
+    assert contract_job(ship_info(cargo_capacity=0), params) is None
+    assert contract_job(ship_info(), {"suppliers": SUPPLIERS}) is None
+    assert contract_job(ship_info(), {"contract_id": "C1"}) is None
+    assert contract_job(ship_info("SUP-1"), params) is None  # a supplier ship is not the hauler
+    job = contract_job(ship_info(), params)
+    assert (job.ship, job.contract_id) == ("SHIP-1", "C1")
+    assert [type(s) for s in job.suppliers] == [BuySupplierState, BuySupplierState]
+    assert job.suppliers[1].max_unit_price == 60
+    assert {"ship:SHIP-1", "ship:SUP-1", "contract:C1"} <= job.tree_claims()
 
 
 async def test_contract_job_declines_for_a_while_after_an_infeasible_contract():
-    server = world(contract=False)
-    server.contract("C1", ("GOLD_ORE", "X1-TEST-D4", 10))  # not sold in the system
-    final = await run(server, contract_job(ship_info(), {}))
-    assert final.status is Status.FAILED and "GOLD_ORE is not sold" in final.last_error
-    assert contract_job(ship_info(), {}) is None  # any ship: the agent's one contract is the problem
-    assert contract_job(ship_info("SHIP-2"), {"contract_id": "C1"}) is None
-    assert contract_job(ship_info(), {"contract_id": "OTHER"}) is not None
+    server = world()
+    params = {"contract_id": "C1", "suppliers": [{"kind": "buy_supply", "good": "IRON_ORE", "pickup": "X1-TEST-D4"}]}
+    final = await run(server, contract_job(ship_info(), params))
+    assert final.status is Status.FAILED and "no supplier left" in final.last_error
+    assert contract_job(ship_info("SHIP-2"), params) is None
+    assert contract_job(ship_info(), {**params, "contract_id": "OTHER"}) is not None
     server.clock.advance(INFEASIBLE_COOLDOWN.total_seconds())
-    assert contract_job(ship_info(), {}) is not None
-
-
-async def test_no_contract_and_no_negotiating_fails_and_declines():
-    server = world(contract=False)
-    final = await run(server, order(negotiate=False))
-    assert final.status is Status.FAILED and "negotiating is off" in final.last_error
-    assert contract_job(ship_info(), {"negotiate": False}) is None
+    assert contract_job(ship_info(), params) is not None

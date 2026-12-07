@@ -1,4 +1,5 @@
-"""Request and response bodies of ship actions (orbit, dock, navigate, flight mode, refuel, purchase, sell) and of
+"""Request and response bodies of ship actions (orbit, dock, navigate, flight mode, refuel, purchase, sell,
+transfer) and of
 buying a ship (POST /my/ships)."""
 from typing import List, Optional
 
@@ -59,6 +60,19 @@ class TradeCargoResponse(BaseModel):
     agent: Agent
     cargo: ShipCargo
     transaction: Transaction
+
+
+class TransferCargoReq(BaseModel):
+    """Body of POST /my/ships/{ship}/transfer: move cargo to `shipSymbol`, at the same waypoint and in the same nav
+    status (both docked or both in orbit)."""
+    tradeSymbol: str
+    units: int  # >= 1
+    shipSymbol: str  # the receiving ship
+
+
+class TransferCargoResponse(BaseModel):
+    cargo: ShipCargo  # the transferring ship's cargo, after the transfer
+    targetCargo: ShipCargo  # the receiving ship's cargo, after the transfer
 
 
 PurchaseCargoReq = SellCargoReq = TradeCargoReq
