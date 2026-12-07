@@ -472,8 +472,8 @@ initial policy; it nudges the actor whenever an actor that held a lease finishes
   resource). Two-argument factories are unchanged; `Job.build(ship, params, context)` calls either kind. The context
   also carries `idle_ships` (every ship the dispatcher considers idle now, this one included) and `running()` (live
   states of the running top-level actors), for jobs that split work among ships without a shared parent. Built in:
-  `station` (TravelTo `params.waypoint` unless there); `contract`, `trade`, `scout`, `survey` and `buy_ships` live with
-  their actors.
+  `station` (TravelTo `params.waypoint` unless there); `contract`, `trade`, `scout`, `survey`, `buy_ships` and
+  `mine_contract` (a multi-ship job: see Mining) live with their actors.
 - The dispatcher refuses to be cancelled (pause it or set `enabled: false`) and to start a second dispatcher. It does
   not change fleet membership; whatever buys ships should `invalidate_list` the cache's ship list and may call
   `dispatcher.rescan()`.
@@ -803,6 +803,101 @@ the cache; the survey must then be sent back verbatim (`POST .../extract/survey`
   round-tripped through the cache unchanged; `waypoint_yield` ranked it. The ship was left in orbit at BE5F (it sells
   fuel) with 10 fuel.
 
+### Mining a contract: `MineContract` (`actors/mining.py`)
+`MineContractState(miners=[...], haulers=[...], contract_id=None, waypoint=None, survey=True, keep=["FUEL"],
+poll=2 min, max_wait=15 min, max_restarts=3)` works one PROCUREMENT contract with X miner ships that stay at one
+asteroid and Y haulers that carry the good to the delivery waypoint ("the miners don't have to actually move").
+Without a contract (`sell=good, sell_at=market, quota=units`) the haulers sell at a market instead, until `quota`
+units are sold (the live demonstration below).
+- **Coordinator** (kind `mine_contract`; claims every ship until it spawns, then only the ships of children waiting
+  for a restart, plus the contract lease): SHIPS (`FetchShips`, fresh: each ship exists, one system, holds; miners
+  need a `MOUNT_MINING_LASER*`) -> the contract (`FetchContract`, or the first usable PROCUREMENT from
+  `FetchContracts`) -> its first open term (good, destination, units) -> the mine: `waypoint`, else the best one the
+  cached surveys show for the good (`CacheReader.waypoint_yield`, `picked_by: "surveys"`), else `pick_waypoint` over
+  the waypoints (deposit traits; `"traits"`) -> ACCEPT if needed (after the mine is known, so an order without an
+  asteroid fails unaccepted) -> SPAWN one `ContractMiner` per miner and one `ContractHauler` per hauler with
+  `Spawn(wait="any")` -> COLLECT. A failed child is restarted after `restart_backoff` (1, 2, 4 ... 60 min, as
+  ScoutMarkets; the parent holds its ship meanwhile), and given up after `max_restarts` restarts in a row without
+  progress or if another actor took the ship; once every miner or every hauler is given up, the others are stopped
+  and the coordinator fails. A hauler that ends DONE has seen the term complete: the coordinator asks every running
+  child to stop (`Supervisor.update(child, request_stop)`: `stop_requested`, applied between the child's steps; a
+  trip or read in progress completes first; the children end DONE), waits for them, and re-reads the contract
+  (CHECK): the next open term starts another round (same ships; the mine is picked again for a new good unless
+  `waypoint` was given), else FULFILL. Bookkeeping (`extracted`, `transferred`, `delivered`, `sold`, `jettisoned`,
+  `earned`) is summed from the finished children.
+- **Miner** (`MinerState`, kind `contract_miner`): SHIP (`FetchShip`) -> travel once (`TravelState(dock=False,
+  use_cargo_fuel=False)`), orbit -> then `_miner_next` decides from the ship as last seen: jettison goods other than
+  the contract's and `keep` (one good per step, all units; selling them would need a trip to a market that buys
+  them, which this version does not plan); if it holds the good and has not looked since the hold last gained it,
+  read every ship (`FetchShips`, fresh: the haulers' positions, nav status and free room, and its own hold, in one
+  snapshot) and transfer `min(held, room)` to the hauler in orbit at the waypoint with the most room; with room left,
+  survey (a surveyor mount, a cache with `store_surveys`, `survey=True`, and no cached survey of the waypoint with the
+  good valid for 30 s more; after a survey without the good it extracts 3 times before surveying again), else
+  extract: the cooldown is waited out with `busy_until`, then the best cached survey for the good (`best_survey`,
+  valid for 30 s more) is used if there is one (`extract_with_survey(survey.to_api())`; only its signature is kept on
+  the state, the survey is loaded from the cache), else a plain extract. A survey refused with
+  `SURVEY_UNUSABLE_CODES` or 4270 (another waypoint) is dropped from the cache (`drop_survey`) and the next best one
+  is used. With a full hold and nothing to hand over it waits for a hauler's nudge or `poll`. Runs until stopped.
+- **Hauler** (`HaulerState`, kind `contract_hauler`): SHIP, CONTRACT (fresh; `need` = the term's units still to
+  deliver) -> to the mine (`dock=False`), orbit, then wait (`awaiting_nudge`, `busy_until` = `poll`, or the end of
+  `max_wait` once it holds something), re-reading every ship on each wake (its own hold, and the good the other
+  haulers carry). It leaves for the destination (`dock=True`) when it holds `need` less what the other haulers carry,
+  or its hold is full, or it has waited `max_wait` since it started loading (`loading_since`, on the state, so the
+  timeout survives a restart) with something aboard. Docked at the destination with the good, it always unloads:
+  deliver `min(held, need)` (the response's contract updates `need`), or, selling, read the market (fresh:
+  `tradeVolume`) and sell `min(held, tradeVolume)` per step until the hold is empty. DONE when `need` reaches 0, else
+  back to the mine, where it re-reads the contract (other haulers may have delivered).
+- **Hand-over and nudges.** Miners push (a transfer is the sending ship's action, and each actor commands only its
+  own ship). The API requires the same waypoint, both docked or both in orbit (4271), the units in the sender's hold
+  and room in the receiver's (4217); the response shows both holds (`cargo`, `targetCargo`; the hauler's goes to the
+  cache with `note_cargo`). A transfer refused for the receiver's position or hold (`TRANSFER_TARGET_CODES`: 4217,
+  4234, 4271) is not a failure: the miner looks again after its next extraction. Miners nudge the receiving hauler
+  after a transfer, and a hauler nudges the miners when it starts loading (`Supervisor.nudge`, found by kind, ship and
+  `parent_id` in `supervisor.running()`): in memory only, to save waiting; the `poll` timers cover a restart.
+- **Crash safety.** Decisions come from holds and positions as last read, never from counts of what was done. After a
+  failed or interrupted direct request (orbit, jettison, transfer, survey, extract, deliver, or a wait), reconcile
+  sends the actor back to SHIP, which re-reads the ship (the hauler also the contract). A transfer whose response
+  was lost shows as less of the good on the miner (and, at the next listing, more on the hauler), so only the rest
+  is transferred; a delivery shows as `unitsFulfilled`. After a sale, the hauler's reconcile reads the ship itself
+  (one GET) and counts the drop of the good in its hold as sold, so the quota that ends a selling run counts a sale
+  whose response was lost (the hauler alone commands its ship). Cooldowns come from the ship's `cooldown` after a
+  restart, so no request hits one (the tests count no 409). The coordinator's reconcile sends ACCEPT and FULFILL
+  back to CHECK (re-read the contract) and restores its restart timer in COLLECT; stopping is idempotent
+  (`request_stop` is a no-op on a finished child). `extracted`/`transferred`/`delivered`/`earned` are bookkeeping and
+  miss a request whose response was lost.
+- **Leftovers.** Miners mine until stopped, so up to a hold per miner (and anything a hauler could not deliver) is
+  left aboard when the term completes. That is also why the crash-replay world (`MiningWorld`) leaves the miners'
+  cargo out of the comparison: how much they hold when stopped depends on how a crash shifted the actors'
+  interleaving (`FakeClock` jumps time for every sleeper). Everything else must match: contract, credits, the
+  hauler's hold, every ship's position, nav status and fuel; the end-to-end test also checks that what was extracted
+  equals what was delivered plus what is still held (nothing lost or doubled).
+- **The `mine_contract` job** (`wants_context`; params `miners`, `haulers` (counts, default 1 each), `contract_id`,
+  `waypoint`, `survey`, `keep`, `poll`, `max_wait` (seconds)). The dispatcher hands out one ship at a time, so the job
+  is a policy rule that starts the multi-ship actor only once enough ships are idle: offered a miner or a hauler, it
+  takes the first `miners` idle ships of the system with a laser and a hold and the first `haulers` with a hold and a
+  tank but no laser (`JobContext.idle_ships`, by symbol), and returns one state claiming all of them if the offered
+  ship is among them. The dispatcher records the job under the offered ship; the other ships are busy through their
+  leases. It declines while a `mine_contract` or `contract` actor runs (one contract at a time) or the given contract
+  is leased. A failed run backs off only the offered ship, so another group may be tried; for a specific fleet,
+  start it with `POST /actors` (`{"kind": "mine_contract", "miners": [...], "haulers": [...], ...}`) instead.
+- **Client and models:** `fleet.extract(ship)`, `fleet.extract_with_survey(ship, survey)` (body `survey.to_api()`;
+  `InternalClient.post` sends a dict verbatim) -> `ExtractResponse(extraction.yield_ (alias "yield"), cooldown,
+  cargo, modifiers, events)`; `fleet.transfer(ship, good, units, to_ship)` -> `TransferCargoResponse(cargo,
+  targetCargo)`; `fleet.jettison(ship, good, units)` -> `JettisonResponse(cargo)`; `fleet.sell` existed. Error codes
+  (`client/errors.py`): 4217, 4218, 4219, 4228, 4234, 4253 (destabilized), 4270 and 4271 are not permanent (stale
+  views, or handled by the actor); 4231/4232/4233 (transfer target not found / another agent's / the same ship) and
+  4261 (no yield) are.
+- **FakeServer:** a ship with `MOUNT_MINING_LASER_I/II/III` in orbit at an asteroid extracts `LASER_YIELD` (4/7/10)
+  units per laser, capped at its free room (a full hold: 4228), with a cooldown of the longest `LASER_COOLDOWN`
+  (60/70/80 s); the good is the waypoint's deposits in turn, or the survey's (`extract/survey`: 4220 for a survey it
+  did not hand out or one changed, 4221 expired, 4224 after `SURVEY_USES` (SMALL 3, MODERATE 6, LARGE 9) uses, 4270
+  another waypoint). Transfers and jettison follow the API's rules above; `server.extractions` logs each yield.
+- **Live** (X1-DG43, sell mode: the only contract offered was HYDROCARBON, which BE5F does not yield): miners -1
+  (MOUNT_MINING_LASER_II, surveyor) and -4 (MOUNT_MINING_LASER_I), hauler -3, BE5F, IRON_ORE sold at H54, quota 40.
+  Done in about 32 minutes: about 50 extractions, 41 IRON_ORE mined and transferred (-1: 29, -4: 12), 153 other units
+  jettisoned (the one survey used was copper-heavy), 2 trips, 41 sold for 2,296 credits (56 per unit), no errors and
+  no rate limiting (161 requests). The hauler's first trip went on the `max_wait` timeout with 24 units.
+
 ### Resource leases (`runtime/leases.py`)
 At most one actor commands a ship at a time. A state declares what it needs with `claims()`; `NavigateState` claims
 `ship_lease(self.ship)`. A top-level actor leases the union of its whole tree's claims (itself plus the sub-actors it
@@ -907,9 +1002,19 @@ Then add a crash-replay test with `assert_crash_safe`.
   reserve is the direct CRUISE fuel to the nearest fuel station; a multi-hop escape could need slightly less.
 - **Contracts:** sellers are chosen by distance unless the cache has recent prices (scouting fills them); a scouting
   job that keeps the candidate markets' prices fresh would make cheapest-first buying the rule, and allow an estimate of the total cost (price rises per purchase) before accepting. Not built: mining or
-  siphoning for goods that are not sold, selling unrelated cargo to make room, negotiating at the HQ when the ship is
-  elsewhere, TRANSPORT/SHUTTLE contracts, several ships per contract (one `Spawn`ed buyer per ship), a profitability
+  siphoning for goods that are not sold (mining is built: `MineContract`), selling unrelated cargo to make room,
+  negotiating at the HQ when the ship is elsewhere, TRANSPORT/SHUTTLE contracts, several ships per contract (one `Spawn`ed buyer per ship), a profitability
   check (payment vs. purchase and fuel cost) before accepting.
+- **Mining:** not built: selling the goods miners jettison (a hauler trip to a market that buys them, worth it for
+  valuable ores) and the leftovers when a term completes (miners mine until stopped; a miner could stop once what is
+  held and delivered covers the term, from the listing it already reads); several waypoints, or moving miners when a
+  waypoint is exhausted or destabilized (4253 is retried with the runner's backoff today); siphoning gas (HYDROCARBON
+  contracts) with `MOUNT_GAS_SIPHON`; refining; picking the miner/hauler split from yields and trip times; a separate
+  surveyor actor feeding the miners (today a miner with a surveyor surveys only when no valid survey has the good);
+  the `mine_contract` job backs off only the offered ship after a failure.
+- **FakeClock:** `sleep` jumps the shared time for every sleeper, so parallel actors interleave step by step rather
+  than in time order. A discrete-event clock (advance to the earliest pending deadline once every task is waiting)
+  would make timing between actors realistic and would let crash replay compare the miners' cargo too.
 - **Trade routes:** not built: trades across systems, several goods per round (filling the
   hold with a second good on the same leg), buying at one market and selling at several, a learned price-impact model
   per market (supply/activity, from a price history) instead of the fixed `price_step`, steering the scouts toward the

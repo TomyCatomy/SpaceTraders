@@ -59,3 +59,9 @@ def note_market(ctx: StepContext, system: str, market: Any) -> None:
     """A full market read made directly, not through FetchMarket."""
     if (note := _method(ctx, "note_market")) is not None:
         note(system, market, ctx.clock.now())
+
+
+def note_cargo(ctx: StepContext, ship: str, cargo: Any) -> None:
+    """Another ship's hold, as an action response showed it (a transfer's `targetCargo`)."""
+    if cargo is not None and (patch := _method(ctx, "note_ship_parts")) is not None:
+        patch(ship, ctx.clock.now(), cargo=cargo)

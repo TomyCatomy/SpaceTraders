@@ -46,7 +46,12 @@ Five top-level packages (design and roadmap: `docs/architecture.md`):
   fleet listing, never from counters; the `buy_ships` job grows the fleet to a target), `routing.py` holds
   the pure fuel/time formulas and the Dijkstra planner; the test FakeServer uses the same formulas. `survey.py`
   (`SurveyWaypoint` + `survey` job): a surveyor ship surveys an asteroid, paced by its cooldown, into the cache's
-  `surveys` tables (`CacheReader.best_survey` / `waypoint_yield`, `SqlFetchCache.drop_survey`).
+  `surveys` tables (`CacheReader.best_survey` / `waypoint_yield`, `SqlFetchCache.drop_survey`). `mining.py`
+  (`MineContract` coordinator + `ContractMiner` / `ContractHauler` children, spawned with `wait="any"` and restarted
+  on failure): X miners stay at one asteroid (extract with the best cached survey, jettison other goods, transfer to
+  haulers in orbit there), Y haulers shuttle to the contract's destination and deliver; or, with `sell`/`sell_at`/
+  `quota` instead of a contract, sell at a market. Stopped with `request_stop` (a `Supervisor.update` change) when the
+  term is delivered. The `mine_contract` job starts it once enough idle miners and haulers exist.
 - `hq/` – the headquarters HTTP API (FastAPI): `app.py` (`create_app(services=None, settings=None)`, the endpoints; `CommandResult.error_kind` maps to 404/409/422/503/501), `services.py` (`HQServices`: dispatcher, `CacheReader`, scheduler, clock; `live_services(settings)` wires the real process), `settings.py` (env vars), `schemas.py` (response models), `__main__.py` (uvicorn; `HQServer` ends event streams on the shutdown signal). `GET /events` streams the event bus as Server-Sent Events (snapshot first, `Last-Event-ID` replay from a 1000-event history, heartbeat comments). HQ calls the `Dispatcher`; nothing in `runtime/` or `actors/` imports `hq`. Tests (`tests/test_hq.py`) pass their own services factory (FakeServer, in-memory store) and call the app over `httpx.ASGITransport` (which buffers whole responses, so the `/events` tests drive the ASGI app directly with `EventStream`).
 
 Tests share a harness in `tests/harness/` (`FakeServer`, crash injection, `assert_crash_safe`). Every actor gets a crash-replay test, and `tests/test_step_lint.py` checks its steps.
@@ -88,3 +93,8 @@ Rate limiting: `client/scheduler.py` defines `ApiScheduler`, a process-wide prio
 - TravelTo may buy FUEL into the hold (as much as the trip uses, within the free room) and leaves little or none
   there; actors that count free cargo should read the cargo after a trip rather than assume it is as before.
 - Cache tables have no migrations: after changing `runtime/cache_tables.py`, delete `state.cache.db` (it is rebuilt from the API). A cached `FetchMarket` answer is the latest read as returned (price-less unless a ship was there); last known prices are in `CacheReader.market()`/`prices()` with their own `prices_at`. List fetches are served only from complete list snapshots, never from item rows; call `invalidate_list` after changing a list's membership (buying a ship).
+- `FakeClock.sleep` jumps the shared time forward for every sleeper, so parallel actors in tests interleave step by
+  step rather than in real time order; an outcome that depends on timing between parallel actors is not stable under
+  crash replay (see `MiningWorld` in `tests/test_mining.py`).
+- Transfers need both ships at the same waypoint and both docked or both in orbit (4271); extract and survey share the
+  reactor cooldown.
