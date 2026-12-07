@@ -1,6 +1,5 @@
 """
-Surveys (POST /my/ships/{ship}/survey), extractions (POST /my/ships/{ship}/extract and .../extract/survey) and ship
-cooldowns (GET /my/ships/{ship}/cooldown).
+Surveys (POST /my/ships/{ship}/survey) and ship cooldowns (GET /my/ships/{ship}/cooldown).
 
 A survey must later be sent back to the API *verbatim* to extract with it (POST /my/ships/{ship}/extract/survey: the
 server verifies its `signature`). Parsing would reformat `expiration` (and drop fields the spec does not list yet), so
@@ -11,9 +10,9 @@ import copy
 from datetime import datetime
 from typing import Any, List
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
+from pydantic import BaseModel, ConfigDict, PrivateAttr, model_validator
 
-from models.fleet.ship import ShipCargo, ShipCooldown
+from models.fleet.ship import ShipCooldown
 
 SURVEY_SIZES = ("SMALL", "MODERATE", "LARGE")  # how much can be extracted before the survey is exhausted
 
@@ -66,23 +65,3 @@ class CreateSurveyResponse(BaseModel):
     cooldown: Cooldown
     surveys: List[Survey]
 
-
-
-class ExtractionYield(BaseModel):
-    symbol: str  # the good extracted
-    units: int  # units placed in the hold
-
-
-class Extraction(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
-    shipSymbol: str
-    yield_: ExtractionYield = Field(alias="yield")
-
-
-class ExtractResponse(BaseModel):
-    """Body of extract and extract-with-survey responses."""
-    extraction: Extraction
-    cooldown: Cooldown
-    cargo: ShipCargo
-    modifiers: List[dict] = []
-    events: List[dict] = []

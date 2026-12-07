@@ -368,9 +368,9 @@ async def test_fake_market_selling_rules():
 
 async def test_dispatcher_starts_trade_jobs_until_nothing_pays():
     """
-    The dispatcher hands its cache to the factory. One round moves the prices (+20 per purchase, -20 per sale), but
-    the cache only learns that at the next fresh read: the second job flies to B1, finds the margin gone and ends
-    without trading, and the factory then declines the ship (NO_TRADE_COOLDOWN).
+    The dispatcher hands its cache to the factory. One round moves the prices (+20 per purchase, -20 per sale), and
+    the round's own transactions write the prices they were made at back into the cache (runtime/writeback.py), so
+    the factory sees the margin gone and declines the ship at once: no second job flies to B1 to find that out.
     """
     server, store = world(price_step=20, sell_step=20), StateStore.in_memory()
     cache = seed(SqlFetchCache(store.engine), server)
@@ -381,8 +381,10 @@ async def test_dispatcher_starts_trade_jobs_until_nothing_pays():
         await dispatcher.start()
         await settle(supervisor, dispatcher)
         trades = [s for s in store.load() if s.kind == "trade"]
-        assert [(t.status, t.rounds_done) for t in trades] == [(Status.DONE, 1), (Status.DONE, 0)]
-        assert "margin gone" in trades[1].reason or "no trade route" in trades[1].reason
-        assert recently_idle("SHIP-1") is not None
+        assert [(t.status, t.rounds_done) for t in trades] == [(Status.DONE, 1)]
+        bought, sold = (cache.reader.prices("COPPER", since=server.clock.now() - timedelta(hours=1)))[:2]
+        assert (bought.market, bought.purchase_price) == (B1, 90)  # the last of 50, 70, 90
+        assert (sold.market, sold.sell_price) == (S1, 80)  # the last of 120, 100, 80
     assert server.snapshot()["cargo"] == {"SHIP-1": []}
     assert server.calls.count("POST " + SHIP + "/purchase") == 3
+    assert server.calls.count("POST " + SHIP + "/navigate") == 2  # B1 and S1, no second trip

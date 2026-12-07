@@ -1,9 +1,9 @@
 """
-PlanContract: take on a PROCUREMENT contract end to end with one hauler ship. Pick (or negotiate) the contract, work
-out where each good comes from, accept it, then hand the shipping to FulfillContract (actors/contract.py).
+PlanContract: take on a PROCUREMENT contract end to end. Pick (or negotiate) the contract, work out where each good
+comes from, accept it, then hand it to FulfillContract (actors/contract.py) with one supplier per source.
 
 `ContractPlanState(ship, contract_id=None, negotiate=True, max_unit_price=None, price_max_age=1h, buyers=[],
-miners=[])`:
+miners=[], haulers=[], prefer_mining=False)`:
 1. **Contract:** read the ship (position), then the given contract, or the agent's contracts: the first usable one
    (unfulfilled PROCUREMENT before its deadlines, accepted ones first). With none, dock if needed and negotiate one at
    the ship's waypoint (unless `negotiate=False`).
@@ -11,22 +11,22 @@ miners=[])`:
    A market sells a good it lists as an export or exchange. Each good still needed gets:
    - a seller (`choose_seller`): the cheapest market with a known recent price (from the reads and the cache's
      `CacheReader.cheapest`, at most `price_max_age` old), else the shortest trip ship -> market -> destination,
-     exports first. It is bought there by a hand-off `BuySupplier` (the hauler buys), and also by every own-ship
-     buyer in `buyers` assigned to the good (buyer ships are shared out over the bought goods in turn);
-   - or, if no market sells it and `miners` are given, an asteroid (`choose_mine`): the best valid cached survey
-     yield (`CacheReader.waypoint_yield`), else the nearest asteroid whose deposit traits suggest the good, not
-     stripped first. Miner ships are shared out over the mined goods in turn, each an own-ship `MineSupplier`.
+     exports first. The ship and every ship in `buyers` buy it there: one `DirectTradeSupplier` each;
+   - or, if no market sells it (or `prefer_mining`) and `miners` are given, an asteroid (`choose_mine`): the best
+     valid cached survey yield (`CacheReader.waypoint_yield`), else the nearest asteroid whose deposit traits suggest
+     the good, not stripped first. One `MultiStepSupplier`: the miners extract it (`MineGood`), and the `haulers`, if
+     any, take it over at the asteroid and deliver it (else the miners deliver it themselves).
    A good with no source fails the plan *without accepting* (ContractError).
-3. **Accept** (if not yet), then `Call(ContractState(...))` with the suppliers: the hauler collects and delivers.
-   The plan is DONE when the contract is fulfilled; a failed haul fails it.
+3. **Accept** (if not yet), then `Call(ContractState(...))` with the suppliers. The plan is DONE when the contract is
+   fulfilled; a failed FulfillContract fails it.
 
 Every decision comes from `_next` and the contract as last read. Reconcile after a mutating phase (dock, negotiate,
 accept) goes back to SHIP, which re-reads the ship and the contract (or the list, which shows a negotiated contract
 whose response was lost), so neither is repeated. The sources and the chosen sellers are kept on the state, so a
 resumed plan buys where the first run would have.
 
-The planner claims the hauler, the buyer and miner ships, and, once known, the contract. Failures as infeasible
-(ContractError) are remembered for INFEASIBLE_COOLDOWN, so the `contract` job declines meanwhile.
+The planner claims every ship it names and, once known, the contract. Failures as infeasible (ContractError) are
+remembered for INFEASIBLE_COOLDOWN, so the `contract` and `mine_contract` jobs decline meanwhile.
 """
 import functools
 from datetime import timedelta
@@ -35,14 +35,7 @@ from typing import Any, Literal
 
 from pydantic import model_validator
 
-from actors.contract import (
-    _INFEASIBLE,
-    INFEASIBLE_COOLDOWN,
-    ContractError,
-    ContractState,
-    _Infeasible,
-    recently_infeasible,
-)
+from actors.contract import ContractError, ContractState, recently_infeasible, remember_infeasible
 from actors.fetch import (
     FetchContractsState,
     FetchContractState,
@@ -50,9 +43,11 @@ from actors.fetch import (
     FetchShipState,
     FetchWaypointsState,
 )
-from actors.jobs import JOBS, ShipInfo
+from actors.jobs import JOBS, JobContext, ShipInfo
+from actors.mining import MineGoodState, can_mine
+from actors.multi_step import MultiStepSupplierState, SupplyLegState
 from actors.routing import distance
-from actors.supply import BuySupplierState, MineSupplierState, SupplierState
+from actors.supply import DirectTradeSupplierState, SupplierState
 from actors.survey import SURVEYABLE_TYPES, TRAIT_GOODS
 from actors.travel import STATIC_MAX_AGE
 from client.errors import is_permanent_error
@@ -61,6 +56,7 @@ from models.contracts.contract import Contract, ContractOrder
 from runtime.actor import Actor, Call, Outcome, StepContext
 from runtime.leases import contract_lease, ship_lease
 from runtime.state import BaseState, finished_sub
+from runtime.writeback import note_contract, note_response
 
 PRICE_MAX_AGE = timedelta(hours=1)  # cached prices younger than this count as known when choosing a seller
 
@@ -92,8 +88,10 @@ class ContractPlanState(BaseState):
     negotiate: bool = True  # with no usable contract, negotiate one (else fail)
     max_unit_price: int | None = None  # buyers refuse to buy above this purchase price
     price_max_age: timedelta = PRICE_MAX_AGE  # cached prices this young decide the seller
-    buyers: list[str] = []  # own-ship buyers: ships that buy at the sellers while the hauler works
+    buyers: list[str] = []  # more ships that buy at the sellers (the ship itself always does)
     miners: list[str] = []  # ships with mining lasers, for goods no market sells
+    haulers: list[str] = []  # ships that carry what the miners extract (none: the miners deliver themselves)
+    prefer_mining: bool = False  # mine a good (when an asteroid is known for it) even if a market sells it
 
     # The hauler, as last seen.
     system: str | None = None
@@ -120,19 +118,24 @@ class ContractPlanState(BaseState):
     # Bookkeeping, from this plan and its haul.
     negotiated: bool = False
     earned: int = 0
+    acquired: int = 0
     delivered: int = 0
-    transferred: int = 0
-    handed_off: int = 0
 
     @model_validator(mode="after")
     def _check_ships(self) -> "ContractPlanState":
-        ships = [self.ship, *self.buyers, *self.miners]
+        ships = [self.ship, *self.buyers]
         if len(set(ships)) != len(ships):
-            raise ValueError(f"the hauler, buyers and miners must be different ships: {ships}")
+            raise ValueError(f"the ship and the buyers must be different ships: {ships}")
+        crew = [*self.buyers, *self.miners, *self.haulers]  # the ship itself may also mine or haul
+        if len(set(crew)) != len(crew):
+            raise ValueError(f"buyers, miners and haulers must be different ships: {crew}")
         return self
 
+    def all_ships(self) -> list[str]:
+        return list(dict.fromkeys([self.ship, *self.buyers, *self.miners, *self.haulers]))
+
     def claims(self) -> set[str]:
-        claims = {ship_lease(ship) for ship in (self.ship, *self.buyers, *self.miners)}
+        claims = {ship_lease(ship) for ship in self.all_ships()}
         if self.contract_id is not None:
             claims.add(contract_lease(self.contract_id))
         return claims
@@ -145,7 +148,7 @@ def _remembers_infeasible(step):
         try:
             return await step(s, ctx)
         except ContractError as error:
-            _INFEASIBLE[s.contract_id] = _Infeasible(ctx.clock.now() + INFEASIBLE_COOLDOWN, ctx.clock, str(error))
+            remember_infeasible(s.contract_id, ctx, str(error))
             raise
     return wrapper
 
@@ -229,41 +232,39 @@ def _plan_sources(s: ContractPlanState, ctx: StepContext) -> None:
     """A seller or a mine for every good still needed, or ContractError."""
     for term in _open_goods(s):
         good, dest = term.tradeSymbol, term.destinationSymbol
+        if good in s.sellers or good in s.mines:
+            continue
+        if s.prefer_mining and s.miners and choose_mine(s, good, dest, ctx) is not None:
+            continue
         if choose_seller(s, good, dest) is not None:
             continue
         if not s.miners:
             raise ContractError(f"{good} is not sold in {s.system} (no market exports or exchanges it)")
         if choose_mine(s, good, dest, ctx) is None:
             raise ContractError(f"{good} is not sold in {s.system}, and no asteroid there is known to hold it")
-    mined = sorted({g for g in s.mines if any(t.tradeSymbol == g for t in _open_goods(s))})
-    if len(mined) > len(s.miners):
-        raise ContractError(f"{len(mined)} goods must be mined ({mined}) but there are only {len(s.miners)} miners")
-
-
-def _share(ships: list[str], goods: list[str]) -> dict[str, list[str]]:
-    """Ships dealt out over the goods in turn: good -> its ships."""
-    out: dict[str, list[str]] = {g: [] for g in goods}
-    for i, ship in enumerate(ships):
-        if goods:
-            out[goods[i % len(goods)]].append(ship)
-    return out
 
 
 def build_suppliers(s: ContractPlanState) -> list[SupplierState]:
-    """The suppliers for the goods still needed: per bought good, its own-ship buyers then a hand-off buyer at the
-    seller; per mined good, its miners."""
+    """
+    The suppliers for the goods still needed. A bought good: one DirectTradeSupplier per buying ship (the ship, then
+    `buyers`) at its seller. A mined good: one MultiStepSupplier with every miner (each `MineGood` at the good's
+    asteroid) and, with `haulers`, a second step of haulers that take it over at the asteroid. Ships are shared by
+    the suppliers; FulfillContract runs one batch per ship at a time.
+    """
     goods = list(dict.fromkeys(t.tradeSymbol for t in _open_goods(s)))
-    bought = [g for g in goods if g in s.sellers]
-    mined = [g for g in goods if g not in s.sellers]
-    buyers, miners = _share(s.buyers, bought), _share(s.miners, mined)
     suppliers: list[SupplierState] = []
-    for good in bought:
-        seller = s.sellers[good]
-        suppliers += [BuySupplierState(good=good, pickup=seller, ship=ship, max_unit_price=s.max_unit_price)
-                      for ship in buyers[good]]
-        suppliers.append(BuySupplierState(good=good, pickup=seller, max_unit_price=s.max_unit_price))
-    for good in mined:
-        suppliers += [MineSupplierState(good=good, pickup=s.mines[good], ship=ship) for ship in miners[good]]
+    for good in goods:
+        if good in s.mines:
+            mine = s.mines[good]
+            steps = [[SupplyLegState(ship=ship, acquire=MineGoodState(good=good, at=mine, units=0))
+                      for ship in s.miners]]
+            if s.haulers:
+                steps.append([SupplyLegState(ship=ship) for ship in s.haulers])
+            suppliers.append(MultiStepSupplierState(good=good, steps=steps))
+        else:
+            suppliers += [DirectTradeSupplierState(good=good, ship=ship, market=s.sellers[good],
+                                                   max_unit_price=s.max_unit_price)
+                          for ship in [s.ship, *s.buyers]]
     return suppliers
 
 
@@ -287,7 +288,7 @@ def _next(s: ContractPlanState, ctx: StepContext) -> Outcome:
     _plan_sources(s, ctx)  # every good must have a source before we commit to the contract
     if not s.accepted:
         return PlanPhase.ACCEPT
-    haul = ContractState(ship=s.ship, contract_id=s.contract_id, suppliers=build_suppliers(s))
+    haul = ContractState(contract_id=s.contract_id, suppliers=build_suppliers(s))
     return Call(haul, then=PlanPhase.HAULED)
 
 
@@ -325,7 +326,9 @@ async def saw_contracts(s: ContractPlanState, ctx: StepContext) -> Outcome:
 
 
 async def negotiate_dock(s: ContractPlanState, ctx: StepContext) -> Outcome:
-    nav = (await ctx.api.fleet.dock(s.ship)).nav
+    result = await ctx.api.fleet.dock(s.ship)
+    note_response(ctx, s.ship, result)
+    nav = result.nav
     s.nav_status, s.location = nav.status, nav.waypointSymbol
     return PlanPhase.NEGOTIATE
 
@@ -333,6 +336,7 @@ async def negotiate_dock(s: ContractPlanState, ctx: StepContext) -> Outcome:
 @_remembers_infeasible
 async def negotiate(s: ContractPlanState, ctx: StepContext) -> Outcome:
     contract = await ctx.api.contracts.negotiate(s.ship)
+    note_contract(ctx, contract)
     s.negotiated = True
     _see_contract(s, contract)
     return _next(s, ctx)
@@ -384,6 +388,7 @@ async def saw_markets(s: ContractPlanState, ctx: StepContext) -> Outcome:
 @_remembers_infeasible
 async def accept(s: ContractPlanState, ctx: StepContext) -> Outcome:
     result = await ctx.api.contracts.accept(s.contract_id)
+    note_response(ctx, None, result)
     _see_contract(s, result.contract)
     s.earned += s.on_accepted
     return _next(s, ctx)
@@ -393,7 +398,7 @@ async def hauled(s: ContractPlanState, ctx: StepContext) -> Outcome:
     haul = finished_sub(s, ContractState)  # a failed haul fails the plan
     s.fulfilled = haul.fulfilled
     s.earned += haul.earned
-    s.delivered, s.transferred, s.handed_off = haul.delivered, haul.transferred, haul.handed_off
+    s.acquired, s.delivered = haul.acquired, haul.delivered
     return None
 
 
@@ -432,22 +437,67 @@ class PlanContract(Actor[ContractPlanState]):
 
 def contract_job(ship: ShipInfo, params: dict[str, Any]) -> ContractPlanState | None:
     """
-    Take on a procurement contract with this ship as the hauler. Params (all optional): `contract_id`, `negotiate`
-    (default true), `max_unit_price`, `buyers` and `miners` (lists of ship symbols). Declines ships without a hold,
-    ships listed as buyers or miners, and, for INFEASIBLE_COOLDOWN after a contract failed as infeasible (not sold
-    here, too expensive, no supplier left, ...), every ship: the agent holds one contract at a time, so another ship
-    would only fail on the same one. Other failures are left to the dispatcher's backoff.
+    Take on a procurement contract with this ship. Params (all optional): `contract_id`, `negotiate` (default true),
+    `max_unit_price`, `buyers`, `miners` and `haulers` (lists of ship symbols), `prefer_mining`. Declines ships
+    without a hold, ships listed as buyers or miners, and, for INFEASIBLE_COOLDOWN after a contract failed as
+    infeasible (not sold here, too expensive, no supplier left, ...), every ship: the agent holds one contract at a
+    time, so another ship would only fail on the same one. Other failures are left to the dispatcher's backoff.
     """
     buyers, miners = list(params.get("buyers") or []), list(params.get("miners") or [])
+    haulers = list(params.get("haulers") or [])
     if ship.cargo_capacity <= 0 or ship.symbol in buyers or ship.symbol in miners:
         return None
     contract_id = params.get("contract_id")
     if recently_infeasible(contract_id) is not None:
         return None
     return ContractPlanState(ship=ship.symbol, contract_id=contract_id, negotiate=params.get("negotiate", True),
-                             max_unit_price=params.get("max_unit_price"), buyers=buyers, miners=miners)
+                             max_unit_price=params.get("max_unit_price"), buyers=buyers, miners=miners,
+                             haulers=haulers, prefer_mining=bool(params.get("prefer_mining", False)))
 
 
 JOBS.register("contract", contract_job,
               "pick or negotiate a PROCUREMENT contract, find where its goods are sold (or mined), accept it and "
-              "haul it (params: contract_id, negotiate, max_unit_price, buyers, miners)")
+              "supply it (params: contract_id, negotiate, max_unit_price, buyers, miners, haulers, prefer_mining)")
+
+
+# --- the `mine_contract` job ----------------------------------------------------------------------------------------
+
+def is_miner(ship: ShipInfo) -> bool:
+    return ship.cargo_capacity > 0 and can_mine(ship.mounts)
+
+
+def is_hauler(ship: ShipInfo) -> bool:
+    return ship.cargo_capacity > 0 and not can_mine(ship.mounts) and ship.fuel_capacity > 0
+
+
+def mine_contract_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> ContractPlanState | None:
+    """
+    Mine a contract's goods with `miners` (default 1) mining ships and `haulers` (default 1) haulers of this ship's
+    system, once that many are idle (`JobContext.idle_ships`, by symbol): a `contract` plan with `prefer_mining`, no
+    negotiating, its ship the first hauler (else the first miner, which then also buys what cannot be mined). The
+    offered ship must be one of those chosen. Declines while another contract plan runs (one contract at a time),
+    while any actor holds the contract's lease, and after an infeasible failure (INFEASIBLE_COOLDOWN).
+    """
+    want_miners, want_haulers = int(params.get("miners", 1)), int(params.get("haulers", 1))
+    if not (is_miner(ship) or is_hauler(ship)):
+        return None
+    if any(state.kind in ("contract_plan", "contract") and not state.finished for state in context.running()):
+        return None
+    contract_id = params.get("contract_id")
+    if contract_id is not None and context.leases.get(contract_lease(contract_id)):
+        return None
+    if recently_infeasible(contract_id) is not None:
+        return None
+    pool = [other for other in context.idle_ships.values() if other.system == ship.system]
+    miners = sorted(other.symbol for other in pool if is_miner(other))[:want_miners]
+    haulers = sorted(other.symbol for other in pool if is_hauler(other))[:want_haulers]
+    if len(miners) < want_miners or len(haulers) < want_haulers or ship.symbol not in miners + haulers:
+        return None
+    lead = (haulers or miners)[0]
+    return ContractPlanState(ship=lead, contract_id=contract_id, negotiate=False, miners=miners, haulers=haulers,
+                             prefer_mining=True)
+
+
+JOBS.register("mine_contract", mine_contract_job,
+              "mine a PROCUREMENT contract's goods with idle miners and haulers once enough are idle (params: miners, "
+              "haulers, contract_id)", wants_context=True)

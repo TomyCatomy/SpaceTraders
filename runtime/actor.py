@@ -216,7 +216,9 @@ class ActorRunner:
                 leaf.waiting_for = None
                 if not done:
                     continue
-            elif leaf.awaiting_nudge and not self._needs_reconcile and not self._nudged:
+            elif leaf.awaiting_nudge and (self._needs_reconcile or self._nudged):
+                pass  # nudged (perhaps while its last step was in flight), or reloaded (a nudge may be lost): look now
+            elif leaf.awaiting_nudge:
                 self.parked = True
                 woke = await self._interruptible(self._park(leaf))
                 self.parked = False
@@ -406,6 +408,7 @@ class ActorRunner:
             _hand_back(path)
         else:
             node.busy_until = self._ctx.clock.now() + timedelta(seconds=backoff_seconds(node.failures))
+            node.awaiting_nudge = False  # the backoff is a plain timer: a nudge or a reload does not cut it short
             self._needs_reconcile = True
 
 

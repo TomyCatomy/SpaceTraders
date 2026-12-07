@@ -4,9 +4,10 @@ import pytest
 
 import actors.contract as contract_module
 from actors.contract import INFEASIBLE_COOLDOWN, ContractState
-from actors.contract_plan import ContractPlanState, build_suppliers, contract_job
-from actors.jobs import JOBS, ShipInfo
-from actors.supply import BuySupplierState, MineSupplierState
+from actors.contract_plan import ContractPlanState, build_suppliers, contract_job, mine_contract_job
+from actors.jobs import JOBS, JobContext, ShipInfo
+from actors.multi_step import MultiStepSupplierState
+from actors.supply import DirectTradeSupplierState
 from harness.crash import assert_crash_safe, run_actor
 from harness.fake_server import FakeServer
 from runtime.cache import SqlFetchCache
@@ -76,7 +77,7 @@ async def test_reads_the_markets_accepts_and_hauls_from_the_nearest_seller():
     assert server.calls[:len(READ_MARKETS) + 3] == ["GET " + SHIP, "GET " + CONTRACT, *READ_MARKETS,
                                                      "POST " + CONTRACT + "/accept"]
     assert final.sellers == {"IRON_ORE": "X1-TEST-S1"} and final.mines == {}
-    assert (final.delivered, final.handed_off, final.earned) == (30, 30, 1_000 + 5_000)
+    assert (final.delivered, final.acquired, final.earned) == (30, 30, 1_000 + 5_000)
     snap = server.snapshot()
     assert snap["credits"] == 100_000 + 1_000 - 30 * 40 + 5_000
     assert snap["contracts"] == {"C1": (True, True, [30])}
@@ -140,16 +141,16 @@ async def test_a_good_no_market_sells_is_mined():
     final = await run(server, plan(contract_id="C1", miners=["MINER-1"]))
     assert final.status is Status.DONE, final.last_error
     assert final.mines == {"COPPER_ORE": ASTEROID} and final.sellers == {}
-    assert final.transferred == 20 and final.handed_off == 0
+    assert final.delivered == 20 and "POST /my/ships/MINER-1/extract" in server.calls
     assert server.snapshot()["contracts"]["C1"] == (True, True, [20])
 
 
-async def test_own_ship_buyers_buy_while_the_hauler_works():
+async def test_buyer_ships_buy_beside_the_ship():
     server = world(units=60)
     final = await run(server, plan(contract_id="C1", buyers=["BUY-1"]))
     assert final.status is Status.DONE, final.last_error
-    assert final.transferred > 0 and final.transferred + final.handed_off == 60
-    assert "POST /my/ships/BUY-1/purchase" in server.calls
+    assert final.delivered == final.acquired == 60
+    assert "POST /my/ships/BUY-1/purchase" in server.calls and "POST /my/ships/SHIP-1/purchase" in server.calls
     assert server.snapshot()["contracts"]["C1"] == (True, True, [60])
 
 
@@ -174,19 +175,20 @@ async def test_recent_cached_prices_pick_the_cheapest_seller():
     assert final.prices_seen == {"X1-TEST-S2": {"IRON_ORE": 30}} and final.sellers == {"IRON_ORE": "X1-TEST-S2"}
 
 
-def test_build_suppliers_shares_out_the_ships():
-    state = plan(buyers=["BUY-1", "BUY-2"], miners=["MINER-1"])
+def test_build_suppliers():
+    state = plan(buyers=["BUY-1"], miners=["MINER-1", "MINER-2"], haulers=["HAUL-1"])
     from models.contracts.contract import ContractOrder
     state.deliveries = [ContractOrder(tradeSymbol=g, destinationSymbol="X1-TEST-D4", unitsRequired=10,
                                       unitsFulfilled=0) for g in ("IRON_ORE", "FOOD", "COPPER_ORE")]
     state.sellers = {"IRON_ORE": "X1-TEST-S1", "FOOD": "X1-TEST-S2"}
     state.mines = {"COPPER_ORE": ASTEROID}
     suppliers = build_suppliers(state)
-    assert [(type(s).__name__, s.good, s.ship) for s in suppliers] == [
-        ("BuySupplierState", "IRON_ORE", "BUY-1"), ("BuySupplierState", "IRON_ORE", None),
-        ("BuySupplierState", "FOOD", "BUY-2"), ("BuySupplierState", "FOOD", None),
-        ("MineSupplierState", "COPPER_ORE", "MINER-1")]
-    ContractState(ship="SHIP-1", contract_id="C1", suppliers=suppliers)  # valid as a haul
+    assert [(type(s).__name__, s.good, s.ships()) for s in suppliers] == [
+        ("DirectTradeSupplierState", "IRON_ORE", ["SHIP-1"]), ("DirectTradeSupplierState", "IRON_ORE", ["BUY-1"]),
+        ("DirectTradeSupplierState", "FOOD", ["SHIP-1"]), ("DirectTradeSupplierState", "FOOD", ["BUY-1"]),
+        ("MultiStepSupplierState", "COPPER_ORE", ["MINER-1", "MINER-2", "HAUL-1"])]
+    assert suppliers[0].market == "X1-TEST-S1" and suppliers[-1].meet == [ASTEROID]
+    ContractState(contract_id="C1", suppliers=suppliers)  # valid for FulfillContract
 
 
 def test_ships_must_differ():
@@ -194,6 +196,7 @@ def test_ships_must_differ():
         plan(buyers=["SHIP-1"])
     with pytest.raises(ValueError, match="different ships"):
         plan(buyers=["X"], miners=["X"])
+    plan(miners=["SHIP-1"], haulers=["H"])  # the ship itself may mine or haul
 
 
 # --- crash safety --------------------------------------------------------------------------------------------------
@@ -257,8 +260,56 @@ async def test_contract_job_declines_for_a_while_after_an_infeasible_contract():
 
 def test_suppliers_round_trip_inside_the_plan():
     state = plan(contract_id="C1")
-    state.sub = ContractState(ship="SHIP-1", contract_id="C1",
-                              suppliers=[BuySupplierState(good="IRON_ORE", pickup="X1-TEST-S1"),
-                                         MineSupplierState(good="COPPER_ORE", pickup=ASTEROID, ship="MINER-1")])
+    state.deliveries = []
+    mined = plan(miners=["MINER-1"], haulers=["HAUL-1"])
+    mined.mines = {"COPPER_ORE": ASTEROID}
+    from models.contracts.contract import ContractOrder
+    mined.deliveries = [ContractOrder(tradeSymbol="COPPER_ORE", destinationSymbol="X1-TEST-D4", unitsRequired=10,
+                                      unitsFulfilled=0)]
+    suppliers = [DirectTradeSupplierState(good="IRON_ORE", ship="SHIP-1", market="X1-TEST-S1"),
+                 *build_suppliers(mined)]
+    state.sub = ContractState(contract_id="C1", suppliers=suppliers)
     loaded = ContractPlanState.model_validate_json(state.model_dump_json())
-    assert [type(s) for s in loaded.sub.suppliers] == [BuySupplierState, MineSupplierState]
+    assert [type(s) for s in loaded.sub.suppliers] == [DirectTradeSupplierState, MultiStepSupplierState]
+    assert loaded.sub.suppliers[1].steps[0][0].acquire.kind == "acquire_mine"
+
+
+async def test_mined_goods_with_haulers():
+    server = world(good="COPPER_ORE", units=20)
+    server.add_ship("HAUL-1", "X1-TEST-A1")
+    final = await run(server, plan(contract_id="C1", miners=["MINER-1"], haulers=["HAUL-1"]))
+    assert final.status is Status.DONE, final.last_error
+    assert "POST /my/ships/MINER-1/transfer" in server.calls and final.delivered == 20
+    assert server.snapshot()["contracts"]["C1"] == (True, True, [20])
+
+
+async def test_prefer_mining_mines_a_good_a_market_sells():
+    server = world(units=8)
+    final = await run(server, plan(contract_id="C1", miners=["MINER-1"], prefer_mining=True))
+    assert final.status is Status.DONE, final.last_error
+    assert final.mines == {"IRON_ORE": ASTEROID} and final.sellers == {}
+
+
+def miner_info(symbol: str, mounts: list[str], cargo: int = 8, fuel: int = 100) -> ShipInfo:
+    return ShipInfo(symbol=symbol, role="EXCAVATOR", frame="FRAME_DRONE", system="X1-TEST", waypoint=ASTEROID,
+                    nav_status="IN_ORBIT", fuel_capacity=fuel, cargo_capacity=cargo, mounts=mounts)
+
+
+def test_mine_contract_job_starts_only_with_enough_idle_miners_and_haulers():
+    laser = "MOUNT_MINING_LASER_I"
+    ships = {s.symbol: s for s in (miner_info("M1", [laser]), miner_info("M2", [laser]),
+                                   miner_info("H1", [], cargo=40, fuel=400), miner_info("P1", [], cargo=0, fuel=0))}
+    context = JobContext(now=FakeServer().clock.now(), idle_ships=ships)
+    job = JOBS.get("mine_contract")
+    built = job.build(ships["M2"], {"miners": 2, "haulers": 1, "contract_id": "C1"}, context)
+    assert isinstance(built, ContractPlanState)
+    assert (built.ship, built.miners, built.haulers, built.prefer_mining, built.negotiate) == (
+        "H1", ["M1", "M2"], ["H1"], True, False)
+    assert job.build(ships["P1"], {}, context) is None  # a probe is neither
+    assert job.build(ships["M1"], {"miners": 3}, context) is None  # not enough idle miners
+    solo = job.build(ships["M1"], {"haulers": 0}, context)
+    assert (solo.ship, solo.miners, solo.haulers) == ("M1", ["M1"], [])  # the miner delivers itself
+    busy = JobContext(now=context.now, idle_ships=ships, running_states=lambda: [plan()])
+    assert job.build(ships["M1"], {}, busy) is None  # one contract at a time
+    leased = JobContext(now=context.now, idle_ships=ships, leases={"contract:C1": ["x"]})
+    assert mine_contract_job(ships["M1"], {"contract_id": "C1"}, leased) is None

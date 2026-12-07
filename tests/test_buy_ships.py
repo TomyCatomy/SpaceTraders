@@ -300,6 +300,11 @@ async def test_purchase_invalidates_the_cached_ship_list():
                                cache=lambda _store: cache)
     assert final.status is Status.DONE and calls == [SHIPS_LIST_KEY]
     assert cache.reader.list_snapshot(SHIPS_LIST_KEY) is None
+    # Write-back (runtime/writeback.py): the purchase response's ship and agent are cached.
+    (bought,) = final.bought
+    cached = cache.reader.ship(bought.symbol)
+    assert cached is not None and cached.fetched_at == server.clock.now()
+    assert cache.reader.agent().value.credits == server.credits
 
 
 # --- crash safety -----------------------------------------------------------------------------------------------------
@@ -364,9 +369,10 @@ async def test_buy_ships_job_declines_when_satisfied_or_another_order_runs():
     assert buy_ships_job(probe, params, _context(server, cache)) is None  # satisfied
     assert buy_ships_job(probe, {"order": {MINER: 2}}, _context(server, cache)) is not None
     assert buy_ships_job(probe, {"order": {"SHIP_EXPLORER": 1}}, _context(server, cache)) is None  # not sold here
-    # Cached: price 40,000 and 300,000 credits, both read by the actor before its purchase.
-    assert buy_ships_job(probe, {"order": {MINER: 2}, "credit_reserve": 250_000}, _context(server, cache)) is not None
-    assert buy_ships_job(probe, {"order": {MINER: 2}, "credit_reserve": 270_000}, _context(server, cache)) is None
+    # Cached: price 40,000 (read before the purchase) and 260,000 credits (written back from the purchase response).
+    assert cache.reader.agent().value.credits == server.credits == 260_000
+    assert buy_ships_job(probe, {"order": {MINER: 2}, "credit_reserve": 210_000}, _context(server, cache)) is not None
+    assert buy_ships_job(probe, {"order": {MINER: 2}, "credit_reserve": 230_000}, _context(server, cache)) is None
 
 
 def test_missing_ships_counts_by_signature():

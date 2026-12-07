@@ -43,6 +43,7 @@ from runtime.actor import Actor, Call, Outcome, StepContext
 from runtime.cache import system_of
 from runtime.leases import ship_lease
 from runtime.state import BaseState, finished_sub
+from runtime.writeback import note_response, note_ship
 
 SURVEYABLE_TYPES = ("ENGINEERED_ASTEROID", "ASTEROID_FIELD", "ASTEROID", "ASTEROID_BASE")  # preference on ties
 # Which goods a deposit trait suggests. Approximate: the API does not say which goods a trait stands for.
@@ -210,7 +211,9 @@ async def arrived(s: SurveyState, ctx: StepContext) -> Outcome:
 
 async def orbit(s: SurveyState, ctx: StepContext) -> Outcome:
     if s.nav_status != "IN_ORBIT":
-        s.nav_status = (await ctx.api.fleet.orbit(s.ship)).nav.status
+        result = await ctx.api.fleet.orbit(s.ship)
+        note_response(ctx, s.ship, result)
+        s.nav_status = result.nav.status
     return SurveyPhase.SURVEY
 
 
@@ -222,6 +225,7 @@ async def survey(s: SurveyState, ctx: StepContext) -> Outcome:
         s.busy_until = s.cooldown_until  # the runner sleeps (plus its margin), then this step runs again
         return SurveyPhase.SURVEY
     result = await ctx.api.fleet.create_survey(s.ship)
+    note_response(ctx, s.ship, result)  # the cooldown; the surveys are stored below
     now = ctx.clock.now()
     store = getattr(ctx.cache, "store_surveys", None)
     if store is not None:
@@ -261,6 +265,7 @@ class SurveyWaypoint(Actor[SurveyState]):
         if s.phase not in (SurveyPhase.ORBIT, SurveyPhase.SURVEY):
             return  # the other phases only Call sub-actors (which reconcile themselves) or decide
         ship = await ctx.api.fleet.get_ship(s.ship)
+        note_ship(ctx, ship)
         nav = ship.nav
         s.nav_status = nav.status
         s.position = nav.route.destination.symbol if nav.status == "IN_TRANSIT" else nav.waypointSymbol

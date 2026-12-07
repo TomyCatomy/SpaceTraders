@@ -1,88 +1,113 @@
 """
-Suppliers: actors that get a good into a ship's hold at a pickup point, for a hauler (FulfillContract) to carry.
+Suppliers: actors that get a good from where it comes from to where it is used, and the pieces they are built from.
 
-`SupplierState` is the interface. A supplier has a `good`, a `pickup` waypoint and a `ship`, and the caller sets
-`units`: how many of the good the ship should hold when the supplier is done (as many as fit, if fewer). When it is
-DONE the ship is at the pickup point, and `held`, `location`, `nav_status` and `cargo` report what it holds and where.
-A supplier fails (permanently, with SupplyError, or after retries) when it cannot provide the good.
+**The supplier interface** (`SupplierState`). A supplier moves one `good`, from its source to its drop-off, in one
+batch of at most `units` units (the consumer's cap). `dropoff` is what happens to the good at the end of the line: a
+`DropOffState` (below) that the supplier `Call`s with the ship holding the good. The consumer (FulfillContract,
+actors/contract.py) sets `units` and `dropoff` on a copy of the supplier template for each batch it spawns.
 
-A supplier runs in one of two ways (FulfillContract decides from `ship`):
-- **Own ship** (`ship` set by whoever builds it): the supplier works with its own ship, as a spawned actor running in
-  parallel with the hauler. The hauler then meets the ship at the pickup point and the goods are transferred.
-- **Hand-off** (`ship=None`): the hauler's own ship is handed to the supplier (`Call`ed with `ship` set to the
-  hauler), so the supplier fills the hauler's hold directly. Natural for buyers: no second ship, no transfer.
+While it runs a supplier reports `pipeline`: the units it has acquired or will still acquire and has not dropped off
+yet. The consumer adds up the pipelines of the running batches and stops acquiring a good once they cover what is
+still needed. It may also lower a running batch's cap at once with `cut_supply(units)` (a `Supervisor.update`
+change): acquisition stops at the new cap (what is already aboard still goes on). A pipeline errs high, never low:
+the consumer acquires too little rather than too much, and catches up when a batch finishes.
 
-`BuySupplier` (`BuySupplierState`, kind `buy_supply`): buy the good at the market at `pickup`.
-1. Read the ship (fresh). On the first read, fix `target` = min(units, held + free room): what the ship will hold.
-2. Travel to the pickup (`Call(TravelState(...))`, docked) and read the ship again (the trip may carry FUEL in the
-   hold). Read the market there (fresh: prices are only shown while the ship is there).
-3. Buy in transactions of at most `tradeVolume` until the ship holds `target` units (or the hold is full).
+`dropped` (units the drop-off took), `acquired` (units the supplier acquired) and `left` (units of the good still
+aboard its ships at the end) report what a finished batch did.
 
-Crash safety: decisions come from the ship's cargo as last read and the fixed `target`, never from a counter. After a
-failed or lost purchase reconcile re-reads the ship, so an applied purchase shows as cargo and is not bought again.
-Fails permanently (SupplyError) when the good is not for sale at the pickup, costs more than `max_unit_price`, or
-the hold is full of other goods before anything was bought.
+**The drop-off interface** (`DropOffState`): "do Y with the good on this ship". It has a `ship` (set by whoever calls
+it), a `good`, `max_units` (None: as many as it takes), and reports `dropped` and `cargo` (the ship's hold at the
+end). DeliverContract (actors/deliver.py) delivers to a contract; storage drop-offs and sales can follow.
 
-`MineSupplier` (`MineSupplierState`, kind `mine_supply`): mine the good at the asteroid at `pickup`, with a ship that
-has a mining laser.
-1. Read the ship (fresh): its mounts (no laser: SupplyError), cargo and reactor cooldown. On the first read, fix
-   `target` as above and `baseline`, the cargo of other goods it already carries (never jettisoned).
-2. Travel to the pickup (`dock=False`), read the ship again, orbit if needed.
-3. Extract once per cooldown (waited out with `busy_until`, no polling), with the cached survey of the pickup that
-   has the highest share of the good (`CacheReader.best_survey`, if the context's cache has a reader and
-   `use_surveys`). A survey the server rejects (`SURVEY_UNUSABLE_CODES`) is dropped from the cache and the next
-   extraction goes without it (or with the next best). After each extraction, yields of other goods (anything above
-   `baseline`, FUEL excepted) are jettisoned, one good per step, unless `jettison=False`; then the hold filling up
-   with them ends the supplier early (with what it has, or SupplyError if that is nothing).
-4. DONE in orbit at the pickup once the ship holds `target` units.
+**Acquisition** (`AcquireState`): "get `units` more of `good` into this ship's hold at `at`". It reports `held`
+(units of the good aboard) and `gained` (units it added). `units` may be lowered while it runs (`cut_supply`).
+- `BuyGood` (`BuyGoodState`, kind `acquire_buy`): buy at the market at `at`.
+- `MineGood` (`MineGoodState`, kind `acquire_mine`, actors/mining.py): extract at the asteroid at `at`.
 
-Crash safety as for BuySupplier: `target` and `baseline` are fixed, every decision comes from the cargo as last
-read, and reconcile re-reads the ship (position, cargo, cooldown) after a failed or lost extraction, orbit or
-jettison, so an extraction applied unseen shows as cargo and its cooldown is waited out.
+**DirectTradeSupplier** (`DirectTradeSupplierState`, kind `direct_trade_supply`): one ship buys the good at `market`
+(`Call(BuyGoodState)`), then hands itself to the drop-off (`Call(dropoff)`). MultiStepSupplier
+(actors/multi_step.py) chains ships.
+
+Crash safety: an acquisition fixes `start_held` at its first read of the ship, and every decision compares the cargo
+as last read with `start_held + units`, never a counter; reconcile re-reads the ship after a failed or lost request,
+so a purchase applied unseen shows as cargo and is not repeated.
 """
-from datetime import datetime, timedelta
+from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Literal
+from typing import Any, Callable, Literal
 
-import httpx
+from pydantic import SerializeAsAny, field_validator
 
 from actors.fetch import FetchMarketState, FetchShipState
 from actors.travel import TravelState
-from client.errors import SURVEY_UNUSABLE_CODES, error_code, is_permanent_error
+from client.errors import is_permanent_error
 from client.scheduler import Priority
-from models.fleet.ship import Ship, ShipCargo, ShipCooldown
+from models.fleet.ship import Ship, ShipCargo
 from runtime.actor import Actor, Call, Outcome, StepContext
 from runtime.leases import ship_lease
-from runtime.state import BaseState, finished_sub
+from runtime.state import BaseState, finished_sub, state_from_dict
+from runtime.writeback import note_response
+
+WAKE = datetime(2000, 1, 1, tzinfo=UTC)  # a `busy_until` long past: a waiting actor steps at once
 
 
 class SupplyError(Exception):
     """The supplier cannot provide the good. Permanent: retrying cannot help."""
 
 
-class SupplierState(BaseState):
-    """
-    Base of every supplier state (subclasses declare `kind` and `phase`). What the caller sets: `good`, `pickup`,
-    `ship` (an own-ship supplier) and `units`. What a DONE supplier reports: the rest.
-    """
-    good: str
-    pickup: str  # where the goods are picked up: the ship ends here, holding them
-    ship: str | None = None  # None: a hand-off supplier, given the hauler's ship when it runs
-    units: int = 0  # how many of `good` the ship should hold when done (as many as fit, if fewer)
+def load_state(value: Any) -> Any:
+    """Validator helper: a stored state (a dict) back to its own state class."""
+    return state_from_dict(value) if isinstance(value, dict) else value
 
-    # The ship, as last seen (when DONE: where the goods are and what the hold contains).
-    held: int = 0  # units of `good` on board
-    location: str | None = None  # while in transit: where it is going
-    nav_status: str | None = None
-    system: str | None = None
-    cargo_capacity: int = 0
-    cargo: dict[str, int] = {}
+
+# --- the drop-off interface ---------------------------------------------------------------------------------------
+
+class DropOffState(BaseState):
+    """
+    Base of every drop-off ("do Y with the good on this ship"); subclasses declare `kind` and `phase`. The caller
+    sets `ship` (and may set `max_units`); a DONE drop-off reports `dropped` and the ship's `cargo`.
+    """
+    ship: str | None = None
+    good: str
+    max_units: int | None = None  # at most this many units; None: as many as it takes and the ship holds
+
+    dropped: int = 0  # units it took (lost for a request whose response a crash lost)
+    cargo: dict[str, int] = {}  # the ship's hold, as last seen
 
     def claims(self) -> set[str]:
         return {ship_lease(self.ship)} if self.ship is not None else set()
 
 
-def see_ship(s: SupplierState, ship: Ship) -> None:
+# --- acquisition --------------------------------------------------------------------------------------------------
+
+class AcquireState(BaseState):
+    """
+    Base of every acquisition ("get `units` more of `good` into `ship`'s hold at `at`"); subclasses declare `kind`
+    and `phase`. Done when it gained `units`, or the hold is full. Reports `held`, `gained` and where the ship is.
+    """
+    ship: str | None = None  # set by whoever calls it
+    good: str
+    at: str  # where the good is acquired: a market, an asteroid
+    units: int  # how many more units to get (may be lowered while it runs: `cut_supply`)
+
+    start_held: int | None = None  # units of `good` aboard at the first read of the ship; fixed
+    held: int = 0
+    # The ship, as last seen. While in transit, `location` is where it is going.
+    system: str | None = None
+    location: str | None = None
+    nav_status: str | None = None
+    cargo_capacity: int = 0
+    cargo: dict[str, int] = {}
+
+    @property
+    def gained(self) -> int:
+        return 0 if self.start_held is None else max(0, self.held - self.start_held)
+
+    def claims(self) -> set[str]:
+        return {ship_lease(self.ship)} if self.ship is not None else set()
+
+
+def see_ship(s: AcquireState | Any, ship: Ship) -> None:
     nav = ship.nav
     s.system, s.location, s.nav_status = nav.systemSymbol, nav.waypointSymbol, nav.status
     if nav.status == "IN_TRANSIT":
@@ -90,17 +115,22 @@ def see_ship(s: SupplierState, ship: Ship) -> None:
     see_cargo(s, ship.cargo)
 
 
-def see_cargo(s: SupplierState, cargo: ShipCargo) -> None:
+def see_cargo(s: AcquireState | Any, cargo: ShipCargo) -> None:
     s.cargo_capacity = cargo.capacity
     s.cargo = {item.symbol: item.units for item in cargo.inventory}
     s.held = s.cargo.get(s.good, 0)
 
 
-def free_room(s: SupplierState) -> int:
+def free_room(s: AcquireState | Any) -> int:
     return s.cargo_capacity - sum(s.cargo.values())
 
 
-# --- BuySupplier ----------------------------------------------------------------------------------------------------
+def acquired_enough(s: AcquireState) -> bool:
+    """Gained `units`, or the hold is full."""
+    return s.held >= s.start_held + s.units or free_room(s) <= 0
+
+
+# --- BuyGood ------------------------------------------------------------------------------------------------------
 
 class BuyPhase(StrEnum):
     SHIP = "SHIP"
@@ -111,82 +141,81 @@ class BuyPhase(StrEnum):
     BUY = "BUY"
 
 
-class BuySupplierState(SupplierState):
-    kind: Literal["buy_supply"] = "buy_supply"
+class BuyGoodState(AcquireState):
+    """
+    Buy `units` of `good` at the market at `at`: read the ship (fresh), travel there (docked), read the market
+    (fresh: prices are only shown while a ship is there), buy in transactions of at most `tradeVolume`. Ends docked
+    at the market. Fails (SupplyError) when the good is not for sale there, costs more than `max_unit_price`, or the
+    hold is full of other goods before anything was bought.
+    """
+    kind: Literal["acquire_buy"] = "acquire_buy"
     phase: BuyPhase = BuyPhase.SHIP
 
-    max_unit_price: int | None = None  # refuse to buy above this purchase price
-
-    target: int | None = None  # units of `good` to hold when done; fixed at the first read of the ship
-    start_held: int | None = None  # units held at that first read
-    # This visit to the market: valid while docked at the pickup, cleared on every read of the ship.
+    max_unit_price: int | None = None
+    # This visit to the market: cleared on every read of the ship.
     price: int | None = None
     trade_volume: int | None = None
 
-    # Bookkeeping for observability. Lost for a purchase that was applied but whose response a crash lost.
-    bought: int = 0
+    bought: int = 0  # bookkeeping (lost for a purchase whose response a crash lost)
     spent: int = 0
 
 
-def _next(s: BuySupplierState) -> Outcome:
-    done = s.held >= s.target or (free_room(s) <= 0 and s.held > s.start_held)  # the target, or as much as fits
-    if not done and free_room(s) <= 0:
-        raise SupplyError(f"{s.ship}'s hold is full of other goods ({s.cargo}); no room for {s.good}")
-    if s.location != s.pickup or s.nav_status == "IN_TRANSIT" or not (done or s.nav_status == "DOCKED"):
-        return Call(TravelState(ship=s.ship, dest=s.pickup, dock=True), then=BuyPhase.ARRIVED)
-    if done:
-        return None  # at the pickup point (docked, or in orbit if it already was there)
-    if s.price is None:
-        return BuyPhase.MARKET
-    return BuyPhase.BUY
+def _buy_next(s: BuyGoodState) -> Outcome:
+    if acquired_enough(s):
+        if s.gained == 0 and s.units > 0:
+            raise SupplyError(f"{s.ship}'s hold is full ({s.cargo}); no room for {s.good}")
+        return None
+    if s.location != s.at or s.nav_status != "DOCKED":
+        return Call(TravelState(ship=s.ship, dest=s.at, dock=True), then=BuyPhase.ARRIVED)
+    return BuyPhase.MARKET if s.price is None else BuyPhase.BUY
 
 
-async def buy_fetch_ship(s: BuySupplierState, ctx: StepContext) -> Outcome:
+async def buy_fetch_ship(s: BuyGoodState, ctx: StepContext) -> Outcome:
     if s.ship is None:
-        raise SupplyError(f"no ship to buy {s.good} with (a hand-off supplier runs with the hauler's ship)")
+        raise SupplyError(f"no ship to buy {s.good} with")
     return Call(FetchShipState(ship=s.ship), then=BuyPhase.SAW_SHIP)
 
 
-async def buy_saw_ship(s: BuySupplierState, ctx: StepContext) -> Outcome:
+async def buy_saw_ship(s: BuyGoodState, ctx: StepContext) -> Outcome:
     see_ship(s, finished_sub(s, FetchShipState).result)
     s.price = s.trade_volume = None
-    if s.target is None:
+    if s.start_held is None:
         s.start_held = s.held
-        s.target = max(s.held, min(s.units, s.held + free_room(s)))
-    return _next(s)
+    return _buy_next(s)
 
 
-async def buy_arrived(s: BuySupplierState, ctx: StepContext) -> Outcome:
+async def buy_arrived(s: BuyGoodState, ctx: StepContext) -> Outcome:
     finished_sub(s, TravelState)
     return BuyPhase.SHIP  # the trip may have left FUEL in the hold: count the room from a fresh read
 
 
-async def buy_fetch_market(s: BuySupplierState, ctx: StepContext) -> Outcome:
-    return Call(FetchMarketState(system=s.system, waypoint=s.pickup), then=BuyPhase.SAW_MARKET)
+async def buy_fetch_market(s: BuyGoodState, ctx: StepContext) -> Outcome:
+    return Call(FetchMarketState(system=s.system, waypoint=s.at), then=BuyPhase.SAW_MARKET)
 
 
-async def buy_saw_market(s: BuySupplierState, ctx: StepContext) -> Outcome:
+async def buy_saw_market(s: BuyGoodState, ctx: StepContext) -> Outcome:
     market = finished_sub(s, FetchMarketState).result
     trade = next((g for g in market.tradeGoods or [] if g.symbol == s.good and g.type != "IMPORT"), None)
     if trade is None:
-        raise SupplyError(f"{s.good} is not for sale at {s.pickup}")
+        raise SupplyError(f"{s.good} is not for sale at {s.at}")
     if s.max_unit_price is not None and trade.purchasePrice > s.max_unit_price:
-        raise SupplyError(f"{s.good} costs {trade.purchasePrice} at {s.pickup}, above the limit {s.max_unit_price}")
+        raise SupplyError(f"{s.good} costs {trade.purchasePrice} at {s.at}, above the limit {s.max_unit_price}")
     s.price, s.trade_volume = trade.purchasePrice, trade.tradeVolume
-    return _next(s)
+    return _buy_next(s)
 
 
-async def buy_purchase(s: BuySupplierState, ctx: StepContext) -> Outcome:
-    units = min(s.trade_volume, s.target - s.held, free_room(s))
+async def buy_purchase(s: BuyGoodState, ctx: StepContext) -> Outcome:
+    units = min(s.trade_volume, s.start_held + s.units - s.held, free_room(s))
     result = await ctx.api.fleet.purchase(s.ship, s.good, units)
+    note_response(ctx, s.ship, result)
     see_cargo(s, result.cargo)
     s.bought += result.transaction.units
     s.spent += result.transaction.totalPrice
-    return _next(s)
+    return _buy_next(s)
 
 
-class BuySupplier(Actor[BuySupplierState]):
-    State = BuySupplierState
+class BuyGood(Actor[BuyGoodState]):
+    State = BuyGoodState
     steps = {
         BuyPhase.SHIP: buy_fetch_ship,
         BuyPhase.SAW_SHIP: buy_saw_ship,
@@ -202,156 +231,129 @@ class BuySupplier(Actor[BuySupplierState]):
         return isinstance(error, SupplyError) or is_permanent_error(error)
 
     @staticmethod
-    async def reconcile(s: BuySupplierState, ctx: StepContext) -> None:
-        """A purchase may have been applied unseen: re-read the ship (`target` stays, so it is not bought twice)."""
+    async def reconcile(s: BuyGoodState, ctx: StepContext) -> None:
+        """A purchase may have been applied unseen: re-read the ship (`start_held` stays, so nothing is bought
+        twice)."""
         if s.sub is None and s.phase is BuyPhase.BUY:
             s.phase = BuyPhase.SHIP
 
 
-# --- MineSupplier ---------------------------------------------------------------------------------------------------
+# --- the supplier interface ---------------------------------------------------------------------------------------
 
-def can_mine(mounts) -> bool:
-    """Whether a ship with these mounts (models or symbols) has a mining laser."""
-    return any((m if isinstance(m, str) else m.symbol).startswith("MOUNT_MINING_LASER") for m in mounts)
+class SupplierState(BaseState):
+    """
+    Base of every supplier (subclasses declare `kind` and `phase`, and implement `ships`, `capacity` and `cut`).
+    The consumer sets `units` (the batch's cap), `dropoff` and the starting `pipeline` on each batch.
+    """
+    good: str
+    units: int = 0  # acquire at most this many units in this batch
+    dropoff: SerializeAsAny[DropOffState] | None = None  # the end of the line; `ship` is filled in when it is called
+    holds: dict[str, int] = {}  # cargo capacity of its ships, if known (set by the consumer)
 
+    pipeline: int = 0  # reported: units acquired or still to acquire, not yet dropped off (errs high)
+    acquired: int = 0
+    dropped: int = 0
+    left: int = 0  # units of the good its ships still held when it finished
 
-class MinePhase(StrEnum):
-    SHIP = "SHIP"
-    SAW_SHIP = "SAW_SHIP"
-    ARRIVED = "ARRIVED"
-    ORBIT = "ORBIT"
-    EXTRACT = "EXTRACT"
-    JETTISON = "JETTISON"
+    @field_validator("dropoff", mode="before")
+    @classmethod
+    def _load_dropoff(cls, value: Any) -> Any:
+        return load_state(value)
 
+    def ships(self) -> list[str]:
+        """The ships a batch commands (no two running batches may share one)."""
+        raise NotImplementedError
 
-class MineSupplierState(SupplierState):
-    kind: Literal["mine_supply"] = "mine_supply"
-    phase: MinePhase = MinePhase.SHIP
+    def capacity(self, holds: dict[str, int]) -> int:
+        """How many units one batch can carry at most, given each ship's cargo capacity."""
+        raise NotImplementedError
 
-    use_surveys: bool = True  # extract with the best cached survey of the pickup for the good, when there is one
-    jettison: bool = True  # throw away yields of other goods (else they stay and may fill the hold)
-
-    target: int | None = None  # units of `good` to hold when done; fixed at the first read of the ship
-    start_held: int | None = None
-    baseline: dict[str, int] = {}  # other cargo at that first read: never jettisoned
-    cooldown_until: datetime | None = None  # the reactor cooldown, server time
-
-    # Bookkeeping for observability. Lost for an extraction whose response a crash lost.
-    extractions: int = 0
-    mined: int = 0  # units of `good` extracted
-    jettisoned: int = 0
-    last_survey: str | None = None  # signature of the survey of the last extraction, if any
-
-
-def _junk(s: MineSupplierState) -> dict[str, int]:
-    """Cargo the extractions added that is not the good (FUEL excepted: trips carry it): what to jettison."""
-    junk = {g: n - s.baseline.get(g, 0) for g, n in s.cargo.items() if g not in (s.good, "FUEL")}
-    return {g: n for g, n in sorted(junk.items()) if n > 0}
+    def cut(self, units: int) -> None:
+        """Lower the cap to `units` (never below what is acquired already): acquire no more than that."""
+        raise NotImplementedError
 
 
-def _note_cooldown(s: MineSupplierState, cooldown: ShipCooldown, now: datetime) -> None:
-    if cooldown.remainingSeconds <= 0:
-        s.cooldown_until = None
-    else:
-        s.cooldown_until = cooldown.expiration or now + timedelta(seconds=cooldown.remainingSeconds)
+def cut_supply(units: int) -> Callable[[BaseState], None]:
+    """A `Supervisor.update` change: lower a running supplier's cap to `units`. No-op on other or finished states."""
+    def change(state: BaseState) -> None:
+        if isinstance(state, SupplierState) and not state.finished and units < state.units:
+            state.cut(max(0, units))
+    return change
 
 
-def _mine_next(s: MineSupplierState) -> Outcome:
-    if s.jettison and _junk(s):
-        return MinePhase.JETTISON
-    done = s.held >= s.target or (free_room(s) <= 0 and s.held > s.start_held)
-    if not done and free_room(s) <= 0:
-        raise SupplyError(f"{s.ship}'s hold is full of other goods ({s.cargo}); no room for {s.good}")
-    if s.location != s.pickup or s.nav_status == "IN_TRANSIT":
-        return Call(TravelState(ship=s.ship, dest=s.pickup, dock=False), then=MinePhase.ARRIVED)
-    if done:
+# --- DirectTradeSupplier ------------------------------------------------------------------------------------------
+
+class TradePhase(StrEnum):
+    START = "START"
+    BOUGHT = "BOUGHT"
+    DROPPED = "DROPPED"
+
+
+class DirectTradeSupplierState(SupplierState):
+    """One ship buys the good at `market`, then hands itself to the drop-off."""
+    kind: Literal["direct_trade_supply"] = "direct_trade_supply"
+    phase: TradePhase = TradePhase.START
+
+    ship: str
+    market: str
+    max_unit_price: int | None = None
+
+    spent: int = 0
+
+    def claims(self) -> set[str]:
+        return {ship_lease(self.ship)}
+
+    def ships(self) -> list[str]:
+        return [self.ship]
+
+    def capacity(self, holds: dict[str, int]) -> int:
+        return holds.get(self.ship, 0)
+
+    def cut(self, units: int) -> None:
+        self.units = units
+        if isinstance(self.sub, BuyGoodState) and not self.sub.finished:
+            self.sub.units = min(self.sub.units, units)
+        acquiring = isinstance(self.sub, BuyGoodState) and not self.sub.finished
+        if acquiring or self.phase is TradePhase.START:
+            self.pipeline = min(self.pipeline, units)
+
+
+async def trade_start(s: DirectTradeSupplierState, ctx: StepContext) -> Outcome:
+    s.pipeline = s.units
+    if s.units <= 0:
         return None
-    if s.nav_status != "IN_ORBIT":
-        return MinePhase.ORBIT
-    return MinePhase.EXTRACT
+    buy = BuyGoodState(ship=s.ship, good=s.good, at=s.market, units=s.units, max_unit_price=s.max_unit_price)
+    return Call(buy, then=TradePhase.BOUGHT)
 
 
-async def mine_fetch_ship(s: MineSupplierState, ctx: StepContext) -> Outcome:
-    if s.ship is None:
-        raise SupplyError(f"no ship to mine {s.good} with (a hand-off supplier runs with the hauler's ship)")
-    return Call(FetchShipState(ship=s.ship), then=MinePhase.SAW_SHIP)
+async def trade_bought(s: DirectTradeSupplierState, ctx: StepContext) -> Outcome:
+    buy = finished_sub(s, BuyGoodState)
+    s.acquired, s.spent = buy.gained, buy.spent
+    s.pipeline = s.left = buy.held  # whatever is aboard goes on (also units it held before)
+    if buy.held <= 0:
+        return None
+    if s.dropoff is None:
+        raise SupplyError("no drop-off: the consumer sets one on every batch")
+    return Call(s.dropoff.model_copy(update={"ship": s.ship, "good": s.good}), then=TradePhase.DROPPED)
 
 
-async def mine_saw_ship(s: MineSupplierState, ctx: StepContext) -> Outcome:
-    ship = finished_sub(s, FetchShipState).result
-    if not can_mine(ship.mounts):
-        raise SupplyError(f"{s.ship} has no mining laser")
-    see_ship(s, ship)
-    _note_cooldown(s, ship.cooldown, ctx.clock.now())
-    if s.target is None:
-        s.start_held = s.held
-        s.target = max(s.held, min(s.units, s.held + free_room(s)))
-        s.baseline = {g: n for g, n in s.cargo.items() if g != s.good}
-    return _mine_next(s)
+async def trade_dropped(s: DirectTradeSupplierState, ctx: StepContext) -> Outcome:
+    drop = finished_sub(s, DropOffState)
+    s.dropped += drop.dropped
+    s.left = drop.cargo.get(s.good, 0)
+    s.pipeline = 0
+    return None
 
 
-async def mine_arrived(s: MineSupplierState, ctx: StepContext) -> Outcome:
-    finished_sub(s, TravelState)
-    return MinePhase.SHIP  # FUEL may be in the hold, and a refuel stop may have left it docked: read it
-
-
-async def mine_orbit(s: MineSupplierState, ctx: StepContext) -> Outcome:
-    s.nav_status = (await ctx.api.fleet.orbit(s.ship)).nav.status
-    return _mine_next(s)
-
-
-async def mine_extract(s: MineSupplierState, ctx: StepContext) -> Outcome:
-    now = ctx.clock.now()
-    if s.cooldown_until is not None and s.cooldown_until > now:
-        s.busy_until = s.cooldown_until  # the runner sleeps (plus its margin), then this step runs again
-        return MinePhase.EXTRACT
-    reader = getattr(ctx.cache, "reader", None) if s.use_surveys else None
-    view = reader.best_survey(s.pickup, s.good, now) if reader is not None and hasattr(reader, "best_survey") else None
-    survey = None if view is None else view.survey
-    try:
-        result = await ctx.api.fleet.extract(s.ship, survey)
-    except httpx.HTTPStatusError as error:
-        if survey is None or error_code(error) not in SURVEY_UNUSABLE_CODES:
-            raise
-        drop = getattr(ctx.cache, "drop_survey", None)
-        if drop is not None:
-            drop(survey.signature)  # never offered again: the next extraction takes another or none
-        return MinePhase.EXTRACT
-    see_cargo(s, result.cargo)
-    _note_cooldown(s, result.cooldown, ctx.clock.now())
-    s.extractions += 1
-    s.last_survey = None if survey is None else survey.signature
-    if result.extraction.yield_.symbol == s.good:
-        s.mined += result.extraction.yield_.units
-    return _mine_next(s)
-
-
-async def mine_jettison(s: MineSupplierState, ctx: StepContext) -> Outcome:
-    good, units = next(iter(_junk(s).items()))
-    result = await ctx.api.fleet.jettison(s.ship, good, units)
-    see_cargo(s, result.cargo)
-    s.jettisoned += units
-    return _mine_next(s)
-
-
-class MineSupplier(Actor[MineSupplierState]):
-    State = MineSupplierState
+class DirectTradeSupplier(Actor[DirectTradeSupplierState]):
+    State = DirectTradeSupplierState
     steps = {
-        MinePhase.SHIP: mine_fetch_ship,
-        MinePhase.SAW_SHIP: mine_saw_ship,
-        MinePhase.ARRIVED: mine_arrived,
-        MinePhase.ORBIT: mine_orbit,
-        MinePhase.EXTRACT: mine_extract,
-        MinePhase.JETTISON: mine_jettison,
+        TradePhase.START: trade_start,
+        TradePhase.BOUGHT: trade_bought,
+        TradePhase.DROPPED: trade_dropped,
     }
     priority = Priority.INCOME
 
     @staticmethod
     def is_permanent(error: Exception) -> bool:
         return isinstance(error, SupplyError) or is_permanent_error(error)
-
-    @staticmethod
-    async def reconcile(s: MineSupplierState, ctx: StepContext) -> None:
-        """After a failed or lost orbit, extraction or jettison: re-read the ship (cargo, position, cooldown)."""
-        if s.sub is None and s.phase in (MinePhase.ORBIT, MinePhase.EXTRACT, MinePhase.JETTISON):
-            s.phase = MinePhase.SHIP

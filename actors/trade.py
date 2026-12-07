@@ -52,6 +52,7 @@ from runtime.actor import Actor, Call, Outcome, StepContext
 from runtime.clock import Clock
 from runtime.leases import ship_lease
 from runtime.state import BaseState, finished_sub
+from runtime.writeback import note_response
 
 PRICE_MAX_AGE = timedelta(hours=1)  # known prices older than this are ignored
 DEFAULT_MIN_PROFIT = 500  # credits per round
@@ -514,6 +515,7 @@ def _share_of_second_leg(s: TradeState, plan: TradePlan) -> float:
 async def buy(s: TradeState, ctx: StepContext) -> Outcome:
     good = s.plan.good
     result = await ctx.api.fleet.purchase(s.ship, good, _units_to_buy(s))
+    note_response(ctx, s.ship, result)
     _see_cargo(s, result.cargo)
     s.credits = result.agent.credits
     s.bought += result.transaction.units
@@ -528,6 +530,7 @@ async def sell(s: TradeState, ctx: StepContext) -> Outcome:
     good = s.plan.good
     units = min(s.trade_volume, s.cargo.get(good, 0))
     result = await ctx.api.fleet.sell(s.ship, good, units)
+    note_response(ctx, s.ship, result)
     _see_cargo(s, result.cargo)
     s.credits = result.agent.credits
     s.sold += result.transaction.units

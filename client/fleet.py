@@ -2,6 +2,7 @@ from typing import List, Tuple
 
 from client.httpx_wrapping.internal_client import InternalClient
 from models.fleet.actions import (
+    ExtractResponse,
     FlightModeReq,
     JettisonReq,
     JettisonResponse,
@@ -19,7 +20,7 @@ from models.fleet.actions import (
     TransferCargoResponse,
 )
 from models.fleet.ship import Ship, ShipCargo
-from models.fleet.survey import Cooldown, CreateSurveyResponse, ExtractResponse, Survey
+from models.fleet.survey import Cooldown, CreateSurveyResponse, Survey
 
 
 class Fleet:
@@ -73,13 +74,6 @@ class Fleet:
         return await self._client.post(TradeCargoResponse, url=f"/my/ships/{ship_symbol}/sell",
                                        req_data=TradeCargoReq(symbol=trade_symbol, units=units))
 
-    async def transfer(self, ship_symbol: str, trade_symbol: str, units: int, to_ship: str) -> TransferCargoResponse:
-        """Move cargo from `ship_symbol` to `to_ship`. Both must be at the same waypoint and both docked or both in
-        orbit, and the receiver must have room. Not idempotent."""
-        return await self._client.post(TransferCargoResponse, url=f"/my/ships/{ship_symbol}/transfer",
-                                       req_data=TransferCargoReq(tradeSymbol=trade_symbol, units=units,
-                                                                 shipSymbol=to_ship))
-
     async def create_survey(self, ship_symbol: str) -> CreateSurveyResponse:
         """
         Survey the waypoint the ship orbits (needs a surveyor mount; an asteroid-type waypoint). Not idempotent: every
@@ -87,22 +81,6 @@ class Fleet:
         extract (409, error 4000).
         """
         return await self._client.post(CreateSurveyResponse, url=f"/my/ships/{ship_symbol}/survey")
-
-    async def extract(self, ship_symbol: str, survey: Survey | None = None) -> ExtractResponse:
-        """
-        Mine the waypoint the ship orbits (needs a mining laser; an asteroid-type waypoint), with `survey` to target its
-        deposits (sent verbatim: `Survey.to_api()`). Not idempotent: each call adds a yield and starts a cooldown.
-        A survey the server rejects fails with one of `client.errors.SURVEY_UNUSABLE_CODES`.
-        """
-        if survey is None:
-            return await self._client.post(ExtractResponse, url=f"/my/ships/{ship_symbol}/extract")
-        return await self._client.post_json(ExtractResponse, url=f"/my/ships/{ship_symbol}/extract/survey",
-                                            body=survey.to_api())
-
-    async def jettison(self, ship_symbol: str, trade_symbol: str, units: int) -> JettisonResponse:
-        """Throw cargo away (anywhere, docked or not). Not idempotent."""
-        return await self._client.post(JettisonResponse, url=f"/my/ships/{ship_symbol}/jettison",
-                                       req_data=JettisonReq(symbol=trade_symbol, units=units))
 
     async def get_cooldown(self, ship_symbol: str) -> Cooldown | None:
         """The ship's reactor cooldown, or None if it has none (the API answers 204)."""
@@ -113,3 +91,34 @@ class Fleet:
         every successful call buys another ship (it appears docked at the shipyard)."""
         return await self._client.post(PurchaseShipResponse, url="/my/ships",
                                        req_data=PurchaseShipReq(shipType=ship_type, waypointSymbol=waypoint_symbol))
+
+    async def extract(self, ship_symbol: str) -> ExtractResponse:
+        """
+        Mine the waypoint the ship orbits (needs a mining laser; an asteroid-type waypoint). Not idempotent: every call
+        adds a yield (capped at the hold's free room) and starts the reactor cooldown (`response.cooldown`), during
+        which extracting or surveying answers 409 / 4000. A full hold answers 4228.
+        """
+        return await self._client.post(ExtractResponse, url=f"/my/ships/{ship_symbol}/extract")
+
+    async def extract_with_survey(self, ship_symbol: str, survey: Survey) -> ExtractResponse:
+        """
+        `extract`, drawing from the deposits of `survey` (sent verbatim: `survey.to_api()`; the server checks its
+        signature). Fails with 4220 / 4221 / 4224 (`client.errors.SURVEY_UNUSABLE_CODES`) for a survey that cannot
+        be used again, and 4270 for a survey of another waypoint.
+        """
+        return await self._client.post(ExtractResponse, url=f"/my/ships/{ship_symbol}/extract/survey",
+                                       req_data=survey.to_api())
+
+    async def transfer(self, ship_symbol: str, trade_symbol: str, units: int, to_ship: str) -> TransferCargoResponse:
+        """
+        Move cargo to another of our ships at the same waypoint; both must be docked or both in orbit (4271), the
+        receiver must have room (4217). The response shows both holds after the transfer.
+        """
+        return await self._client.post(TransferCargoResponse, url=f"/my/ships/{ship_symbol}/transfer",
+                                       req_data=TransferCargoReq(tradeSymbol=trade_symbol, units=units,
+                                                                 shipSymbol=to_ship))
+
+    async def jettison(self, ship_symbol: str, trade_symbol: str, units: int) -> JettisonResponse:
+        """Throw cargo away (the units are gone)."""
+        return await self._client.post(JettisonResponse, url=f"/my/ships/{ship_symbol}/jettison",
+                                       req_data=JettisonReq(symbol=trade_symbol, units=units))

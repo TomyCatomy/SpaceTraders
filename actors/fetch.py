@@ -113,14 +113,16 @@ class FetchAgentState(FetchState):
 
 
 class FetchContractState(FetchState):
-    """One of our contracts. Contracts change with every accept and delivery: the cache never answers them."""
+    """One of our contracts. The SQL cache answers a `max_age` read from the last full contract it saw: a read, or an
+    accept / deliver / fulfill / negotiate response (write-back). Use None where it may have changed unseen.
+    """
     kind: Literal["fetch_contract"] = "fetch_contract"
     contract_id: str
     result: Contract | None = None
 
 
 class FetchContractsState(FetchState):
-    """All our contracts (every page). Never answered by the cache, like `FetchContractState`."""
+    """All our contracts (every page). Never answered by the cache (contracts appear unseen); its items are stored."""
     kind: Literal["fetch_contracts"] = "fetch_contracts"
     result: list[Contract] | None = None
 

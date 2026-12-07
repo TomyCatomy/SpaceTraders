@@ -24,9 +24,17 @@ Surveys: `add_asteroid` adds a surveyable waypoint (type ASTEROID etc., deposit 
 find). A ship with surveyor mounts (`mounts=["MOUNT_SURVEYOR_I"]`, strength 1/2/3 for I/II/III) in orbit there gets
 one survey per point of strength, generated deterministically from the waypoint and its survey count, and a reactor
 cooldown of `survey_cooldown`; a survey (or extraction) during the cooldown answers 409 / 4000 like the real API.
-A ship with mining lasers (`mounts=["MOUNT_MINING_LASER_I"]`) in orbit there extracts deterministic yields (with or
-without one of our surveys) and gets a cooldown of `extract_cooldown`; `jettison` throws cargo away.
 `GET /my/ships/{ship}/cooldown` answers 204 when there is none. `surveys` keeps every survey handed out.
+
+Mining: a ship with mining lasers (`MOUNT_MINING_LASER_I/II/III`) in orbit at an asteroid with `deposits` extracts
+`LASER_YIELD` units per laser (summed, capped at the hold's free room; a full hold answers 4228) and gets a reactor
+cooldown of the longest `LASER_COOLDOWN` of its lasers. The good is deterministic: the waypoint's deposits in turn
+(`extracted` counts extractions there). Extracting with a survey (`POST .../extract/survey`, the survey verbatim)
+draws from the survey's deposits in turn instead; a survey not handed out by this server or changed answers 4220,
+an expired one 4221, one used `SURVEY_USES[size]` times 4224 (exhausted), one of another waypoint 4270.
+Transfers (`POST .../transfer`) need both ships at the same waypoint (4234) and both docked or both in orbit (4271),
+the units in the sender's hold (4218 / 4219) and room in the receiver's (4217); the response shows both holds, as the
+real API's `cargo` and `targetCargo`. Jettison removes units anywhere.
 
 Shipyards (`add_shipyard`): a waypoint with ship types for sale has the SHIPYARD trait. Like the real API, a shipyard
 read always lists `shipTypes`, and `ships` (prices and specs) only while one of the agent's ships is there. Buying
@@ -92,7 +100,7 @@ class FakeWaypoint:
     traits: list[str] = field(default_factory=list)  # besides MARKETPLACE (added when `marketplace`)
     deposits: list[str] = field(default_factory=list)  # goods its surveys can find (repeats: more likely)
     surveyed: int = 0  # surveys made here so far (seeds the next one)
-    extracted: int = 0  # extractions made here so far (seeds the next one)
+    extracted: int = 0  # extractions without a survey made here so far (picks the next good)
     shipyard: dict[str, FakeShipType] = field(default_factory=dict)  # ship type -> spec; empty: no shipyard
 
 
@@ -162,9 +170,10 @@ class FakeServer:
     drift_period: timedelta = timedelta(minutes=10)  # prices move by each good's `drift` once per period
     drifted_at: datetime | None = None  # start of the current drift period (set on the first observation)
     survey_cooldown: int = 70  # seconds of reactor cooldown after a survey
-    extract_cooldown: int = 80  # seconds of reactor cooldown after an extraction
     survey_minutes: tuple[int, int] = (30, 90)  # a survey expires this many minutes after it was made (random)
     surveys: dict[str, dict] = field(default_factory=dict)  # every survey handed out, by signature
+    survey_uses: dict[str, int] = field(default_factory=dict)  # signature -> extractions made with it
+    extractions: list[tuple[str, str, int, str | None]] = field(default_factory=list)  # (ship, good, units, survey)
 
     def add_waypoint(self, symbol: str, x: int, y: int, sells_fuel: bool = True, marketplace: bool | None = None,
                      fuel_listed_as: str = "exchange") -> FakeWaypoint:
@@ -280,12 +289,12 @@ class FakeServer:
             ("GET", ship + "/cargo", lambda s, b: _ok(self._cargo_json(s))),
             ("POST", ship + "/purchase", self._purchase),
             ("POST", ship + "/sell", self._sell),
-            ("POST", ship + "/transfer", self._transfer),
-            ("POST", ship + "/jettison", self._jettison),
-            ("POST", ship + "/extract", self._extract),
-            ("POST", ship + "/extract/survey", self._extract),
             ("POST", ship + "/negotiate/contract", self._negotiate),
             ("POST", ship + "/survey", self._survey),
+            ("POST", ship + "/extract", self._extract),
+            ("POST", ship + "/extract/survey", self._extract_with_survey),
+            ("POST", ship + "/transfer", self._transfer),
+            ("POST", ship + "/jettison", self._jettison),
             ("GET", ship + "/cooldown", self._cooldown),
         ]
 
@@ -426,75 +435,6 @@ class FakeServer:
 
     # --- surveys ----------------------------------------------------------------------------------------------
 
-    def _transfer(self, ship: FakeShip, body: dict) -> httpx.Response:
-        """Ship-to-ship cargo transfer, with the API's rules (same waypoint, same nav status, room in the target)."""
-        symbol, units, target = body.get("tradeSymbol"), body.get("units", 0), self.ships.get(body.get("shipSymbol"))
-        if target is None:
-            return _error(404, 4231, "target ship not found")
-        if target is ship:
-            return _error(400, 4233, "cannot transfer to the same ship")
-        if "IN_TRANSIT" in (ship.status, target.status) or ship.location != target.location:
-            return _error(400, 4234, "ships are not at the same waypoint")
-        if ship.status != target.status:
-            return _error(400, 4271, "ships must both be docked or both in orbit")
-        if units < 1 or ship.cargo.get(symbol, 0) < units:
-            return _error(400, 4219, f"the ship does not hold {units} {symbol}")
-        if target.cargo_units + units > target.cargo_capacity:
-            return _error(400, 4217, "cargo exceeds the target's capacity")
-        ship.cargo[symbol] -= units
-        if not ship.cargo[symbol]:
-            del ship.cargo[symbol]
-        target.cargo[symbol] = target.cargo.get(symbol, 0) + units
-        return _ok({"cargo": self._cargo_json(ship), "targetCargo": self._cargo_json(target)})
-
-    def _jettison(self, ship: FakeShip, body: dict) -> httpx.Response:
-        symbol, units = body.get("symbol"), body.get("units", 0)
-        if units < 1 or ship.cargo.get(symbol, 0) < units:
-            return _error(400, 4219, f"the ship does not hold {units} {symbol}")
-        ship.cargo[symbol] -= units
-        if not ship.cargo[symbol]:
-            del ship.cargo[symbol]
-        return _ok({"cargo": self._cargo_json(ship)})
-
-    def _extract(self, ship: FakeShip, body: dict) -> httpx.Response:
-        """
-        Mine with the ship's lasers (MINING_LASER_STRENGTH): a yield of one good, picked deterministically from the
-        waypoint's deposits (or, with a survey, the survey's) and its extraction count, 2-6 units per laser point,
-        cut to the free room. A survey must be one we handed out, unchanged and unexpired.
-        """
-        strength = sum(MINING_LASER_STRENGTH.get(m, 0) for m in ship.mounts)
-        if not strength:
-            return _error(400, 4243, "ship has no mining laser")
-        if ship.status == "IN_TRANSIT":
-            return _error(400, 4214, "ship is in transit")
-        if ship.status != "IN_ORBIT":
-            return _error(400, 4236, "ship must be in orbit to extract")
-        wp = self.waypoints[ship.location]
-        if wp.type not in SURVEYABLE_TYPES or not wp.deposits:
-            return _error(400, 4205, "this waypoint cannot be mined")
-        if ship.cooldown_until is not None and ship.cooldown_until > self.clock.now():
-            return _error(409, 4000, "ship is on cooldown", data={"cooldown": self._cooldown_json(ship)})
-        deposits = wp.deposits
-        if body:
-            survey = self.surveys.get(body.get("signature"))
-            if survey is None or survey != body or survey["symbol"] != wp.symbol:
-                return _error(400, 4220, "invalid survey")
-            if datetime.fromisoformat(survey["expiration"].replace("Z", "+00:00")) <= self.clock.now():
-                return _error(400, 4221, "survey has expired")
-            deposits = [d["symbol"] for d in survey["deposits"]]
-        room = ship.cargo_capacity - ship.cargo_units
-        if room <= 0:
-            return _error(400, 4228, "cargo hold is full")
-        rng = random.Random(f"{wp.symbol}:extract:{wp.extracted}")
-        wp.extracted += 1
-        good, units = rng.choice(deposits), min(room, rng.randint(2, 6) * strength)
-        ship.cargo[good] = ship.cargo.get(good, 0) + units
-        ship.cooldown_total = self.extract_cooldown
-        ship.cooldown_until = self.clock.now() + timedelta(seconds=self.extract_cooldown)
-        return _ok({"extraction": {"shipSymbol": ship.symbol, "yield": {"symbol": good, "units": units}},
-                    "cooldown": self._cooldown_json(ship), "cargo": self._cargo_json(ship), "events": []},
-                   status=201)
-
     def _survey(self, ship: FakeShip, body: dict) -> httpx.Response:
         strength = sum(SURVEYOR_STRENGTH.get(m, 0) for m in ship.mounts)
         if not strength:
@@ -535,6 +475,89 @@ class FakeServer:
         return {"shipSymbol": ship.symbol, "totalSeconds": ship.cooldown_total,
                 "remainingSeconds": math.ceil((ship.cooldown_until - now).total_seconds()),
                 "expiration": _timestamp(ship.cooldown_until)}
+
+    # --- mining and cargo -------------------------------------------------------------------------------------
+
+    def _extract(self, ship: FakeShip, body: dict, survey: dict | None = None) -> httpx.Response:
+        lasers = [m for m in ship.mounts if m in LASER_YIELD]
+        if not lasers:
+            return _error(400, 4243, "ship has no mining laser")
+        if ship.status == "IN_TRANSIT":
+            return _error(400, 4214, "ship is in transit")
+        if ship.status != "IN_ORBIT":
+            return _error(400, 4236, "ship must be in orbit to extract")
+        wp = self.waypoints[ship.location]
+        if wp.type not in SURVEYABLE_TYPES or not wp.deposits:
+            return _error(400, 4205, "nothing can be extracted here")
+        now = self.clock.now()
+        if ship.cooldown_until is not None and ship.cooldown_until > now:
+            return _error(409, 4000, "ship is on cooldown", data={"cooldown": self._cooldown_json(ship)})
+        signature = None
+        if survey is not None:
+            signature = survey.get("signature")
+            if signature not in self.surveys or survey != self.surveys[signature]:
+                return _error(400, 4220, "the survey failed verification")
+            if survey["symbol"] != ship.location:
+                return _error(400, 4270, "the survey is of another waypoint")
+            if datetime.fromisoformat(survey["expiration"]) <= now:
+                return _error(400, 4221, "the survey has expired")
+            uses = self.survey_uses.get(signature, 0)
+            if uses >= SURVEY_USES[survey["size"]]:
+                return _error(400, 4224, "the survey is exhausted")
+            deposits = [d["symbol"] for d in survey["deposits"]]
+            good = deposits[uses % len(deposits)]
+            self.survey_uses[signature] = uses + 1
+        else:
+            good = wp.deposits[wp.extracted % len(wp.deposits)]
+            wp.extracted += 1
+        free = ship.cargo_capacity - ship.cargo_units
+        if free <= 0:
+            return _error(400, 4228, "the cargo hold is full")
+        units = min(free, sum(LASER_YIELD[m] for m in lasers))
+        ship.cargo[good] = ship.cargo.get(good, 0) + units
+        ship.cooldown_total = max(LASER_COOLDOWN[m] for m in lasers)
+        ship.cooldown_until = now + timedelta(seconds=ship.cooldown_total)
+        self.extractions.append((ship.symbol, good, units, signature))
+        return _ok({"extraction": {"shipSymbol": ship.symbol, "yield": {"symbol": good, "units": units}},
+                    "cooldown": self._cooldown_json(ship), "cargo": self._cargo_json(ship), "modifiers": [],
+                    "events": []}, status=201)
+
+    def _extract_with_survey(self, ship: FakeShip, body: dict) -> httpx.Response:
+        return self._extract(ship, body, survey=body)
+
+    def _transfer(self, ship: FakeShip, body: dict) -> httpx.Response:
+        target = self.ships.get(body.get("shipSymbol"))
+        symbol, units = body.get("tradeSymbol"), body.get("units", 0)
+        if target is None:
+            return _error(404, 4231, "receiving ship not found")
+        if target is ship:
+            return _error(400, 4233, "cannot transfer to the same ship")
+        if "IN_TRANSIT" in (ship.status, target.status) or ship.location != target.location:
+            return _error(400, 4234, "the ships are not at the same waypoint")
+        if ship.status != target.status:
+            return _error(400, 4271, "both ships must be docked or both in orbit")
+        if symbol not in ship.cargo:
+            return _error(400, 4218, f"the ship holds no {symbol}")
+        if units < 1 or ship.cargo[symbol] < units:
+            return _error(400, 4219, f"the ship does not hold {units} {symbol}")
+        if target.cargo_units + units > target.cargo_capacity:
+            return _error(400, 4217, "the receiving ship has no room")
+        ship.cargo[symbol] -= units
+        if not ship.cargo[symbol]:
+            del ship.cargo[symbol]
+        target.cargo[symbol] = target.cargo.get(symbol, 0) + units
+        return _ok({"cargo": self._cargo_json(ship), "targetCargo": self._cargo_json(target)})
+
+    def _jettison(self, ship: FakeShip, body: dict) -> httpx.Response:
+        symbol, units = body.get("symbol"), body.get("units", 0)
+        if symbol not in ship.cargo:
+            return _error(400, 4218, f"the ship holds no {symbol}")
+        if units < 1 or ship.cargo[symbol] < units:
+            return _error(400, 4219, f"the ship does not hold {units} {symbol}")
+        ship.cargo[symbol] -= units
+        if not ship.cargo[symbol]:
+            del ship.cargo[symbol]
+        return _ok({"cargo": self._cargo_json(ship)})
 
     # --- contracts --------------------------------------------------------------------------------------------
 
@@ -770,9 +793,15 @@ class FakeServer:
         }
 
 
-MINING_LASER_STRENGTH = {"MOUNT_MINING_LASER_I": 1, "MOUNT_MINING_LASER_II": 2, "MOUNT_MINING_LASER_III": 3}
 SURVEYOR_STRENGTH = {"MOUNT_SURVEYOR_I": 1, "MOUNT_SURVEYOR_II": 2, "MOUNT_SURVEYOR_III": 3}
 SURVEYABLE_TYPES = {"ASTEROID", "ASTEROID_FIELD", "ENGINEERED_ASTEROID", "ASTEROID_BASE"}
+LASER_YIELD = {"MOUNT_MINING_LASER_I": 4, "MOUNT_MINING_LASER_II": 7, "MOUNT_MINING_LASER_III": 10}  # units
+LASER_COOLDOWN = {"MOUNT_MINING_LASER_I": 60, "MOUNT_MINING_LASER_II": 70, "MOUNT_MINING_LASER_III": 80}  # seconds
+LASER_STRENGTH = {"MOUNT_MINING_LASER_I": 3, "MOUNT_MINING_LASER_II": 5, "MOUNT_MINING_LASER_III": 7}  # I, II as live
+SURVEY_USES = {"SMALL": 3, "MODERATE": 6, "LARGE": 9}  # extractions before a survey is exhausted
+
+
+MOUNT_STRENGTH = {**SURVEYOR_STRENGTH, **LASER_STRENGTH}
 
 
 def _timestamp(when: datetime) -> str:
@@ -790,7 +819,7 @@ def _parts_json(frame: str, reactor: str, engine: str, speed: int, fuel_capacity
         "reactor": {**part, "symbol": reactor, "powerOutput": 1},
         "engine": {**part, "symbol": engine, "speed": speed},
         "modules": [{**item, "symbol": m} for m in modules],
-        "mounts": [{**item, "symbol": m, **({"strength": SURVEYOR_STRENGTH[m]} if m in SURVEYOR_STRENGTH else {})}
+        "mounts": [{**item, "symbol": m, **({"strength": MOUNT_STRENGTH[m]} if m in MOUNT_STRENGTH else {})}
                    for m in mounts],
     }
 
