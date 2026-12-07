@@ -10,7 +10,8 @@ Rules:
 
 Together these mean a crash loses at most one request, and every API call is visible where the state changes.
 
-Steps are the values of a `steps = {...}` dict in a class body; `reconcile` is a method of such a class. Put
+Steps are the values of a `steps = {...}` dict in a class body, defined in the same module or imported from another
+linted module; `reconcile` is a method of such a class. Put
 `# step-lint: allow` on a function's `def` line to exempt it from every rule (say why in a comment).
 """
 import ast
@@ -55,10 +56,9 @@ def _direct_api_call_refs(await_node: ast.Await) -> list[ast.AST]:
     return [n for n in _chain(call.func) if _is_api_ref(n)]
 
 
-def _step_like_functions(tree: ast.Module) -> dict[ast.AST, str]:
-    """Step functions and `reconcile` methods, mapped to a display name."""
-    module_functions = {f.name: f for f in tree.body if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))}
-    found: dict[ast.AST, str] = {}
+def _steps_dicts(tree: ast.Module) -> list[tuple[ast.ClassDef, set[str]]]:
+    """Each class with a `steps = {...}` dict, with the names of the functions in it."""
+    found = []
     for cls in (n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)):
         step_names = set()
         for stmt in cls.body:
@@ -70,8 +70,20 @@ def _step_like_functions(tree: ast.Module) -> dict[ast.AST, str]:
                 targets = []
             if any(isinstance(t, ast.Name) and t.id == "steps" for t in targets) and isinstance(stmt.value, ast.Dict):
                 step_names.update(v.id for v in stmt.value.values if isinstance(v, ast.Name))
-        if not step_names:
-            continue
+        if step_names:
+            found.append((cls, step_names))
+    return found
+
+
+def _step_like_functions(tree: ast.Module, steps_elsewhere: frozenset[str]) -> dict[ast.AST, str]:
+    """Step functions and `reconcile` methods, mapped to a display name. `steps_elsewhere`: names of this module's
+    functions that a class in another module uses as steps."""
+    module_functions = {f.name: f for f in tree.body if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    found: dict[ast.AST, str] = {}
+    for name in steps_elsewhere:
+        if name in module_functions:
+            found[module_functions[name]] = f"step {name}"
+    for cls, step_names in _steps_dicts(tree):
         for name in step_names:
             if name in module_functions:
                 found[module_functions[name]] = f"step {name}"
@@ -81,11 +93,11 @@ def _step_like_functions(tree: ast.Module) -> dict[ast.AST, str]:
     return found
 
 
-def lint_source(source: str, path: str = "<source>") -> list[Violation]:
+def lint_source(source: str, path: str = "<source>", steps_elsewhere: frozenset[str] = frozenset()) -> list[Violation]:
     tree = ast.parse(source)
     lines = source.splitlines()
     parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
-    step_like = _step_like_functions(tree)
+    step_like = _step_like_functions(tree, steps_elsewhere)
 
     def enclosing_function(node: ast.AST) -> ast.AST | None:
         node = parents.get(node)
@@ -137,9 +149,42 @@ def lint_source(source: str, path: str = "<source>") -> list[Violation]:
     return sorted(violations, key=lambda v: (v.path, v.line, v.message))
 
 
+def _dotted(file: Path, root: Path) -> str:
+    """`actors/trade/steps.py` under the parent of `root` -> `actors.trade.steps` (a package: its `__init__`)."""
+    parts = file.relative_to(root.parent).with_suffix("").parts
+    return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
+
+
+def _imported_steps(tree: ast.Module, modules: dict[str, Path]) -> dict[Path, set[str]]:
+    """Steps that this module's classes import from other linted modules: file -> names of functions there."""
+    imports: dict[str, tuple[str, str]] = {}  # local name -> (module, name there)
+    for stmt in tree.body:
+        if isinstance(stmt, ast.ImportFrom) and stmt.module and not stmt.level:
+            for alias in stmt.names:
+                imports[alias.asname or alias.name] = (stmt.module, alias.name)
+    found: dict[Path, set[str]] = {}
+    for _, step_names in _steps_dicts(tree):
+        for name in step_names & imports.keys():
+            module, original = imports[name]
+            # Modules are named from the parent of the linted root, so match an import by its dotted suffix too
+            # (tests import `harness.x` for `tests/harness/x.py`).
+            for dotted, file in modules.items():
+                if dotted == module or dotted.endswith("." + module):
+                    found.setdefault(file, set()).add(original)
+    return found
+
+
 def lint_paths(*roots: Path) -> list[Violation]:
+    """Lint every file under `roots`. A step may be defined in another linted module than the class whose `steps`
+    dict names it (imported with `from <module> import <step>`); it is checked as a step there."""
+    files = {file: root for root in roots for file in sorted(root.rglob("*.py"))}
+    sources = {file: file.read_text() for file in files}
+    modules = {_dotted(file, root): file for file, root in files.items()}
+    steps_elsewhere: dict[Path, set[str]] = {}
+    for file, source in sources.items():
+        for target, names in _imported_steps(ast.parse(source), modules).items():
+            steps_elsewhere.setdefault(target, set()).update(names)
     violations = []
-    for root in roots:
-        for file in sorted(root.rglob("*.py")):
-            violations.extend(lint_source(file.read_text(), str(file)))
+    for file, source in sources.items():
+        violations.extend(lint_source(source, str(file), frozenset(steps_elsewhere.get(file, ()))))
     return violations

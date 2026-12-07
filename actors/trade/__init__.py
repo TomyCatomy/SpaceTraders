@@ -1,0 +1,42 @@
+"""
+TradeRoute: buy a good where it is cheap and sell it where it pays more, with one ship inside its system.
+
+Planning (`plan_trades`, pure; see its docstring for the model) works on known prices: the cache's (`CacheReader`,
+filled by scouting probes and by every ship that reads a market) merged with the prices this actor read itself
+(`quotes`), only those seen within `price_max_age`. It ranks every (good, buy market, sell market) by estimated profit
+per hour and keeps those that clear `min_profit`.
+
+1. Ship and credits: read the ship (position, fuel, engine, cargo) and the system's waypoints (STATIC_MAX_AGE), then
+   the agent's credits (fresh).
+2. PLAN (no API call): the best route, or none. With none the actor finishes DONE with `reason` set; it never trades
+   at a loss on stale hopes. The job factory declines in the same situation (from the cache), so the dispatcher does
+   not start a job that ends at once; and a run that ends without any round is remembered for NO_TRADE_COOLDOWN
+   (`recently_idle`), in process memory, so the factory also declines when the cache looked better than the fresh
+   reads did.
+3. Buy: `Call(TravelState(dest=buy market, dock=True))`, read the market fresh and re-check the route with the fresh
+   purchase price (the first trip is sunk by then). If it no longer clears `min_profit` and nothing has been bought, the
+   plan is dropped and the actor replans from where it is (the fresh read is part of the next plan's prices); at most
+   MAX_REPLANS times per round. Then read the credits (fresh) and buy in transactions of at most `tradeVolume` units
+   until the target is held, the hold is full, the credits above `credit_reserve` run out, or the estimated next price
+   reaches the expected sell price.
+4. Sell: `Call(TravelState(dest=sell market))`, read the market fresh, sell in transactions of at most `tradeVolume`
+   until none of the good is left. The goods are sold whatever the price has done meanwhile: holding them helps no one.
+5. A round is done when the good's cargo is gone; with `rounds` left (None: no limit) plan again from fresh data.
+
+Crash safety, as in FulfillContract: every decision comes from `_next`, which looks only at the ship's cargo as last
+read, the target held units (`target_units`, fixed when planning) and whether the round is selling (`selling`, set
+in the step that decides to leave the buy market). After a purchase or sale (the mutating phases) whose outcome was
+not seen, reconcile sends the actor back to SHIP: the ship is re-read, and the market and the credits are read again
+before the next transaction, so an applied purchase shows as cargo (not bought again) and an applied sale as less
+cargo (not sold again). `bought`/`spent`/`sold`/`earned`/`profit` are bookkeeping only (they miss a transaction whose
+response was lost, and exclude fuel, which TravelTo buys).
+"""
+from actors.trade.actor import TradeRoute, trade_job
+from actors.trade.plan import TradePlan, plan_trades, trade_units
+from actors.trade.quotes import DEFAULT_FUEL_PRICE, NO_TRADE_COOLDOWN, Quote, market_quotes
+from actors.trade.state import TradeState, recently_idle
+
+__all__ = [
+    "DEFAULT_FUEL_PRICE", "NO_TRADE_COOLDOWN", "Quote", "TradePlan", "TradeRoute", "TradeState", "market_quotes",
+    "plan_trades", "recently_idle", "trade_job", "trade_units",
+]

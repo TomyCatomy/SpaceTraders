@@ -1,0 +1,88 @@
+"""The TradeRoute actor and the `trade` job."""
+from typing import Any
+
+from actors.jobs import JOBS, JobContext, ShipInfo
+from actors.trade.plan import plan_trades
+from actors.trade.quotes import DEFAULT_SPEED, TradeError, cached_coords, cached_quotes
+from actors.trade.state import MUTATING, TradePhase, TradeState, recently_idle
+from actors.trade.steps import (
+    arrived,
+    buy,
+    fetch_credits,
+    fetch_market,
+    fetch_ship,
+    plan,
+    saw_credits,
+    saw_market,
+    saw_ship,
+    saw_waypoints,
+    sell,
+)
+from client.errors import is_permanent_error
+from client.scheduler import Priority
+from runtime.actor import Actor, StepContext
+
+
+class TradeRoute(Actor[TradeState]):
+    State = TradeState
+    steps = {
+        TradePhase.SHIP: fetch_ship,
+        TradePhase.SAW_SHIP: saw_ship,
+        TradePhase.SAW_WAYPOINTS: saw_waypoints,
+        TradePhase.CREDITS: fetch_credits,
+        TradePhase.SAW_CREDITS: saw_credits,
+        TradePhase.PLAN: plan,
+        TradePhase.ARRIVED: arrived,
+        TradePhase.MARKET: fetch_market,
+        TradePhase.SAW_MARKET: saw_market,
+        TradePhase.BUY: buy,
+        TradePhase.SELL: sell,
+    }
+    priority = Priority.INCOME
+
+    @staticmethod
+    def is_permanent(error: Exception) -> bool:
+        return isinstance(error, TradeError) or is_permanent_error(error)
+
+    @staticmethod
+    async def reconcile(s: TradeState, ctx: StepContext) -> None:
+        """
+        A finished sub-actor (a fetch or a trip) waiting to be consumed is the truth already, and the read-only phases
+        change nothing (this actor holds the ship). After a purchase or sale the server may have applied it unseen:
+        start over from SHIP, which re-reads the ship (and forgets the market price and credits, so both are read
+        again before the next transaction); `_next` continues from the cargo.
+        """
+        if s.sub is not None or s.phase not in MUTATING:
+            return
+        s.phase = TradePhase.SHIP
+
+
+def trade_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> TradeState | None:
+    """
+    Trade with this ship. Params (all optional): `min_profit` (DEFAULT_MIN_PROFIT), `credit_reserve` (0),
+    `price_max_age` (seconds, default 1 h), `rounds` (1; null: until no route clears min_profit).
+    Declines ships without a hold, without a cache to plan from, when the cache knows no route that clears
+    `min_profit` for this ship (its free hold, the cached agent's credits, prices within `price_max_age`), and for
+    NO_TRADE_COOLDOWN after a run of this ship found nothing to trade.
+    """
+    if ship.cargo_capacity <= 0 or recently_idle(ship.symbol) is not None:
+        return None
+    reader = context.reader
+    if reader is None or not hasattr(reader, "system_prices"):
+        return None
+    state = TradeState(ship=ship.symbol, **{k: params[k] for k in ("min_profit", "credit_reserve", "price_max_age",
+                                                                   "rounds") if k in params})
+    agent = reader.agent()
+    cached = reader.ship(ship.symbol)
+    plans = plan_trades(cached_quotes(reader, ship.system, context.now - state.price_max_age),
+                        cached_coords(reader, ship.system), ship.waypoint,
+                        free_cargo=ship.cargo_capacity - ship.cargo_units,
+                        credits=None if agent is None else agent.value.credits,
+                        speed=DEFAULT_SPEED if cached is None else cached.value.engine.speed,
+                        fuel_capacity=ship.fuel_capacity, credit_reserve=state.credit_reserve,
+                        min_profit=state.min_profit)
+    return state if plans else None
+
+
+JOBS.register("trade", trade_job, "buy low, sell high in the ship's system from known prices "
+                                  "(params: min_profit, credit_reserve, price_max_age, rounds)", wants_context=True)

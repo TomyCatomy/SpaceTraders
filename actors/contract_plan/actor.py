@@ -1,0 +1,122 @@
+"""The PlanContract actor and the `contract` and `mine_contract` jobs."""
+from typing import Any
+
+from actors.contract import ContractError, recently_infeasible
+from actors.contract_plan.state import MUTATING, ContractPlanState, PlanPhase
+from actors.contract_plan.steps import (
+    accept,
+    fetch_markets,
+    fetch_ship,
+    fetch_waypoints,
+    hauled,
+    negotiate,
+    negotiate_dock,
+    saw_contract,
+    saw_contracts,
+    saw_markets,
+    saw_ship,
+    saw_waypoints,
+)
+from actors.jobs import JOBS, JobContext, ShipInfo
+from actors.mining import can_mine
+from client.errors import is_permanent_error
+from client.scheduler import Priority
+from runtime.actor import Actor, StepContext
+from runtime.leases import contract_lease
+
+
+class PlanContract(Actor[ContractPlanState]):
+    State = ContractPlanState
+    steps = {
+        PlanPhase.SHIP: fetch_ship,
+        PlanPhase.SAW_SHIP: saw_ship,
+        PlanPhase.SAW_CONTRACT: saw_contract,
+        PlanPhase.SAW_CONTRACTS: saw_contracts,
+        PlanPhase.NEGOTIATE_DOCK: negotiate_dock,
+        PlanPhase.NEGOTIATE: negotiate,
+        PlanPhase.WAYPOINTS: fetch_waypoints,
+        PlanPhase.SAW_WAYPOINTS: saw_waypoints,
+        PlanPhase.MARKETS: fetch_markets,
+        PlanPhase.SAW_MARKETS: saw_markets,
+        PlanPhase.ACCEPT: accept,
+        PlanPhase.HAULED: hauled,
+    }
+    priority = Priority.INCOME
+
+    @staticmethod
+    def is_permanent(error: Exception) -> bool:
+        return isinstance(error, ContractError) or is_permanent_error(error)
+
+    @staticmethod
+    async def reconcile(s: ContractPlanState, ctx: StepContext) -> None:
+        """After a mutating phase the server may have applied the request unseen: start over from SHIP, which
+        re-reads the ship and the contract (or the list). A finished sub-actor waiting to be consumed is the truth."""
+        if s.sub is not None or s.phase not in MUTATING:
+            return
+        s.phase = PlanPhase.SHIP
+
+
+def contract_job(ship: ShipInfo, params: dict[str, Any]) -> ContractPlanState | None:
+    """
+    Take on a procurement contract with this ship. Params (all optional): `contract_id`, `negotiate` (default true),
+    `max_unit_price`, `buyers`, `miners` and `haulers` (lists of ship symbols), `prefer_mining`. Declines ships
+    without a hold, ships listed as buyers or miners, and, for INFEASIBLE_COOLDOWN after a contract failed as
+    infeasible (not sold here, too expensive, no supplier left, ...), every ship: the agent holds one contract at a
+    time, so another ship would only fail on the same one. Other failures are left to the dispatcher's backoff.
+    """
+    buyers, miners = list(params.get("buyers") or []), list(params.get("miners") or [])
+    haulers = list(params.get("haulers") or [])
+    if ship.cargo_capacity <= 0 or ship.symbol in buyers or ship.symbol in miners:
+        return None
+    contract_id = params.get("contract_id")
+    if recently_infeasible(contract_id) is not None:
+        return None
+    return ContractPlanState(ship=ship.symbol, contract_id=contract_id, negotiate=params.get("negotiate", True),
+                             max_unit_price=params.get("max_unit_price"), buyers=buyers, miners=miners,
+                             haulers=haulers, prefer_mining=bool(params.get("prefer_mining", False)))
+
+
+JOBS.register("contract", contract_job,
+              "pick or negotiate a PROCUREMENT contract, find where its goods are sold (or mined), accept it and "
+              "supply it (params: contract_id, negotiate, max_unit_price, buyers, miners, haulers, prefer_mining)")
+
+
+def is_miner(ship: ShipInfo) -> bool:
+    return ship.cargo_capacity > 0 and can_mine(ship.mounts)
+
+
+def is_hauler(ship: ShipInfo) -> bool:
+    return ship.cargo_capacity > 0 and not can_mine(ship.mounts) and ship.fuel_capacity > 0
+
+
+def mine_contract_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> ContractPlanState | None:
+    """
+    Mine a contract's goods with `miners` (default 1) mining ships and `haulers` (default 1) haulers of this ship's
+    system, once that many are idle (`JobContext.idle_ships`, by symbol): a `contract` plan with `prefer_mining`, no
+    negotiating, its ship the first hauler (else the first miner, which then also buys what cannot be mined). The
+    offered ship must be one of those chosen. Declines while another contract plan runs (one contract at a time),
+    while any actor holds the contract's lease, and after an infeasible failure (INFEASIBLE_COOLDOWN).
+    """
+    want_miners, want_haulers = int(params.get("miners", 1)), int(params.get("haulers", 1))
+    if not (is_miner(ship) or is_hauler(ship)):
+        return None
+    if any(state.kind in ("contract_plan", "contract") and not state.finished for state in context.running()):
+        return None
+    contract_id = params.get("contract_id")
+    if contract_id is not None and context.leases.get(contract_lease(contract_id)):
+        return None
+    if recently_infeasible(contract_id) is not None:
+        return None
+    pool = [other for other in context.idle_ships.values() if other.system == ship.system]
+    miners = sorted(other.symbol for other in pool if is_miner(other))[:want_miners]
+    haulers = sorted(other.symbol for other in pool if is_hauler(other))[:want_haulers]
+    if len(miners) < want_miners or len(haulers) < want_haulers or ship.symbol not in miners + haulers:
+        return None
+    lead = (haulers or miners)[0]
+    return ContractPlanState(ship=lead, contract_id=contract_id, negotiate=False, miners=miners, haulers=haulers,
+                             prefer_mining=True)
+
+
+JOBS.register("mine_contract", mine_contract_job,
+              "mine a PROCUREMENT contract's goods with idle miners and haulers once enough are idle (params: miners, "
+              "haulers, contract_id)", wants_context=True)

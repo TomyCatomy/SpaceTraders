@@ -4,7 +4,7 @@ import httpx
 import pytest
 from test_dispatcher import settle
 
-import actors.trade as trade_module
+import actors.trade.state as trade_state
 from actors.dispatcher import Dispatcher, DispatcherPolicy, JobRule
 from actors.fetch import FetchMarketState, FetchWaypointsState
 from actors.jobs import JOBS, Job, JobContext, ShipInfo
@@ -90,9 +90,9 @@ def seeded_quotes(server: FakeServer, at=T0) -> dict[str, dict[str, Quote]]:
 
 @pytest.fixture(autouse=True)
 def forget_idle():
-    trade_module._IDLE.clear()
+    trade_state._IDLE.clear()
     yield
-    trade_module._IDLE.clear()
+    trade_state._IDLE.clear()
 
 
 # --- the planner ---------------------------------------------------------------------------------------------------

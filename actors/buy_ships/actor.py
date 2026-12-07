@@ -1,0 +1,111 @@
+"""The BuyShips actor and the `buy_ships` job."""
+from typing import Any
+
+from actors.buy_ships.plan import count_types
+from actors.buy_ships.signatures import offer_signature, ship_signature
+from actors.buy_ships.state import BUY_SHIPS_LEASE, BuyPhase, BuyShipsError, BuyShipsState
+from actors.buy_ships.steps import (
+    arrived,
+    buy,
+    fetch_credits,
+    fetch_ships,
+    fetch_shipyards,
+    fetch_yard,
+    fetch_yards,
+    pick,
+    saw_credits,
+    saw_hq,
+    saw_ships,
+    saw_shipyards,
+    saw_yard,
+    saw_yards,
+)
+from actors.jobs import JOBS, JobContext, ShipInfo
+from client.errors import is_permanent_error
+from client.scheduler import Priority
+from models.fleet.ship import Ship
+from runtime.actor import Actor, StepContext
+
+
+class BuyShips(Actor[BuyShipsState]):
+    State = BuyShipsState
+    steps = {
+        BuyPhase.SHIPS: fetch_ships,
+        BuyPhase.SAW_SHIPS: saw_ships,
+        BuyPhase.SAW_HQ: saw_hq,
+        BuyPhase.SHIPYARDS: fetch_shipyards,
+        BuyPhase.SAW_SHIPYARDS: saw_shipyards,
+        BuyPhase.YARDS: fetch_yards,
+        BuyPhase.SAW_YARDS: saw_yards,
+        BuyPhase.PICK: pick,
+        BuyPhase.ARRIVED: arrived,
+        BuyPhase.YARD: fetch_yard,
+        BuyPhase.SAW_YARD: saw_yard,
+        BuyPhase.CREDITS: fetch_credits,
+        BuyPhase.SAW_CREDITS: saw_credits,
+        BuyPhase.BUY: buy,
+    }
+    priority = Priority.INCOME
+
+    @staticmethod
+    def is_permanent(error: Exception) -> bool:
+        return isinstance(error, BuyShipsError) or is_permanent_error(error)
+
+    @staticmethod
+    async def reconcile(s: BuyShipsState, ctx: StepContext) -> None:
+        """
+        Only BUY changes the game. After it failed or was interrupted the server may have sold us the ship unseen:
+        start over from SHIPS, whose fresh listing shows it (and `_next` then buys only what is still missing).
+        A finished sub-actor waiting to be consumed, and the read-only phases, need nothing.
+        """
+        if s.sub is None and s.phase is BuyPhase.BUY:
+            s.phase = BuyPhase.SHIPS
+
+
+def missing_ships(order: dict[str, int], fleet: list[Ship], signatures: dict[str, str]) -> dict[str, int]:
+    """Ships of each type the fleet lacks to have `order[type]` of each (types recognised by `signatures`)."""
+    owned = count_types({ship.symbol: ship_signature(ship) for ship in fleet}, signatures)
+    return {t: n - owned[t] for t, n in order.items() if n > owned[t]}
+
+
+def buy_ships_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> BuyShipsState | None:
+    """
+    Use this ship as the presence ship to grow the fleet to `params["order"]` (ship type -> how many the fleet should
+    have, counting ships already owned). Other params (optional): `system` (default: the ship's), `max_total_price`
+    (per run), `credit_reserve`. Restrict the rule to suitable ships (e.g. `frames: ["FRAME_PROBE"]`).
+
+    Declines when another BuyShips runs (its lease), without a cache, when the cache has no complete ship list (the
+    dispatcher's scan fills it), when the ship is in another system, when the cached fleet already has the order
+    (types recognised by the specs of cached shipyard reads), when no shipyard the cache knows sells a missing type,
+    or when the cached credits minus the reserve pay for none of the missing types at their known price.
+    """
+    order = {t: int(n) for t, n in (params.get("order") or {}).items()}
+    system = params.get("system") or ship.system
+    reader = context.reader
+    if (not order or BUY_SHIPS_LEASE in context.leases or ship.system != system or reader is None
+            or not hasattr(reader, "ship_specs")):
+        return None
+    fleet = reader.fleet()
+    if fleet is None:
+        return None
+    specs = reader.ship_specs(system)
+    missing = missing_ships(order, fleet.value, {t: offer_signature(o) for t, o in specs.items()})
+    if reader.shipyards(system):  # the cache knows the system's shipyards: only types sold there
+        missing = {t: n for t, n in missing.items() if reader.shipyards_selling(t, system)}
+    if not missing:
+        return None
+    reserve = int(params.get("credit_reserve", 0))
+    agent = reader.agent()
+    if agent is not None:
+        def affordable(t: str) -> bool:
+            prices = reader.ship_prices(t, system=system)
+            return not prices or agent.value.credits - prices[0].purchase_price >= reserve
+        if not any(affordable(t) for t in missing):
+            return None
+    return BuyShipsState(ship=ship.symbol, order=order, fleet_target=True, system=system,
+                         max_total_price=params.get("max_total_price"), credit_reserve=reserve)
+
+
+JOBS.register("buy_ships", buy_ships_job,
+              "grow the fleet to params.order (ship type -> count), using this ship at the shipyard "
+              "(params: order, system, max_total_price, credit_reserve)", wants_context=True)

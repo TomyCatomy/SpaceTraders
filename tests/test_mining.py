@@ -7,7 +7,8 @@ from actors.contract import ContractState
 from actors.cyclical import CyclicalState, Prepare
 from actors.deliver import DeliverContractState
 from actors.mining import MineGood, MineGoodState, MiningError, can_mine
-from actors.multi_step import MultiStepSupplierState, OfferState, ReceiveState, _release
+from actors.multi_step import MultiStepSupplierState, OfferState, ReceiveState
+from actors.multi_step.templates import _release
 from actors.sequence import SequenceState
 from client.errors import PERMANENT_ERROR_CODES, TRANSFER_TARGET_CODES, error_code
 from harness.crash import assert_crash_safe, make_api, run_actor
@@ -348,7 +349,7 @@ async def test_a_mining_contract_is_crash_safe():
 
 
 def test_a_cut_is_forwarded_to_the_first_steps_running_acquisitions():
-    from actors.multi_step import _cuts
+    from actors.multi_step.adjust import _cuts
     from actors.supply import cut_supply
     supplier = line(units=16, phase="COLLECT", legs=[["L1", "L2"], ["L3"]], caps={"L1": 8, "L2": 8})
     cut_supply(6)(supplier)
