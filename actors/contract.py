@@ -15,6 +15,10 @@ lends them to its batches; a ship may serve several suppliers (one batch at a ti
    `DeliverContractState` for the good. If negative, running batches of the good are cut (`cut_supply`): the good
    stops flowing at once (what is aboard still goes on).
 3. Plan again whenever a batch finishes, or after `poll`. When nothing is needed any more and no batch runs, fulfill.
+4. Wind down: one batch per supplier that ran, with `prepare` TERMINATE (each ship once), so every supplier ship runs
+   its `terminate` part (e.g. sells what is left aboard); then DONE. `stop_contract` (a `Supervisor.update` change)
+   gets there early: nothing new is sent, running batches are cut to what they have, and once they finish the
+   suppliers wind down; the contract ends DONE, fulfilled only if everything was delivered by then.
 
 Pipelines are taken before the contract is read, so a delivery in between counts twice (in the pipeline and in the
 contract): the plan errs on acquiring too little, never too much, and catches up next round.
@@ -42,15 +46,15 @@ from pydantic import BaseModel, SerializeAsAny, field_validator
 from actors.cyclical import Prepare
 from actors.deliver import DeliverContractState
 from actors.fetch import FetchContractState, FetchShipsState
-from actors.supply import SupplierState, cut_supply
+from actors.supply import WAKE, SupplierState, cut_supply
 from client.errors import is_permanent_error
 from client.scheduler import Priority
 from models.contracts.contract import Contract
 from runtime.actor import Actor, Call, Outcome, Spawn, StepContext
 from runtime.clock import Clock
 from runtime.leases import contract_lease, ship_lease
-from runtime.parts import load_state
-from runtime.state import BaseState, Status, finished_sub, newly_finished_children, running_children
+from runtime.parts import apply_to_parts, load_state
+from runtime.state import BaseState, Status, finished_children, finished_sub, newly_finished_children, running_children
 from runtime.writeback import note_response
 
 INFEASIBLE_COOLDOWN = timedelta(hours=1)  # how long the contract job declines after an infeasible contract
@@ -67,6 +71,7 @@ class ContractPhase(StrEnum):
     PLAN = "PLAN"  # absorb finished batches, take the pipelines, read the contract
     SAW_CONTRACT = "SAW_CONTRACT"
     FULFILL = "FULFILL"
+    TERMINATED = "TERMINATED"  # the suppliers' terminate batches have finished
 
 
 class Batch(BaseModel):
@@ -96,6 +101,8 @@ class ContractState(BaseState):
     batch_failures: dict[int, int] = {}  # supplier index -> failed batches in a row
     given_up: list[int] = []
     problems: list[str] = []
+    stop_requested: bool = False  # set by `stop_contract`: send nothing more, wind the suppliers down
+    terminated: list[str] = []  # the suppliers' terminate batches (actor ids)
 
     # Bookkeeping, from finished batches.
     spawned_batches: int = 0
@@ -250,6 +257,35 @@ def _cuts(s: ContractState, ctx: StepContext, excess: dict[str, int]) -> list:
     return changes
 
 
+def _terminate(s: ContractState) -> Outcome:
+    """Wind down: one TERMINATE batch per supplier that ran (each ship once; a supplier sharing a ship with an earlier
+    one is left out), so every ship runs its `terminate` part. Then DONE."""
+    batches, ships = [], set()
+    for index in s.started:
+        template = s.suppliers[index]
+        if ships & set(template.ships()):
+            continue
+        ships |= set(template.ships())
+        batches.append(template.model_copy(deep=True, update={"actor_id": uuid4().hex, "units": 0, "pipeline": 0,
+                                                              "prepare": Prepare.TERMINATE}))
+    if not batches:
+        return None
+    s.terminated = [b.actor_id for b in batches]
+    return Spawn(batches, then=ContractPhase.TERMINATED)
+
+
+def stop_contract(state: BaseState) -> None:
+    """A `Supervisor.update` change, for the contract actor or a tree holding it (e.g. PlanContract): send nothing
+    more. Running batches are cut to what they have, and once they finish every supplier ship runs its `terminate`
+    part; the contract is then DONE (fulfilled only if it already was)."""
+    def stop(node: BaseState) -> None:
+        if not node.stop_requested:
+            node.stop_requested = True
+            if node.sub is None:
+                node.busy_until = WAKE
+    apply_to_parts(ContractState, stop)(state)
+
+
 # --- steps ------------------------------------------------------------------------------------------------------------
 
 async def fetch_ships(s: ContractState, ctx: StepContext) -> Outcome:
@@ -288,9 +324,15 @@ async def saw_contract(s: ContractState, ctx: StepContext) -> Outcome:
         s.busy_until = ctx.clock.now()
         return ContractPhase.PLAN
     if s.fulfilled and not running:
-        return None
+        return _terminate(s)
     if not any(s.remaining.values()) and not running:
-        return ContractPhase.FULFILL
+        return ContractPhase.FULFILL  # all delivered: fulfilled even when asked to stop
+    if s.stop_requested:
+        if running:
+            await asyncio.gather(*_cuts(s, ctx, {info.good: math.inf for info in s.batches.values()}))
+            s.busy_until = ctx.clock.now() + s.poll
+            return ContractPhase.PLAN  # waits for the batches to finish
+        return _terminate(s)
     new, excess = _plan(s)
     if excess:
         await asyncio.gather(*_cuts(s, ctx, excess))
@@ -311,6 +353,13 @@ async def fulfill(s: ContractState, ctx: StepContext) -> Outcome:
     note_response(ctx, None, result)
     s.fulfilled = result.contract.fulfilled
     s.earned += s.on_fulfilled
+    return _terminate(s)
+
+
+async def terminated(s: ContractState, ctx: StepContext) -> Outcome:
+    for batch in finished_children(s, SupplierState, allow_failed=True):
+        if batch.status is not Status.DONE:
+            s.problems.append(f"terminating supplier {batch.good}: {batch.last_error or batch.status.value}")
     return None
 
 
@@ -322,6 +371,7 @@ class FulfillContract(Actor[ContractState]):
         ContractPhase.PLAN: plan,
         ContractPhase.SAW_CONTRACT: saw_contract,
         ContractPhase.FULFILL: fulfill,
+        ContractPhase.TERMINATED: terminated,
     }
     priority = Priority.INCOME
 

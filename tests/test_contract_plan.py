@@ -274,6 +274,29 @@ def test_suppliers_round_trip_inside_the_plan():
     assert loaded.sub.suppliers[1].steps[0][0].task.kind == "acquire_mine"
 
 
+def test_every_supplier_ship_starts_and_returns_where_its_trip_begins_and_sells_at_the_end():
+    bought = plan(contract_id="C1", buyers=["BUY-1"])
+    bought.sellers = {"IRON_ORE": "X1-TEST-S1"}
+    from models.contracts.contract import ContractOrder
+    bought.deliveries = [ContractOrder(tradeSymbol="IRON_ORE", destinationSymbol="X1-TEST-D4", unitsRequired=10,
+                                       unitsFulfilled=0)]
+    traders = build_suppliers(bought)
+    assert [t.ship for t in traders] == ["SHIP-1", "BUY-1"]
+    for t in traders:  # the trip runs market -> contract: init gets there, reset comes back
+        assert (t.init.kind, t.init.dest, t.reset.kind, t.reset.dest) == ("travel", "X1-TEST-S1", "travel",
+                                                                          "X1-TEST-S1")
+        assert t.terminate.kind == "sell_cargo"
+    mined = plan(miners=["MINER-1"], haulers=["HAUL-1"])
+    mined.mines = {"COPPER_ORE": ASTEROID}
+    mined.deliveries = [ContractOrder(tradeSymbol="COPPER_ORE", destinationSymbol="X1-TEST-D4", unitsRequired=10,
+                                      unitsFulfilled=0)]
+    line = build_suppliers(mined)[0]
+    legs = [leg for step in line.steps for leg in step]
+    assert [leg.ship for leg in legs] == ["MINER-1", "HAUL-1"]
+    for leg in legs:  # miners and haulers both start their trip at the asteroid
+        assert (leg.init.dest, leg.reset.dest, leg.terminate.kind) == (ASTEROID, ASTEROID, "sell_cargo")
+
+
 async def test_mined_goods_with_haulers():
     server = world(good="COPPER_ORE", units=20)
     server.add_ship("HAUL-1", "X1-TEST-A1")

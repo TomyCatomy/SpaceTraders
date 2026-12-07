@@ -4,6 +4,7 @@ import pytest
 
 import actors.contract as contract_module
 from actors.contract import ContractState, FulfillContract, recently_infeasible
+from actors.cyclical import Prepare
 from actors.supply import DirectTradeSupplierState
 from harness.crash import assert_crash_safe, run_actor
 from harness.fake_server import FakeServer
@@ -49,6 +50,15 @@ def order(*suppliers: DirectTradeSupplierState, **kwargs) -> ContractState:
 
 
 def batches(store: StateStore, final: ContractState) -> list:
+    """The supply batches (the wind-down batches left out: see `terminations`)."""
+    return [b for b in children(store, final) if b.actor_id not in final.terminated]
+
+
+def terminations(store: StateStore, final: ContractState) -> list:
+    return [b for b in children(store, final) if b.actor_id in final.terminated]
+
+
+def children(store: StateStore, final: ContractState) -> list:
     return [store.get(c) for c in store.children_of(final.actor_id)]
 
 
@@ -61,6 +71,8 @@ async def test_one_trader_fills_the_contract_one_hold_at_a_time():
     assert server.snapshot()["contracts"]["C1"] == (True, True, [70])
     assert server.credits == 100_000 - 70 * 40 + 5_000  # not a unit more than needed
     assert sorted(b.units for b in batches(store, final)) == [30, 40]
+    assert [(b.prepare, b.ship, b.status) for b in terminations(store, final)] == [
+        (Prepare.TERMINATE, "SHIP-1", Status.DONE)]  # then the supplier winds down (no terminate part: nothing to do)
     assert store.leases() == {}
 
 
