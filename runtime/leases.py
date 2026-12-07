@@ -44,14 +44,24 @@ class LeaseTable:
     def lease(self, actor_id: str, parent_id: str | None, claims: set[str] | frozenset[str]) -> None:
         """Make `claims` the leases of `actor_id`, or raise LeaseConflict and change nothing."""
         claims = frozenset(claims)
+        conflicts = self.conflicts(actor_id, parent_id, claims)
+        if conflicts:
+            resource, holder = conflicts[0]
+            raise LeaseConflict(f"{resource} is held by actor {holder}")
+        self._parents[actor_id] = parent_id
+        self._claims[actor_id] = claims
+
+    def conflicts(self, actor_id: str, parent_id: str | None,
+                  claims: set[str] | frozenset[str]) -> list[tuple[str, str]]:
+        """(resource, holder) pairs that would make `lease(actor_id, parent_id, claims)` fail; changes nothing."""
         lineage = self._lineage(parent_id) | {actor_id}
+        out = []
         for resource in sorted(claims):
             for holder in self.holders(resource):
                 if holder in lineage or actor_id in self._lineage(self._parents.get(holder)):
                     continue  # an ancestor lending to a descendant, or the actor itself
-                raise LeaseConflict(f"{resource} is held by actor {holder}")
-        self._parents[actor_id] = parent_id
-        self._claims[actor_id] = claims
+                out.append((resource, holder))
+        return out
 
     def lease_many(self, actors: list[tuple[str, str | None, set[str]]]) -> None:
         """Lease several actors (e.g. spawned siblings) all or nothing."""

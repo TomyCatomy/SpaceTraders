@@ -6,6 +6,10 @@ A step takes the state and a context, does one thing (normally one API call), an
 - `Call(child_state, then=phase)`: run a sub-actor to completion, then continue at `then`;
 - `Spawn([child_state, ...], then=phase)`: start the children as separate top-level actors running in parallel,
   wait for all of them, then continue at `then` (where `finished_children()` returns their final states);
+- `Spawn([...], then=phase, wait="any")`: the same, but continue at `then` as soon as any child has finished (or
+  `busy_until` has passed), with `newly_finished_children()` giving the ones that finished; the others keep running.
+  That step may return another `Spawn` (its children join the running ones), a phase (wait again, then run it), or
+  a `Call`; it may not finish the node while children still run;
 - `None`: this actor is done.
 
 The runner, not the actor, owns the loop. Each step runs on a deep copy of the state and is committed (and saved)
@@ -17,13 +21,13 @@ import logging
 from dataclasses import dataclass
 from datetime import timedelta
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, ClassVar, Generic, TypeVar
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, ClassVar, Generic, Literal, TypeVar
 
 from client.errors import error_code, is_permanent_error
 from client.scheduler import Priority, request_listener, request_priority
 from runtime.clock import Clock, sleep_until
 from runtime.leases import LeaseConflict
-from runtime.state import BaseState, ChildFailed, Status
+from runtime.state import BaseState, ChildFailed, Status, running_children
 
 if TYPE_CHECKING:
     from client.client import Client
@@ -45,9 +49,14 @@ class Call:
 
 @dataclass
 class Spawn:
-    """Step outcome: run `children` as parallel top-level actors; when all have finished, continue at `then`."""
+    """
+    Step outcome: run `children` as parallel top-level actors. `wait="all"`: continue at `then` when all have
+    finished. `wait="any"`: continue at `then` whenever any child (these or ones still running from earlier spawns)
+    has finished, or `busy_until` has passed.
+    """
     children: list[BaseState]
     then: StrEnum
+    wait: Literal["all", "any"] = "all"
 
 
 Outcome = StrEnum | Call | Spawn | None
@@ -197,7 +206,17 @@ class ActorRunner:
                 self.state.waiting_for = None
                 continue
             leaf = self.state.active_path()[-1]
-            if leaf.awaiting_nudge and not self._needs_reconcile and not self._nudged:
+            # A wait-any node with running children waits for one of them or for `busy_until`, whichever is first.
+            watching = (leaf.wait_any and bool(leaf.children) and leaf.sub is None and not self._needs_reconcile
+                        and self._ctx.supervisor is not None)
+            if watching:
+                listener.node = leaf
+                leaf.waiting_for = f"any of {len(leaf.children)} spawned actor(s)"
+                done = await self._interruptible(self._watch(leaf))
+                leaf.waiting_for = None
+                if not done:
+                    continue
+            elif leaf.awaiting_nudge and not self._needs_reconcile and not self._nudged:
                 self.parked = True
                 woke = await self._interruptible(self._park(leaf))
                 self.parked = False
@@ -208,7 +227,8 @@ class ActorRunner:
                     continue
             self._nudged = False
             listener.node = leaf
-            if leaf.children and not self._needs_reconcile and self._ctx.supervisor is not None:
+            if (leaf.children and not leaf.wait_any and not self._needs_reconcile
+                    and self._ctx.supervisor is not None):
                 leaf.waiting_for = f"{len(leaf.children)} spawned actor(s)"
                 done = await self._interruptible(self._ctx.supervisor.wait_all(leaf.children))
                 leaf.waiting_for = None
@@ -244,6 +264,22 @@ class ActorRunner:
         for future in applied:
             if not future.done():
                 future.set_result(work)
+
+    async def _watch(self, leaf: BaseState) -> None:
+        """Until any of the leaf's children has finished, or its `busy_until` (plus the margin) has passed."""
+        waits = [asyncio.ensure_future(self._ctx.supervisor.wait_any(leaf.children))]
+        if leaf.busy_until is not None:
+            waits.append(asyncio.ensure_future(
+                sleep_until(self._ctx.clock, leaf.busy_until + self._ctx.wait_margin)))
+        try:
+            done, _ = await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in waits:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*waits, return_exceptions=True)
+        for task in done:
+            task.result()  # re-raise what it raised (e.g. a fatal error seen by wait_any)
 
     def _committed(self, previous: BaseState | None = None) -> None:
         """Tell the supervisor (its event bus) about the state just saved; `previous` for a control change."""
@@ -295,10 +331,16 @@ class ActorRunner:
             if consuming_children:
                 if self._ctx.supervisor is None:
                     raise SpawnError("this actor spawned children, which needs a Supervisor")
-                node.spawned = await self._ctx.supervisor.wait_all(node.children)
+                if node.wait_any:  # whichever have finished by now (the runner waited for at least one, or a timer)
+                    node.spawned = self._ctx.supervisor.finished(node.children)
+                else:
+                    node.spawned = await self._ctx.supervisor.wait_all(node.children)
+            still_running = running_children(node)  # taken before the step, which may touch `spawned`
             outcome = await actor.steps[node.phase](node, self._ctx)
             if isinstance(outcome, Spawn):
                 _check_spawn(outcome, self._ctx)
+            if still_running and outcome is None:
+                raise SpawnError(f"cannot finish while {len(still_running)} spawned actor(s) still run")
         except (ChildFailed, SpawnError, LeaseConflict) as error:
             self._fail(permanent=True, error=error)
             return
@@ -310,7 +352,7 @@ class ActorRunner:
             node.sub = None
             node.resume = None
         if consuming_children:
-            node.children = []
+            node.children = still_running  # always empty after a wait for all
             node.spawned = []
         node.failures = 0
         node.last_error = None
@@ -321,12 +363,14 @@ class ActorRunner:
         elif isinstance(outcome, Spawn):
             for child in outcome.children:
                 child.parent_id = work.actor_id
-            node.children = [child.actor_id for child in outcome.children]
+            node.children = [*node.children, *(child.actor_id for child in outcome.children)]
+            node.wait_any = outcome.wait == "any"
             node.phase = outcome.then
         elif outcome is None:
             node.status = Status.DONE
         else:
             node.phase = outcome
+        node.wait_any = node.wait_any and bool(node.children)
         _hand_back(path)
         supervisor = self._ctx.supervisor
         if supervisor is not None:
@@ -372,6 +416,8 @@ class SpawnError(Exception):
 def _check_spawn(spawn: Spawn, ctx: StepContext) -> None:
     if ctx.supervisor is None:
         raise SpawnError("Spawn needs a Supervisor (StepContext.supervisor is not set)")
+    if spawn.wait not in ("all", "any"):
+        raise SpawnError(f"Spawn.wait must be 'all' or 'any', not {spawn.wait!r}")
     if not spawn.children:
         raise SpawnError("Spawn needs at least one child")
     for child in spawn.children:

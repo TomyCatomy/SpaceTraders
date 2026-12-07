@@ -113,6 +113,25 @@ order. It raises `ChildFailed` if any failed, unless `allow_failed=True`. After 
 - `supervisor.remove(parent)` removes its children recursively. Finished children stay in the store as history.
 - **Use `Call` for reuse and `Spawn` for parallelism.**
 
+**Waiting for any child: `Spawn(children, then=P, wait="any")`.** The node (`wait_any` set) continues at `P` as soon
+as any of its children has finished, or its `busy_until` has passed (a timer; set it in the spawning step or later),
+whichever is first (`waiting_for: "any of 2 spawned actor(s)"`). In that step `newly_finished_children(state,
+ProbeState, allow_failed=...)` returns the children that finished since the last step (spawn order; empty after a
+timer wake), and `running_children(state)` the ids still running. The step may return:
+- another `Spawn` (either mode): its children join the running ones in `children` (e.g. a replacement for a failed
+  child; leased like any spawn, so a new child for the ship of a finished child gets it, the finished child's lease
+  being released when its task ends, while one for the ship of a running sibling fails the step);
+- a phase: wait again (for a child or `busy_until`), then run it; a `Call`: the sub-actor runs first, and the step it
+  resumes at also gets whatever children finished meanwhile;
+- `None` only once no child runs: finishing with running children is a `SpawnError` (the node fails).
+
+Persistence: `children` holds every child not yet consumed (running, or finished but not seen by a committed step)
+and `wait_any` the mode. Finished children leave `children` only when the step that saw them commits, so a crash
+before that hands them to the resumed parent again, and a resumed parent re-waits on the rest
+(`Supervisor.wait_any` starts stored, unfinished children without a task, like `wait_all`). A reconcile clears
+`busy_until`, so a parent using a timer sets it again in `reconcile`. A parent that ends FAILED leaves running children
+running; `cancel(parent)` still reaches them. Crash-replay tested (`tests/test_spawn.py`, and ScoutMarkets restarts).
+
 ### Multi-hop travel: `TravelTo` (`actors/travel.py`, `actors/routing.py`)
 `TravelState(ship, dest, dock=True, keep_escape_fuel=True, allow_drift=True, use_cargo_fuel=True)` gets a ship to any waypoint of its
 system, refuelling on the way. It claims its ship for the whole trip; each hop is a `Call(NavigateState(...))` that
@@ -405,9 +424,10 @@ initial policy; it nudges the actor whenever an actor that held a lease finishes
   ends at once (a finished job frees the ship and wakes the dispatcher). A factory that needs cached data registers
   with `wants_context=True` and is called as `factory(ShipInfo, params, JobContext)`: `JobContext(now, cache)` carries
   the dispatcher's clock time and the context's `FetchCache`, with its `CacheReader` as `.reader` (None without a
-  cache). Two-argument factories are unchanged; `Job.build(ship, params, context)` calls either kind. Built in:
-  `station` (TravelTo `params.waypoint` unless there); `contract`, `trade` and `survey` live with their actors. Scout
-  jobs plug in the same way without editing the dispatcher.
+  cache). Two-argument factories are unchanged; `Job.build(ship, params, context)` calls either kind. The context
+  also carries `idle_ships` (every ship the dispatcher considers idle now, this one included) and `running()` (live
+  states of the running top-level actors), for jobs that split work among ships without a shared parent. Built in:
+  `station` (TravelTo `params.waypoint` unless there); `contract`, `trade`, `scout` and `survey` live with their actors.
 - The dispatcher refuses to be cancelled (pause it or set `enabled: false`) and to start a second dispatcher. It does
   not change fleet membership; whatever buys ships should `invalidate_list` the cache's ship list and may call
   `dispatcher.rescan()`.
@@ -596,23 +616,46 @@ go nowhere.
   (`last_market`, `last_read_at`, `last_goods_priced`, `last_problem`) and counters, never a history.
 - **`ScoutMarketsState(system, ships, markets=None, refresh, max_rounds)`**: `FetchShips` (positions; in transit:
   the destination), `FetchWaypoints` (`STATIC_MAX_AGE`; traits name the marketplaces; `markets=None` watches all of
-  them), `assign_markets`, then one `Spawn` of a `ScoutProbe` per probe that got markets, and `COLLECT`.
+  them), `assign_markets`, then one `Spawn(..., wait="any")` of a `ScoutProbe` per probe that got markets, and `COLLECT`
+  (woken by any probe finishing or a restart falling due).
 - **Assignment** (`assign_markets`, pure, deterministic): enough probes: one market each, closest (probe, market)
   pairs first; spare probes stay idle (`idle`) and unleased. Fewer probes: each takes the closest free market as its
   seed, every other market joins the nearest seed, and each cluster is a nearest-neighbour tour from its seed.
   Trade-off: short flights (probes are slow; the live one has speed 9) against balance: clusters can be uneven, and a
   market in a cluster of n is read about once per round (n reads plus the tour's flights, at least `refresh`).
   Ranking markets by goods traded would need every market read first; pass `markets` to watch only those that matter.
-- **Failures:** a failed trip or read (the sub-actor already retried) skips that market for the round;
-  `MAX_FAILURES_IN_ROW` (5) without a successful read fails the probe (`ScoutError`, permanent). A spawning parent
-  only sees its children once all have finished, so it cannot restart one while the others run; instead it drops its
-  leases when it spawns (its `claims()` are empty in `COLLECT`), so a failed probe's ship is free at once for a new
-  `ScoutProbeState`. When all have finished the parent lists the failed ones in `failed` (DONE), or FAILED if all
-  failed. Cancel = `supervisor.remove(parent)`, which stops the probes.
+- **Failures and restarts:** a failed trip or read (the sub-actor already retried) skips that market for the round;
+  `MAX_FAILURES_IN_ROW` (5) without a successful read fails the probe (`ScoutError`, permanent). ScoutMarkets spawns
+  its probes with `wait="any"`, so it wakes whenever one finishes and restarts a failed one, a fresh
+  `ScoutProbeState` for the same ship and rotation, after `restart_backoff` (1, 2, 4 ... 60 min; `restart_at`, waited
+  with `busy_until`, which `reconcile` restores after a restart). Until then the parent claims that ship (`claims()` in
+  `COLLECT` = the ships waiting for a restart), so no other actor takes it, and the new probe inherits the lease. A
+  ship is given up (`failed`, reason in `problems`) after `max_restarts` (3) restarts in a row without a successful
+  read in between, or if another actor already holds it when its probe fails; a probe cancelled on its own is not
+  restarted (`cancelled`). The parent runs until cancelled (`supervisor.cancel(parent)` stops the probes too), or
+  with `max_rounds` until no probe is left running or waiting: DONE, or FAILED if every probe was given up.
+- **`scout` job** (`scout_job`, dispatcher, `wants_context`): takes probes only (`is_probe`: `fuel_capacity == 0` or
+  role `SATELLITE`) and returns one `ScoutProbeState` per ship, running until cancelled (no parent; a failed probe
+  is retried through the dispatcher's job backoff, and its markets go to whichever idle probe is planned next).
+  Params: `system` (default and only allowed value: the ship's own), `markets` (allow-list), `refresh` (seconds,
+  default 900). Markets come from the cached complete waypoint list of the system. **Coverage without a shared
+  parent:** markets in the rotation of a running `scout_probe` of the system (or of a probe a ScoutMarkets is about
+  to restart) are covered; the uncovered ones are split with `assign_markets` between this ship and the other idle
+  probes of the system (`JobContext.idle_ships`), and this ship takes its share. The dispatcher plans one ship per
+  step and sees the job just started, so the next idle probe finds those markets covered and takes from the rest: no
+  market is scouted twice, and all are covered while there are idle probes. It declines when every market is
+  covered, when its share is empty (more probes than uncovered markets), without a cache, or for another system.
+  With no complete waypoint list cached, the first probe gets a **discovery** job (`markets=[]`: one `FetchWaypoints`
+  into the cache, then DONE; the dispatcher is nudged and plans again) and the others decline while it runs;
+  discovery FAILS if the list still is not in the cache, so the dispatcher's backoff stops a loop. Caveat: an idle
+  probe that an earlier policy rule gives another job still counts in the split, so its share waits for the next
+  idle probe to be planned.
 - **Rate budget:** both actors run at `Priority.BACKGROUND` (inherited by their trips and fetches), so a refresh
   waits behind income and movement requests. N parked probes at a 15 min refresh cost N/900 requests per second.
-- **Crash safety:** the steps only `Call` (TravelTo reconciles itself) or `Spawn`, so there is no reconcile;
-  crash-replay tests cover the parent (with and without the SQL cache) and a rotating probe, bounded by `max_rounds`.
+- **Crash safety:** the steps only `Call` (TravelTo reconciles itself) or `Spawn`; ScoutMarkets' reconcile only
+  restores its restart timer. Crash-replay tests cover the parent (with and without the SQL cache), restarts (a probe
+  that fails, is restarted and given up), and a rotating probe, bounded by `max_rounds`. The dispatcher end-to-end
+  test runs the `scout` job with two probes (discovery, split, prices in the cache, no overlap).
   The FakeServer can drift prices (`add_good(..., drift=)`, per `drift_period`) so the tests see new prices land.
 - **Live** (one round, parked probe at X1-DG43-H55, SQL cache): 8 requests (ships; 5 waypoint pages; the probe's
   trip read the waypoints from the cache and found it already there, 1 ship GET; 1 market read with 3 priced goods).
@@ -692,7 +735,8 @@ after a schema change.
 
 ### Supervisor (`runtime/supervisor.py`)
 `add()` and `resume_all()` start runners in tasks named `actor:<kind>:<id>`; `spawn()` does the same for children.
-`wait()` / `wait_all()` return final states, `pause()` / `resume()` / `cancel()` control actors (see Control),
+`wait()` / `wait_all()` return final states (`wait_any()` / `finished()` back `Spawn(wait="any")`; `running()`
+lists live states), `pause()` / `resume()` / `cancel()` control actors (see Control),
 `remove()` kills and deletes an actor and its children, and
 `snapshot()` returns live JSON for every actor, including `waiting_for`. If an actor dies of a `BaseException` (the
 process is being killed), every `wait()` raises it too instead of hanging. If a runner itself crashes (a bug, not a step error), it is restarted from its last save, up to 3
@@ -786,9 +830,13 @@ Then add a crash-replay test with `assert_crash_safe`.
   actor that takes `best_survey`, drops a survey on `SURVEY_UNUSABLE_CODES` and counts extractions against its size;
   `pick_waypoint` could weigh `waypoint_yield` of already cached surveys and fuel/trip time, not only traits and
   distance; several surveyors per waypoint (`Spawn`); `prune_surveys` on a timer.
-- **Scouting:** restart a failed probe automatically (needs a "wait for any child" or a parent that is not blocked
-  on `Spawn`); re-assign when probes are bought or markets appear; weight markets by trade volume or by what
-  trading actors ask for; vary `refresh` per market (busy markets more often); scouting other systems (jumps).
+- **Scouting:** re-assign when probes are bought, given up or markets appear (ScoutMarkets keeps its first
+  assignment; the `scout` job only hands uncovered markets to new probes and never rebalances running ones, so a probe
+  added later may get nothing while another rotates through many markets); weight markets by trade volume or by what
+  trading actors ask for; vary `refresh` per market (busy markets more often); scouting other systems (jumps). The
+  `scout` job has no crash-replay test of its own (the dispatcher never finishes; its probes are covered).
+- **Wait-any parents that fail** leave their running children running (reachable with `cancel(parent)`); cancelling
+  them automatically would need the runner to call the supervisor from `_fail`.
 - **Measured clock offset:** the fixed 1 s `wait_margin` covers the skew seen so far. The `Date` header is a poor
   source (it lagged the rate limiter's clock by up to ~0.9 s); the scheduler's offset estimate from
   `X-RateLimit-Reset` (`stats().clock_offset_seconds`, ~0 here) could be checked against ship arrival times.
