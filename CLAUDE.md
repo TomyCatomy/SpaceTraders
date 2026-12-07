@@ -31,9 +31,12 @@ Five top-level packages (design and roadmap: `docs/architecture.md`):
 - `actors/` – concrete actors: `fetch.py` (`FetchShip`, `FetchShips`, `FetchWaypoints`, `FetchMarket`, `FetchAgent`, `FetchContract`, `FetchContracts`: one read each as a `Call`-able sub-actor with a typed `result` and a `max_age`), `navigate.py` (`NavigateTo`, one hop), `travel.py` (`TravelTo`, multi-hop with refuel
   stops, one `Call` of `NavigateTo` per hop), `contract.py` (`FulfillContract`: buys a PROCUREMENT contract's goods
   at the cheapest known or nearest market that sells them and delivers them, `Call`ing `TravelTo` for each trip;
-  registered as the `contract` job), `dispatcher.py` (`DispatcherActor`, a persistent actor assigning jobs to idle
+  registered as the `contract` job), `trade.py` (`TradeRoute`: the pure planner `plan_trades` picks the best
+  good/buy/sell route from cached prices, then buys, travels and sells in rounds; DONE with a `reason` when no route
+  pays; the `trade` job), `dispatcher.py` (`DispatcherActor`, a persistent actor assigning jobs to idle
   ships per policy, and `Dispatcher`, the long-running object implementing `DispatcherControl`), `jobs.py` (`JOBS`
-  registry: job kind -> state factory; register new job kinds there, never edit the dispatcher). `routing.py` holds
+  registry: job kind -> state factory; register new job kinds there, never edit the dispatcher; a factory registered
+  with `wants_context=True` also gets a `JobContext` with the cache reader). `routing.py` holds
   the pure fuel/time formulas and the Dijkstra planner; the test FakeServer uses the same formulas.
 - `hq/` – the headquarters HTTP API (FastAPI): `app.py` (`create_app(services=None, settings=None)`, the endpoints; `CommandResult.error_kind` maps to 404/409/422/503/501), `services.py` (`HQServices`: dispatcher, `CacheReader`, scheduler, clock; `live_services(settings)` wires the real process), `settings.py` (env vars), `schemas.py` (response models), `__main__.py` (uvicorn). HQ calls the `Dispatcher`; nothing in `runtime/` or `actors/` imports `hq`. Tests (`tests/test_hq.py`) pass their own services factory (FakeServer, in-memory store) and call the app over `httpx.ASGITransport`.
 
