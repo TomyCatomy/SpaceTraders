@@ -271,7 +271,7 @@ def test_suppliers_round_trip_inside_the_plan():
     state.sub = ContractState(contract_id="C1", suppliers=suppliers)
     loaded = ContractPlanState.model_validate_json(state.model_dump_json())
     assert [type(s) for s in loaded.sub.suppliers] == [DirectTradeSupplierState, MultiStepSupplierState]
-    assert loaded.sub.suppliers[1].steps[0][0].acquire.kind == "acquire_mine"
+    assert loaded.sub.suppliers[1].steps[0][0].task.kind == "acquire_mine"
 
 
 async def test_mined_goods_with_haulers():

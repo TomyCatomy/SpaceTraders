@@ -7,7 +7,8 @@ A step takes the state and a context, does one thing (normally one API call), an
 - `Spawn([child_state, ...], then=phase)`: start the children as separate top-level actors running in parallel,
   wait for all of them, then continue at `then` (where `finished_children()` returns their final states);
 - `Spawn([...], then=phase, wait="any")`: the same, but continue at `then` as soon as any child has finished (or
-  `busy_until` has passed), with `newly_finished_children()` giving the ones that finished; the others keep running.
+  `busy_until` has passed, or, if the step set `awaiting_nudge`, a `Supervisor.nudge` arrived), with
+  `newly_finished_children()` giving the ones that finished (maybe none); the others keep running.
   That step may return another `Spawn` (its children join the running ones), a phase (wait again, then run it), or
   a `Call`; it may not finish the node while children still run;
 - `None`: this actor is done.
@@ -209,7 +210,9 @@ class ActorRunner:
             # A wait-any node with running children waits for one of them or for `busy_until`, whichever is first.
             watching = (leaf.wait_any and bool(leaf.children) and leaf.sub is None and not self._needs_reconcile
                         and self._ctx.supervisor is not None)
-            if watching:
+            if watching and leaf.awaiting_nudge and self._nudged:
+                pass  # a wait-any node that also awaits a nudge was nudged: look now
+            elif watching:
                 listener.node = leaf
                 leaf.waiting_for = f"any of {len(leaf.children)} spawned actor(s)"
                 done = await self._interruptible(self._watch(leaf))

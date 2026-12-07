@@ -1,7 +1,10 @@
+from actors.cyclical import CyclicalState, Prepare
 from actors.deliver import DeliverContractState
+from actors.sequence import SequenceState
 from actors.supply import BuyGoodState, BuyPhase, DirectTradeSupplierState, cut_supply
 from harness.crash import assert_crash_safe, run_actor
 from harness.fake_server import FakeServer
+from runtime.parts import history
 from runtime.state import Status
 from runtime.store import StateStore
 
@@ -60,12 +63,16 @@ async def test_buy_good_refuses_what_is_not_for_sale_or_too_dear():
 async def test_buy_good_stops_at_a_lowered_cap():
     state = buy(units=20, phase=BuyPhase.BUY, start_held=0, held=15, cargo_capacity=40, cargo={"IRON_ORE": 15},
                 location=S1, nav_status="DOCKED", price=40, trade_volume=15)
-    cut_state = trade(units=20, phase="BOUGHT", sub=state, resume="BOUGHT")
+    task = SequenceState(ship="SHIP-1", steps=[buy(units=20), DeliverContractState(contract_id="C1", good="IRON_ORE")])
+    running = task.model_copy(update={"sub": state, "resume": "DONE_STEP"})
+    cycle = CyclicalState(ship="SHIP-1", task=task, sub=running, resume="DONE_TASK")
+    cut_state = trade(units=20, sub=cycle, resume="DONE_CYCLE")
     cut_supply(15)(cut_state)
-    assert cut_state.units == 15 and cut_state.sub.units == 15 and cut_state.pipeline == 15
+    assert cut_state.units == 15 and cut_state.pipeline == 15
+    assert cut_state.sub.sub.sub.units == 15  # the running purchase, down the supplier's cyclical actor
     server = world()
     server.ships["SHIP-1"].location, server.ships["SHIP-1"].cargo = S1, {"IRON_ORE": 15}
-    resumed = cut_state.sub.model_copy(update={"phase": BuyPhase.SHIP})
+    resumed = cut_state.sub.sub.sub.model_copy(update={"phase": BuyPhase.SHIP})
     final, _ = await run_actor(server, StateStore.in_memory(), resumed)
     assert final.status is Status.DONE and BUY not in server.calls  # 15 gained: the new cap
 
@@ -73,6 +80,14 @@ async def test_buy_good_stops_at_a_lowered_cap():
 async def test_buy_good_is_crash_safe():
     report = await assert_crash_safe(world, lambda: buy(units=20))
     assert report.scenarios == 2 * report.reference_calls
+
+
+async def test_direct_trade_runs_one_cyclical_actor_with_the_drop_off_in_its_task():
+    store = StateStore.in_memory()
+    final, _ = await run_actor(world(units=30), store, trade(units=20, prepare=Prepare.INIT))
+    cycle = next(n for n in history(final) if isinstance(n, CyclicalState))
+    assert cycle.prepare is Prepare.INIT and cycle.ran_task
+    assert [n.kind for n in cycle.task.steps] == ["acquire_buy", "contract_deliver"]
 
 
 # --- DirectTradeSupplier -----------------------------------------------------------------------------------------

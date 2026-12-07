@@ -36,6 +36,7 @@ from typing import Any, Literal
 from pydantic import model_validator
 
 from actors.contract import ContractError, ContractState, recently_infeasible, remember_infeasible
+from actors.cyclical import CyclicalState
 from actors.fetch import (
     FetchContractsState,
     FetchContractState,
@@ -45,7 +46,7 @@ from actors.fetch import (
 )
 from actors.jobs import JOBS, JobContext, ShipInfo
 from actors.mining import MineGoodState, can_mine
-from actors.multi_step import MultiStepSupplierState, SupplyLegState
+from actors.multi_step import MultiStepSupplierState
 from actors.routing import distance
 from actors.supply import DirectTradeSupplierState, SupplierState
 from actors.survey import SURVEYABLE_TYPES, TRAIT_GOODS
@@ -256,10 +257,10 @@ def build_suppliers(s: ContractPlanState) -> list[SupplierState]:
     for good in goods:
         if good in s.mines:
             mine = s.mines[good]
-            steps = [[SupplyLegState(ship=ship, acquire=MineGoodState(good=good, at=mine, units=0))
+            steps = [[CyclicalState(ship=ship, task=MineGoodState(good=good, at=mine, units=0))
                       for ship in s.miners]]
             if s.haulers:
-                steps.append([SupplyLegState(ship=ship) for ship in s.haulers])
+                steps.append([CyclicalState(ship=ship) for ship in s.haulers])
             suppliers.append(MultiStepSupplierState(good=good, steps=steps))
         else:
             suppliers += [DirectTradeSupplierState(good=good, ship=ship, market=s.sellers[good],

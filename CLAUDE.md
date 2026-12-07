@@ -30,17 +30,24 @@ Five top-level packages (design and roadmap: `docs/architecture.md`):
 - `models/` – pydantic models for requests and responses, grouped by domain (`agents/{requests,responses}`, `contracts`, `factions`, `fleet`, `systems`). Checked against the official OpenAPI spec (`https://api.spacetraders.io/v2/documentation/json`); some class names differ from the spec's.
 - `runtime/` – actor runtime: `state.py` (persistent `BaseState` trees), `actor.py` (`Actor` base, `ActorRunner`, `Call`, `Spawn`), `store.py` (SQLAlchemy `StateStore`: `actors` and `leases` tables), `db.py` (`RuntimeBase`/`CacheBase`: `runtime` and `cache` schemas; on SQLite the cache is `state.cache.db`, attached), `cache_tables.py` (cache tables: ships, systems, waypoints, waypoint traits, markets, market goods with prices, shipyards and their ship types with prices, agents, contracts), `fetch_cache.py` (`FetchCache` hook, set as `StepContext.cache`), `cache.py` (`SqlFetchCache(store.engine)`, the persistent `FetchCache`, with `invalidate_list(key)`; `CacheReader` queries such as `cheapest(good)`; write-back `note_*` methods), `writeback.py` (`note_response` / `note_ship` / ...: steps write what action responses show into the cache, if it takes them), `control.py` (`Command`s and `DispatcherControl`, the dispatcher's control API), `events.py` (`supervisor.events`: a non-blocking `EventBus` of `RuntimeEvent`s, published after every committed step, control change, start and finish; bounded per-subscriber queues that drop and send `lagged` instead of blocking), `supervisor.py`, `leases.py`, `clock.py`, `step_lint.py`.
 - `actors/` – concrete actors: `fetch.py` (`FetchShip`, `FetchShips`, `FetchWaypoints`, `FetchMarket`, `FetchShipyard`, `FetchAgent`, `FetchContract`, `FetchContracts`: one read each as a `Call`-able sub-actor with a typed `result` and a `max_age`), `navigate.py` (`NavigateTo`, one hop; sets the flight mode, buys FUEL as cargo and refuels from it when told), `travel.py` (`TravelTo`, multi-hop with refuel
-  stops, FUEL carried in the hold, an escape fuel reserve on arrival and DRIFT when CRUISE cannot get there; one
-  `Call` of `NavigateTo` per hop), `contract_plan.py` (`PlanContract`: picks or negotiates a PROCUREMENT
+  stops, FUEL carried in the hold, an escape fuel reserve on arrival and DRIFT when CRUISE cannot get there; a
+  `SequenceBase` whose steps are its hops, one `NavigateTo` each), `sequence.py` (`SequenceBase`: steps run one after
+  the other as sub-actors, with hooks `build_step` / `step_done` / `step_failed` / `before_step`; `SequenceActor`
+  (`SequenceState`, kind `sequence`): the plain one over a list of actor templates), `cyclical.py` (`CyclicalActor`:
+  one cycle of a ship's work, then it ends and its parent starts the next; parts `init` / `reset` / `terminate` /
+  `start` (a `ConditionState`) / `task`, each an actor or None (skipped); the `prepare` flag INIT / RESET (default) /
+  TERMINATE picks init or reset before the condition and task, or terminate instead of them), `contract_plan.py` (`PlanContract`: picks or negotiates a PROCUREMENT
   contract, finds a seller per good (cheapest known, else nearest) or an asteroid for `miners`, builds one supplier
   per source, accepts, then `Call`s FulfillContract; the `contract` job, and `mine_contract`, which starts it with idle
   miners and haulers), `contract.py` (`FulfillContract`: receives an accepted contract and supplier templates; spawns
   capped batches of them so that the batches' reported `pipeline` covers what is still needed, cuts them
   (`cut_supply`) when too much flows, fulfills), `supply.py` (the interfaces: `SupplierState` (a good, a cap `units`,
-  a `dropoff`, the reported `pipeline`), `DropOffState` ("do Y with the good on this ship") and `AcquireState`;
-  `BuyGood`; `DirectTradeSupplier`: buy, then drop off), `multi_step.py` (`MultiStepSupplier`: a list of steps of
-  `SupplyLeg`s; first-step legs acquire, each giving leg pushes its cargo to the next step's ships at the meeting
-  point, the last step drops off; one batch per leg), `deliver.py` (`DeliverContract`, the contract drop-off; the
+  a `dropoff`, the reported `pipeline`, the `prepare` flag for its cyclical actors), `DropOffState` ("do Y with the
+  good on this ship") and `AcquireState`; `BuyGood`; `DirectTradeSupplier`: one cyclical actor whose task is
+  `SequenceActor([BuyGood, drop-off])`), `multi_step.py` (`MultiStepSupplier`: a list of steps of `CyclicalState`
+  templates, one per ship; first-step tasks acquire then `OfferState` (stand by at the meeting point), later steps
+  wait on a `ReceiveState` condition there; the last step's task ends with the drop-off; the supplier itself does
+  every transfer between ready legs and restarts haulers while their givers run), `deliver.py` (`DeliverContract`, the contract drop-off; the
   `deliver` job), `trade.py` (`TradeRoute`: the pure planner `plan_trades` picks the best
   good/buy/sell route from cached prices, then buys, travels and sells in rounds; DONE with a `reason` when no route
   pays; the `trade` job), `dispatcher.py` (`DispatcherActor`, a persistent actor assigning jobs to idle
@@ -73,13 +80,20 @@ Rate limiting: `client/scheduler.py` defines `ApiScheduler`, a process-wide prio
 
 ### Actor rules
 
-- Steps do one thing (at most one API call, no `await` in loops) and return the next phase, `Call(...)` (sub-actor, for reuse), `Spawn([...])` (parallel top-level children, for parallelism; needs a Supervisor; `wait="any"` resumes whenever any child finishes or `busy_until` passes, see `newly_finished_children`, and may spawn more), or `None`. Anything that must survive a restart goes on the state, never in locals.
+- Steps do one thing (at most one API call, no `await` in loops) and return the next phase, `Call(...)` (sub-actor, for reuse), `Spawn([...])` (parallel top-level children, for parallelism; needs a Supervisor; `wait="any"` resumes whenever any child finishes or `busy_until` passes, or on a `Supervisor.nudge` if the step set `awaiting_nudge`, see `newly_finished_children`, and may spawn more), or `None`. Anything that must survive a restart goes on the state, never in locals.
 - API calls are written only directly in a step or `reconcile` (`await ctx.api.fleet.dock(...)`), never in helpers, aliases or nested functions. `runtime/step_lint.py` enforces all of this.
 - Each step runs on a deep copy of the state and commits only on success; `reconcile` runs after a load and after any failed step.
 - Step errors whose API error code is in `client/errors.py` `PERMANENT_ERROR_CODES` fail the node at once; others retry with backoff after a reconcile. `busy_until` is waited out plus `StepContext.wait_margin` (1 s).
 - Pause/resume/cancel (`Supervisor.pause/resume/cancel`, recursive over spawned actors) apply between steps via `Supervisor.update`; paused actors keep leases and stay paused across restarts; cancel marks the tree `CANCELLED` and keeps rows. `finished_sub`/`finished_children` treat CANCELLED like FAILED.
 - New state `kind`s must be unique, and their modules must be imported before stored states are loaded.
 - Read game data through fetch actors (`Call(FetchShipState(ship=..., max_age=...))`), not with a GET in your own step, so the cache can serve it later. `max_age=None` means fresh.
+- Every actor a supplier runs for a ship is a `CyclicalActor`; extra work (the drop-off Y) is appended to a part
+  with a `SequenceActor`. Composite actors expose their parts with `BaseState.pending_parts()` / `done_parts()`;
+  reach them with the helpers in `runtime/parts.py` (`for_each_part`, `apply_to_parts`, `history`), never by
+  naming another composite's type.
+- **No direct handoffs.** Moving cargo (or anything else) between two ships is done by the actor above both of them
+  (as `MultiStepSupplier` does), never directly between sibling actors, unless it cannot be avoided and the user
+  has agreed to it.
 - States declare the ships they command with `claims()` (`{ship_lease(self.ship)}`); the Supervisor's `LeaseTable` (`runtime/leases.py`) lets only one unrelated actor hold a ship; the store mirrors leases in the `leases` table, in the same transaction as the state. Conflicts fail `add()`, or the `Call`/`Spawn` step, before any request. Put a ship into the state one step before using it.
 
 ### Gotchas

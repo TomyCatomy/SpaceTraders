@@ -24,8 +24,12 @@ end). DeliverContract (actors/deliver.py) delivers to a contract; storage drop-o
 - `BuyGood` (`BuyGoodState`, kind `acquire_buy`): buy at the market at `at`.
 - `MineGood` (`MineGoodState`, kind `acquire_mine`, actors/mining.py): extract at the asteroid at `at`.
 
-**DirectTradeSupplier** (`DirectTradeSupplierState`, kind `direct_trade_supply`): one ship buys the good at `market`
-(`Call(BuyGoodState)`), then hands itself to the drop-off (`Call(dropoff)`). MultiStepSupplier
+**Every actor a supplier runs for a ship is a cyclical actor** (`CyclicalState`, actors/cyclical.py): one cycle per
+batch, its task ending with the drop-off (Y) where the ship carries the good to the end of the line. The consumer
+sets the supplier's `prepare` flag (INIT on a supplier's first batch), which the supplier passes on.
+
+**DirectTradeSupplier** (`DirectTradeSupplierState`, kind `direct_trade_supply`): one ship, one cyclical actor whose
+task is a `SequenceState` of buying the good at `market` (`BuyGoodState`) and the drop-off. MultiStepSupplier
 (actors/multi_step.py) chains ships.
 
 Crash safety: an acquisition fixes `start_held` at its first read of the ship, and every decision compares the cargo
@@ -38,14 +42,17 @@ from typing import Any, Callable, Literal
 
 from pydantic import SerializeAsAny, field_validator
 
+from actors.cyclical import CyclicalState, Prepare
 from actors.fetch import FetchMarketState, FetchShipState
+from actors.sequence import SequenceState
 from actors.travel import TravelState
 from client.errors import is_permanent_error
 from client.scheduler import Priority
 from models.fleet.ship import Ship, ShipCargo
 from runtime.actor import Actor, Call, Outcome, StepContext
 from runtime.leases import ship_lease
-from runtime.state import BaseState, finished_sub, state_from_dict
+from runtime.parts import for_each_part, load_state, result_nodes
+from runtime.state import BaseState, finished_sub
 from runtime.writeback import note_response
 
 WAKE = datetime(2000, 1, 1, tzinfo=UTC)  # a `busy_until` long past: a waiting actor steps at once
@@ -55,9 +62,6 @@ class SupplyError(Exception):
     """The supplier cannot provide the good. Permanent: retrying cannot help."""
 
 
-def load_state(value: Any) -> Any:
-    """Validator helper: a stored state (a dict) back to its own state class."""
-    return state_from_dict(value) if isinstance(value, dict) else value
 
 
 # --- the drop-off interface ---------------------------------------------------------------------------------------
@@ -249,6 +253,7 @@ class SupplierState(BaseState):
     units: int = 0  # acquire at most this many units in this batch
     dropoff: SerializeAsAny[DropOffState] | None = None  # the end of the line; `ship` is filled in when it is called
     holds: dict[str, int] = {}  # cargo capacity of its ships, if known (set by the consumer)
+    prepare: Prepare = Prepare.RESET  # for its cyclical actors: INIT on a supplier's first batch (set by the consumer)
 
     pipeline: int = 0  # reported: units acquired or still to acquire, not yet dropped off (errs high)
     acquired: int = 0
@@ -285,12 +290,11 @@ def cut_supply(units: int) -> Callable[[BaseState], None]:
 
 class TradePhase(StrEnum):
     START = "START"
-    BOUGHT = "BOUGHT"
-    DROPPED = "DROPPED"
+    DONE_CYCLE = "DONE_CYCLE"
 
 
 class DirectTradeSupplierState(SupplierState):
-    """One ship buys the good at `market`, then hands itself to the drop-off."""
+    """One ship, one cyclical actor: its task buys the good at `market`, then drops it off."""
     kind: Literal["direct_trade_supply"] = "direct_trade_supply"
     phase: TradePhase = TradePhase.START
 
@@ -299,9 +303,18 @@ class DirectTradeSupplierState(SupplierState):
     max_unit_price: int | None = None
 
     spent: int = 0
+    cycle: SerializeAsAny[CyclicalState] | None = None  # the ship's cyclical actor, once finished
+
+    @field_validator("cycle", mode="before")
+    @classmethod
+    def _load_cycle(cls, value: Any) -> Any:
+        return load_state(value)
 
     def claims(self) -> set[str]:
         return {ship_lease(self.ship)}
+
+    def done_parts(self) -> list[BaseState]:
+        return [self.cycle] if self.cycle is not None else []
 
     def ships(self) -> list[str]:
         return [self.ship]
@@ -311,10 +324,10 @@ class DirectTradeSupplierState(SupplierState):
 
     def cut(self, units: int) -> None:
         self.units = units
-        if isinstance(self.sub, BuyGoodState) and not self.sub.finished:
-            self.sub.units = min(self.sub.units, units)
-        acquiring = isinstance(self.sub, BuyGoodState) and not self.sub.finished
-        if acquiring or self.phase is TradePhase.START:
+        buying = [n for n in for_each_part(self) if isinstance(n, BuyGoodState)]  # running, or not started yet
+        for node in buying:
+            node.units = min(node.units, units)
+        if buying or self.phase is TradePhase.START:
             self.pipeline = min(self.pipeline, units)
 
 
@@ -322,25 +335,22 @@ async def trade_start(s: DirectTradeSupplierState, ctx: StepContext) -> Outcome:
     s.pipeline = s.units
     if s.units <= 0:
         return None
-    buy = BuyGoodState(ship=s.ship, good=s.good, at=s.market, units=s.units, max_unit_price=s.max_unit_price)
-    return Call(buy, then=TradePhase.BOUGHT)
-
-
-async def trade_bought(s: DirectTradeSupplierState, ctx: StepContext) -> Outcome:
-    buy = finished_sub(s, BuyGoodState)
-    s.acquired, s.spent = buy.gained, buy.spent
-    s.pipeline = s.left = buy.held  # whatever is aboard goes on (also units it held before)
-    if buy.held <= 0:
-        return None
     if s.dropoff is None:
         raise SupplyError("no drop-off: the consumer sets one on every batch")
-    return Call(s.dropoff.model_copy(update={"ship": s.ship, "good": s.good}), then=TradePhase.DROPPED)
+    buy = BuyGoodState(ship=s.ship, good=s.good, at=s.market, units=s.units, max_unit_price=s.max_unit_price)
+    drop = s.dropoff.model_copy(deep=True, update={"ship": s.ship, "good": s.good})
+    cycle = CyclicalState(ship=s.ship, prepare=s.prepare, task=SequenceState(ship=s.ship, steps=[buy, drop]))
+    return Call(cycle, then=TradePhase.DONE_CYCLE)
 
 
-async def trade_dropped(s: DirectTradeSupplierState, ctx: StepContext) -> Outcome:
-    drop = finished_sub(s, DropOffState)
-    s.dropped += drop.dropped
-    s.left = drop.cargo.get(s.good, 0)
+async def trade_done_cycle(s: DirectTradeSupplierState, ctx: StepContext) -> Outcome:
+    cycle = s.cycle = finished_sub(s, CyclicalState)
+    for node in result_nodes(cycle):
+        if isinstance(node, BuyGoodState):
+            s.acquired, s.spent, s.left = node.gained, node.spent, node.held
+        elif isinstance(node, DropOffState):
+            s.dropped += node.dropped
+            s.left = node.cargo.get(s.good, 0)
     s.pipeline = 0
     return None
 
@@ -349,8 +359,7 @@ class DirectTradeSupplier(Actor[DirectTradeSupplierState]):
     State = DirectTradeSupplierState
     steps = {
         TradePhase.START: trade_start,
-        TradePhase.BOUGHT: trade_bought,
-        TradePhase.DROPPED: trade_dropped,
+        TradePhase.DONE_CYCLE: trade_done_cycle,
     }
     priority = Priority.INCOME
 

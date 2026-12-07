@@ -39,15 +39,17 @@ from uuid import uuid4
 
 from pydantic import BaseModel, SerializeAsAny, field_validator
 
+from actors.cyclical import Prepare
 from actors.deliver import DeliverContractState
 from actors.fetch import FetchContractState, FetchShipsState
-from actors.supply import SupplierState, cut_supply, load_state
+from actors.supply import SupplierState, cut_supply
 from client.errors import is_permanent_error
 from client.scheduler import Priority
 from models.contracts.contract import Contract
 from runtime.actor import Actor, Call, Outcome, Spawn, StepContext
 from runtime.clock import Clock
 from runtime.leases import contract_lease, ship_lease
+from runtime.parts import load_state
 from runtime.state import BaseState, Status, finished_sub, newly_finished_children, running_children
 from runtime.writeback import note_response
 
@@ -97,6 +99,7 @@ class ContractState(BaseState):
 
     # Bookkeeping, from finished batches.
     spawned_batches: int = 0
+    started: list[int] = []  # suppliers (indexes) that have run a batch
     acquired: int = 0
     delivered: int = 0
     left: int = 0  # units left aboard supplier ships
@@ -193,8 +196,11 @@ def _batch(s: ContractState, index: int, units: int) -> SupplierState:
     template = s.suppliers[index]
     holds = {ship: s.holds.get(ship, 0) for ship in template.ships()}
     dropoff = DeliverContractState(contract_id=s.contract_id, good=template.good)
+    prepare = Prepare.RESET if index in s.started else Prepare.INIT  # a supplier's first batch initializes
+    if index not in s.started:
+        s.started.append(index)
     return template.model_copy(deep=True, update={"actor_id": uuid4().hex, "units": units, "pipeline": units,
-                                                  "holds": holds, "dropoff": dropoff})
+                                                  "holds": holds, "dropoff": dropoff, "prepare": prepare})
 
 
 def _plan(s: ContractState) -> tuple[list[tuple[int, SupplierState]], dict[str, int]]:

@@ -491,15 +491,38 @@ much flows from each source, and **suppliers** move a good from its source to th
   a running batch's cap at once: acquisition stops there, what is aboard still goes on. `ships()` and
   `capacity(holds)` tell the consumer which ships a batch commands and how much it can carry. A finished batch
   reports `acquired`, `dropped` and `left` (still aboard).
-  - `DirectTradeSupplier` (kind `direct_trade_supply`): one ship buys at `market` (`BuyGood`), then drops off.
+  Every actor a supplier runs for a ship is a **CyclicalActor** (below): one cycle per batch, the drop-off (Y)
+  appended to the task of the ships that carry the good to the end of the line with a **SequenceActor**. The
+  consumer sets `prepare` (INIT on a supplier's first batch, else RESET), which the supplier passes on.
+  - `DirectTradeSupplier` (kind `direct_trade_supply`): one ship, one cyclical actor whose task is
+    `SequenceActor([BuyGood at market, drop-off])`.
   - `MultiStepSupplier` (kind `multi_step_supply`, `actors/multi_step.py`): `steps`, a list of lists of
-    `SupplyLegState`s (one per ship), and `meet` (where step i hands over to step i + 1; by default where the first
-    step acquires). First-step legs acquire (any `AcquireState`: mining in practice, but not only); later legs fly to
-    the meeting point, nudge the givers and wait; the *giving* leg does the hand-over (reads every ship, transfers to
-    the receiver in orbit there with the most room, nudges it). A receiver goes on once its hold is full, or once the
-    supplier tells it every giver has finished (`givers_done`); a giver ends once empty, or once every receiver has
-    finished (`receivers_gone`; the rest stays aboard). The last step drops off. Each leg does one batch; the
-    supplier splits its cap over the first step by hold size and spawns every leg at once (`wait="any"`).
+    `CyclicalState` templates (one per ship), and `meet` (where step i hands over to step i + 1; by default where
+    the first step acquires). A first-step template's task holds its acquisition (any `AcquireState`: mining in
+    practice, but not only). The supplier fills in each leg: the task becomes `SequenceActor([...template task,
+    end])` where the end is an `OfferState` (stand by at the meeting point until emptied or released) or, for the
+    last step, the drop-off; a later step's start condition is a `ReceiveState` (stand by at the meeting point until
+    the hold is full, or released once every giver has finished). **The supplier does every hand-over**: a leg that
+    is ready (at the meeting point, in orbit, waiting) nudges it; it pairs a ready giver holding the good with the
+    ready receiver with the most room, transfers (one per step), and writes both holds into the legs
+    (`Supervisor.update`). Legs never transfer between themselves. A later-step leg that finished its task while the
+    step before still runs is restarted (RESET), so a hauler comes back for more; offers still waiting once every
+    receiver is done for good are released (the rest stays aboard: `left`). The supplier splits its cap over the
+    first step by hold size and spawns every leg at once (`wait="any"`, also woken by nudges). It holds every ship's
+    lease and lends it to the legs; it only transfers between legs that are waiting, which make no request then.
+- **CyclicalActor** (kind `cyclical`, `actors/cyclical.py`): one cycle of one ship's work, then it ends; its parent
+  starts a new one for the next cycle. Parts, each an actor template or None (skipped): `init`, `reset`,
+  `terminate`, `start` (a `ConditionState`: DONE with `fulfilled`; None means true at once) and `task`. The
+  `prepare` flag (`Prepare`: INIT, RESET by default, TERMINATE) picks what runs first: `init` or `reset`, then the
+  condition, then the task; TERMINATE runs `terminate` instead and ends there. An unfulfilled condition (or
+  `request_stop`) ends the cycle without the task. Finished parts are kept in `results`.
+- **SequenceActor** (`actors/sequence.py`): `SequenceBase` runs steps one after the other as sub-actors of one
+  tree (so a ship's lease passes from step to step), with hooks to build each step from what the earlier ones learnt
+  (`build_step`, `step_done`), to handle a failed step (`step_failed`, default: fail) and to wait before a step
+  (`before_step`). `SequenceState` (kind `sequence`) is the plain one over a list of actor templates; `TravelTo` is
+  one whose steps are its route's hops. Composite actors expose their parts through `BaseState.pending_parts()` and
+  `done_parts()`, which the generic helpers of `runtime/parts.py` use (`for_each_part`, `apply_to_parts`,
+  `result_nodes`, `history`), so neither actor knows the other.
 - **Drop-offs** (`DropOffState`): `ship`, `good`, `max_units`; report `dropped` and the hold. `DeliverContract`
   (kind `contract_deliver`, `actors/deliver.py`) reads the ship and the contract, travels to the term's destination
   (docked) and delivers `min(held, still needed, cap)`; it claims only the ship (the consumer holds the contract, and
@@ -530,8 +553,10 @@ much flows from each source, and **suppliers** move a good from its source to th
 - **Crash safety.** Every actor decides from what it last read (cargo, the contract's `unitsFulfilled`, the other
   ships), never from counts of what it did; reconcile sends an actor back to a fresh read after a mutating request
   (purchase, extract, transfer, deliver, accept, fulfill, ...), so a request applied unseen shows as cargo or progress
-  and is not repeated. Batches and legs are saved with their parent when spawned; the supplier's signals are
-  `Supervisor.update` changes awaited before its step commits. Every actor has a crash-replay test.
+  and is not repeated. Batches and legs are saved with their parent when spawned; the supplier's releases and the
+  holds it writes after a transfer are `Supervisor.update` changes awaited before its step commits. A transfer lost
+  to a crash or a failure makes both legs read their ships again; a reloaded leg reads its ship and nudges again, and
+  a reloaded supplier looks at once. Every actor has a crash-replay test.
 - **Jobs.** `contract` (params `contract_id`, `negotiate`, `max_unit_price`, `buyers`, `miners`, `haulers`,
   `prefer_mining`) declines ships without a hold. `mine_contract` (`wants_context`; params `miners`, `haulers` counts,
   `contract_id`) starts a `contract` plan with `prefer_mining` and no negotiating once enough idle miners (laser and
@@ -813,7 +838,7 @@ the cache; the survey must then be sent back verbatim (`POST .../extract/survey`
 
 ### Mining (`actors/mining.py`, `actors/multi_step.py`)
 Mining is a `MineGood` acquisition inside a MultiStepSupplier (see Contracts and suppliers): X miners stay at one
-asteroid, Y haulers take the good over in orbit there and deliver it. The API and FakeServer details:
+asteroid, and the supplier moves the good from them into Y haulers in orbit there, which deliver it. The API and FakeServer details:
 - **Client and models:** `fleet.extract(ship)`, `fleet.extract_with_survey(ship, survey)` (body `survey.to_api()`;
   `InternalClient.post` sends a dict verbatim) -> `ExtractResponse(extraction.yield_ (alias "yield"), cooldown,
   cargo, modifiers, events)`; `fleet.transfer(ship, good, units, to_ship)` -> `TransferCargoResponse(cargo,
@@ -843,7 +868,8 @@ has `Call`ed), so a called sub-actor uses its caller's lease. The Supervisor che
 
 Two actors may hold the same resource only if one is an ancestor of the other: a parent that spawns a child for its
 own ship is waiting meanwhile, so the lease is lent to the child. The table is in memory; the store mirrors it in the `leases`
-table (see Persisted leases), and `resume_all()` rebuilds it from the unfinished actors. Rule: put a ship into the state in one step and use it from the next, so it is leased
+table (see Persisted leases), and `resume_all()` rebuilds it from the unfinished actors, ancestors first (a
+lease lent to a descendant is only recognised once the lineage between them is known). Rule: put a ship into the state in one step and use it from the next, so it is leased
 before the first request.
 
 ### Persistence (`runtime/store.py`)
@@ -856,6 +882,8 @@ after a schema change.
 
 ### Supervisor (`runtime/supervisor.py`)
 `add()` and `resume_all()` start runners in tasks named `actor:<kind>:<id>`; `spawn()` does the same for children.
+`stop()` cancels every task and starts nothing meanwhile (a parent seeing a cancelled child end would otherwise
+start it again).
 `wait()` / `wait_all()` return final states (`wait_any()` / `finished()` back `Spawn(wait="any")`; `running()`
 lists live states), `pause()` / `resume()` / `cancel()` control actors (see Control),
 `remove()` kills and deletes an actor and its children, and

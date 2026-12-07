@@ -15,10 +15,11 @@ TravelTo: get a ship to any waypoint of its current system, refuelling on the wa
    reserve; deciding that may need markets: none when the arrival fuel reaches a known fuel station, else the next
    nearest market until it does, or until it is clear that it cannot (then all markets, for a full plan). No route:
    NoRouteError, which this actor treats as permanent.
-3. Execute: the route is a list of hops on the state; each is a `Call(NavigateState(...))` and the cursor advances
-   when it returns. A hop flies in its planned flight mode (NavigateTo sets the ship's mode when it differs), docks
-   only where the plan refuels, buys FUEL or refuels from cargo (as absolute targets for the FUEL in the hold, so a
-   repeat after a crash never buys twice); the last hop docks if `dock`. What the previous hop learnt about the ship
+3. Execute: TravelTo is a SequenceActor (`SequenceBase`, actors/sequence.py) whose steps are the route's hops: each
+   is a `Call(NavigateState(...))` (`build_step`) and the cursor advances when it returns. A hop flies in its
+   planned flight mode (NavigateTo sets the ship's mode when it differs), docks only where the plan refuels, buys
+   FUEL or refuels from cargo (as absolute targets for the FUEL in the hold, so a repeat after a crash never buys
+   twice); the last hop docks if `dock`. What the previous hop learnt about the ship
    (status, position, fuel, flight mode, FUEL in the hold) is passed on, so no hop re-reads the ship.
 
 A hop that fails is replanned from a fresh read of the ship (REPLAN), when replanning can help: the hop failed for
@@ -31,11 +32,12 @@ one when the ship is on it, so this both resynchronises the cursor and recovers 
 """
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Literal
+from typing import ClassVar, Literal
 
 from actors.fetch import FetchMarketState, FetchShipState, FetchWaypointsState
 from actors.navigate import NavigateState, cargo_fuel
 from actors.routing import PLANNED_MODES, Hop, Route, distance, escape_fuel, fuel_cost, plan_route
+from actors.sequence import SequenceBase, sequence_done_step, sequence_next
 from client.errors import INSUFFICIENT_FUEL, is_permanent_error
 from runtime.actor import Actor, Call, Outcome, StepContext
 from runtime.leases import ship_lease
@@ -57,13 +59,17 @@ class TravelPhase(StrEnum):
     PLAN = "PLAN"  # read them, plan (or go read markets)
     MARKET = "MARKET"  # fetch the next market
     MARKET_READ = "MARKET_READ"  # read it
-    HOP = "HOP"
-    NEXT = "NEXT"
+    HOP = "HOP"  # the sequence's NEXT: fly the hop at the cursor
+    NEXT = "NEXT"  # the sequence's DONE: take in the hop flown
     REPLAN = "REPLAN"  # fetch the ship again
     REPLANNED = "REPLANNED"  # read it, plan again
 
 
-class TravelState(BaseState):
+class TravelState(SequenceBase):
+    NEXT_PHASE: ClassVar[str] = TravelPhase.HOP
+    DONE_PHASE: ClassVar[str] = TravelPhase.NEXT
+    KEEP_RESULTS: ClassVar[bool] = False
+
     kind: Literal["travel"] = "travel"
     phase: TravelPhase = TravelPhase.SHIP
 
@@ -95,8 +101,7 @@ class TravelState(BaseState):
 
     # The plan.
     origin: str | None = None  # where the current plan starts
-    hops: list[Hop] | None = None
-    cursor: int = 0  # index of the hop to fly next
+    hops: list[Hop] | None = None  # the steps; `cursor` (SequenceBase) is the hop to fly next
     planned_seconds: int | None = None  # flight time of the current plan
     arrival_fuel: int | None = None  # fuel the current plan arrives with
     replans: int = 0
@@ -104,6 +109,46 @@ class TravelState(BaseState):
 
     def claims(self) -> set[str]:
         return {ship_lease(self.ship)}
+
+    # --- the sequence of hops ---
+
+    def step_count(self) -> int:
+        return len(self.hops or [])
+
+    def before_step(self, ctx: StepContext) -> Outcome:
+        if self.arrival is not None and self.arrival > ctx.clock.now():
+            self.busy_until, self.arrival = self.arrival, None  # wait for the current flight to land, then fly on
+            return TravelPhase.HOP
+        self.arrival = None
+        return None
+
+    def build_step(self, index: int) -> BaseState:
+        step = self.hops[index]
+        last = index == len(self.hops) - 1
+        return NavigateState(ship=self.ship, dest=step.waypoint, refuel=step.refuel,
+                             dock=step.docks or (last and self.dock), flight_mode=step.mode,
+                             nav_status=self.nav_status, location=self.location, fuel=self.fuel,
+                             fuel_capacity=self.fuel_capacity, ship_mode=self.flight_mode, cargo_fuel=self.cargo_fuel,
+                             buy_fuel_to=self.cargo_fuel + step.buy_fuel if step.buy_fuel else None,
+                             cargo_fuel_to=self.cargo_fuel - step.cargo_refuel if step.cargo_refuel else None)
+
+    def step_done(self, done: BaseState) -> None:
+        """What the hop learnt about the ship, for the next hop."""
+        self.nav_status, self.location, self.flight_mode = done.nav_status, done.location, done.ship_mode
+        if done.fuel is not None:
+            self.fuel = done.fuel
+        if done.cargo_fuel is not None:
+            self.cargo_room -= done.cargo_fuel - self.cargo_fuel
+            self.cargo_fuel = done.cargo_fuel
+
+    def step_failed(self, failed: BaseState) -> Outcome:
+        """Replan around a hop that failed for lack of fuel or after its retries, at most MAX_HOP_FAILURES times."""
+        recoverable = failed.status is Status.FAILED and (failed.error_code == INSUFFICIENT_FUEL
+                                                           or not failed.failed_permanently)
+        if not recoverable or self.hop_failures >= MAX_HOP_FAILURES:
+            raise ChildFailed(f"hop to {failed.dest} failed: {failed.last_error}")
+        self.hop_failures += 1
+        return TravelPhase.REPLAN
 
 
 def _plan(s: TravelState) -> Outcome:
@@ -216,39 +261,6 @@ async def read_market(s: TravelState, ctx: StepContext) -> Outcome:
     return _plan(s)
 
 
-async def hop(s: TravelState, ctx: StepContext) -> Outcome:
-    if s.arrival is not None and s.arrival > ctx.clock.now():
-        s.busy_until, s.arrival = s.arrival, None  # wait for the current flight to land, then fly on
-        return TravelPhase.HOP
-    s.arrival = None
-    step = s.hops[s.cursor]
-    last = s.cursor == len(s.hops) - 1
-    order = NavigateState(ship=s.ship, dest=step.waypoint, refuel=step.refuel, dock=step.docks or (last and s.dock),
-                          flight_mode=step.mode, nav_status=s.nav_status, location=s.location, fuel=s.fuel,
-                          fuel_capacity=s.fuel_capacity, ship_mode=s.flight_mode, cargo_fuel=s.cargo_fuel,
-                          buy_fuel_to=s.cargo_fuel + step.buy_fuel if step.buy_fuel else None,
-                          cargo_fuel_to=s.cargo_fuel - step.cargo_refuel if step.cargo_refuel else None)
-    return Call(order, then=TravelPhase.NEXT)
-
-
-async def next_hop(s: TravelState, ctx: StepContext) -> Outcome:
-    done = finished_sub(s, NavigateState, allow_failed=True)
-    if done.status is Status.FAILED:
-        recoverable = done.error_code == INSUFFICIENT_FUEL or not done.failed_permanently
-        if not recoverable or s.hop_failures >= MAX_HOP_FAILURES:
-            raise ChildFailed(f"hop to {done.dest} failed: {done.last_error}")
-        s.hop_failures += 1
-        return TravelPhase.REPLAN
-    s.nav_status, s.location, s.flight_mode = done.nav_status, done.location, done.ship_mode
-    if done.fuel is not None:
-        s.fuel = done.fuel
-    if done.cargo_fuel is not None:
-        s.cargo_room -= done.cargo_fuel - s.cargo_fuel
-        s.cargo_fuel = done.cargo_fuel
-    s.cursor += 1
-    return TravelPhase.HOP if s.cursor < len(s.hops) else None
-
-
 async def replan(s: TravelState, ctx: StepContext) -> Outcome:
     return Call(FetchShipState(ship=s.ship), then=TravelPhase.REPLANNED)
 
@@ -267,8 +279,8 @@ class TravelTo(Actor[TravelState]):
         TravelPhase.PLAN: read_waypoints,
         TravelPhase.MARKET: fetch_market,
         TravelPhase.MARKET_READ: read_market,
-        TravelPhase.HOP: hop,
-        TravelPhase.NEXT: next_hop,
+        TravelPhase.HOP: sequence_next,
+        TravelPhase.NEXT: sequence_done_step,
         TravelPhase.REPLAN: replan,
         TravelPhase.REPLANNED: replanned,
     }
