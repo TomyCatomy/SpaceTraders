@@ -113,21 +113,86 @@ order. It raises `ChildFailed` if any failed, unless `allow_failed=True`. After 
 - `supervisor.remove(parent)` removes its children recursively. Finished children stay in the store as history.
 - **Use `Call` for reuse and `Spawn` for parallelism.**
 
+**Waiting for any child: `Spawn(children, then=P, wait="any")`.** The node (`wait_any` set) continues at `P` as soon
+as any of its children has finished, or its `busy_until` has passed (a timer; set it in the spawning step or later),
+whichever is first (`waiting_for: "any of 2 spawned actor(s)"`). In that step `newly_finished_children(state,
+ProbeState, allow_failed=...)` returns the children that finished since the last step (spawn order; empty after a
+timer wake), and `running_children(state)` the ids still running. The step may return:
+- another `Spawn` (either mode): its children join the running ones in `children` (e.g. a replacement for a failed
+  child; leased like any spawn, so a new child for the ship of a finished child gets it, the finished child's lease
+  being released when its task ends, while one for the ship of a running sibling fails the step);
+- a phase: wait again (for a child or `busy_until`), then run it; a `Call`: the sub-actor runs first, and the step it
+  resumes at also gets whatever children finished meanwhile;
+- `None` only once no child runs: finishing with running children is a `SpawnError` (the node fails).
+
+Persistence: `children` holds every child not yet consumed (running, or finished but not seen by a committed step)
+and `wait_any` the mode. Finished children leave `children` only when the step that saw them commits, so a crash
+before that hands them to the resumed parent again, and a resumed parent re-waits on the rest
+(`Supervisor.wait_any` starts stored, unfinished children without a task, like `wait_all`). A reconcile clears
+`busy_until`, so a parent using a timer sets it again in `reconcile`. A parent that ends FAILED leaves running children
+running; `cancel(parent)` still reaches them. Crash-replay tested (`tests/test_spawn.py`, and ScoutMarkets restarts).
+
 ### Multi-hop travel: `TravelTo` (`actors/travel.py`, `actors/routing.py`)
-`TravelState(ship, dest, dock=True)` gets a ship to any waypoint of its system, refuelling on the way. It claims its
-ship for the whole trip; each hop is a `Call(NavigateState(...))` that uses the same lease.
+`TravelState(ship, dest, dock=True, keep_escape_fuel=True, allow_drift=True, use_cargo_fuel=True)` gets a ship to any waypoint of its
+system, refuelling on the way. It claims its ship for the whole trip; each hop is a `Call(NavigateState(...))` that
+uses the same lease.
 - **Gather** through fetch sub-actors (below), one `Call` each: the ship (fresh); the system's waypoints (all pages:
   several idempotent GETs in one step, accepted because a crash part-way just repeats them). Waypoint traits name the
-  marketplaces, so no separate `traits=MARKETPLACE` call is needed. If the fastest route ignoring fuel fits the fuel
-  on board it is optimal as is and no market is read; otherwise every market is read, one `Call` each: it sells fuel
-  if FUEL is in its `exports` or `exchange`. Waypoints and markets accept cached answers up to `STATIC_MAX_AGE`
-  (1 day) old, so with the SQL cache a second trip in the same system reads only the ship.
-- **Plan** (`plan_route`, pure): Dijkstra over (waypoint, fuel left). A hop is allowed if its fuel fits what the
-  ship departs with: its fuel, or a full tank where fuel is sold. Cost is (CRUISE seconds, refuels, hops). Probes
-  (fuel capacity 0) have no fuel constraint. No route raises `NoRouteError`, which `TravelTo.is_permanent` treats as
-  permanent. The formulas are in `actors/routing.py`; the FakeServer uses the same functions.
-- **Execute:** `hops` (each with a `refuel` flag) and `cursor` live on the state; one `Call` per hop, the cursor
-  advances when it returns. Only refuel stops dock; the last hop docks if `dock`. What a hop learnt about the ship
+  marketplaces, so no separate `traits=MARKETPLACE` call is needed. Markets are read only as far as the plan needs
+  them, one `Call` each, nearest the destination first (a market sells fuel if FUEL is in its `exports` or
+  `exchange`): none if the fastest route ignoring fuel fits the fuel on board and the reserve is kept without them;
+  otherwise the next market until that is settled, or all of them for a full plan. Waypoints and markets accept
+  cached answers up to `STATIC_MAX_AGE` (1 day) old, so with the SQL cache a second trip in the same system reads
+  only the ship.
+- **Escape reserve** (`keep_escape_fuel`, default on): the ship must arrive with the CRUISE fuel from the destination
+  to its nearest fuel station (`routing.escape_fuel`; 0 where fuel is sold, or with no fuel station at all; probes
+  are unaffected), so it can always leave again. This is a constraint on Dijkstra's accepting states, so the plan
+  refuels earlier or tops up to keep it, or drifts the last hop (1 fuel) if nothing else does. The fast route is
+  accepted without reading markets only when its arrival fuel reaches a known fuel station: a trip to a waypoint
+  that sells fuel reads that market (1 request, a cache hit with the SQL cache); a trip to one that does not reads
+  markets nearest it first until one in reach sells fuel, or all of them when none can. A destination farther from
+  fuel than the tank holds fails with `NoRouteError` (pass `keep_escape_fuel=False` for a deliberate one-way trip).
+  Why: the live command ship once planned A1 -> E45 (refuel) -> B28 correctly, but B28 sells no fuel and is 270+
+  units from every fuel market, so it arrived with 70/400 and could not leave in CRUISE.
+- **Plan** (`plan_route`, pure): Dijkstra over (waypoint, fuel left), each hop in CRUISE or DRIFT. A hop is allowed
+  if its fuel fits what the ship departs with: its fuel, or a full tank where fuel is sold. Cost is lexicographic
+  (DRIFT seconds, seconds, refuels, hops): a CRUISE-only route wins whenever one exists, and otherwise the route
+  drifts as little as possible, so a stranded ship cruises as far as its fuel goes, drifts to fuel, refuels and
+  cruises on. DRIFT can be turned off (`allow_drift=False`). Probes (fuel capacity 0) have no fuel constraint and
+  only cruise. No route raises `NoRouteError`, which `TravelTo.is_permanent` treats as permanent. The formulas are in
+  `actors/routing.py` (CRUISE and DRIFT matched live flights to the second); the FakeServer uses the same functions.
+- **Cargo fuel** (`use_cargo_fuel`, default on; ships with a tank of at least 100): FUEL carried in the hold refuels
+  the tank where no fuel is sold, so a trip needs fewer (or no) detours to fuel stations. 1 FUEL unit (market and
+  cargo) = 100 ship fuel (the refuel endpoint's description). The planner's state adds the FUEL in the hold and
+  whether it was bought yet: at the first fuel station the route stops at (the start counts) it fills the free room
+  in the hold with FUEL, and wherever fuel is not sold it may move whole units into the tank (`refuel` with
+  `units=100*n, fromCargo=true`; whole units only, so no fraction is lost; the API's handling of a fraction is
+  unchecked). The purchase is free in the search, so a cargo-fuel route is never slower than a station-hopping one,
+  and is then cut to what the route uses: the units moved on the way plus a top-up of the tank on arrival (the tank
+  ends less than 100 short of full and the hold without the fuel bought), less FUEL already in the hold, within the
+  free room. A route that moves no cargo fuel on the way buys none (a trip that fits the tank is unchanged). When the
+  hold is too small, it buys what fits and the plan still refuels at stations for the rest; with no room, it plans as
+  before. The cost ranks by time as before, then refuels, then fewer refuels from cargo, so on a tie no FUEL is
+  bought; the fuel's price is not weighed against time. Free room is whatever the hold has at the start, whatever
+  goods it carries. FUEL already in the hold (e.g. left by an interrupted trip) is used first. Executing: the hop to
+  the station docks, refuels from the market if planned, reads the market once for FUEL's `tradeVolume`, and buys in
+  steps of at most that until the hold holds `buy_fuel_to` FUEL units; a hop that moves cargo fuel docks and refuels
+  from cargo until the hold is down to `cargo_fuel_to`. Both targets are absolute, so after a crash NavigateTo's
+  reconcile reads the cargo and the tank and goes on from the truth, never buying or moving twice (crash replay
+  covers the trip, with one and several purchases). **Unchecked:** whether `fromCargo` needs the ship docked, or a
+  marketplace, is not documented (the spec only says a market refuel needs docking at a market selling fuel). The
+  plan docks first (any waypoint can be docked at) and assumes no market is needed; the FakeServer does the same. If
+  the live API refuses, the hop fails after its retries, the trip replans into the same plan and fails after
+  `MAX_HOP_FAILURES`; then `use_cargo_fuel=False` is the way round until the planner knows the rule. Check it live
+  (one docked `refuel(fromCargo)` away from a market) before relying on it.
+- **Flight mode:** each hop carries its mode and NavigateTo sets the ship's mode (`PATCH nav`, its own step) before
+  navigating when the ship is not known to be in it already. The ship's mode persists, so after a DRIFT hop it stays
+  in DRIFT until the next NavigateTo hop sets CRUISE; the mode a ship is in is read with every ship fetch and taken
+  from orbit, navigate and PATCH responses. An unknown mode counts as different (one extra request), so a hop never
+  flies in a mode an earlier trip left behind. Crash safety: setting the mode is idempotent; reconcile reads
+  `nav.flightMode`, so a crash between setting it and navigating skips straight to navigating.
+- **Execute:** `hops` (each with a `refuel` flag, FUEL to buy and FUEL to move from the hold) and `cursor` live on
+  the state; one `Call` per hop, the cursor advances when it returns. Only stops that refuel or buy FUEL dock; the last hop docks if `dock`. What a hop learnt about the ship
   is passed into the next `NavigateState`, so hops do not re-read the ship. A ship in transit at the start is
   planned from its destination while it flies; the first hop waits for the arrival.
 - **Reconcile** (once a route exists and no hop is in progress): one `GET` of the ship, then replan from where it
@@ -367,10 +432,12 @@ initial policy; it nudges the actor whenever an actor that held a lease finishes
   ends at once (a finished job frees the ship and wakes the dispatcher). A factory that needs cached data registers
   with `wants_context=True` and is called as `factory(ShipInfo, params, JobContext)`: `JobContext(now, cache)` carries
   the dispatcher's clock time and the context's `FetchCache`, with its `CacheReader` as `.reader` (None without a
-  cache) and `leases` (the Supervisor's `LeaseTable.snapshot()`, e.g. to decline while another actor holds a
-  resource). Two-argument factories are unchanged; `Job.build(ship, params, context)` calls either kind. Built in:
-  `station` (TravelTo `params.waypoint` unless there); `contract`, `trade`, `survey` and `buy_ships` live with their actors.
-  Scout jobs plug in the same way without editing the dispatcher.
+  cache), `leases` (the Supervisor's `LeaseTable.snapshot()`, e.g. to decline while another actor holds a
+  resource). Two-argument factories are unchanged; `Job.build(ship, params, context)` calls either kind. The context
+  also carries `idle_ships` (every ship the dispatcher considers idle now, this one included) and `running()` (live
+  states of the running top-level actors), for jobs that split work among ships without a shared parent. Built in:
+  `station` (TravelTo `params.waypoint` unless there); `contract`, `trade`, `scout`, `survey` and `buy_ships` live with
+  their actors.
 - The dispatcher refuses to be cancelled (pause it or set `enabled: false`) and to start a second dispatcher. It does
   not change fleet membership; whatever buys ships should `invalidate_list` the cache's ship list and may call
   `dispatcher.rescan()`.
@@ -605,23 +672,46 @@ go nowhere.
   (`last_market`, `last_read_at`, `last_goods_priced`, `last_problem`) and counters, never a history.
 - **`ScoutMarketsState(system, ships, markets=None, refresh, max_rounds)`**: `FetchShips` (positions; in transit:
   the destination), `FetchWaypoints` (`STATIC_MAX_AGE`; traits name the marketplaces; `markets=None` watches all of
-  them), `assign_markets`, then one `Spawn` of a `ScoutProbe` per probe that got markets, and `COLLECT`.
+  them), `assign_markets`, then one `Spawn(..., wait="any")` of a `ScoutProbe` per probe that got markets, and `COLLECT`
+  (woken by any probe finishing or a restart falling due).
 - **Assignment** (`assign_markets`, pure, deterministic): enough probes: one market each, closest (probe, market)
   pairs first; spare probes stay idle (`idle`) and unleased. Fewer probes: each takes the closest free market as its
   seed, every other market joins the nearest seed, and each cluster is a nearest-neighbour tour from its seed.
   Trade-off: short flights (probes are slow; the live one has speed 9) against balance: clusters can be uneven, and a
   market in a cluster of n is read about once per round (n reads plus the tour's flights, at least `refresh`).
   Ranking markets by goods traded would need every market read first; pass `markets` to watch only those that matter.
-- **Failures:** a failed trip or read (the sub-actor already retried) skips that market for the round;
-  `MAX_FAILURES_IN_ROW` (5) without a successful read fails the probe (`ScoutError`, permanent). A spawning parent
-  only sees its children once all have finished, so it cannot restart one while the others run; instead it drops its
-  leases when it spawns (its `claims()` are empty in `COLLECT`), so a failed probe's ship is free at once for a new
-  `ScoutProbeState`. When all have finished the parent lists the failed ones in `failed` (DONE), or FAILED if all
-  failed. Cancel = `supervisor.remove(parent)`, which stops the probes.
+- **Failures and restarts:** a failed trip or read (the sub-actor already retried) skips that market for the round;
+  `MAX_FAILURES_IN_ROW` (5) without a successful read fails the probe (`ScoutError`, permanent). ScoutMarkets spawns
+  its probes with `wait="any"`, so it wakes whenever one finishes and restarts a failed one, a fresh
+  `ScoutProbeState` for the same ship and rotation, after `restart_backoff` (1, 2, 4 ... 60 min; `restart_at`, waited
+  with `busy_until`, which `reconcile` restores after a restart). Until then the parent claims that ship (`claims()` in
+  `COLLECT` = the ships waiting for a restart), so no other actor takes it, and the new probe inherits the lease. A
+  ship is given up (`failed`, reason in `problems`) after `max_restarts` (3) restarts in a row without a successful
+  read in between, or if another actor already holds it when its probe fails; a probe cancelled on its own is not
+  restarted (`cancelled`). The parent runs until cancelled (`supervisor.cancel(parent)` stops the probes too), or
+  with `max_rounds` until no probe is left running or waiting: DONE, or FAILED if every probe was given up.
+- **`scout` job** (`scout_job`, dispatcher, `wants_context`): takes probes only (`is_probe`: `fuel_capacity == 0` or
+  role `SATELLITE`) and returns one `ScoutProbeState` per ship, running until cancelled (no parent; a failed probe
+  is retried through the dispatcher's job backoff, and its markets go to whichever idle probe is planned next).
+  Params: `system` (default and only allowed value: the ship's own), `markets` (allow-list), `refresh` (seconds,
+  default 900). Markets come from the cached complete waypoint list of the system. **Coverage without a shared
+  parent:** markets in the rotation of a running `scout_probe` of the system (or of a probe a ScoutMarkets is about
+  to restart) are covered; the uncovered ones are split with `assign_markets` between this ship and the other idle
+  probes of the system (`JobContext.idle_ships`), and this ship takes its share. The dispatcher plans one ship per
+  step and sees the job just started, so the next idle probe finds those markets covered and takes from the rest: no
+  market is scouted twice, and all are covered while there are idle probes. It declines when every market is
+  covered, when its share is empty (more probes than uncovered markets), without a cache, or for another system.
+  With no complete waypoint list cached, the first probe gets a **discovery** job (`markets=[]`: one `FetchWaypoints`
+  into the cache, then DONE; the dispatcher is nudged and plans again) and the others decline while it runs;
+  discovery FAILS if the list still is not in the cache, so the dispatcher's backoff stops a loop. Caveat: an idle
+  probe that an earlier policy rule gives another job still counts in the split, so its share waits for the next
+  idle probe to be planned.
 - **Rate budget:** both actors run at `Priority.BACKGROUND` (inherited by their trips and fetches), so a refresh
   waits behind income and movement requests. N parked probes at a 15 min refresh cost N/900 requests per second.
-- **Crash safety:** the steps only `Call` (TravelTo reconciles itself) or `Spawn`, so there is no reconcile;
-  crash-replay tests cover the parent (with and without the SQL cache) and a rotating probe, bounded by `max_rounds`.
+- **Crash safety:** the steps only `Call` (TravelTo reconciles itself) or `Spawn`; ScoutMarkets' reconcile only
+  restores its restart timer. Crash-replay tests cover the parent (with and without the SQL cache), restarts (a probe
+  that fails, is restarted and given up), and a rotating probe, bounded by `max_rounds`. The dispatcher end-to-end
+  test runs the `scout` job with two probes (discovery, split, prices in the cache, no overlap).
   The FakeServer can drift prices (`add_good(..., drift=)`, per `drift_period`) so the tests see new prices land.
 - **Live** (one round, parked probe at X1-DG43-H55, SQL cache): 8 requests (ships; 5 waypoint pages; the probe's
   trip read the waypoints from the cache and found it already there, 1 ship GET; 1 market read with 3 priced goods).
@@ -701,7 +791,8 @@ after a schema change.
 
 ### Supervisor (`runtime/supervisor.py`)
 `add()` and `resume_all()` start runners in tasks named `actor:<kind>:<id>`; `spawn()` does the same for children.
-`wait()` / `wait_all()` return final states, `pause()` / `resume()` / `cancel()` control actors (see Control),
+`wait()` / `wait_all()` return final states (`wait_any()` / `finished()` back `Spawn(wait="any")`; `running()`
+lists live states), `pause()` / `resume()` / `cancel()` control actors (see Control),
 `remove()` kills and deletes an actor and its children, and
 `snapshot()` returns live JSON for every actor, including `waiting_for`. If an actor dies of a `BaseException` (the
 process is being killed), every `wait()` raises it too instead of hanging. If a runner itself crashes (a bug, not a step error), it is restarted from its last save, up to 3
@@ -774,9 +865,10 @@ Then add a crash-replay test with `assert_crash_safe`.
   scrapping actor should too. Snapshots of other lists (contracts) will need the same.
 - **More cached reads:** jump gates, systems (coordinates), contracts; cache pruning (markets of systems
   we left) and a price history table if trade planning needs trends rather than the last price.
-- **Route planning:** `TravelTo` plans CRUISE only. DRIFT (1 fuel, slow) would reach waypoints with no fuel in range
-  and BURN would be faster; `routing.py` already has their formulas, the planner would add the mode to each edge.
-  Trips between systems (jump gates, warp) are not planned.
+- **Route planning:** `TravelTo` plans CRUISE and DRIFT. BURN (twice the fuel, about twice as fast) is not planned:
+  `routing.py` has its formula, unchecked against live flights; it would be another mode per edge, with a cost that
+  trades fuel (and so refuel stops) for time. Trips between systems (jump gates, warp) are not planned. The escape
+  reserve is the direct CRUISE fuel to the nearest fuel station; a multi-hop escape could need slightly less.
 - **Contracts:** sellers are chosen by distance unless the cache has recent prices (scouting fills them); a scouting
   job that keeps the candidate markets' prices fresh would make cheapest-first buying the rule, and allow an estimate of the total cost (price rises per purchase) before accepting. Not built: mining or
   siphoning for goods that are not sold, selling unrelated cargo to make room, negotiating at the HQ when the ship is
@@ -793,12 +885,13 @@ Then add a crash-replay test with `assert_crash_safe`.
   actor that takes `best_survey`, drops a survey on `SURVEY_UNUSABLE_CODES` and counts extractions against its size;
   `pick_waypoint` could weigh `waypoint_yield` of already cached surveys and fuel/trip time, not only traits and
   distance; several surveyors per waypoint (`Spawn`); `prune_surveys` on a timer.
-- **Scouting:** restart a failed probe automatically (needs a "wait for any child" or a parent that is not blocked
-  on `Spawn`); re-assign when probes are bought or markets appear; weight markets by trade volume or by what
-  trading actors ask for; vary `refresh` per market (busy markets more often); scouting other systems (jumps).
-- **Stranded ships:** `TravelTo` plans CRUISE only, so a ship with too little fuel to reach any market has no route
-  (the live command ship once had 70 fuel at a waypoint 270+ units from every market). DRIFT costs 1 fuel per hop and
-  would rescue it; the live drift matched the DRIFT formula in `routing.py` to the second.
+- **Scouting:** re-assign when probes are bought, given up or markets appear (ScoutMarkets keeps its first
+  assignment; the `scout` job only hands uncovered markets to new probes and never rebalances running ones, so a probe
+  added later may get nothing while another rotates through many markets); weight markets by trade volume or by what
+  trading actors ask for; vary `refresh` per market (busy markets more often); scouting other systems (jumps). The
+  `scout` job has no crash-replay test of its own (the dispatcher never finishes; its probes are covered).
+- **Wait-any parents that fail** leave their running children running (reachable with `cancel(parent)`); cancelling
+  them automatically would need the runner to call the supervisor from `_fail`.
 - **Measured clock offset:** the fixed 1 s `wait_margin` covers the skew seen so far. The `Date` header is a poor
   source (it lagged the rate limiter's clock by up to ~0.9 s); the scheduler's offset estimate from
   `X-RateLimit-Reset` (`stats().clock_offset_seconds`, ~0 here) could be checked against ship arrival times.

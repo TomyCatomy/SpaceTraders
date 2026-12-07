@@ -28,6 +28,10 @@ The `trade` job (actors/trade.py) is one:
         ...
 
     JOBS.register("trade", trade_job, "...", wants_context=True)
+
+`JobContext` also carries `idle_ships` (every ship the dispatcher considers idle now, this one included) and
+`running()` (live states of the running top-level actors), for jobs that split work among ships without a shared
+parent; the `scout` job (actors/scout.py) uses both.
 """
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -76,6 +80,14 @@ class JobContext:
     now: datetime
     cache: Any = None  # the StepContext's FetchCache (e.g. SqlFetchCache), or None
     leases: Mapping[str, list[str]] = field(default_factory=dict)  # resource -> holders (LeaseTable.snapshot())
+    # The ships the dispatcher considers idle right now (this one included), for jobs that share work among ships.
+    idle_ships: Mapping[str, ShipInfo] = field(default_factory=dict)
+    # Returns the live states of the running top-level actors (e.g. to see what other jobs already cover).
+    running_states: Callable[[], list[BaseState]] | None = None
+
+    def running(self) -> list[BaseState]:
+        """Live states of the running top-level actors; [] when the context was built without them."""
+        return [] if self.running_states is None else list(self.running_states())
 
     @property
     def reader(self) -> Any:

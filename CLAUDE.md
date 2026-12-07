@@ -28,17 +28,20 @@ Five top-level packages (design and roadmap: `docs/architecture.md`):
 - `client/` – API wrappers. `Client.get_client(auth_token, faction, agent_symbol)` is the async factory entry point. It builds one shared `InternalClient` and injects it into the per-domain wrappers exposed as attributes: `agent`, `contracts`, `fleet`, `systems`. If the given token is invalid or missing (`is_valid_auth_token` probes `/my/agent` and treats 401 as invalid), it registers a new agent with a random symbol and sets the returned token.
 - `models/` – pydantic models for requests and responses, grouped by domain (`agents/{requests,responses}`, `contracts`, `factions`, `fleet`, `systems`). Checked against the official OpenAPI spec (`https://api.spacetraders.io/v2/documentation/json`); some class names differ from the spec's.
 - `runtime/` – actor runtime: `state.py` (persistent `BaseState` trees), `actor.py` (`Actor` base, `ActorRunner`, `Call`, `Spawn`), `store.py` (SQLAlchemy `StateStore`: `actors` and `leases` tables), `db.py` (`RuntimeBase`/`CacheBase`: `runtime` and `cache` schemas; on SQLite the cache is `state.cache.db`, attached), `cache_tables.py` (cache tables: ships, systems, waypoints, waypoint traits, markets, market goods with prices, shipyards and their ship types with prices, agents), `fetch_cache.py` (`FetchCache` hook, set as `StepContext.cache`), `cache.py` (`SqlFetchCache(store.engine)`, the persistent `FetchCache`, with `invalidate_list(key)`; `CacheReader` queries such as `cheapest(good)`), `control.py` (`Command`s and `DispatcherControl`, the dispatcher's control API), `events.py` (`supervisor.events`: a non-blocking `EventBus` of `RuntimeEvent`s, published after every committed step, control change, start and finish; bounded per-subscriber queues that drop and send `lagged` instead of blocking), `supervisor.py`, `leases.py`, `clock.py`, `step_lint.py`.
-- `actors/` – concrete actors: `fetch.py` (`FetchShip`, `FetchShips`, `FetchWaypoints`, `FetchMarket`, `FetchShipyard`, `FetchAgent`, `FetchContract`, `FetchContracts`: one read each as a `Call`-able sub-actor with a typed `result` and a `max_age`), `navigate.py` (`NavigateTo`, one hop), `travel.py` (`TravelTo`, multi-hop with refuel
-  stops, one `Call` of `NavigateTo` per hop), `contract.py` (`FulfillContract`: buys a PROCUREMENT contract's goods
+- `actors/` – concrete actors: `fetch.py` (`FetchShip`, `FetchShips`, `FetchWaypoints`, `FetchMarket`, `FetchShipyard`, `FetchAgent`, `FetchContract`, `FetchContracts`: one read each as a `Call`-able sub-actor with a typed `result` and a `max_age`), `navigate.py` (`NavigateTo`, one hop; sets the flight mode, buys FUEL as cargo and refuels from it when told), `travel.py` (`TravelTo`, multi-hop with refuel
+  stops, FUEL carried in the hold, an escape fuel reserve on arrival and DRIFT when CRUISE cannot get there; one
+  `Call` of `NavigateTo` per hop), `contract.py` (`FulfillContract`: buys a PROCUREMENT contract's goods
   at the cheapest known or nearest market that sells them and delivers them, `Call`ing `TravelTo` for each trip;
   registered as the `contract` job), `trade.py` (`TradeRoute`: the pure planner `plan_trades` picks the best
   good/buy/sell route from cached prices, then buys, travels and sells in rounds; DONE with a `reason` when no route
   pays; the `trade` job), `dispatcher.py` (`DispatcherActor`, a persistent actor assigning jobs to idle
   ships per policy, and `Dispatcher`, the long-running object implementing `DispatcherControl`), `jobs.py` (`JOBS`
   registry: job kind -> state factory; register new job kinds there, never edit the dispatcher; a factory registered
-  with `wants_context=True` also gets a `JobContext` with the cache reader), `scout.py`
-  (`ScoutMarkets` spawns one `ScoutProbe` per probe; each parks at or rotates through its markets and re-reads them
-  once per `refresh` at BACKGROUND priority, so prices reach the cache), `buy_ships.py` (`BuyShips`: buys an order of
+  with `wants_context=True` also gets a `JobContext` with the cache reader, the idle ships and the running actors),
+  `scout.py` (`ScoutMarkets` spawns one `ScoutProbe` per probe with `wait="any"` and restarts failed ones with
+  backoff; each probe parks at or rotates through its markets and re-reads them once per `refresh` at BACKGROUND
+  priority, so prices reach the cache; the `scout` job gives each idle probe the markets no running probe covers),
+  `buy_ships.py` (`BuyShips`: buys an order of
   ship types with a "presence" ship at the shipyard, one purchase per step; counts what is still needed from the
   fleet listing, never from counters; the `buy_ships` job grows the fleet to a target), `routing.py` holds
   the pure fuel/time formulas and the Dijkstra planner; the test FakeServer uses the same formulas. `survey.py`
@@ -59,7 +62,7 @@ Rate limiting: `client/scheduler.py` defines `ApiScheduler`, a process-wide prio
 
 ### Actor rules
 
-- Steps do one thing (at most one API call, no `await` in loops) and return the next phase, `Call(...)` (sub-actor, for reuse), `Spawn([...])` (parallel top-level children, for parallelism; needs a Supervisor), or `None`. Anything that must survive a restart goes on the state, never in locals.
+- Steps do one thing (at most one API call, no `await` in loops) and return the next phase, `Call(...)` (sub-actor, for reuse), `Spawn([...])` (parallel top-level children, for parallelism; needs a Supervisor; `wait="any"` resumes whenever any child finishes or `busy_until` passes, see `newly_finished_children`, and may spawn more), or `None`. Anything that must survive a restart goes on the state, never in locals.
 - API calls are written only directly in a step or `reconcile` (`await ctx.api.fleet.dock(...)`), never in helpers, aliases or nested functions. `runtime/step_lint.py` enforces all of this.
 - Each step runs on a deep copy of the state and commits only on success; `reconcile` runs after a load and after any failed step.
 - Step errors whose API error code is in `client/errors.py` `PERMANENT_ERROR_CODES` fail the node at once; others retry with backoff after a reconcile. `busy_until` is waited out plus `StepContext.wait_margin` (1 s).
@@ -76,5 +79,9 @@ Rate limiting: `client/scheduler.py` defines `ApiScheduler`, a process-wide prio
   time (`add_good(..., drift=)`).
 - A `Survey` must go back to the API verbatim to extract with it: use `Survey.to_api()` (the raw JSON it was parsed
   from), never a re-dump of the model.
-- A ship's flight mode (`fleet.set_flight_mode`) persists for every later navigate; the actors assume CRUISE.
+- A ship's flight mode (`fleet.set_flight_mode`) persists for every later navigate. NavigateTo sets the mode of each
+  hop (CRUISE unless TravelTo planned DRIFT) when the ship is not known to be in it, so a ship may be left in DRIFT
+  after a trip; anything that navigates without NavigateTo must set the mode itself.
+- TravelTo may buy FUEL into the hold (as much as the trip uses, within the free room) and leaves little or none
+  there; actors that count free cargo should read the cargo after a trip rather than assume it is as before.
 - Cache tables have no migrations: after changing `runtime/cache_tables.py`, delete `state.cache.db` (it is rebuilt from the API). A cached `FetchMarket` answer is the latest read as returned (price-less unless a ship was there); last known prices are in `CacheReader.market()`/`prices()` with their own `prices_at`. List fetches are served only from complete list snapshots, never from item rows; call `invalidate_list` after changing a list's membership (buying a ship).
