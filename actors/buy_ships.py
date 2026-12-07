@@ -51,6 +51,7 @@ from runtime.actor import Actor, Call, Outcome, StepContext
 from runtime.cache import SHIPS_LIST_KEY
 from runtime.leases import ship_lease
 from runtime.state import BaseState, finished_sub
+from runtime.writeback import note_response, note_ship
 
 BUY_SHIPS_LEASE = "buy_ships"  # held by every BuyShips actor: one order at a time
 PRICE_MAX_AGE = timedelta(hours=1)  # cached ship prices younger than this count as known when choosing a shipyard
@@ -422,6 +423,8 @@ async def saw_credits(s: BuyShipsState, ctx: StepContext) -> Outcome:
 
 async def buy(s: BuyShipsState, ctx: StepContext) -> Outcome:
     result = await ctx.api.fleet.purchase_ship(s.target_type, s.location)
+    note_ship(ctx, result.ship)  # the new ship, whole
+    note_response(ctx, None, result)  # the agent's credits
     ship, transaction = result.ship, result.transaction
     s.known_types[ship.symbol] = transaction.shipType
     s.signatures.setdefault(transaction.shipType, ship_signature(ship))

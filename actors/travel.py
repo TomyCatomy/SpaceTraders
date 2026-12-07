@@ -40,6 +40,7 @@ from client.errors import INSUFFICIENT_FUEL, is_permanent_error
 from runtime.actor import Actor, Call, Outcome, StepContext
 from runtime.leases import ship_lease
 from runtime.state import BaseState, ChildFailed, Status, finished_sub
+from runtime.writeback import note_ship
 
 MAX_HOP_FAILURES = 2  # failed hops a trip replans around before it gives up
 # How old a cached answer may be for what rarely changes: waypoint coordinates and traits, whether a market sells fuel.
@@ -287,6 +288,7 @@ class TravelTo(Actor[TravelState]):
         if s.hops is None or s.sub is not None:
             return
         ship = await ctx.api.fleet.get_ship(s.ship)
+        note_ship(ctx, ship)
         _see_ship(s, ship)
         if s.location not in {s.origin, *(h.waypoint for h in s.hops)}:
             s.replans += 1  # off the planned route (counted for observability; the replan is the same either way)

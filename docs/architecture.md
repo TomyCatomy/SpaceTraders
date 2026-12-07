@@ -271,26 +271,28 @@ indexed columns for queries; timestamps are the clock time of the API read, stor
 
 | table | key | columns |
 |---|---|---|
-| `ships` | `symbol` | `system`, `waypoint`, `status` (from `nav`), `data`, `fetched_at` |
+| `ships` | `symbol` | `system`, `waypoint`, `status` (from `nav`), `data`, `read_at` (last full read), `nav_at` / `fuel_at` / `cargo_at` / `cooldown_at` (per part, see Write-back), `fetched_at` (the oldest part) |
 | `list_snapshots` | `key` (the query, e.g. `waypoints:X1-AB12?traits=MARKETPLACE`, `ships`) | `base` (the unfiltered query), `total` (`meta.total`), `members` (JSON list of item symbols, API order), `fetched_at` |
 | `waypoints` | `symbol` | `system`, `type`, `x`, `y`, `data`, `fetched_at` |
 | `waypoint_traits` | `waypoint`, `trait` | `system` |
 | `markets` | `symbol` (waypoint) | `system`, `data` + `fetched_at` (latest read), `trade_goods` + `prices_at` (latest read with prices) |
-| `market_goods` | `market`, `good` | `system`, `listing` (EXPORT/IMPORT/EXCHANGE), `listed_at`, `purchase_price`, `sell_price`, `trade_volume`, `supply`, `activity`, `prices_at` |
+| `market_goods` | `market`, `good` | `system`, `listing` (EXPORT/IMPORT/EXCHANGE), `listed_at`, `purchase_price`, `sell_price`, `trade_volume`, `supply`, `activity`, `purchase_at` / `sell_at` (per side, see Write-back), `prices_at` (the older side) |
 | `agents` | `symbol` | `headquarters`, `credits`, `data`, `fetched_at` |
+| `contracts` | `id` | `type`, `accepted`, `fulfilled`, `data`, `fetched_at` |
 | `surveys` | `signature` | `waypoint`, `system`, `size`, `expiration`, `deposits` (JSON list of symbols, repeats kept), `data` (the raw survey JSON), `created_at` |
 | `survey_deposits` | `signature`, `good` | `waypoint`, `system`, `count` (deposits of the good), `total` (all deposits), `expiration` |
 | `shipyards` | `symbol` (waypoint) | `system`, `data` + `fetched_at` (latest read), `ships` + `prices_at` (latest read with `ships`) |
 | `shipyard_ships` | `shipyard`, `ship_type` | `system`, `listed_at`, `purchase_price`, `supply`, `activity`, `prices_at` |
 
-`CacheReader`: `ship(symbol)`, `ships(system=, waypoint=)`, `agent(symbol=None)` (each a `Cached(value,
-fetched_at)`), `fleet()` (all ships, from the complete ships snapshot); `waypoints(system, traits=None)` (from a
+`CacheReader`: `ship(symbol)`, `ships(system=, waypoint=)`, `agent(symbol=None)`, `contract(id)`, `contracts()`
+(each a `Cached(value, fetched_at)`), `fleet()` (all ships, from the complete ships snapshot); `waypoints(system, traits=None)` (from a
 complete snapshot, else None), `waypoints_with_trait(system, trait)` (every cached waypoint, complete or not);
 `list_snapshot(key)`;
 `market(waypoint)` (a `MarketView`: the latest read with the last known trade goods merged in, `fetched_at`,
 `prices_at`), `markets(system)`, `markets_trading(good, system=, listing=)` (static: needs no prices), and the price
 queries `prices` / `cheapest` (lowest `purchase_price` first: where to buy) / `best_sale` (highest `sell_price`
-first: where to sell), each `(good, system=None, since=None)` returning `GoodPrice` rows with their `prices_at`, and
+first: where to sell), each `(good, system=None, since=None)` returning `GoodPrice` rows with their `prices_at`
+(and per side `purchase_at` / `sell_at`), and
 `system_prices(system, since=None)` (every good's, for trade planning). Surveys (filled by `SurveyWaypoint`, below,
 not by a fetch actor): `surveys(waypoint=None, system=None, good=None, valid_at=None)`, `survey(signature)`,
 `best_survey(waypoint, good, now=None)`, `waypoint_yield(system, good, now=None)`, `survey_count(waypoint=None,
@@ -327,8 +329,42 @@ Behaviour:
 - **Freshness is the caller's choice.** Everything is cached, including ships, whose position, fuel and cargo
   change; `max_age` on the request decides whether a copy is good enough (ships are usually read with `None`, which
   still refreshes the cache). The cache itself never expires anything.
-- **Transactions.** Cache writes run inside fetch steps but in their own transaction, in another file, outside the
-  actor state's; accepted, since the cache is a rebuildable copy.
+- **Write-back** (`runtime/writeback.py`, `SqlFetchCache.note_*`). Steps that make an action request hand the cache
+  what the response shows, right after the request: `note_response(ctx, ship, result)` takes the response's `nav`,
+  `fuel`, `cargo`, `cooldown` (for `ship`), `agent`, market `transaction` and `contract`, whichever it has;
+  `note_ship(ctx, ship)` a whole ship (reconcile GETs, a bought ship), `note_contract(ctx, contract)` (negotiate),
+  `note_market(ctx, system, market)` (NavigateTo's direct FUEL market read). Each helper uses a cache method only if
+  `ctx.cache` has it, so actors run unchanged without a cache. Wired into NavigateTo (orbit, flight mode, navigate,
+  dock, refuel incl. from cargo, FUEL purchase), TravelTo and SurveyWaypoint (reconcile reads; orbit and the survey's
+  cooldown), FulfillContract (dock, negotiate, accept, purchase, deliver, fulfill), TradeRoute (purchase, sale) and
+  BuyShips (the bought ship, credits). The rules:
+  - *Ships:* `note_ship_parts(symbol, at, nav=, fuel=, cargo=, cooldown=)` replaces each given part if `at` is not
+    older than that part's timestamp. A ship never read in full is skipped (returns False): a response is not a whole
+    ship, and a partial row could not answer `FetchShip`. The ship's `fetched_at` (what `lookup` returns and
+    `max_age` is checked against) is the OLDEST of the four part timestamps, so a nav update alone does not make an
+    hour-old cargo look fresh; once every part was written back (a trip does nav and fuel; a purchase the cargo) the
+    ship is as fresh as its stalest part. The remaining fields (crew, frame/reactor/engine condition, modules,
+    mounts) are as of `read_at`, the last full read: no action response carries them and only wear changes them.
+    A full read merges the same way (a stale replayed read does not undo newer parts).
+  - *Agent:* every response with an `agent` (purchase, sale, refuel, accept, fulfill, ship purchase) replaces the
+    cached agent unless the cached one is newer.
+  - *Prices:* `note_transaction` records one of our purchases (refuels included) or sales as that good's purchase or
+    sell price at that market, only that side (`purchase_at` / `sell_at`), only if not older than what is known, and
+    only for a good the cache has seen listed there; free transactions (refuel from cargo) and shipyard transactions
+    are skipped. `prices_at` is the older side's time, so `since=` filters never treat a half-updated pair as fresh,
+    but the newer side's price is what the queries return. A full priced read older than a transaction keeps the
+    transaction's side. The recorded price is the one the transaction was made at; the market may have moved on by
+    the trade's own impact. `market(waypoint)` and the `markets` row stay the last full read.
+  - *Contracts:* accept, deliver, fulfill and negotiate return the whole contract, which replaces the cached one
+    unless that is newer; contract reads are stored too, and `FetchContractState` with a `max_age` is answered from
+    the `contracts` table (the list fetch never is: contracts appear without us).
+  - *Crash safety:* every write is an idempotent upsert that ignores older data, so a replayed step writes the same
+    knowledge again harmlessly. It runs after the response, in its own transaction, so a crash in between loses it
+    and the cache is just older (the next read or action refreshes it). Actors never decide from their own
+    write-backs: what they need is in their state; the cache only serves later reads and other actors' planning.
+  - Timestamps are the context clock's time when the response arrived (like fetches), not the API's `timestamp`s.
+- **Transactions.** Cache writes run inside fetch steps (and, for write-back, action steps) but in their own
+  transaction, in another file, outside the actor state's; accepted, since the cache is a rebuildable copy.
 - `StateStore.lease_holders_with_ships()` joins `runtime.leases` to `cache.ships` (below).
 - No migrations: after a column change delete `state.cache.db`.
 
@@ -447,7 +483,7 @@ initial policy; it nudges the actor whenever an actor that held a lease finishes
 PROCUREMENT contract with one ship by buying the goods and delivering them. It claims the ship and, once known, the
 contract (`contract_lease`), so two actors never work one contract.
 - **Reads go through fetch actors** (`Call(Fetch...State)`, consumed by a `SAW_*` phase): the ship, the contract
-  (`FetchContractState`) or the list (`FetchContractsState`; both new, never cached) and the agent's credits fresh
+  (`FetchContractState`) or the list (`FetchContractsState`; both fresh, `max_age=None`) and the agent's credits fresh
   (`max_age=None`); the waypoints and the market listings read to find sellers with `STATIC_MAX_AGE`, like TravelTo;
   the market at the seller fresh, for its prices. Only the mutating calls (dock, negotiate, accept, purchase, deliver,
   fulfill) are made directly. Without a cache the requests are the same as before. With `SqlFetchCache` the system's
@@ -874,10 +910,7 @@ Then add a crash-replay test with `assert_crash_safe`.
   siphoning for goods that are not sold, selling unrelated cargo to make room, negotiating at the HQ when the ship is
   elsewhere, TRANSPORT/SHUTTLE contracts, several ships per contract (one `Spawn`ed buyer per ship), a profitability
   check (payment vs. purchase and fuel cost) before accepting.
-- **Trade routes:** a trade round's transactions move prices that the cache only learns at the next fresh read of
-  that market, so a following job may fly to a buy market whose price has already risen (it then re-checks and drops
-  the plan; the dispatcher test shows it). Writing transaction results (or a cheap read after the last transaction)
-  into `market_goods` would avoid that trip. Not built: trades across systems, several goods per round (filling the
+- **Trade routes:** not built: trades across systems, several goods per round (filling the
   hold with a second good on the same leg), buying at one market and selling at several, a learned price-impact model
   per market (supply/activity, from a price history) instead of the fixed `price_step`, steering the scouts toward the
   markets that trade routes use, and fuel stops in the trip time estimate.

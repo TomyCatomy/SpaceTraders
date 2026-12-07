@@ -11,7 +11,7 @@ No migrations: after changing a column here, delete `state.cache.db` (it is rebu
 """
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
@@ -38,15 +38,26 @@ class UTCDateTime(TypeDecorator):
 
 
 class ShipRow(CacheBase):
-    """The last read of one of our ships. Ships move: callers decide how old a copy they accept (`max_age`)."""
+    """
+    One of our ships as best known: the last full read, with its nav, fuel, cargo and cooldown replaced by newer
+    action responses (write-back, `SqlFetchCache.note_ship_parts`). Each of those four parts has its own timestamp;
+    `fetched_at` is the oldest of them, so a `max_age` read of the whole ship is never fresher than its stalest part.
+    The other parts (registration, crew, frame, reactor, engine, modules, mounts) are as of `read_at`.
+    Ships move: callers decide how old a copy they accept (`max_age`).
+    """
     __tablename__ = "ships"
 
     symbol: Mapped[str] = mapped_column(String, primary_key=True)
-    system: Mapped[str] = mapped_column(String, index=True)  # nav.systemSymbol at the read
+    system: Mapped[str] = mapped_column(String, index=True)  # nav.systemSymbol as last known
     waypoint: Mapped[str] = mapped_column(String, index=True)  # nav.waypointSymbol (the destination while in transit)
     status: Mapped[str] = mapped_column(String)  # nav.status: IN_TRANSIT / IN_ORBIT / DOCKED
     data: Mapped[str] = mapped_column(Text)  # models.fleet.ship.Ship as JSON
-    fetched_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    fetched_at: Mapped[datetime] = mapped_column(UTCDateTime)  # min(nav_at, fuel_at, cargo_at, cooldown_at)
+    read_at: Mapped[datetime] = mapped_column(UTCDateTime)  # the last full read (GET ship or ships)
+    nav_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    fuel_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    cargo_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    cooldown_at: Mapped[datetime] = mapped_column(UTCDateTime)
 
 
 class ListSnapshotRow(CacheBase):
@@ -107,6 +118,10 @@ class MarketGoodRow(CacheBase):
     One good a market trades: what it is listed as (static, from every read) and its last known prices (from the
     last read with trade goods; null until a ship has been there). `purchase_price` is what we pay to buy one unit
     there, `sell_price` what we get for selling one.
+
+    Our own purchases and sales there also record the price they were made at (write-back,
+    `SqlFetchCache.note_transaction`): only that side's price and timestamp (`purchase_at` / `sell_at`). `prices_at`
+    is the older of the two, so the pair is never presented as fresher than its staler side.
     """
     __tablename__ = "market_goods"
 
@@ -120,7 +135,9 @@ class MarketGoodRow(CacheBase):
     trade_volume: Mapped[int | None] = mapped_column(Integer, nullable=True)
     supply: Mapped[str | None] = mapped_column(String, nullable=True)
     activity: Mapped[str | None] = mapped_column(String, nullable=True)
-    prices_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    prices_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)  # min(purchase_at, sell_at)
+    purchase_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    sell_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
 
 class AgentRow(CacheBase):
@@ -131,6 +148,21 @@ class AgentRow(CacheBase):
     headquarters: Mapped[str] = mapped_column(String)
     credits: Mapped[int] = mapped_column(Integer)
     data: Mapped[str] = mapped_column(Text)  # models.agents.agent.Agent as JSON
+    fetched_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+class ContractRow(CacheBase):
+    """
+    One of our contracts as last returned in full: by a read, or by an accept / deliver / fulfill / negotiate
+    response (each carries the whole contract).
+    """
+    __tablename__ = "contracts"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    type: Mapped[str] = mapped_column(String)
+    accepted: Mapped[bool] = mapped_column(Boolean)
+    fulfilled: Mapped[bool] = mapped_column(Boolean)
+    data: Mapped[str] = mapped_column(Text)  # models.contracts.contract.Contract as JSON
     fetched_at: Mapped[datetime] = mapped_column(UTCDateTime)
 
 
