@@ -1,66 +1,63 @@
 """
-Multi-ship actors: one actor template run on a changing set of ships.
+Multi-ship actors: one actor template run once on each ship of a set that can change while it runs.
 
 A `MultiShipState` (kind `multi_ship`) is a pool. It is created with an actor `template` (any state with a `ship`
-field) and ship `prerequisites` (`ShipPrerequisites`: what a ship must have to join), and from then on ships are
-added to it and taken from it while it runs, through `MultiShipControl`:
+field), ship `prerequisites` (`ShipPrerequisites`: what a ship must have to join) and its first ships, and runs a copy
+of the template on each ship: a fresh copy of the template state with the ship filled in and a new actor id
+(`with_ship`), spawned as its own child actor (`Spawn(wait="any")`, so the pool wakes whenever one ends). A copy runs
+once and is not repeated; its ship then stays in the pool, idle, until the pool ends. The pool ends once every copy
+has ended: DONE if all of its ships' copies ended DONE, else FAILED (each ship's outcome is in `outcomes`). Copies of
+removed ships do not count. Cancelling the pool cancels its copies.
 
-- `add_ships(actor_id, ids)`: the ships join the pool; it leases them at once and starts a copy of the template on
-  each (`with_ship`).
-- `remove_ships(actor_id, ids)`: those ships leave the pool; their running copies are cancelled. Returns the ids.
-- `remove_ship_count(actor_id, n)`: `n` ships leave the pool, chosen by the pool (idle ones first, then the most
-  recently added); returns their ids.
+`CyclicalMultiShipState` (kind `multi_ship_cyclical`) only takes a `CyclicalState` template (actors/cyclical.py),
+so each copy is one cycle of a ship's work. Each ship may get its own init actor (`inits`, given with `start_cyclical`
+or `add_ships`), e.g. a trip from wherever that ship is to where the cycle starts; its copy runs it as the cycle's
+`init` part (`prepare=INIT`). It is the base for running cyclical actors on several ships: deciding
+whether and how a ship runs another cycle will move from the cyclical actor to this pool (see docs/architecture.md).
 
-When a remove returns, the ships are free: no actor holds a lease on them, so the caller can hand them to another
-actor (or another pool) at once. Every erroneous call raises an `AllocationError` and changes nothing (all or
-nothing): an unknown ship, a ship that does not meet the prerequisites, a ship another actor holds (`ShipLeased`), a
-ship already in the pool, removing a ship the pool does not hold (`ShipNotHeld`), removing more ships than it holds
-(`NotEnoughShips`), a negative count, duplicate ids, or an actor that is not a running pool.
+`MultiShipControl` moves ships in and out of running pools:
+- `add_ships(actor_id, ids)`: the ships join; the pool leases them at once and starts a copy on each.
+- `remove_ships(actor_id, ids)` / `remove_ship_count(actor_id, n)`: ships leave (by count the pool picks:
+  `removal_order`); returns their ids. Their running copies are cancelled, except with `allow_finish_task=True`
+  (cyclical pools only): a copy that is in the middle of its task (the cycle's main actor) when its ship is picked is
+  let finish the task, and the cycle then ends. The call returns once every removed ship is free (no actor holds a
+  lease on it), so the caller can hand them to another actor at once; with a task finishing, that can take as long
+  as the task.
 
-Each ship runs its copy of the template as a spawned child (`Spawn(wait="any")`), so the pool wakes whenever one
-finishes: DONE starts a new copy at once (`repeat=True`, the default; with `repeat=False` the ship stays in the pool,
-idle); FAILED restarts it after a backoff (1 min, 2, 4 ... 1 h) up to `max_restarts` times in a row, then the ship
-stays idle (`stalled`, with the reason); a copy cancelled on its own leaves the ship idle too. Idle ships are still the
-pool's (leased by it) until removed. The pool itself runs until cancelled (cancelling it cancels the copies), or,
-with `finish_when_idle`, until every ship in it is idle for good (with `repeat=False`: the template ran once on each).
+Every erroneous call raises an `AllocationError` and changes nothing (all or nothing): an unknown ship, a ship that
+does not meet the prerequisites, a ship another actor holds (`ShipLeased`), a ship already in the pool, removing a
+ship the pool does not hold (`ShipNotHeld`), removing more ships than it holds (`NotEnoughShips`), a negative count,
+duplicate ids, `allow_finish_task` on a pool that is not cyclical, or an actor that is not a running pool.
 
 How the interface works: each call is one `Supervisor.update` change, applied between two of the pool's steps, that
 checks everything, updates the pool's lease in the Supervisor's `LeaseTable` and the state together, and is saved
 with the state (the store mirrors the lease in the same transaction). Changes are applied one at a time, so
-concurrent calls cannot pick the same ship. The pool claims every ship in `ships` (`claims()`), so a ship is never
-unleased between two copies of the template; the copies hold it too, lent by their parent (runtime/leases.py).
-A removed ship's running copy is cancelled after the change (`Supervisor.cancel`, which waits until it stopped and
-released its lease); until then its id stays in `dropped`, and a pool reloaded after a crash cancels what is left
-there (`reconcile`), so a removed ship never keeps working for a pool that let it go.
+concurrent calls cannot pick the same ship. The pool claims every ship in `ships` (`claims()`), and its copies hold
+them on loan (runtime/leases.py). A removed ship's running copy is then released with a change of its own, applied
+between two of the copy's steps, so whether it is in its task is decided at one point and cannot change meanwhile:
+let finish (`request_stop`) or cancel. Until the pool sees that copy end, its id stays in `dropped` (with the flag);
+a pool reloaded after a crash releases what is left there again (`reconcile`), so a removed ship never keeps working
+for a pool that let it go.
 
-The vision (docs/architecture.md, "Ship allocation"): an allocator moves ships between pools and jobs by a utility
-score. This module is the mechanism it will use; there is no allocator yet.
+The vision (docs/architecture.md, "Ship allocation by utility"): an allocator moves ships between pools and jobs by
+a utility score. This module is the mechanism it will use; there is no allocator yet.
 """
 import asyncio
 from collections.abc import Callable, Iterable, Mapping
-from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any, Literal
 
 from pydantic import BaseModel, SerializeAsAny, field_validator
 
+from actors.cyclical import CyclicalState, Prepare, request_stop
 from actors.jobs import ShipInfo
 from client.errors import is_permanent_error
 from client.scheduler import Priority
 from runtime.actor import Actor, Outcome, Spawn, StepContext, actor_for
 from runtime.leases import LeaseConflict, ship_lease
 from runtime.parts import load_state, with_ship
-from runtime.state import BaseState, Status, newly_finished_children
+from runtime.state import BaseState, ChildFailed, Status, cancel_tree, newly_finished_children, running_children
 from runtime.supervisor import Supervisor
-
-RESTART_BACKOFF = timedelta(minutes=1)
-MAX_RESTART_BACKOFF = timedelta(hours=1)
-
-
-def restart_backoff(restarts: int) -> timedelta:
-    """How long a pool waits before restarting the copy of a ship that has been restarted `restarts` times in a row."""
-    return min(MAX_RESTART_BACKOFF, RESTART_BACKOFF * 2 ** restarts)
-
 
 # --- errors ----------------------------------------------------------------------------------------------------------
 
@@ -129,10 +126,12 @@ class ShipPrerequisites(BaseModel):
         return out
 
 
-# --- the actor -------------------------------------------------------------------------------------------------------
+
+# --- the actors ------------------------------------------------------------------------------------------------------
 
 class PoolPhase(StrEnum):
-    RUN = "RUN"  # take finished copies, start copies for ships that need one, wait
+    RUN = "RUN"  # take finished copies, start copies for ships that have none yet, wait
+    END = "END"  # every copy has ended (their outcomes are saved): DONE, or FAILED if one did not end DONE
 
 
 class MultiShipState(BaseState):
@@ -141,19 +140,11 @@ class MultiShipState(BaseState):
 
     template: SerializeAsAny[BaseState]  # run once per ship, with `ship` filled in
     prerequisites: ShipPrerequisites = ShipPrerequisites()
-    repeat: bool = True  # start a new copy when one finishes DONE
-    max_restarts: int = 3  # restarts of a failed copy in a row before its ship stays idle
-    # End DONE once the pool holds ships and every one is idle for good (stalled). With `repeat=False`: run the
-    # template once on each ship. Off by default: a pool waits for ships to be added or removed until cancelled.
-    finish_when_idle: bool = False
 
     ships: list[str] = []  # the pool, in the order added
     running: dict[str, str] = {}  # ship -> actor id of its running copy
-    restart_at: dict[str, datetime] = {}  # ship -> when its failed copy is restarted
-    restarts: dict[str, int] = {}  # ship -> restarts in a row (reset when a copy ends DONE)
-    stalled: dict[str, str] = {}  # ship -> why it is idle (no copy, none due); cleared when it leaves the pool
-    problems: dict[str, str] = {}  # ship -> why its last copy failed
-    dropped: list[str] = []  # actor ids of the running copies of removed ships, until they have ended
+    outcomes: dict[str, str] = {}  # ship -> how its copy ended ("DONE", "FAILED: ...", "CANCELLED: ..."); idle ships
+    dropped: dict[str, bool] = {}  # running copies of removed ships -> allow_finish_task, until they have ended
     completed: int = 0  # copies that ended DONE
 
     @field_validator("template", mode="before")
@@ -168,19 +159,70 @@ class MultiShipState(BaseState):
         return [self.template]
 
     def idle(self) -> list[str]:
-        """Ships with no running copy (stalled or waiting for a restart), in pool order."""
-        return [ship for ship in self.ships if ship not in self.running]
+        """Ships whose copy has ended, in pool order."""
+        return [ship for ship in self.ships if ship in self.outcomes]
+
+    def build_copy(self, ship: str) -> BaseState:
+        """The copy of the template that `ship` runs: a fresh state with the ship filled in."""
+        return with_ship(self.template, ship)
+
+    def forget(self, ship: str) -> None:
+        """Drop what the pool keeps about a ship that leaves it (its running copy is handled by the caller)."""
+        self.outcomes.pop(ship, None)
+
+
+class CyclicalMultiShipState(MultiShipState):
+    """
+    A pool whose template is a cyclical actor: each copy is one cycle on one ship. A ship may have its own init
+    actor in `inits` (e.g. a trip from wherever it is to where the cycle starts): its copy runs that as its `init`
+    part, with `prepare=INIT`, instead of the template's. Ships without one run the template as it is.
+    """
+    kind: Literal["multi_ship_cyclical"] = "multi_ship_cyclical"
+    template: SerializeAsAny[CyclicalState]
+    inits: dict[str, SerializeAsAny[BaseState]] = {}  # ship -> its own init actor (a template; `ship` is filled in)
+
+    @field_validator("inits", mode="before")
+    @classmethod
+    def _load_inits(cls, value: Any) -> Any:
+        return {ship: load_state(init) for ship, init in value.items()} if isinstance(value, dict) else value
+
+    def build_copy(self, ship: str) -> BaseState:
+        copy = with_ship(self.template, ship)
+        init = self.inits.get(ship)
+        if init is not None:
+            copy.init = init.model_copy(deep=True)
+            copy.prepare = Prepare.INIT
+        return copy
+
+    def forget(self, ship: str) -> None:
+        super().forget(ship)
+        self.inits.pop(ship, None)
+
+    def pending_parts(self) -> list[BaseState]:
+        return [self.template, *self.inits.values()]
+
+    @field_validator("template", mode="before")
+    @classmethod
+    def _load_template(cls, value: Any) -> Any:
+        value = load_state(value)
+        if not isinstance(value, CyclicalState):
+            kind = getattr(value, "kind", value)
+            raise ValueError(f"a cyclical multi-ship actor needs a cyclical template, not {kind!r}")
+        return value
 
 
 def _ship_of(s: MultiShipState, child_id: str) -> str | None:
     return next((ship for ship, running in s.running.items() if running == child_id), None)
 
 
+def _due(s: MultiShipState) -> list[str]:
+    """Ships that have not run their copy yet."""
+    return [ship for ship in s.ships if ship not in s.running and ship not in s.outcomes]
+
+
 async def pool_run(s: MultiShipState, ctx: StepContext) -> Outcome:
-    now = ctx.clock.now()
     for child in newly_finished_children(s, BaseState, allow_failed=True):
-        if child.actor_id in s.dropped:  # its ship was removed
-            s.dropped.remove(child.actor_id)
+        if s.dropped.pop(child.actor_id, None) is not None:  # its ship was removed
             continue
         ship = _ship_of(s, child.actor_id)
         if ship is None:
@@ -188,64 +230,82 @@ async def pool_run(s: MultiShipState, ctx: StepContext) -> Outcome:
         del s.running[ship]
         if child.status is Status.DONE:
             s.completed += 1
-            s.restarts[ship] = 0
-            if not s.repeat:
-                s.stalled[ship] = "done (repeat is off)"
-        elif child.status is Status.CANCELLED:
-            s.stalled[ship] = "its copy was cancelled"
+            s.outcomes[ship] = "DONE"
         else:
-            s.problems[ship] = child.last_error or "failed"
-            restarts = s.restarts.get(ship, 0)
-            if restarts >= s.max_restarts:
-                s.stalled[ship] = f"failed after {restarts} restarts in a row: {s.problems[ship]}"
-            else:
-                s.restart_at[ship] = now + restart_backoff(restarts)
-    due = _due(s, now)
-    for ship in due:
-        if s.restart_at.pop(ship, None) is not None:
-            s.restarts[ship] = s.restarts.get(ship, 0) + 1
-    copies = [with_ship(s.template, ship) for ship in due]
+            s.outcomes[ship] = f"{child.status}: {child.last_error}"
+    due = _due(s)
+    copies = [s.build_copy(ship) for ship in due]
     for ship, copy in zip(due, copies):
         s.running[ship] = copy.actor_id
-    if s.finish_when_idle and s.ships and all(ship in s.stalled for ship in s.ships) and not s.dropped:
-        return None
-    _schedule(s, now)
+    if not copies and not running_children(s):  # every copy has ended
+        return PoolPhase.END
+    s.awaiting_nudge = True  # ships added between steps wake the pool (MultiShipControl nudges it)
     return Spawn(copies, then=PoolPhase.RUN, wait="any") if copies else PoolPhase.RUN
 
 
-def _due(s: MultiShipState, now: datetime) -> list[str]:
-    """Ships that need a copy started now: no running copy, not stalled, no restart pending later."""
-    return [ship for ship in s.ships
-            if ship not in s.running and ship not in s.stalled and s.restart_at.get(ship, now) <= now]
-
-
-def _schedule(s: MultiShipState, now: datetime) -> None:
-    """Wait for a nudge (ships added between steps: MultiShipControl nudges the pool), a copy ending, or the next
-    restart; at once if a ship needs a copy now."""
-    s.awaiting_nudge = True
-    times = list(s.restart_at.values()) + ([now] if _due(s, now) else [])
-    s.busy_until = min(times) if times else None
+async def pool_end(s: MultiShipState, ctx: StepContext) -> Outcome:
+    failed = {ship: outcome for ship, outcome in s.outcomes.items() if outcome != "DONE"}
+    if failed:
+        raise ChildFailed("; ".join(f"{ship}: {outcome}" for ship, outcome in failed.items()))
+    return None
 
 
 async def reconcile_pool(s: MultiShipState, ctx: StepContext) -> None:
-    """Restore the timers (a reconcile clears `busy_until` and `awaiting_nudge`; a ship added just before a crash may
-    have no copy yet), and cancel the copies of removed ships that a crash left running (their ships left the pool,
-    so nothing else stops them)."""
-    _schedule(s, ctx.clock.now())
+    """Wait for nudges again (a reconcile clears `awaiting_nudge`), but look at once if a ship added just before a
+    crash has no copy yet. Release again the copies of removed ships that a crash may have left
+    running (their ships left the pool, so nothing else stops them)."""
+    if _due(s):
+        s.busy_until = ctx.clock.now()
+    s.awaiting_nudge = True
     if s.dropped and ctx.supervisor is not None:
-        await asyncio.gather(*(ctx.supervisor.cancel(child) for child in list(s.dropped)))
+        await asyncio.gather(*(release_copy(ctx.supervisor, copy, allow, wait=False)
+                               for copy, allow in list(s.dropped.items())))
 
 
 class MultiShipActor(Actor[MultiShipState]):
-    """Steps only spawn (the copies make the requests); reconcile restores the timer and finishes removals."""
+    """Steps only spawn (the copies make the requests); reconcile finishes removals."""
     State = MultiShipState
-    steps = {PoolPhase.RUN: pool_run}
+    steps = {PoolPhase.RUN: pool_run, PoolPhase.END: pool_end}
     priority = Priority.INCOME
     reconcile = staticmethod(reconcile_pool)
 
     @staticmethod
     def is_permanent(error: Exception) -> bool:
         return is_permanent_error(error)
+
+
+class CyclicalMultiShipActor(MultiShipActor):
+    State = CyclicalMultiShipState
+
+
+async def release_copy(supervisor: Supervisor, copy_id: str, allow_finish_task: bool, wait: bool = True) -> None:
+    """
+    Stop the copy of a removed ship: with `allow_finish_task`, a cyclical copy in the middle of its task finishes the
+    task and ends there (`request_stop`); any other is cancelled (its own spawned actors too). Decided in one change
+    of the copy's state, between two of its steps. Returns once it has stopped, or with `wait=False` and a task
+    finishing, at once.
+    """
+    finishing = False
+
+    def decide(state: BaseState) -> None:
+        nonlocal finishing
+        if state.finished:
+            return
+        if allow_finish_task and isinstance(state, CyclicalState) and state.in_task():
+            request_stop(state)
+            finishing = True
+        else:
+            cancel_tree(state)
+
+    try:
+        await supervisor.update(copy_id, decide)
+    except KeyError:
+        return  # no such row: nothing to stop
+    if finishing and not wait:
+        return
+    await supervisor.wait(copy_id)  # until its task has ended and its lease is released
+    if not finishing:
+        await asyncio.gather(*(supervisor.cancel(child) for child in supervisor.store.children_of(copy_id)))
 
 
 # --- the interface ---------------------------------------------------------------------------------------------------
@@ -256,6 +316,23 @@ def _ids(ships: str | Iterable[str]) -> list[str]:
     if duplicates:
         raise AllocationError(f"ships given more than once: {duplicates}")
     return ids
+
+
+def _check_inits(ids: list[str], inits: Mapping[str, BaseState] | None) -> None:
+    """Per-ship init actors must be for ships of the same call and be actor states."""
+    for ship, init in (inits or {}).items():
+        if ship not in ids:
+            raise AllocationError(f"an init for {ship}, which is not among the ships {ids}")
+        if not isinstance(init, BaseState):
+            raise AllocationError(f"the init for {ship} is not an actor state")
+        _check_actor(init)
+
+
+def _check_actor(state: BaseState) -> None:
+    try:
+        actor_for(state)
+    except LookupError as error:
+        raise AllocationError(str(error)) from error
 
 
 def _pool(state: BaseState) -> MultiShipState:
@@ -273,27 +350,25 @@ def _lease(supervisor: Supervisor, s: MultiShipState, claims: set[str]) -> None:
         raise ShipLeased(str(error)) from error
 
 
-def _drop(s: MultiShipState, ships: list[str]) -> list[str]:
-    """Take `ships` out of the pool's state; returns the ids of their running copies (to cancel)."""
+def _drop(s: MultiShipState, ships: list[str], allow_finish_task: bool) -> list[str]:
+    """Take `ships` out of the pool's state; returns the ids of their running copies (to release)."""
     copies = []
     for ship in ships:
         s.ships.remove(ship)
-        for record in (s.restart_at, s.restarts, s.stalled, s.problems):
-            record.pop(ship, None)
+        s.forget(ship)
         copy = s.running.pop(ship, None)
         if copy is not None:
-            s.dropped.append(copy)
+            s.dropped[copy] = allow_finish_task
             copies.append(copy)
     return copies
 
 
 def removal_order(s: MultiShipState) -> list[str]:
-    """Which ships `remove_ship_count` takes first: stalled ones, then those waiting for a restart, then running ones,
-    most recently added first within each group."""
+    """Which ships `remove_ship_count` takes first: idle ones (their copy has ended), then the others, most recently
+    added first within each group."""
     newest_first = list(reversed(s.ships))
-    return ([ship for ship in newest_first if ship in s.stalled]
-            + [ship for ship in newest_first if ship not in s.stalled and ship not in s.running]
-            + [ship for ship in newest_first if ship in s.running])
+    return ([ship for ship in newest_first if ship in s.outcomes]
+            + [ship for ship in newest_first if ship not in s.outcomes])
 
 
 class MultiShipControl:
@@ -308,41 +383,51 @@ class MultiShipControl:
         self._fleet = fleet
 
     def start(self, template: BaseState, prerequisites: ShipPrerequisites | None = None,
-              ships: str | Iterable[str] = (), **options: Any) -> str:
-        """Start a pool running `template` on each ship that joins it, with `ships` in it from the start. `options`
-        are other `MultiShipState` fields (`repeat`, `max_restarts`). Returns its actor id."""
-        if "ship" not in type(template).model_fields:
-            raise AllocationError(f"template {template.kind} has no `ship` field")
-        actor_for(template)  # raises LookupError for a kind without an actor
-        prerequisites = prerequisites or ShipPrerequisites()
-        ids = _ids(ships)
-        self._check_fleet(ids, prerequisites)
-        state = MultiShipState(template=template, prerequisites=prerequisites, ships=ids, **options)
-        try:
-            self._supervisor.add(state)
-        except LeaseConflict as error:
-            raise ShipLeased(str(error)) from error
-        return state.actor_id
+              ships: str | Iterable[str] = ()) -> str:
+        """Start a pool running `template` once on each of `ships` (at least one) and on each ship added later.
+        Returns its actor id."""
+        return self._start(MultiShipState(template=template, prerequisites=prerequisites or ShipPrerequisites()),
+                           ships, None)
 
-    async def add_ships(self, actor_id: str, ships: str | Iterable[str]) -> list[str]:
-        """Add ships to a running pool, which leases them at once and starts the template on each. Returns them."""
+    def start_cyclical(self, template: CyclicalState, prerequisites: ShipPrerequisites | None = None,
+                       ships: str | Iterable[str] = (), inits: Mapping[str, BaseState] | None = None) -> str:
+        """`start` for a cyclical template (a `CyclicalMultiShipState`): one cycle on each ship. `inits`: ship ->
+        its own init actor (only for ships in `ships`)."""
+        if not isinstance(template, CyclicalState):
+            raise AllocationError(f"a cyclical multi-ship actor needs a cyclical template, not {template.kind!r}")
+        state = CyclicalMultiShipState(template=template, prerequisites=prerequisites or ShipPrerequisites())
+        return self._start(state, ships, inits)
+
+    async def add_ships(self, actor_id: str, ships: str | Iterable[str],
+                        inits: Mapping[str, BaseState] | None = None) -> list[str]:
+        """Add ships to a running pool, which leases them at once and starts the template on each. `inits` (cyclical
+        pools only): ship -> its own init actor, for ships among those added. Returns the ships."""
         ids = _ids(ships)
+        _check_inits(ids, inits)
 
         def change(state: BaseState) -> None:
             s = _pool(state)
+            if s.phase is PoolPhase.END:
+                raise NotAPool(f"actor {s.actor_id} is ending: every copy has ended")
+            if inits and not isinstance(s, CyclicalMultiShipState):
+                raise AllocationError(f"inits need a cyclical multi-ship actor, not a {s.kind}")
             self._check_fleet(ids, s.prerequisites)
             held = sorted(set(ids) & set(s.ships))
             if held:
                 raise ShipAlreadyHeld(f"already in pool {s.actor_id}: {held}")
             _lease(self._supervisor, s, s.tree_claims() | {ship_lease(ship) for ship in ids})
             s.ships += ids
+            if inits:
+                s.inits.update({ship: init.model_copy(deep=True) for ship, init in inits.items()})
 
         await self._update(actor_id, change)
         self._supervisor.nudge(actor_id)  # a pool waiting on its copies looks at its ships now
         return ids
 
-    async def remove_ships(self, actor_id: str, ships: str | Iterable[str]) -> list[str]:
-        """Take the given ships out of a running pool, cancelling their copies. When it returns, nothing holds them."""
+    async def remove_ships(self, actor_id: str, ships: str | Iterable[str],
+                           allow_finish_task: bool = False) -> list[str]:
+        """Take the given ships out of a running pool and stop their copies (`allow_finish_task`: see the module).
+        When it returns, nothing holds them."""
         ids = _ids(ships)
 
         def pick(s: MultiShipState) -> list[str]:
@@ -351,11 +436,11 @@ class MultiShipControl:
                 raise ShipNotHeld(f"not in pool {s.actor_id}: {missing}")
             return ids
 
-        return await self._remove(actor_id, pick)
+        return await self._remove(actor_id, pick, allow_finish_task)
 
-    async def remove_ship_count(self, actor_id: str, count: int) -> list[str]:
-        """Take `count` ships out of a running pool (see `removal_order`), cancelling their copies. Returns their
-        ids; when it returns, nothing holds them."""
+    async def remove_ship_count(self, actor_id: str, count: int, allow_finish_task: bool = False) -> list[str]:
+        """Take `count` ships out of a running pool (see `removal_order`) and stop their copies. Returns their ids;
+        when it returns, nothing holds them."""
         if isinstance(count, bool) or not isinstance(count, int) or count < 0:
             raise AllocationError(f"count must be a non-negative integer, not {count!r}")
 
@@ -364,7 +449,7 @@ class MultiShipControl:
                 raise NotEnoughShips(f"pool {s.actor_id} holds {len(s.ships)} ship(s), cannot remove {count}")
             return removal_order(s)[:count]
 
-        return await self._remove(actor_id, pick)
+        return await self._remove(actor_id, pick, allow_finish_task)
 
     def ships(self, actor_id: str) -> list[str]:
         """The ships of a pool, in the order added."""
@@ -375,6 +460,25 @@ class MultiShipControl:
 
     # --- internals -----------------------------------------------------------------------------------------------
 
+    def _start(self, state: MultiShipState, ships: str | Iterable[str], inits: Mapping[str, BaseState] | None) -> str:
+        template = state.template
+        if "ship" not in type(template).model_fields:
+            raise AllocationError(f"template {template.kind} has no `ship` field")
+        _check_actor(template)
+        ids = _ids(ships)
+        if not ids:
+            raise AllocationError("a multi-ship actor needs at least one ship (it ends once every copy has ended)")
+        _check_inits(ids, inits)
+        self._check_fleet(ids, state.prerequisites)
+        state.ships = ids
+        if inits:
+            state.inits = {ship: init.model_copy(deep=True) for ship, init in inits.items()}
+        try:
+            self._supervisor.add(state)
+        except LeaseConflict as error:
+            raise ShipLeased(str(error)) from error
+        return state.actor_id
+
     def _check_fleet(self, ids: list[str], prerequisites: ShipPrerequisites) -> None:
         fleet = self._fleet()
         unknown = [ship for ship in ids if ship not in fleet]
@@ -384,19 +488,22 @@ class MultiShipControl:
         if unfit:
             raise PrerequisitesNotMet("; ".join(f"{ship}: {', '.join(p)}" for ship, p in unfit.items()))
 
-    async def _remove(self, actor_id: str, pick: Callable[[MultiShipState], list[str]]) -> list[str]:
+    async def _remove(self, actor_id: str, pick: Callable[[MultiShipState], list[str]],
+                      allow_finish_task: bool) -> list[str]:
         removed: list[str] = []
         copies: list[str] = []
 
         def change(state: BaseState) -> None:
             s = _pool(state)
+            if allow_finish_task and not isinstance(s, CyclicalMultiShipState):
+                raise AllocationError(f"allow_finish_task needs a cyclical multi-ship actor, not a {s.kind}")
             ships = pick(s)
-            copies[:] = _drop(s, ships)
+            copies[:] = _drop(s, ships, allow_finish_task)
             removed[:] = ships
             _lease(self._supervisor, s, s.tree_claims())  # shrinks: never conflicts
 
         await self._update(actor_id, change)
-        await asyncio.gather(*(self._supervisor.cancel(copy) for copy in copies))
+        await asyncio.gather(*(release_copy(self._supervisor, copy, allow_finish_task) for copy in copies))
         return removed
 
     async def _update(self, actor_id: str, change: Callable[[BaseState], None]) -> None:

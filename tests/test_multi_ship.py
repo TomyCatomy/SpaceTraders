@@ -3,10 +3,13 @@ from enum import StrEnum
 from typing import Literal
 
 import pytest
+from pydantic import ValidationError
 
+from actors.cyclical import CyclicalState, Prepare
 from actors.jobs import ShipInfo
 from actors.multi_ship import (
     AllocationError,
+    CyclicalMultiShipState,
     MultiShipControl,
     MultiShipState,
     NotAPool,
@@ -18,7 +21,6 @@ from actors.multi_ship import (
     ShipPrerequisites,
     UnknownShip,
     removal_order,
-    restart_backoff,
 )
 from actors.navigate import NavigateState
 from harness.crash import assert_crash_safe, make_api
@@ -142,8 +144,21 @@ def test_prerequisites_name_what_is_missing():
 
 def test_removal_order_takes_idle_ships_first_then_the_newest():
     s = MultiShipState(template=HoldState(), ships=["A", "B", "C", "D", "E"],
-                       running={"A": "a", "C": "c", "E": "e"}, stalled={"B": "failed"})
-    assert removal_order(s) == ["B", "D", "E", "C", "A"]
+                       running={"A": "a", "C": "c", "E": "e"}, outcomes={"B": "DONE", "D": "FAILED: x"})
+    assert removal_order(s) == ["D", "B", "E", "C", "A"]
+
+
+def cycle() -> CyclicalState:
+    """One cycle: an init part, then the task; each holds the ship until nudged."""
+    return CyclicalState(ship="", prepare=Prepare.INIT, init=HoldState(), task=HoldState())
+
+
+def test_a_cyclical_pool_takes_only_cyclical_templates():
+    CyclicalMultiShipState(template=cycle(), ships=["H1"])
+    with pytest.raises(ValidationError):
+        CyclicalMultiShipState(template=HoldState(), ships=["H1"])
+    stored = CyclicalMultiShipState(template=cycle(), ships=["H1"]).model_dump(mode="json")
+    assert isinstance(CyclicalMultiShipState.model_validate(stored).template, CyclicalState)
 
 
 # --- adding ------------------------------------------------------------------------------------------------------
@@ -163,17 +178,17 @@ async def test_start_runs_the_template_on_each_ship_and_leases_them():
 async def test_add_ships_starts_copies_at_once_by_id_or_list():
     async with supervisor_for() as supervisor:
         pools = control(supervisor)
-        pool_id = pools.start(HoldState(), HAULERS)
+        pool_id = pools.start(HoldState(), HAULERS, ships="H1")
         await spin()
-        assert await pools.add_ships(pool_id, "H1") == ["H1"]
-        assert await pools.add_ships(pool_id, ["H2", "H3"]) == ["H2", "H3"]
+        assert await pools.add_ships(pool_id, "H2") == ["H2"]
+        assert await pools.add_ships(pool_id, ["H3", "H4"]) == ["H3", "H4"]
         await spin()
-        assert sorted(copies(supervisor, pool_id)) == ["H1", "H2", "H3"]
-        assert pool(supervisor, pool_id).ships == ["H1", "H2", "H3"]
-        assert supervisor.store.get(pool_id).ships == ["H1", "H2", "H3"]  # saved
+        assert sorted(copies(supervisor, pool_id)) == ["H1", "H2", "H3", "H4"]
+        assert pool(supervisor, pool_id).ships == ["H1", "H2", "H3", "H4"]
+        assert supervisor.store.get(pool_id).ships == ["H1", "H2", "H3", "H4"]  # saved
 
 
-async def test_erroneous_adds_raise_and_change_nothing():
+async def test_erroneous_adds_and_starts_raise_and_change_nothing():
     async with supervisor_for() as supervisor:
         pools = control(supervisor)
         other = HoldState(ship="H4")
@@ -205,7 +220,67 @@ async def test_erroneous_adds_raise_and_change_nothing():
         with pytest.raises(ShipLeased):
             pools.start(HoldState(), ships=["H1"])  # the first pool holds H1
         with pytest.raises(AllocationError):
-            pools.start(NoShipState())
+            pools.start(NoShipState(), ships=["H2"])
+        with pytest.raises(AllocationError):
+            pools.start(HoldState())  # no ships: it would end at once
+        with pytest.raises(AllocationError):
+            pools.start_cyclical(HoldState(), ships=["H2"])  # type: ignore[arg-type]
+        assert holders(supervisor, "H2") == []
+
+
+# --- ending ------------------------------------------------------------------------------------------------------
+
+async def test_copies_run_once_and_the_pool_ends_when_all_have_ended():
+    async with supervisor_for() as supervisor:
+        pools = control(supervisor)
+        pool_id = pools.start(HoldState(), ships=["H1", "H2"])
+        await spin()
+        first = copies(supervisor, pool_id)["H1"].actor_id
+        supervisor.nudge(first)
+        await spin()
+        s = pool(supervisor, pool_id)
+        assert s.outcomes == {"H1": "DONE"} and s.idle() == ["H1"] and not s.finished  # not repeated
+        assert holders(supervisor, "H1") == [pool_id]  # idle, still the pool's
+        await pools.add_ships(pool_id, "H3")  # joins while H2 runs
+        await spin()
+        for copy in copies(supervisor, pool_id).values():
+            supervisor.nudge(copy.actor_id)
+        final = await supervisor.wait(pool_id)
+        assert final.status is Status.DONE and final.completed == 3
+        assert supervisor.leases.snapshot() == {} and supervisor.store.leases() == {}
+        with pytest.raises(NotAPool):
+            await pools.add_ships(pool_id, "H4")
+
+
+async def test_a_failed_copy_fails_the_pool_once_every_copy_has_ended():
+    async with supervisor_for() as supervisor:
+        pools = control(supervisor)
+        pool_id = pools.start(HoldState(fail=True), ships=["H1"])
+        await spin()
+        await pools.add_ships(pool_id, "H2")
+        await spin()
+        h1, h2 = copies(supervisor, pool_id)["H1"], copies(supervisor, pool_id)["H2"]
+        supervisor.nudge(h1.actor_id)
+        await spin()
+        assert not pool(supervisor, pool_id).finished  # H2's copy still runs: not restarted, not ended
+        await supervisor.cancel(h2.actor_id)
+        final = await supervisor.wait(pool_id)
+        assert final.status is Status.FAILED
+        assert final.outcomes["H1"].startswith("FAILED") and "told to fail" in final.outcomes["H1"]
+        assert final.outcomes["H2"].startswith("CANCELLED")
+        assert supervisor.leases.snapshot() == {}
+
+
+async def test_cancelling_the_pool_cancels_the_copies():
+    async with supervisor_for() as supervisor:
+        pools = control(supervisor)
+        pool_id = pools.start(HoldState(), ships=["H1", "H2"])
+        await spin()
+        await supervisor.cancel(pool_id)
+        assert supervisor.leases.snapshot() == {}
+        assert all(supervisor.store.get(c).status is Status.CANCELLED for c in supervisor.store.children_of(pool_id))
+        with pytest.raises(NotAPool):
+            await pools.add_ships(pool_id, "H3")
 
 
 # --- removing ----------------------------------------------------------------------------------------------------
@@ -221,12 +296,13 @@ async def test_remove_ships_by_id_cancels_their_copies_and_frees_them_at_once():
         assert holders(supervisor, "H2") == []  # free on return
         assert supervisor.store.get(h2_copy).status is Status.CANCELLED
         other = pools.start(HoldState(), ships=["H2"])  # so it can go elsewhere right away
-        assert await pools.remove_ships(pool_id, ["H1", "H3"]) == ["H1", "H3"]
         await spin()
-        assert pools.ships(pool_id) == [] and copies(supervisor, pool_id) == {}
-        assert pool(supervisor, pool_id).dropped == []  # the pool saw its removed copies end
-        assert sorted(copies(supervisor, other)) == ["H2"]
-        assert not pool(supervisor, pool_id).finished  # an empty pool waits for ships
+        assert pool(supervisor, pool_id).dropped == {}  # the pool saw the removed copy end
+        assert pools.ships(pool_id) == ["H1", "H3"] and sorted(copies(supervisor, other)) == ["H2"]
+
+        assert await pools.remove_ships(pool_id, ["H1", "H3"]) == ["H1", "H3"]
+        final = await supervisor.wait(pool_id)  # nothing left: ends, DONE (removed copies do not count)
+        assert final.status is Status.DONE and final.ships == [] and final.outcomes == {}
         assert sorted(supervisor.store.leases()) == [ship_lease("H2")]
 
 
@@ -245,6 +321,10 @@ async def test_erroneous_removes_raise_and_change_nothing():
         for bad in (-1, 1.5, True):
             with pytest.raises(AllocationError):
                 await pools.remove_ship_count(pool_id, bad)  # type: ignore[arg-type]
+        with pytest.raises(AllocationError):  # only cyclical pools let a task finish
+            await pools.remove_ships(pool_id, "H1", allow_finish_task=True)
+        with pytest.raises(AllocationError):
+            await pools.remove_ship_count(pool_id, 1, allow_finish_task=True)
         assert pools.ships(pool_id) == ["H1", "H2"] and pools.ships(elsewhere) == ["H3"]
         assert sorted(copies(supervisor, pool_id)) == ["H1", "H2"]
         assert await pools.remove_ship_count(pool_id, 0) == []
@@ -253,11 +333,11 @@ async def test_erroneous_removes_raise_and_change_nothing():
 async def test_remove_by_count_returns_the_freed_ships_idle_first():
     async with supervisor_for() as supervisor:
         pools = control(supervisor)
-        pool_id = pools.start(HoldState(), HAULERS, ships=["H1", "H2", "H3", "H4"], repeat=False)
+        pool_id = pools.start(HoldState(), HAULERS, ships=["H1", "H2", "H3", "H4"])
         await spin()
-        supervisor.nudge(copies(supervisor, pool_id)["H1"].actor_id)  # H1's copy ends: H1 idle (repeat off)
+        supervisor.nudge(copies(supervisor, pool_id)["H1"].actor_id)  # H1's copy ends: H1 idle
         await spin()
-        assert pool(supervisor, pool_id).stalled == {"H1": "done (repeat is off)"}
+        assert pool(supervisor, pool_id).idle() == ["H1"]
 
         freed = await pools.remove_ship_count(pool_id, 2)
         assert freed == ["H1", "H4"]  # the idle one, then the newest
@@ -266,58 +346,119 @@ async def test_remove_by_count_returns_the_freed_ships_idle_first():
         assert await pools.remove_ship_count(pool_id, 2) == ["H3", "H2"]
 
 
-async def test_cancelling_the_pool_cancels_the_copies():
+# --- removing from a cyclical pool -------------------------------------------------------------------------------
+
+async def start_cycles(supervisor: Supervisor, ships: list[str], in_task: list[str]) -> str:
+    """A cyclical pool on `ships`; the copies of `in_task` are moved past their init into their task."""
+    pool_id = control(supervisor).start_cyclical(cycle(), HAULERS, ships=ships)
+    await spin()
+    for ship in in_task:
+        supervisor.nudge(copies(supervisor, pool_id)[ship].actor_id)  # the init part ends; the task starts
+    await spin()
+    assert all(copies(supervisor, pool_id)[ship].in_task() is (ship in in_task) for ship in ships)
+    return pool_id
+
+
+async def test_allow_finish_task_lets_a_copy_in_its_task_finish_before_handing_over_the_ship():
     async with supervisor_for() as supervisor:
         pools = control(supervisor)
-        pool_id = pools.start(HoldState(), ships=["H1", "H2"])
+        pool_id = await start_cycles(supervisor, ["H1", "H2"], in_task=["H1"])
+        copy = copies(supervisor, pool_id)["H1"]
+
+        removal = asyncio.create_task(pools.remove_ships(pool_id, "H1", allow_finish_task=True))
         await spin()
-        await supervisor.cancel(pool_id)
-        assert supervisor.leases.snapshot() == {}
-        assert all(supervisor.store.get(c).status is Status.CANCELLED for c in supervisor.store.children_of(pool_id))
-        with pytest.raises(NotAPool):
-            await pools.add_ships(pool_id, "H3")
+        assert not removal.done()  # waits for the task
+        assert pools.ships(pool_id) == ["H2"]  # out of the pool at once ...
+        assert holders(supervisor, "H1") == [copy.actor_id]  # ... but its copy holds it until the task ends
+        assert supervisor.get(copy.actor_id).stop_requested
+
+        supervisor.nudge(copy.actor_id)  # the task ends
+        assert await removal == ["H1"]
+        final = supervisor.store.get(copy.actor_id)
+        assert final.status is Status.DONE and final.ran_task
+        assert holders(supervisor, "H1") == []
 
 
-# --- copies ending -----------------------------------------------------------------------------------------------
-
-async def test_a_finished_copy_is_started_again():
+async def test_allow_finish_task_still_cancels_a_copy_that_is_not_in_its_task():
     async with supervisor_for() as supervisor:
         pools = control(supervisor)
-        pool_id = pools.start(HoldState(), ships=["H1"])
+        pool_id = await start_cycles(supervisor, ["H1", "H2"], in_task=["H2"])
+        h1 = copies(supervisor, pool_id)["H1"].actor_id  # still in its init part
+        h2 = copies(supervisor, pool_id)["H2"].actor_id  # in its task
+        removal = asyncio.create_task(pools.remove_ships(pool_id, ["H1", "H2"], allow_finish_task=True))
         await spin()
-        first = copies(supervisor, pool_id)["H1"].actor_id
-        supervisor.nudge(first)
-        await spin()
-        second = copies(supervisor, pool_id)["H1"].actor_id
-        assert second != first and supervisor.store.get(first).status is Status.DONE
-        assert pool(supervisor, pool_id).completed == 1
-        assert holders(supervisor, "H1") == [pool_id, second]
+        assert supervisor.store.get(h1).status is Status.CANCELLED and holders(supervisor, "H1") == []
+        assert not removal.done() and holders(supervisor, "H2") == [h2]
+        supervisor.nudge(h2)
+        assert await removal == ["H1", "H2"]
+        assert supervisor.store.get(h2).status is Status.DONE and holders(supervisor, "H2") == []
 
 
-async def test_a_failing_copy_is_restarted_with_backoff_then_its_ship_stalls():
+async def test_without_the_flag_a_copy_in_its_task_is_cancelled():
     async with supervisor_for() as supervisor:
         pools = control(supervisor)
-        pool_id = pools.start(HoldState(fail=True), ships=["H1", "H2"], max_restarts=2)
+        pool_id = await start_cycles(supervisor, ["H1"], in_task=["H1"])
+        copy = copies(supervisor, pool_id)["H1"].actor_id
+        assert await pools.remove_ships(pool_id, ["H1"]) == ["H1"]
+        assert supervisor.store.get(copy).status is Status.CANCELLED
+        assert holders(supervisor, "H1") == []
+
+
+# --- personal init actors (cyclical pools) ----------------------------------------------------------------------
+
+def task_only() -> CyclicalState:
+    return CyclicalState(ship="", task=HoldState())
+
+
+async def test_each_ship_of_a_cyclical_pool_can_have_its_own_init_actor():
+    async with supervisor_for() as supervisor:
+        pools = control(supervisor)
+        pool_id = pools.start_cyclical(task_only(), ships=["H1", "H2"], inits={"H1": HoldState()})
         await spin()
-        started = []
-        for _ in range(3):  # the first run and two restarts
-            copy = copies(supervisor, pool_id)["H1"].actor_id
-            started.append(copy)
-            supervisor.nudge(copy)
-            await spin(200)  # the restart backoff passes on the fake clock
-        s = pool(supervisor, pool_id)
-        assert len(set(started)) == 3
-        assert "H1" not in copies(supervisor, pool_id)
-        assert s.stalled["H1"].startswith("failed after 2 restarts") and "told to fail" in s.problems["H1"]
-        assert holders(supervisor, "H1") == [pool_id]  # idle, still the pool's
-        assert sorted(copies(supervisor, pool_id)) == ["H2"]
-        assert restart_backoff(0).total_seconds() == 60 and restart_backoff(10).total_seconds() == 3600
-        assert await pools.remove_ship_count(pool_id, 1) == ["H1"]  # the stalled ship goes first
+        running = copies(supervisor, pool_id)
+        h1, h2 = running["H1"], running["H2"]
+        assert h1.prepare is Prepare.INIT and h1.init is not None and not h1.in_task()  # its own init runs first
+        assert h1.sub.ship == "H1"  # the init got the ship
+        assert h2.init is None and h2.in_task()  # no init of its own: straight to the task
+        supervisor.nudge(h1.actor_id)
+        await spin()
+        assert supervisor.get(h1.actor_id).in_task()
+
+        await pools.add_ships(pool_id, ["H3", "H4"], inits={"H4": HoldState()})
+        await spin()
+        running = copies(supervisor, pool_id)
+        assert running["H3"].in_task() and running["H4"].prepare is Prepare.INIT and not running["H4"].in_task()
+        assert sorted(pool(supervisor, pool_id).inits) == ["H1", "H4"]
+        assert isinstance(supervisor.store.get(pool_id).inits["H4"], HoldState)  # stored and loaded by kind
+
+        await pools.remove_ships(pool_id, "H4")
+        assert sorted(pool(supervisor, pool_id).inits) == ["H1"]  # forgotten with the ship
+
+
+async def test_erroneous_inits_raise_and_change_nothing():
+    async with supervisor_for() as supervisor:
+        pools = control(supervisor)
+        with pytest.raises(AllocationError):
+            pools.start_cyclical(task_only(), ships=["H1"], inits={"H2": HoldState()})  # H2 is not being added
+        with pytest.raises(AllocationError):
+            pools.start_cyclical(task_only(), ships=["H1"], inits={"H1": "travel"})  # type: ignore[dict-item]
+        with pytest.raises(AllocationError):
+            pools.start_cyclical(task_only(), ships=["H1"], inits={"H1": NoShipState()})  # no actor for it
+        assert holders(supervisor, "H1") == []
+
+        plain = pools.start(HoldState(), ships=["H1"])
+        cyclical = pools.start_cyclical(task_only(), ships=["H2"])
+        await spin()
+        with pytest.raises(AllocationError):
+            await pools.add_ships(plain, "H3", inits={"H3": HoldState()})  # only cyclical pools take inits
+        with pytest.raises(AllocationError):
+            await pools.add_ships(cyclical, "H3", inits={"H4": HoldState()})
+        assert pools.ships(plain) == ["H1"] and pools.ships(cyclical) == ["H2"] and holders(supervisor, "H3") == []
 
 
 # --- crashes -----------------------------------------------------------------------------------------------------
 
-async def test_a_reloaded_pool_cancels_copies_of_removed_ships_and_starts_missing_ones():
+async def test_a_reloaded_pool_releases_copies_of_removed_ships_and_starts_missing_ones():
     store = StateStore.in_memory()
     async with supervisor_for(store) as supervisor:
         pool_id = control(supervisor).start(HoldState(), ships=["H1", "H2"])
@@ -327,7 +468,7 @@ async def test_a_reloaded_pool_cancels_copies_of_removed_ships_and_starts_missin
     saved = store.get(pool_id)
     del saved.running["H1"]
     saved.ships = ["H2", "H3"]
-    saved.dropped = [h1_copy]
+    saved.dropped = {h1_copy: False}
     store.save(saved)
 
     async with supervisor_for(store) as supervisor:
@@ -337,31 +478,51 @@ async def test_a_reloaded_pool_cancels_copies_of_removed_ships_and_starts_missin
         assert holders(supervisor, "H1") == []
         assert sorted(copies(supervisor, pool_id)) == ["H2", "H3"]
         s = pool(supervisor, pool_id)
-        assert s.dropped == [] and s.ships == ["H2", "H3"]
+        assert s.dropped == {} and s.ships == ["H2", "H3"]
+
+
+async def test_a_reloaded_cyclical_pool_still_lets_a_removed_ships_task_finish():
+    store = StateStore.in_memory()
+    async with supervisor_for(store) as supervisor:
+        pool_id = await start_cycles(supervisor, ["H1", "H2"], in_task=["H1"])
+        h1_copy = copies(supervisor, pool_id)["H1"].actor_id
+    saved = store.get(pool_id)  # as if it died right after `remove_ships(H1, allow_finish_task=True)` was saved
+    del saved.running["H1"]
+    saved.ships = ["H2"]
+    saved.dropped = {h1_copy: True}
+    store.save(saved)
+
+    async with supervisor_for(store) as supervisor:
+        supervisor.resume_all()
+        await spin(200)
+        assert holders(supervisor, "H1") == [h1_copy] and supervisor.get(h1_copy).stop_requested
+        supervisor.nudge(h1_copy)
+        final = await supervisor.wait(h1_copy)
+        assert final.status is Status.DONE and final.ran_task
+        await spin()
+        assert holders(supervisor, "H1") == [] and pool(supervisor, pool_id).dropped == {}
 
 
 def two_ship_world() -> FakeServer:
     server = FakeServer()
     server.add_waypoint("X1-TEST-A1", 0, 0)
     server.add_waypoint("X1-TEST-B2", 30, 40)
+    server.add_waypoint("X1-TEST-C3", 0, 50)
     server.add_ship("H1", "X1-TEST-A1")
     server.add_ship("H2", "X1-TEST-A1", status="IN_ORBIT")
     return server
 
 
-async def test_a_pool_running_a_template_once_per_ship_is_crash_safe():
+async def test_a_pool_is_crash_safe():
     report = await assert_crash_safe(
         two_ship_world,
-        lambda: MultiShipState(template=NavigateState(ship="", dest="X1-TEST-B2"), ships=["H1", "H2"],
-                               repeat=False, finish_when_idle=True))
+        lambda: MultiShipState(template=NavigateState(ship="", dest="X1-TEST-B2"), ships=["H1", "H2"]))
     assert report.scenarios == 2 * report.reference_calls > 0
 
 
-async def test_finish_when_idle_ends_the_pool_once_every_ship_ran_the_template():
-    async with supervisor_for() as supervisor:
-        pool_id = control(supervisor).start(HoldState(), ships=["H1", "H2"], repeat=False, finish_when_idle=True)
-        await spin()
-        for copy in copies(supervisor, pool_id).values():
-            supervisor.nudge(copy.actor_id)
-        final = await supervisor.wait(pool_id)
-        assert final.status is Status.DONE and final.completed == 2 and supervisor.leases.snapshot() == {}
+async def test_a_cyclical_pool_with_a_personal_init_is_crash_safe():
+    report = await assert_crash_safe(
+        two_ship_world,
+        lambda: CyclicalMultiShipState(template=CyclicalState(ship="", task=NavigateState(ship="", dest="X1-TEST-B2")),
+                                       ships=["H1", "H2"], inits={"H1": NavigateState(ship="", dest="X1-TEST-C3")}))
+    assert report.scenarios == 2 * report.reference_calls > 0
