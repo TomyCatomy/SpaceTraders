@@ -25,7 +25,7 @@ orbit at the waypoint. The API requires the same waypoint and the same nav statu
 and room in the receiving hold (4217); a transfer refused for the receiver's position or hold (`TRANSFER_TARGET_CODES`)
 is not a failure: the miner looks again after its next extraction. A miner nudges the receiving hauler after each
 transfer and a hauler nudges the miners when it starts loading (`Supervisor.nudge`, in memory, only to save waiting;
-the `poll` timers cover a restart).
+a nudge lost to a restart costs nothing: a reloaded waiting actor looks at once, see `awaiting_nudge`).
 
 **Crash safety.** Every decision comes from the holds and positions last read, never from counts of what was done:
 after a failed or interrupted direct request (orbit, jettison, transfer, survey, extract, deliver), reconcile sends the

@@ -402,7 +402,9 @@ changed in the store directly. Built on it, each acting on the actor and, recurs
 
 The step in flight always finishes first, so a command takes up to one step (one API call, possibly queued behind the
 rate limit). Related runtime additions: `awaiting_nudge` on a state (set by a step: run no further step until
-`Supervisor.nudge(actor_id)` or `busy_until`, whichever is first; a resumed actor reconciles without waiting),
+`Supervisor.nudge(actor_id)` or `busy_until`, whichever is first; a nudge that arrives while the step setting the
+wait is in flight ends it too; a resumed actor reconciles without waiting, as a lost nudge would; a failed step's
+backoff is a plain timer that neither cuts short),
 `Supervisor.is_parked()`, `add_finish_listener(fn)` / `remove_finish_listener(fn)` (called with the final state of
 every top-level actor that finishes), and `get(actor_id)` (live state, else stored).
 
@@ -853,7 +855,8 @@ units are sold (the live demonstration below).
   cache with `note_cargo`). A transfer refused for the receiver's position or hold (`TRANSFER_TARGET_CODES`: 4217,
   4234, 4271) is not a failure: the miner looks again after its next extraction. Miners nudge the receiving hauler
   after a transfer, and a hauler nudges the miners when it starts loading (`Supervisor.nudge`, found by kind, ship and
-  `parent_id` in `supervisor.running()`): in memory only, to save waiting; the `poll` timers cover a restart.
+  `parent_id` in `supervisor.running()`): in memory only, to save waiting. A nudge lost to a restart costs nothing:
+  a reloaded actor that was waiting for one reconciles and looks at once.
 - **Crash safety.** Decisions come from holds and positions as last read, never from counts of what was done. After a
   failed or interrupted direct request (orbit, jettison, transfer, survey, extract, deliver, or a wait), reconcile
   sends the actor back to SHIP, which re-reads the ship (the hauler also the contract). A transfer whose response
