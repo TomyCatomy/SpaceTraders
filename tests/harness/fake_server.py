@@ -11,6 +11,8 @@ here (whether the real API sells imports is an open question, see docs/architect
 the good's `volume` (tradeVolume) and raises its price by `price_step`, so a repeated purchase shows in `snapshot()`.
 Any listed good can be sold, `volume` units at most per sale; each sale lowers its sell price by `sell_step` (shown in
 `snapshot()["sell_prices"]`), so a repeated sale shows too.
+Prices can also drift with time: every `drift_period` of the server's clock adds each good's `drift` to its price
+(at least 1), deterministically, so tests can watch fresh prices reach the cache (actors/scout.py).
 """
 import json
 import math
@@ -31,6 +33,7 @@ class FakeGood:
     price: int = 50  # purchasePrice
     volume: int = 20  # tradeVolume: most units per transaction
     price_step: int = 0  # price rise after each purchase
+    drift: int = 0  # price change per FakeServer.drift_period (may be negative)
     sell: int | None = None  # sellPrice; None: 90% of the purchase price
     sell_step: int = 0  # sell price fall after each sale
 
@@ -106,6 +109,8 @@ class FakeServer:
     offers: list[FakeContract] = field(default_factory=list)  # handed out, in order, by negotiate
     calls: list[str] = field(default_factory=list)
     on_request: Callable[[str], None] | None = None  # called with "METHOD /path" before a request is handled
+    drift_period: timedelta = timedelta(minutes=10)  # prices move by each good's `drift` once per period
+    drifted_at: datetime | None = None  # start of the current drift period (set on the first observation)
 
     def add_waypoint(self, symbol: str, x: int, y: int, sells_fuel: bool = True, marketplace: bool | None = None,
                      fuel_listed_as: str = "exchange") -> FakeWaypoint:
@@ -122,8 +127,9 @@ class FakeServer:
         return self.ships[symbol]
 
     def add_good(self, waypoint: str, good: str, type: str = "EXPORT", price: int = 50, volume: int = 20,
-                 price_step: int = 0, sell: int | None = None, sell_step: int = 0) -> FakeGood:
-        self.waypoints[waypoint].goods[good] = FakeGood(type, price, volume, price_step, sell, sell_step)
+                 price_step: int = 0, drift: int = 0, sell: int | None = None, sell_step: int = 0) -> FakeGood:
+        self.waypoints[waypoint].goods[good] = FakeGood(type, price, volume, price_step, drift=drift, sell=sell,
+                                                        sell_step=sell_step)
         return self.waypoints[waypoint].goods[good]
 
     def contract(self, id: str, *terms: tuple[str, str, int], offer: bool = False, **kwargs) -> FakeContract:
@@ -410,9 +416,22 @@ class FakeServer:
 
     def _advance(self) -> None:
         now = self.clock.now()
+        self._drift(now)
         for ship in self.ships.values():
             if ship.status == "IN_TRANSIT" and ship.arrival is not None and ship.arrival <= now:
                 ship.status, ship.location = "IN_ORBIT", ship.destination
+
+    def _drift(self, now: datetime) -> None:
+        if self.drifted_at is None:
+            self.drifted_at = now
+        periods = (now - self.drifted_at) // self.drift_period
+        if periods <= 0:
+            return
+        self.drifted_at += periods * self.drift_period
+        for wp in self.waypoints.values():
+            for good in wp.goods.values():
+                if good.drift:
+                    good.price = max(1, good.price + good.drift * periods)
 
     def _distance(self, a: str, b: str) -> float:
         wa, wb = self.waypoints[a], self.waypoints[b]
