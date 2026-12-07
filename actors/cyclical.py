@@ -102,6 +102,10 @@ class CyclicalState(BaseState):
     def done_parts(self) -> list[BaseState]:
         return list(self.results)
 
+    def in_task(self) -> bool:
+        """Whether its task (the main actor of the cycle) is running now."""
+        return self.sub is not None and not self.sub.finished and self.resume == CyclePhase.DONE_TASK
+
 
 def _wait_start(s: CyclicalState) -> Outcome:
     if s.stop_requested:
