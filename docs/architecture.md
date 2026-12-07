@@ -892,6 +892,11 @@ units are sold (the live demonstration below).
   (60/70/80 s); the good is the waypoint's deposits in turn, or the survey's (`extract/survey`: 4220 for a survey it
   did not hand out or one changed, 4221 expired, 4224 after `SURVEY_USES` (SMALL 3, MODERATE 6, LARGE 9) uses, 4270
   another waypoint). Transfers and jettison follow the API's rules above; `server.extractions` logs each yield.
+- **Live** (X1-DG43, sell mode: the only contract offered was HYDROCARBON, which BE5F does not yield): miners -1
+  (MOUNT_MINING_LASER_II, surveyor) and -4 (MOUNT_MINING_LASER_I), hauler -3, BE5F, IRON_ORE sold at H54, quota 40.
+  Done in about 32 minutes: about 50 extractions, 41 IRON_ORE mined and transferred (-1: 29, -4: 12), 153 other units
+  jettisoned (the one survey used was copper-heavy), 2 trips, 41 sold for 2,296 credits (56 per unit), no errors and
+  no rate limiting (161 requests). The hauler's first trip went on the `max_wait` timeout with 24 units.
 
 ### Resource leases (`runtime/leases.py`)
 At most one actor commands a ship at a time. A state declares what it needs with `claims()`; `NavigateState` claims
