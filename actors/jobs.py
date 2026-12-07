@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from pydantic import BaseModel
+from pydantic import BaseModel, computed_field
 
 from actors.travel import TravelState
 from models.fleet.ship import Ship
@@ -53,13 +53,21 @@ class ShipInfo(BaseModel):
     fuel_capacity: int = 0
     cargo_units: int = 0
     cargo_capacity: int = 0
+    mounts: list[str] = []  # mount symbols, e.g. MOUNT_SURVEYOR_I, MOUNT_MINING_LASER_II (empty in older scans)
+
+    @computed_field
+    @property
+    def can_survey(self) -> bool:
+        """Has a surveyor mount (MOUNT_SURVEYOR_I/II/III)."""
+        return any(m.startswith("MOUNT_SURVEYOR") for m in self.mounts)
 
     @classmethod
     def from_ship(cls, ship: Ship) -> "ShipInfo":
         return cls(symbol=ship.symbol, role=ship.registration.role, frame=ship.frame.symbol,
                    system=ship.nav.systemSymbol, waypoint=ship.nav.waypointSymbol, nav_status=ship.nav.status,
                    arrival=ship.nav.route.arrival, fuel=ship.fuel.current, fuel_capacity=ship.fuel.capacity,
-                   cargo_units=ship.cargo.units, cargo_capacity=ship.cargo.capacity)
+                   cargo_units=ship.cargo.units, cargo_capacity=ship.cargo.capacity,
+                   mounts=[m.symbol for m in ship.mounts])
 
 
 @dataclass(frozen=True)

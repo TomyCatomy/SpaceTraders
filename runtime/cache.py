@@ -23,10 +23,15 @@ which single-item fetches also write: the cache cannot know whether other items 
 evaluated on the cached items (waypoint `traits`). The answer's `fetched_at` is the snapshot's; its items are the
 newest cached copies (at least that new). `invalidate_list(key)` drops a snapshot after an action that changes
 membership (buying a ship).
+
+Surveys are not fetches: `SurveyWaypoint` (actors/survey.py) writes them with `store_surveys`; the reader's
+`surveys` / `best_survey` / `waypoint_yield` skip expired ones, and a mining actor drops an exhausted one with
+`drop_survey`. The raw survey JSON is kept, since extracting with a survey must send it back verbatim.
 """
 import json
+from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Generic, TypeVar
 
 from pydantic import TypeAdapter
@@ -36,6 +41,7 @@ from sqlalchemy.orm import Session
 
 from models.agents.agent import Agent
 from models.fleet.ship import Ship
+from models.fleet.survey import Survey
 from models.systems.market import Market, TradeGood
 from models.systems.waypoint import Waypoint
 from runtime.cache_tables import (
@@ -44,6 +50,8 @@ from runtime.cache_tables import (
     MarketGoodRow,
     MarketRow,
     ShipRow,
+    SurveyDepositRow,
+    SurveyRow,
     WaypointRow,
     WaypointTraitRow,
 )
@@ -101,6 +109,56 @@ class GoodPrice:
     supply: str | None
     activity: str | None
     prices_at: datetime
+
+
+SIZE_RANK = {"SMALL": 1, "MODERATE": 2, "LARGE": 3}  # more extractions before a larger survey is exhausted
+
+
+def system_of(waypoint: str) -> str:
+    """The system of a waypoint symbol: "X1-DG43-B7" -> "X1-DG43"."""
+    return "-".join(waypoint.split("-")[:2])
+
+
+@dataclass(frozen=True)
+class SurveyView:
+    """A cached survey. `survey.to_api()` is the exact object to send back when extracting with it."""
+    survey: Survey
+    waypoint: str
+    system: str
+    size: str
+    expiration: datetime
+    deposits: list[str]  # deposit symbols, repeats included
+    created_at: datetime
+
+    @property
+    def signature(self) -> str:
+        return self.survey.signature
+
+    def count(self, good: str) -> int:
+        return self.deposits.count(good)
+
+    def share(self, good: str) -> float:
+        """Fraction of the deposits that are `good`: its chance per extraction with this survey."""
+        return self.deposits.count(good) / len(self.deposits) if self.deposits else 0.0
+
+
+@dataclass(frozen=True)
+class WaypointYield:
+    """How much of one good the valid cached surveys of a waypoint promise (`CacheReader.waypoint_yield`)."""
+    waypoint: str
+    system: str
+    good: str
+    surveys: int  # valid surveys with at least one deposit of the good
+    deposits: int  # deposits of the good over those surveys
+    best_share: float  # the highest fraction of the good in one survey
+    best_signature: str  # that survey (ties: larger, then later expiration)
+    score: float  # sum over those surveys of share x size rank (SMALL 1, MODERATE 2, LARGE 3): expected yield
+
+
+def survey_rank(view: SurveyView, good: str | None) -> tuple:
+    """Sort key, best first: share of `good` (if given), then size, then the latest expiration, then signature."""
+    share = view.share(good) if good is not None else 0.0
+    return (-share, -SIZE_RANK.get(view.size, 0), -view.expiration.timestamp(), view.signature)
 
 
 class CacheReader:
@@ -244,6 +302,69 @@ class CacheReader:
         """Where to sell `good`: known prices, highest sell price first."""
         return sorted(self.prices(good, system, since), key=lambda p: (-p.sell_price, p.market))
 
+    # --- surveys --------------------------------------------------------------------------------------------
+
+    def surveys(self, waypoint: str | None = None, system: str | None = None, good: str | None = None,
+                valid_at: datetime | None = None) -> list[SurveyView]:
+        """
+        Cached surveys still valid at `valid_at` (expiring after it; None: the real current time; pass the actor's
+        clock time, plus a margin if the survey must last a while), optionally only of `waypoint` / `system` / with
+        at least one deposit of `good`. With `good`: best first (`survey_rank`: share of the good, size, expiration);
+        without: by waypoint, then size and expiration.
+        """
+        valid_at = datetime.now(UTC) if valid_at is None else valid_at
+        query = select(SurveyRow).where(SurveyRow.expiration > valid_at)
+        if waypoint is not None:
+            query = query.where(SurveyRow.waypoint == waypoint)
+        if system is not None:
+            query = query.where(SurveyRow.system == system)
+        if good is not None:
+            query = query.where(SurveyRow.signature.in_(
+                select(SurveyDepositRow.signature).where(SurveyDepositRow.good == good)))
+        with Session(self.engine) as session:
+            views = [_survey_view(row) for row in session.scalars(query)]
+        if good is not None:
+            return sorted(views, key=lambda v: survey_rank(v, good))
+        return sorted(views, key=lambda v: (v.waypoint, survey_rank(v, None)))
+
+    def survey(self, signature: str) -> SurveyView | None:
+        """One cached survey, expired or not."""
+        with Session(self.engine) as session:
+            row = session.get(SurveyRow, signature)
+            return None if row is None else _survey_view(row)
+
+    def best_survey(self, waypoint: str, good: str, now: datetime | None = None) -> SurveyView | None:
+        """The valid survey of `waypoint` with the highest share of `good` (then the larger, then the longer valid)."""
+        found = self.surveys(waypoint=waypoint, good=good, valid_at=now)
+        return found[0] if found else None
+
+    def waypoint_yield(self, system: str, good: str, now: datetime | None = None) -> list[WaypointYield]:
+        """
+        Per waypoint of `system`, what its valid cached surveys promise of `good`, best first (by `score`, then
+        `best_share`): which waypoints hold a lot of the good. Waypoints without such a survey are not listed (not
+        surveyed, or surveyed without finding it).
+        """
+        out = []
+        by_waypoint: dict[str, list[SurveyView]] = {}
+        for view in self.surveys(system=system, good=good, valid_at=now):
+            by_waypoint.setdefault(view.waypoint, []).append(view)
+        for waypoint, views in by_waypoint.items():
+            best = views[0]  # surveys() ranks them
+            out.append(WaypointYield(
+                waypoint=waypoint, system=system, good=good, surveys=len(views),
+                deposits=sum(v.count(good) for v in views), best_share=best.share(good),
+                best_signature=best.signature,
+                score=sum(v.share(good) * SIZE_RANK.get(v.size, 1) for v in views)))
+        return sorted(out, key=lambda y: (-y.score, -y.best_share, y.waypoint))
+
+    def survey_count(self, waypoint: str | None = None, system: str | None = None,
+                     goods: list[str] | None = None, valid_at: datetime | None = None) -> int:
+        """Valid surveys (see `surveys`) of `waypoint` / `system` with a deposit of any of `goods` (all if empty)."""
+        if not goods:
+            return len(self.surveys(waypoint, system, valid_at=valid_at))
+        signatures = {v.signature for good in goods for v in self.surveys(waypoint, system, good, valid_at)}
+        return len(signatures)
+
 
 class SqlFetchCache:
     """
@@ -301,6 +422,30 @@ class SqlFetchCache:
         with Session(self.engine) as session, session.begin():
             session.execute(delete(ListSnapshotRow).where(or_(ListSnapshotRow.key == key,
                                                               ListSnapshotRow.base == key)))
+
+    def store_surveys(self, surveys: list[Survey], at: datetime) -> None:
+        """
+        Remember surveys (as returned by a survey request answered at `at`). An upsert by signature: storing the same
+        surveys again (a retried step) leaves the same rows. The raw survey objects are kept for extraction.
+        """
+        with Session(self.engine) as session, session.begin():
+            for survey in surveys:
+                _store_survey(session, survey, at)
+
+    def drop_survey(self, signature: str) -> bool:
+        """
+        Forget a survey, e.g. after an extraction with it failed as exhausted or expired (`client.errors`
+        `SURVEY_UNUSABLE_CODES`: 4220, 4221, 4224). True if it was cached.
+        """
+        with Session(self.engine) as session, session.begin():
+            session.execute(delete(SurveyDepositRow).where(SurveyDepositRow.signature == signature))
+            return session.execute(delete(SurveyRow).where(SurveyRow.signature == signature)).rowcount > 0
+
+    def prune_surveys(self, now: datetime) -> int:
+        """Delete the surveys that expired at or before `now` (queries ignore them anyway). Returns how many."""
+        with Session(self.engine) as session, session.begin():
+            session.execute(delete(SurveyDepositRow).where(SurveyDepositRow.expiration <= now))
+            return session.execute(delete(SurveyRow).where(SurveyRow.expiration <= now)).rowcount
 
     def _lookup_market(self, waypoint: str) -> tuple[Market, datetime] | None:
         """The latest read as it was (price-less if it was): a cached answer never mixes reads of different ages."""
@@ -386,3 +531,21 @@ def _store_market(session: Session, system: str, market: Market, at: datetime) -
             g = prices[good]
             r.purchase_price, r.sell_price, r.trade_volume = g.purchasePrice, g.sellPrice, g.tradeVolume
             r.supply, r.activity, r.prices_at = g.supply, g.activity, at
+
+
+def _store_survey(session: Session, survey: Survey, at: datetime) -> None:
+    system = system_of(survey.symbol)
+    goods = survey.goods()
+    session.merge(SurveyRow(signature=survey.signature, waypoint=survey.symbol, system=system, size=survey.size,
+                            expiration=survey.expiration, deposits=json.dumps(goods),
+                            data=json.dumps(survey.to_api()), created_at=at))
+    session.execute(delete(SurveyDepositRow).where(SurveyDepositRow.signature == survey.signature))
+    for good, count in Counter(goods).items():
+        session.add(SurveyDepositRow(signature=survey.signature, good=good, waypoint=survey.symbol, system=system,
+                                     count=count, total=len(goods), expiration=survey.expiration))
+
+
+def _survey_view(row: SurveyRow) -> SurveyView:
+    return SurveyView(survey=Survey.model_validate_json(row.data), waypoint=row.waypoint, system=row.system,
+                      size=row.size, expiration=row.expiration, deposits=json.loads(row.deposits),
+                      created_at=row.created_at)
