@@ -288,8 +288,29 @@ changed in the store directly. Built on it, each acting on the actor and, recurs
 The step in flight always finishes first, so a command takes up to one step (one API call, possibly queued behind the
 rate limit). Related runtime additions: `awaiting_nudge` on a state (set by a step: run no further step until
 `Supervisor.nudge(actor_id)` or `busy_until`, whichever is first; a resumed actor reconciles without waiting),
-`Supervisor.is_parked()`, `add_finish_listener(fn)` (called with the final state of every top-level actor that
-finishes), and `get(actor_id)` (live state, else stored).
+`Supervisor.is_parked()`, `add_finish_listener(fn)` / `remove_finish_listener(fn)` (called with the final state of
+every top-level actor that finishes), and `get(actor_id)` (live state, else stored).
+
+### Events (`runtime/events.py`)
+`supervisor.events` is an `EventBus` that publishes a `RuntimeEvent` (pydantic, JSON-ready) for what happens to
+top-level actors: `actor.started` (added, spawned, or resumed from the store / restarted: `resumed`),
+`actor.step` (after every committed step, reconcile or failed attempt), `actor.paused`, `actor.resumed`,
+`actor.cancelled`, `actor.updated` (other control changes, e.g. a policy), `actor.finished` (DONE / FAILED /
+CANCELLED, with `last_error` and `error_code`). The dispatcher adds `dispatcher.job_started`,
+`dispatcher.ship_backoff` and `dispatcher.ship_held` (published from its steps: informational). An actor event
+carries `actor_id, kind, parent_id, phase, status, paused, waiting_for, busy_until, failures, last_error, error_code`,
+`summary` (the active path, e.g. `trade:BUY > travel:HOP > navigate:ORBIT`), `claims` (the tree's leases; empty once
+finished, so lease changes need no event of their own), `detail`, and the whole `state` only if a subscriber asked for
+it (`include_state`; the dump is skipped otherwise). Every event gets a monotonic `seq`.
+
+The runner reports to the Supervisor (`Supervisor.committed(state, previous)`) right after it saved a step or a
+control change; `_start` and `_forget` publish started and finished. `subscribe(EventFilter(kinds, actor_ids,
+types), max_queued, include_state)` returns a `Subscription` (`await get()`, `async for`, `close()`, or `with`).
+Publishing never blocks or raises into an actor: each subscription has a bounded queue, and when it is full further
+events for it are dropped and counted; once it has read what was queued it gets one `lagged` event
+(`detail.dropped`) and should resync from a snapshot. The bus keeps the last 1000 events: `since(seq)` returns the
+events after `seq`, or None if they are gone (or `seq` is from another `epoch`, i.e. process). Events are
+published after the save, so after a crash the store is the truth; `waiting_for` changes alone are not events.
 
 ### Control seam (`runtime/control.py`)
 `DispatcherControl` is the dispatcher's public control API. Front ends such as the HTTP headquarters app hold a
@@ -481,6 +502,22 @@ Shutdown unwinds in reverse (actors cancelled between steps, nothing extra saved
 | `GET /agent` | the cached agent (seeded at startup) |
 | `GET /systems/{system}/markets`, `GET /markets/{waypoint}` | cached markets, with the last known trade goods and `prices_at` |
 | `GET /goods/{good}/prices?system=&max_age_seconds=` | `buy` (`CacheReader.cheapest`) and `sell` (`best_sale`) |
+| `GET /events?kind=&actor_id=&type=&include_state=&snapshot=` | Server-Sent Events of actor changes (below) |
+
+**Event stream.** `GET /events` (`text/event-stream`, a plain `StreamingResponse`) relays the Supervisor's event bus
+(`HQServices.events`, by default the dispatcher's). Each message has `event:` (the `RuntimeEvent` type, e.g.
+`actor.step`), `id:` (`<epoch>-<seq>`, monotonic within a process) and one `data:` line of JSON (`RuntimeEvent`,
+without `state` unless `include_state=true`). On connect it first sends `snapshot` (`EventsSnapshot`: `seq` and the
+running actors as `ActorView`s, taken at the same moment as the subscription, so applying the events that follow
+keeps a client consistent); `snapshot=false` skips it. Filters (repeatable): `kind` (top-level actor kind),
+`actor_id` (also matches the actors it spawned), `type`; they apply to the snapshot too. A browser `EventSource`
+reconnects with `Last-Event-ID`: if that id is from this process and still in the bus's history, the missed events
+are replayed instead of the snapshot; otherwise a fresh snapshot (or, with `snapshot=false`, a `lagged` message)
+tells it to resync. A client too slow for its queue (`HQ_EVENTS_QUEUE`, 1000) gets `lagged` followed by a new
+`snapshot`. An idle stream gets a `: keep-alive` comment every `HQ_EVENTS_HEARTBEAT` seconds (15), which is also how
+a vanished client is noticed (the send fails). On shutdown `close_event_streams(app)` ends every stream: `python -m
+hq` calls it on the shutdown signal (`HQServer.handle_exit`; uvicorn waits for open responses before the lifespan
+ends), and the lifespan calls it on exit.
 
 Command endpoints answer `CommandResult`; when `ok` is false the status comes from `error_kind`: not_found 404,
 conflict 409 (lease held, actor finished or exists, the dispatcher cannot be cancelled), invalid 422 (unknown kind or
@@ -611,9 +648,9 @@ Then add a crash-replay test with `assert_crash_safe`.
 - **Schema migrations** for the `actors` table (e.g. Alembic) once there is a `state.db` worth keeping.
 - **HQ authentication (required before exposing HQ beyond localhost):** e.g. a bearer token from the environment
   checked by a FastAPI dependency on every route (read-only and command scopes later), and HTTPS via a reverse proxy.
-- **HQ event stream:** Server-Sent Events (or a websocket) of actor changes for the web app, instead of polling
-  `GET /actors`. Finishes are cheap (one `add_finish_listener` fanning out to per-subscriber queues); step-level
-  changes need a hook in the runner (e.g. after each committed step) that the Supervisor relays.
+- **More events:** ship and market changes (from the cache, e.g. after a fetch actor stored them) and scheduler
+  stats are not streamed; `GET /events` covers actors only. Events are not persisted, so the replay window is the
+  last 1000 events of the running process.
 - **Tighter burst model:** the pool's real refill rate is still unmeasured (the earlier "faster refill" was the
   per-connection limiter, see above), and its state only shows as a 429. Measuring it on one pinned connection,
   or deliberately spreading requests over several connections, could squeeze out more requests; so could a
