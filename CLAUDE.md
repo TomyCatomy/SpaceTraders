@@ -33,7 +33,9 @@ Five top-level packages (design and roadmap: `docs/architecture.md`):
   at the cheapest known or nearest market that sells them and delivers them, `Call`ing `TravelTo` for each trip;
   registered as the `contract` job), `dispatcher.py` (`DispatcherActor`, a persistent actor assigning jobs to idle
   ships per policy, and `Dispatcher`, the long-running object implementing `DispatcherControl`), `jobs.py` (`JOBS`
-  registry: job kind -> state factory; register new job kinds there, never edit the dispatcher). `routing.py` holds
+  registry: job kind -> state factory; register new job kinds there, never edit the dispatcher), `scout.py`
+  (`ScoutMarkets` spawns one `ScoutProbe` per probe; each parks at or rotates through its markets and re-reads them
+  once per `refresh` at BACKGROUND priority, so prices reach the cache), `routing.py` holds
   the pure fuel/time formulas and the Dijkstra planner; the test FakeServer uses the same formulas.
 - `hq/` – the headquarters HTTP API (FastAPI): `app.py` (`create_app(services=None, settings=None)`, the endpoints; `CommandResult.error_kind` maps to 404/409/422/503/501), `services.py` (`HQServices`: dispatcher, `CacheReader`, scheduler, clock; `live_services(settings)` wires the real process), `settings.py` (env vars), `schemas.py` (response models), `__main__.py` (uvicorn). HQ calls the `Dispatcher`; nothing in `runtime/` or `actors/` imports `hq`. Tests (`tests/test_hq.py`) pass their own services factory (FakeServer, in-memory store) and call the app over `httpx.ASGITransport`.
 
@@ -63,6 +65,7 @@ Rate limiting: `client/scheduler.py` defines `ApiScheduler`, a process-wide prio
 
 - `models/type_aliases.py` is empty.
 - Market prices (`tradeGoods`: price, `tradeVolume`) are only returned while one of the agent's ships is at the
-  waypoint; `exports`/`imports`/`exchange` are always there. The FakeServer does the same.
+  waypoint; `exports`/`imports`/`exchange` are always there. The FakeServer does the same, and can drift prices with
+  time (`add_good(..., drift=)`).
 - A ship's flight mode (`fleet.set_flight_mode`) persists for every later navigate; the actors assume CRUISE.
 - Cache tables have no migrations: after changing `runtime/cache_tables.py`, delete `state.cache.db` (it is rebuilt from the API). A cached `FetchMarket` answer is the latest read as returned (price-less unless a ship was there); last known prices are in `CacheReader.market()`/`prices()` with their own `prices_at`. List fetches are served only from complete list snapshots, never from item rows; call `invalidate_list` after changing a list's membership (buying a ship).
