@@ -1,0 +1,120 @@
+"""FulfillContract's state, and the memory of contracts found infeasible."""
+import functools
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from enum import StrEnum
+from typing import Any, Literal
+
+from pydantic import BaseModel, SerializeAsAny, field_validator
+
+from actors.supply import SupplierState
+from runtime.actor import Outcome, StepContext
+from runtime.clock import Clock
+from runtime.leases import contract_lease, ship_lease
+from runtime.parts import load_state
+from runtime.state import BaseState
+
+INFEASIBLE_COOLDOWN = timedelta(hours=1)  # how long the contract job declines after an infeasible contract
+
+
+DEFAULT_POLL = timedelta(minutes=5)  # plan again this often while batches run (a finishing batch wakes it sooner)
+
+
+class ContractError(Exception):
+    """The contract cannot be completed with these suppliers. Permanent: retrying cannot help."""
+
+
+class ContractPhase(StrEnum):
+    SHIPS = "SHIPS"
+    SAW_SHIPS = "SAW_SHIPS"
+    PLAN = "PLAN"  # absorb finished batches, take the pipelines, read the contract
+    SAW_CONTRACT = "SAW_CONTRACT"
+    FULFILL = "FULFILL"
+    TERMINATED = "TERMINATED"  # the suppliers' terminate batches have finished
+
+
+class Batch(BaseModel):
+    """A running batch: which supplier it is a copy of, and its good."""
+    supplier: int
+    good: str
+
+
+class ContractState(BaseState):
+    kind: Literal["contract"] = "contract"
+    phase: ContractPhase = ContractPhase.SHIPS
+    schema_version: int = 2  # 2: supplied by suppliers (1 bought and delivered itself)
+
+    contract_id: str  # an accepted PROCUREMENT contract
+    suppliers: list[SerializeAsAny[SupplierState]]  # templates, one good each
+    poll: timedelta = DEFAULT_POLL
+    max_failures: int = 3  # failed batches of one supplier in a row (without a delivery) before it is given up
+
+    holds: dict[str, int] = {}  # ship -> cargo capacity
+    # The contract, as last seen.
+    fulfilled: bool = False
+    remaining: dict[str, int] = {}  # good -> units still to deliver
+    on_fulfilled: int = 0
+    sampled: dict[str, int] = {}  # good -> pipelines of its running batches, taken before the last read
+
+    batches: dict[str, Batch] = {}  # running batches by actor id
+    batch_failures: dict[int, int] = {}  # supplier index -> failed batches in a row
+    given_up: list[int] = []
+    problems: list[str] = []
+    stop_requested: bool = False  # set by `stop_contract`: send nothing more, wind the suppliers down
+    terminated: list[str] = []  # the suppliers' terminate batches (actor ids)
+
+    # Bookkeeping, from finished batches.
+    spawned_batches: int = 0
+    started: list[int] = []  # suppliers (indexes) that have run a batch
+    acquired: int = 0
+    delivered: int = 0
+    left: int = 0  # units left aboard supplier ships
+    earned: int = 0
+
+    @field_validator("suppliers", mode="before")
+    @classmethod
+    def _load_suppliers(cls, value: Any) -> Any:
+        return [load_state(v) for v in value] if isinstance(value, list) else value
+
+    def claims(self) -> set[str]:
+        claims = {contract_lease(self.contract_id)}
+        claims.update(ship_lease(ship) for supplier in self.suppliers for ship in supplier.ships())
+        return claims
+
+
+@dataclass
+class _Infeasible:
+    until: datetime
+    clock: Clock
+    reason: str
+
+
+_INFEASIBLE: dict[str | None, _Infeasible] = {}  # contract id -> why and until when
+
+
+def recently_infeasible(contract_id: str | None = None) -> str | None:
+    """Why `contract_id` (None: any contract) recently failed as infeasible, or None. Not persisted: after a restart
+    only the dispatcher's own backoff for failed jobs applies."""
+    for key, entry in list(_INFEASIBLE.items()):
+        if entry.clock.now() >= entry.until:
+            del _INFEASIBLE[key]
+        elif contract_id is None or key == contract_id:
+            return entry.reason
+    return None
+
+
+def remember_infeasible(contract_id: str | None, ctx: StepContext, reason: str) -> None:
+    """Remember why `contract_id` (None: no contract could be found) failed as infeasible."""
+    _INFEASIBLE[contract_id] = _Infeasible(ctx.clock.now() + INFEASIBLE_COOLDOWN, ctx.clock, reason)
+
+
+def _remembers_infeasible(step):
+    """Step decorator: remember a ContractError for the job factory, then let it fail the step as usual."""
+    @functools.wraps(step)
+    async def wrapper(s: Any, ctx: StepContext) -> Outcome:
+        try:
+            return await step(s, ctx)
+        except ContractError as error:
+            remember_infeasible(s.contract_id, ctx, str(error))
+            raise
+    return wrapper

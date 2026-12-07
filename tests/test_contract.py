@@ -2,7 +2,8 @@ from datetime import timedelta
 
 import pytest
 
-import actors.contract as contract_module
+import actors.contract.batches as contract_batches
+import actors.contract.state as contract_state
 from actors.contract import ContractState, FulfillContract, recently_infeasible
 from actors.cyclical import Prepare
 from actors.supply import DirectTradeSupplierState
@@ -36,9 +37,9 @@ def world(units: int = 70, accepted: bool = True, ships: int = 2) -> FakeServer:
 
 @pytest.fixture(autouse=True)
 def forget_infeasible():
-    contract_module._INFEASIBLE.clear()
+    contract_state._INFEASIBLE.clear()
     yield
-    contract_module._INFEASIBLE.clear()
+    contract_state._INFEASIBLE.clear()
 
 
 def trader(ship: str = "SHIP-1", good: str = "IRON_ORE", market: str = S1, **kwargs) -> DirectTradeSupplierState:
@@ -129,9 +130,9 @@ async def test_a_delivery_from_elsewhere_stops_the_flow():
 def test_excess_flow_is_cut_from_the_running_batches():
     state = order(trader("SHIP-1"), trader("SHIP-2"))
     state.remaining, state.sampled = {"IRON_ORE": 10}, {"IRON_ORE": 50}
-    state.batches = {"B1": contract_module.Batch(supplier=0, good="IRON_ORE"),
-                     "B2": contract_module.Batch(supplier=1, good="IRON_ORE")}
-    new, excess = contract_module._plan(state)
+    state.batches = {"B1": contract_state.Batch(supplier=0, good="IRON_ORE"),
+                     "B2": contract_state.Batch(supplier=1, good="IRON_ORE")}
+    new, excess = contract_batches._plan(state)
     assert new == [] and excess == {"IRON_ORE": 40}
 
     class Supervisor:  # the live batches: B1 capped at 30, B2 at 20
@@ -148,7 +149,7 @@ def test_excess_flow_is_cut_from_the_running_batches():
 
     class Ctx:
         supervisor = Supervisor()
-    assert contract_module._cuts(state, Ctx(), excess) == ["B2", "B1"]  # the latest batch first
+    assert contract_batches._cuts(state, Ctx(), excess) == ["B2", "B1"]  # the latest batch first
     assert (Supervisor.live["B1"].units, Supervisor.live["B2"].units) == (10, 0)
 
 
@@ -161,7 +162,7 @@ async def test_an_already_complete_contract_is_fulfilled_without_batches():
 
 def test_claims_the_contract_and_every_supplier_ship():
     assert order(trader("SHIP-1"), trader("SHIP-2")).tree_claims() == {"contract:C1", "ship:SHIP-1", "ship:SHIP-2"}
-    assert FulfillContract.is_permanent(contract_module.ContractError("x"))
+    assert FulfillContract.is_permanent(contract_state.ContractError("x"))
 
 
 async def test_fulfilling_a_contract_is_crash_safe():
