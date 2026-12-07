@@ -13,6 +13,7 @@ from models.fleet.actions import (
     TradeCargoResponse,
 )
 from models.fleet.ship import Ship, ShipCargo
+from models.fleet.survey import Cooldown, CreateSurveyResponse
 
 
 class Fleet:
@@ -65,3 +66,15 @@ class Fleet:
     async def sell(self, ship_symbol: str, trade_symbol: str, units: int) -> TradeCargoResponse:
         return await self._client.post(TradeCargoResponse, url=f"/my/ships/{ship_symbol}/sell",
                                        req_data=TradeCargoReq(symbol=trade_symbol, units=units))
+
+    async def create_survey(self, ship_symbol: str) -> CreateSurveyResponse:
+        """
+        Survey the waypoint the ship orbits (needs a surveyor mount; an asteroid-type waypoint). Not idempotent: every
+        call creates new surveys and starts a cooldown (`response.cooldown`) during which the ship cannot survey or
+        extract (409, error 4000).
+        """
+        return await self._client.post(CreateSurveyResponse, url=f"/my/ships/{ship_symbol}/survey")
+
+    async def get_cooldown(self, ship_symbol: str) -> Cooldown | None:
+        """The ship's reactor cooldown, or None if it has none (the API answers 204)."""
+        return await self._client.get_or_none(Cooldown, url=f"/my/ships/{ship_symbol}/cooldown")
