@@ -48,7 +48,14 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any, Literal
 
-from actors.fetch import FetchContractsState, FetchContractState, FetchShipsState, FetchShipState, FetchWaypointsState
+from actors.fetch import (
+    FetchContractsState,
+    FetchContractState,
+    FetchMarketState,
+    FetchShipsState,
+    FetchShipState,
+    FetchWaypointsState,
+)
 from actors.jobs import JOBS, JobContext, ShipInfo
 from actors.scout import restart_backoff
 from actors.survey import can_survey, pick_waypoint
@@ -67,7 +74,7 @@ from runtime.actor import Actor, Call, Outcome, Spawn, StepContext
 from runtime.cache import system_of
 from runtime.leases import contract_lease, ship_lease
 from runtime.state import BaseState, Status, finished_sub, newly_finished_children, running_children
-from runtime.writeback import note_cargo, note_response
+from runtime.writeback import note_cargo, note_response, note_ship
 
 DEFAULT_POLL = timedelta(minutes=2)  # a waiting miner / hauler looks again this often without a nudge
 DEFAULT_MAX_WAIT = timedelta(minutes=15)  # a hauler with something aboard leaves the mine after waiting this long
@@ -470,9 +477,12 @@ class HaulerPhase(StrEnum):
     LOAD = "LOAD"
     SAW_LOAD = "SAW_LOAD"
     DELIVER = "DELIVER"
+    MARKET = "MARKET"  # selling (no contract): read the market at the destination (trade volume)
+    SAW_MARKET = "SAW_MARKET"
+    SELL = "SELL"
 
 
-HAULER_DIRECT = frozenset({HaulerPhase.ORBIT, HaulerPhase.WAIT, HaulerPhase.DELIVER})
+HAULER_DIRECT = frozenset({HaulerPhase.ORBIT, HaulerPhase.WAIT, HaulerPhase.DELIVER, HaulerPhase.SELL})
 
 
 class HaulerState(BaseState):
@@ -481,9 +491,10 @@ class HaulerState(BaseState):
 
     ship: str
     waypoint: str  # the mine
-    contract_id: str
+    contract_id: str | None  # None: sell the good at `destination` instead, until `quota` units are sold
     good: str
-    destination: str  # the term's delivery waypoint
+    destination: str  # the term's delivery waypoint, or the market it sells at
+    quota: int = 0  # selling: units to sell before finishing
     haulers: list[str] = []  # every hauler of the job (this one included): what the others carry counts
     miners: list[str] = []  # nudged when this hauler starts loading
     max_wait: timedelta = DEFAULT_MAX_WAIT
@@ -501,9 +512,15 @@ class HaulerState(BaseState):
     others_held: int = 0  # units of the good the other haulers carry (they deliver them)
     loading_since: datetime | None = None  # when it started waiting at the mine (with the timeout, survives restarts)
 
-    # Bookkeeping.
+    # Selling: this visit's market read (cleared on every trip).
+    trade_volume: int | None = None
+    price: int | None = None
+
+    # Bookkeeping. `sold` also decides when a seller is done (a lost sale is counted by reconcile, from the hold).
     trips: int = 0
     delivered: int = 0
+    sold: int = 0
+    earned: int = 0
 
     def claims(self) -> set[str]:
         return {ship_lease(self.ship)}
@@ -530,8 +547,10 @@ def _hauler_next(s: HaulerState, ctx: StepContext) -> Outcome:
     now = ctx.clock.now()
     held = s.cargo.get(s.good, 0)
     free = s.capacity - sum(s.cargo.values())
-    if held > 0 and s.position == s.destination and s.nav_status == "DOCKED":
-        return HaulerPhase.DELIVER  # whatever made it come here, deliver what it has
+    if held > 0 and s.position == s.destination and s.nav_status == "DOCKED":  # whatever made it come: unload
+        if s.contract_id is not None:
+            return HaulerPhase.DELIVER
+        return HaulerPhase.MARKET if s.trade_volume is None else HaulerPhase.SELL
     timed_out = s.loading_since is not None and now >= s.loading_since + s.max_wait
     if held > 0 and (held >= s.need - s.others_held or free <= 0 or timed_out):
         return HaulerPhase.TRAVEL_DEST
@@ -566,6 +585,9 @@ async def hauler_saw_ship(s: HaulerState, ctx: StepContext) -> Outcome:
 
 @_stoppable
 async def hauler_fetch_contract(s: HaulerState, ctx: StepContext) -> Outcome:
+    if s.contract_id is None:  # selling
+        s.need = s.quota - s.sold
+        return _hauler_next(s, ctx)
     return Call(FetchContractState(contract_id=s.contract_id), then=HaulerPhase.SAW_CONTRACT)
 
 
@@ -583,7 +605,7 @@ async def hauler_travel_mine(s: HaulerState, ctx: StepContext) -> Outcome:
 
 @_stoppable
 async def hauler_travel_dest(s: HaulerState, ctx: StepContext) -> Outcome:
-    s.loading_since = None
+    s.loading_since = s.trade_volume = s.price = None
     return Call(TravelState(ship=s.ship, dest=s.destination, dock=True, use_cargo_fuel=False),
                 then=HaulerPhase.ARRIVED)
 
@@ -636,6 +658,38 @@ async def hauler_deliver(s: HaulerState, ctx: StepContext) -> Outcome:
     return _hauler_next(s, ctx)
 
 
+@_stoppable
+async def hauler_market(s: HaulerState, ctx: StepContext) -> Outcome:
+    return Call(FetchMarketState(system=system_of(s.destination), waypoint=s.destination),
+                then=HaulerPhase.SAW_MARKET)
+
+
+@_stoppable
+async def hauler_saw_market(s: HaulerState, ctx: StepContext) -> Outcome:
+    market = finished_sub(s, FetchMarketState).result
+    trade = next((g for g in market.tradeGoods or [] if g.symbol == s.good), None)
+    if trade is None:
+        raise MiningError(f"{s.destination} does not trade {s.good}")
+    s.trade_volume, s.price = trade.tradeVolume, trade.sellPrice
+    return _hauler_next(s, ctx)
+
+
+@_stoppable
+async def hauler_sell(s: HaulerState, ctx: StepContext) -> Outcome:
+    units = min(s.cargo.get(s.good, 0), s.trade_volume)
+    result = await ctx.api.fleet.sell(s.ship, s.good, units)
+    note_response(ctx, s.ship, result)
+    s.cargo = _holds(result.cargo)
+    s.sold += result.transaction.units
+    s.earned += result.transaction.totalPrice
+    s.need = s.quota - s.sold
+    if s.cargo.get(s.good, 0) > 0:
+        return HaulerPhase.SELL  # sell the rest of the load (at most `tradeVolume` units per sale)
+    s.trips += 1
+    s.trade_volume = None
+    return _hauler_next(s, ctx)
+
+
 class ContractHauler(Actor[HaulerState]):
     State = HaulerState
     steps = {
@@ -651,14 +705,31 @@ class ContractHauler(Actor[HaulerState]):
         HaulerPhase.LOAD: hauler_load,
         HaulerPhase.SAW_LOAD: hauler_saw_load,
         HaulerPhase.DELIVER: hauler_deliver,
+        HaulerPhase.MARKET: hauler_market,
+        HaulerPhase.SAW_MARKET: hauler_saw_market,
+        HaulerPhase.SELL: hauler_sell,
     }
     priority = Priority.INCOME
 
     @staticmethod
     async def reconcile(s: HaulerState, ctx: StepContext) -> None:
-        """After a direct request (or a wait) that may have been applied unseen: re-read the ship and the term."""
-        if s.sub is None and s.phase in HAULER_DIRECT:
+        """
+        After a direct request (or a wait) that may have been applied unseen: re-read the ship and the term (SHIP).
+        After a sale, re-read the ship here (one GET): the hold it held before the sale, less what it holds now, was
+        sold (the hauler alone commands the ship), so `sold`, which ends the run, counts a sale whose response was lost.
+        """
+        if s.sub is not None or s.phase not in HAULER_DIRECT:
+            return
+        if s.phase is not HaulerPhase.SELL:
             s.phase = HaulerPhase.SHIP
+            return
+        ship = await ctx.api.fleet.get_ship(s.ship)
+        note_ship(ctx, ship)
+        before = s.cargo.get(s.good, 0)
+        _see_hauler(s, ship)
+        s.sold += max(0, before - s.cargo.get(s.good, 0))
+        s.trade_volume = None  # read the market again
+        s.phase = HaulerPhase.CONTRACT
 
     @staticmethod
     def is_permanent(error: Exception) -> bool:
@@ -692,6 +763,10 @@ class MineContractState(BaseState):
     miners: list[str]
     haulers: list[str]
     contract_id: str | None = None  # None: the first usable PROCUREMENT contract (accepted ones first)
+    # Without a contract: mine `sell` and sell it at the market `sell_at` until `quota` units are sold.
+    sell: str | None = None
+    sell_at: str | None = None
+    quota: int = 0
     waypoint: str | None = None  # where to mine; None: picked per good (cached surveys, else deposit traits)
     survey: bool = True  # miners with a surveyor survey when no valid survey with the good is cached
     keep: list[str] = list(DEFAULT_KEEP)
@@ -725,10 +800,11 @@ class MineContractState(BaseState):
     delivered: int = 0
     jettisoned: dict[str, int] = {}
     surveys_made: int = 0
-    earned: int = 0
+    sold: int = 0
+    earned: int = 0  # contract payments, and sales
 
     def claims(self) -> set[str]:
-        claims = {contract_lease(self.contract_id)} if self.contract_id is not None else set()
+        claims = {contract_lease(self.contract_id)} if self.contract_id is not None and self.sell is None else set()
         if self.phase in SPAWNED:
             return claims | {ship_lease(ship) for ship in self.restart_at}
         if self.phase in (MinePhase.CHECK, MinePhase.SAW_CHECK, MinePhase.FULFILL):
@@ -793,9 +869,10 @@ def _miner(s: MineContractState, ship: str) -> MinerState:
 
 
 def _hauler(s: MineContractState, ship: str) -> HaulerState:
-    return HaulerState(ship=ship, waypoint=s.mine_at, contract_id=s.contract_id, good=s.good,
-                       destination=s.destination, haulers=s.haulers, miners=s.miners, max_wait=s.max_wait,
-                       poll=s.poll)
+    selling = s.sell is not None
+    return HaulerState(ship=ship, waypoint=s.mine_at, contract_id=None if selling else s.contract_id, good=s.good,
+                       destination=s.destination, quota=s.quota if selling else 0, haulers=s.haulers,
+                       miners=s.miners, max_wait=s.max_wait, poll=s.poll)
 
 
 def _child(s: MineContractState, ship: str) -> BaseState:
@@ -827,6 +904,11 @@ async def mine_saw_ships(s: MineContractState, ctx: StepContext) -> Outcome:
             raise MiningError(f"{symbol} has no mining laser")
     if s.waypoint is not None and system_of(s.waypoint) != s.system:
         raise MiningError(f"{s.waypoint} is not in {s.system}")
+    if s.sell is not None:
+        if s.sell_at is None or system_of(s.sell_at) != s.system or s.quota <= 0:
+            raise MiningError("selling needs `sell_at`, a market in the ships' system, and a positive `quota`")
+        s.good, s.destination, s.need, s.accepted = s.sell, s.sell_at, s.quota, True
+        return _mine_next(s, ctx)
     if s.contract_id is not None:
         return Call(FetchContractState(contract_id=s.contract_id), then=MinePhase.SAW_CONTRACT)
     return Call(FetchContractsState(), then=MinePhase.SAW_CONTRACTS)
@@ -887,10 +969,14 @@ def _tally(s: MineContractState, child: BaseState) -> None:
             s.jettisoned[good] = s.jettisoned.get(good, 0) + units
     elif isinstance(child, HaulerState):
         s.delivered += child.delivered
+        s.sold += child.sold
+        s.earned += child.earned
 
 
 def _progressed(child: BaseState) -> bool:
-    return bool(child.extracted) if isinstance(child, MinerState) else bool(getattr(child, "delivered", 0))
+    if isinstance(child, MinerState):
+        return bool(child.extracted)
+    return bool(getattr(child, "delivered", 0) or getattr(child, "sold", 0))
 
 
 async def mine_collect(s: MineContractState, ctx: StepContext) -> Outcome:
@@ -902,7 +988,8 @@ async def mine_collect(s: MineContractState, ctx: StepContext) -> Outcome:
             continue
         if child.status is Status.DONE:
             if isinstance(child, HaulerState) and not child.stop_requested:
-                s.stopping, s.stop_reason = True, f"{ship} delivered the last units of {s.good}"
+                done = "sold the quota of" if s.sell is not None else "delivered the last units of"
+                s.stopping, s.stop_reason = True, f"{ship} {done} {s.good}"
             continue
         s.problems[ship] = child.last_error or child.status.value
         if child.status is Status.CANCELLED:
@@ -930,7 +1017,7 @@ async def mine_collect(s: MineContractState, ctx: StepContext) -> Outcome:
             return MinePhase.COLLECT  # they finish at their next step
         if s.failure is not None:
             raise MiningError(s.failure)
-        return MinePhase.CHECK
+        return None if s.sell is not None else MinePhase.CHECK
     due = sorted(ship for ship, when in s.restart_at.items() if when <= now)
     for ship in due:
         del s.restart_at[ship]

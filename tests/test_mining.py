@@ -343,3 +343,34 @@ def test_mine_contract_job_starts_only_with_enough_idle_miners_and_haulers():
 def test_mining_error_is_permanent():
     from actors.mining import ContractMiner, MineContract
     assert MineContract.is_permanent(MiningError("x")) and ContractMiner.is_permanent(MiningError("x"))
+
+
+# --- selling instead of a contract ----------------------------------------------------------------------------------
+
+def add_ore_buyer(server: FakeServer) -> FakeServer:
+    server.add_good(A1, "IRON_ORE", type="IMPORT", price=60, volume=10, sell=50, sell_step=1)
+    return server
+
+
+def selling_order() -> MineContractState:
+    return order(contract_id=None, sell="IRON_ORE", sell_at=A1, quota=16)
+
+
+async def test_without_a_contract_the_haulers_sell_until_the_quota_is_sold():
+    server = add_ore_buyer(world())
+    store = StateStore.in_memory()
+    final, _ = await run_actor(server, store, selling_order())
+    assert final.status is Status.DONE, final.last_error
+    assert final.sold == 16 and final.earned == 10 * 50 + 6 * 49  # two sales: tradeVolume 10, price falls by 1
+    assert server.credits == 100_000 + final.earned and server.contracts["C1"].accepted is False
+    assert server.ships["H1"].cargo == {} and final.stop_reason == "H1 sold the quota of IRON_ORE"
+
+
+async def test_selling_is_crash_safe():
+    report = await assert_crash_safe(lambda: add_ore_buyer(mining_world()), selling_order)
+    assert report.scenarios == 2 * report.reference_calls
+
+
+async def test_selling_needs_a_market_and_a_quota():
+    final, _ = await run_actor(world(), StateStore.in_memory(), order(contract_id=None, sell="IRON_ORE"))
+    assert final.status is Status.FAILED and "sell_at" in final.last_error
