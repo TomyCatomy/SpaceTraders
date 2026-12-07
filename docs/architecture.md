@@ -493,7 +493,8 @@ much flows from each source, and **suppliers** move a good from its source to th
   reports `acquired`, `dropped` and `left` (still aboard).
   Every actor a supplier runs for a ship is a **CyclicalActor** (below): one cycle per batch, the drop-off (Y)
   appended to the task of the ships that carry the good to the end of the line with a **SequenceActor**. The
-  consumer sets `prepare` (INIT on a supplier's first batch, else RESET), which the supplier passes on.
+  consumer sets `prepare` (INIT on a supplier's first batch, else RESET; TERMINATE for the wind-down batch, which
+  runs only each ship's `terminate` part), which the supplier passes on.
   - `DirectTradeSupplier` (kind `direct_trade_supply`): one ship, one cyclical actor whose task is
     `SequenceActor([BuyGood at market, drop-off])`.
   - `MultiStepSupplier` (kind `multi_step_supply`, `actors/multi_step.py`): `steps`, a list of lists of
@@ -514,8 +515,17 @@ much flows from each source, and **suppliers** move a good from its source to th
   starts a new one for the next cycle. Parts, each an actor template or None (skipped): `init`, `reset`,
   `terminate`, `start` (a `ConditionState`: DONE with `fulfilled`; None means true at once) and `task`. The
   `prepare` flag (`Prepare`: INIT, RESET by default, TERMINATE) picks what runs first: `init` or `reset`, then the
-  condition, then the task; TERMINATE runs `terminate` instead and ends there. An unfulfilled condition (or
-  `request_stop`) ends the cycle without the task. Finished parts are kept in `results`.
+  condition, then the task; TERMINATE runs `terminate` instead and ends there. `init` gets the ship to where a
+  cycle begins, `reset` brings it back to square one before every later cycle, and `terminate` winds it down when
+  no more work will come (it need not get back to square one: sell what is left, wait somewhere useful for the next
+  lease). An unfulfilled condition (or `request_stop`) ends the cycle without the task. Finished parts are kept in
+  `results`. The parts are chosen where the cyclical actor is built, never in the base class: where the task is an
+  intra-system trip from A, `init` is a trip to A and `reset` the trip back to A (`build_suppliers`: the market or
+  the asteroid), and the suppliers' `terminate` is `SellCargo`.
+- **SellCargo** (kind `sell_cargo`, `actors/sell.py`): sells everything aboard but `keep` (FUEL), each good at the
+  market the cache knows pays best (else one known to trade it, imports first); goods with no known buyer, or that
+  the market turns out not to trade, stay aboard (`kept`). Market by market: travel and dock, read the market fresh,
+  sell in `tradeVolume` lots.
 - **SequenceActor** (`actors/sequence.py`): `SequenceBase` runs steps one after the other as sub-actors of one
   tree (so a ship's lease passes from step to step), with hooks to build each step from what the earlier ones learnt
   (`build_step`, `step_done`), to handle a failed step (`step_failed`, default: fail) and to wait before a step
@@ -541,7 +551,10 @@ much flows from each source, and **suppliers** move a good from its source to th
   finishes or after `poll`, and fulfills once nothing is needed and nothing runs. Pipelines are taken before the
   contract is read, so a delivery in between counts twice: the plan acquires too little rather than too much, and
   catches up the next round. A supplier is given up after `max_failures` failed batches in a row without a delivery;
-  a good with every supplier given up fails the contract (ContractError).
+  a good with every supplier given up fails the contract (ContractError). Once fulfilled it winds down: one batch per
+  supplier that ran (each ship once) with `prepare` TERMINATE, so every supplier ship runs its `terminate` part.
+  `stop_contract` (a `Supervisor.update` change, also for a tree holding the contract) gets there early: nothing new
+  is sent, running batches are cut to what they have, then the wind-down; DONE, fulfilled only if all was delivered.
 - **The planner** (`PlanContract`, kind `contract_plan`): `ContractPlanState(ship, contract_id=None, negotiate=True,
   max_unit_price=None, price_max_age=1h, buyers=[], miners=[], haulers=[], prefer_mining=False)` picks the contract
   (the given one, else the first usable one, accepted first, else negotiates at the ship's waypoint), reads the

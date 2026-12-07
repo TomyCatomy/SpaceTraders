@@ -48,9 +48,10 @@ from actors.jobs import JOBS, JobContext, ShipInfo
 from actors.mining import MineGoodState, can_mine
 from actors.multi_step import MultiStepSupplierState
 from actors.routing import distance
+from actors.sell import SellCargoState
 from actors.supply import DirectTradeSupplierState, SupplierState
 from actors.survey import SURVEYABLE_TYPES, TRAIT_GOODS
-from actors.travel import STATIC_MAX_AGE
+from actors.travel import STATIC_MAX_AGE, TravelState
 from client.errors import is_permanent_error
 from client.scheduler import Priority
 from models.contracts.contract import Contract, ContractOrder
@@ -245,26 +246,38 @@ def _plan_sources(s: ContractPlanState, ctx: StepContext) -> None:
             raise ContractError(f"{good} is not sold in {s.system}, and no asteroid there is known to hold it")
 
 
+def _go(dest: str) -> TravelState:
+    """An intra-system trip for a cyclical part (the ship is filled in when it runs)."""
+    return TravelState(ship="", dest=dest, dock=False)
+
+
 def build_suppliers(s: ContractPlanState) -> list[SupplierState]:
     """
     The suppliers for the goods still needed. A bought good: one DirectTradeSupplier per buying ship (the ship, then
     `buyers`) at its seller. A mined good: one MultiStepSupplier with every miner (each `MineGood` at the good's
     asteroid) and, with `haulers`, a second step of haulers that take it over at the asteroid. Ships are shared by
     the suppliers; FulfillContract runs one batch per ship at a time.
+
+    Every ship's cyclical actor gets its parts here: a cycle is a trip from where it starts (the market, the asteroid)
+    to the contract, so `init` takes the ship to that beginning point and `reset` brings it back there (the trip the
+    other way); `terminate` sells what is left aboard (`SellCargo`).
     """
     goods = list(dict.fromkeys(t.tradeSymbol for t in _open_goods(s)))
     suppliers: list[SupplierState] = []
     for good in goods:
         if good in s.mines:
             mine = s.mines[good]
-            steps = [[CyclicalState(ship=ship, task=MineGoodState(good=good, at=mine, units=0))
+            parts = dict(init=_go(mine), reset=_go(mine), terminate=SellCargoState(ship=""))
+            steps = [[CyclicalState(ship=ship, task=MineGoodState(good=good, at=mine, units=0), **parts)
                       for ship in s.miners]]
-            if s.haulers:
-                steps.append([CyclicalState(ship=ship) for ship in s.haulers])
+            if s.haulers:  # they take the good over at the asteroid (the meeting point)
+                steps.append([CyclicalState(ship=ship, **parts) for ship in s.haulers])
             suppliers.append(MultiStepSupplierState(good=good, steps=steps))
         else:
-            suppliers += [DirectTradeSupplierState(good=good, ship=ship, market=s.sellers[good],
-                                                   max_unit_price=s.max_unit_price)
+            market = s.sellers[good]
+            suppliers += [DirectTradeSupplierState(good=good, ship=ship, market=market,
+                                                   max_unit_price=s.max_unit_price, init=_go(market),
+                                                   reset=_go(market), terminate=SellCargoState(ship=""))
                           for ship in [s.ship, *s.buyers]]
     return suppliers
 

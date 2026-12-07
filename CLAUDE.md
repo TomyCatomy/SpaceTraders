@@ -36,12 +36,15 @@ Five top-level packages (design and roadmap: `docs/architecture.md`):
   (`SequenceState`, kind `sequence`): the plain one over a list of actor templates), `cyclical.py` (`CyclicalActor`:
   one cycle of a ship's work, then it ends and its parent starts the next; parts `init` / `reset` / `terminate` /
   `start` (a `ConditionState`) / `task`, each an actor or None (skipped); the `prepare` flag INIT / RESET (default) /
-  TERMINATE picks init or reset before the condition and task, or terminate instead of them), `contract_plan.py` (`PlanContract`: picks or negotiates a PROCUREMENT
+  TERMINATE picks init or reset before the condition and task, or terminate instead of them, once no more work
+  will come), `sell.py` (`SellCargo`: sell what is aboard, each good at the best known market; the suppliers'
+  `terminate` part), `contract_plan.py` (`PlanContract`: picks or negotiates a PROCUREMENT
   contract, finds a seller per good (cheapest known, else nearest) or an asteroid for `miners`, builds one supplier
   per source, accepts, then `Call`s FulfillContract; the `contract` job, and `mine_contract`, which starts it with idle
   miners and haulers), `contract.py` (`FulfillContract`: receives an accepted contract and supplier templates; spawns
   capped batches of them so that the batches' reported `pipeline` covers what is still needed, cuts them
-  (`cut_supply`) when too much flows, fulfills), `supply.py` (the interfaces: `SupplierState` (a good, a cap `units`,
+  (`cut_supply`) when too much flows, fulfills, then winds the suppliers down with a TERMINATE batch each;
+  `stop_contract` gets there early), `supply.py` (the interfaces: `SupplierState` (a good, a cap `units`,
   a `dropoff`, the reported `pipeline`, the `prepare` flag for its cyclical actors), `DropOffState` ("do Y with the
   good on this ship") and `AcquireState`; `BuyGood`; `DirectTradeSupplier`: one cyclical actor whose task is
   `SequenceActor([BuyGood, drop-off])`), `multi_step.py` (`MultiStepSupplier`: a list of steps of `CyclicalState`
@@ -91,6 +94,9 @@ Rate limiting: `client/scheduler.py` defines `ApiScheduler`, a process-wide prio
   with a `SequenceActor`. Composite actors expose their parts with `BaseState.pending_parts()` / `done_parts()`;
   reach them with the helpers in `runtime/parts.py` (`for_each_part`, `apply_to_parts`, `history`), never by
   naming another composite's type.
+- Where a cyclical actor's task is an intra-system trip, by default give it `init` = a `TravelTo` to the trip's
+  beginning point and `reset` = the trip back there (the opposite direction). Set them where the cyclical actor is
+  built (e.g. `build_suppliers`), never in `CyclicalActor` itself.
 - **No direct handoffs.** Moving cargo (or anything else) between two ships is done by the actor above both of them
   (as `MultiStepSupplier` does), never directly between sibling actors, unless it cannot be avoided and the user
   has agreed to it.
