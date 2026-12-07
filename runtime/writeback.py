@@ -13,6 +13,7 @@ knowledge again is harmless; actors still keep in their state whatever they deci
 """
 from typing import Any
 
+from models.systems.market import Transaction
 from runtime.actor import StepContext
 
 _SHIP_PARTS = ("nav", "fuel", "cargo", "cooldown")
@@ -34,8 +35,8 @@ def note_response(ctx: StepContext, ship: str | None, response: Any) -> None:
         patch(ship, now, **parts)
     if (agent := getattr(response, "agent", None)) is not None and (note := _method(ctx, "note_agent")) is not None:
         note(agent, now)
-    transaction = getattr(response, "transaction", None)
-    if transaction is not None and (note := _method(ctx, "note_transaction")) is not None:
+    transaction = getattr(response, "transaction", None)  # a market's only: shipyard transactions are not prices
+    if isinstance(transaction, Transaction) and (note := _method(ctx, "note_transaction")) is not None:
         note(transaction, now)
     contract = getattr(response, "contract", None)
     if contract is not None and (note := _method(ctx, "note_contract")) is not None:
@@ -43,7 +44,7 @@ def note_response(ctx: StepContext, ship: str | None, response: Any) -> None:
 
 
 def note_ship(ctx: StepContext, ship: Any) -> None:
-    """A full ship read made directly (a reconcile GET)."""
+    """A full ship made known directly: a reconcile GET, or the ship a purchase returns."""
     if (note := _method(ctx, "note_ship")) is not None:
         note(ship, ctx.clock.now())
 
