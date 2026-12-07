@@ -1,0 +1,38 @@
+"""
+TravelTo: get a ship to any waypoint of its current system, refuelling on the way when one tank is not enough.
+
+1. Gather, each through a fetch sub-actor (actors/fetch.py; one API call each without a cache): the ship (position,
+   fuel, tank, engine speed, flight mode; always fresh); the system's waypoints (all pages, 20 per request; its traits
+   show the marketplaces). Markets are read only as far as the plan needs them, one per `Call` (cursor on the state),
+   nearest the destination first: a market sells fuel if FUEL is in its `exports` or `exchange`. Waypoints and
+   markets accept cached answers up to STATIC_MAX_AGE old.
+2. Plan (actors/routing.py): Dijkstra over (waypoint, fuel), CRUISE first, DRIFT only when no CRUISE-only route
+   exists (`allow_drift`). With `use_cargo_fuel` (default) the hold carries FUEL: bought at the first fuel station of
+   the route, as much as the rest of the trip moves into the tank where no fuel is sold plus a top-up on arrival,
+   within the hold's free room. With `keep_escape_fuel` (default) the ship must arrive with the escape reserve: enough
+   fuel to cruise from the destination to its nearest fuel station (0 where fuel is sold), so it is never stranded
+   there. The fastest CRUISE route ignoring fuel is optimal as is when it fits the fuel on board and keeps the
+   reserve; deciding that may need markets: none when the arrival fuel reaches a known fuel station, else the next
+   nearest market until it does, or until it is clear that it cannot (then all markets, for a full plan). No route:
+   NoRouteError, which this actor treats as permanent.
+3. Execute: TravelTo is a SequenceActor (`SequenceBase`, actors/sequence.py) whose steps are the route's hops: each
+   is a `Call(NavigateState(...))` (`build_step`) and the cursor advances when it returns. A hop flies in its
+   planned flight mode (NavigateTo sets the ship's mode when it differs), docks only where the plan refuels, buys
+   FUEL or refuels from cargo (as absolute targets for the FUEL in the hold, so a repeat after a crash never buys
+   twice); the last hop docks if `dock`. What the previous hop learnt about the ship
+   (status, position, fuel, flight mode, FUEL in the hold) is passed on, so no hop re-reads the ship.
+
+A hop that fails is replanned from a fresh read of the ship (REPLAN), when replanning can help: the hop failed for
+lack of fuel (4203: the plan's fuel was stale), or it failed only after exhausting its retries on temporary errors.
+At most MAX_HOP_FAILURES such replans per trip; any other failed hop fails the trip.
+
+Reconcile (after a restart or a failed step, once a route exists): re-read the ship and replan from where it really
+is (or will be, if in transit) with the fuel it really has. By optimality the replanned route is the rest of the old
+one when the ship is on it, so this both resynchronises the cursor and recovers from the ship being off-route.
+"""
+from actors.travel.actor import TravelTo
+from actors.travel.state import MAX_HOP_FAILURES, STATIC_MAX_AGE, TravelPhase, TravelState
+
+__all__ = [
+    "MAX_HOP_FAILURES", "STATIC_MAX_AGE", "TravelPhase", "TravelState", "TravelTo",
+]
