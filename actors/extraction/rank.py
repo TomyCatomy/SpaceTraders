@@ -7,12 +7,18 @@ transport's hold. A good only listed (no price known) is worth LISTED_VALUE; one
 the values (the extractor jettisons it). Mining sites are ranked by the expected value per extraction from their
 valid surveys (`weighted_value`: deposit shares x net values, each survey weighted by its size), siphon sites by
 their gases at equal shares (SIPHON_GOODS: no surveys of gas giants exist).
+With `crafts` (the ships meant for the site), each site also shows how each ship gets there and away (`access`:
+CRUISE, CARGO_FUEL or DRIFT, with the trip's seconds from the nearest fuel station), `reachable` (every craft
+gets there; DRIFT counts only for crafts with `drift`) and `trip_seconds` (the slowest one-way trip, paid once per
+ship); unreachable sites rank last. The value per unit already nets the hauling distance; the setup trips are
+shown, not spread over the yield.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import Any
+from typing import Any, Sequence
 
 from actors.extract import MINE, SIPHON, best_by_value, survey_value, weighted_value
+from actors.extraction.access import Craft, SiteAccess, fuel_stations, site_access
 from actors.routing import DEFAULT_FUEL_PRICE, FUEL_UNIT, distance, fuel_cost, travel_seconds
 from actors.survey import SURVEYABLE_TYPES
 from actors.trade import cached_coords, cached_quotes, fuel_price_of
@@ -41,6 +47,9 @@ class SiteRank:
     value_per_extraction: float | None  # times `yield_units`
     best_survey_value: float | None = None
     values: dict[str, float] = field(default_factory=dict)  # good -> net value per unit hauled from here
+    access: list[SiteAccess] = field(default_factory=list)  # per craft: how it gets there and away
+    reachable: bool | None = None  # every craft gets there (None: no crafts given)
+    trip_seconds: int | None = None  # the slowest craft's one-way trip from its nearest fuel station
 
 
 def good_values(reader: Any, system: str, site: str, hauler: Hauler = Hauler(),
@@ -72,12 +81,24 @@ def _haul_cost(d: float, hauler: Hauler, time_value: float, fuel_price: float) -
 
 
 def rank_sites(reader: Any, system: str, now: datetime, mode: str = MINE, hauler: Hauler = Hauler(),
-               yield_units: int = 10, time_value: float = HAUL_TIME_VALUE) -> list[SiteRank]:
-    """The cached waypoints of `system` where `mode` extracts, best first; unsurveyed asteroids last."""
+               yield_units: int = 10, time_value: float = HAUL_TIME_VALUE,
+               crafts: Sequence[Craft] = ()) -> list[SiteRank]:
+    """The cached waypoints of `system` where `mode` extracts, best first; unreachable (by `crafts`) and
+    unsurveyed asteroids last."""
     cached = reader.waypoints(system)
     sites = [w for w in (cached.value if cached else []) if w.type in SITE_TYPES[mode]]
     ranks = [_rank(reader, system, w, now, mode, hauler, yield_units, time_value) for w in sites]
-    return sorted(ranks, key=lambda r: (r.value_per_unit is None, -(r.value_per_unit or 0), r.waypoint))
+    if crafts:
+        coords, stations = cached_coords(reader, system), fuel_stations(reader, system)
+        ranks = [_with_access(r, [site_access(coords, stations, r.waypoint, c) for c in crafts]) for r in ranks]
+    return sorted(ranks, key=lambda r: (r.reachable is False, r.value_per_unit is None, -(r.value_per_unit or 0),
+                                        r.waypoint))
+
+
+def _with_access(rank: SiteRank, access: list[SiteAccess]) -> SiteRank:
+    seconds = [a.seconds for a in access if a.seconds is not None]
+    return replace(rank, access=access, reachable=all(a.reachable for a in access),
+                   trip_seconds=max(seconds, default=None))
 
 
 def _rank(reader: Any, system: str, w: Any, now: datetime, mode: str, hauler: Hauler, yield_units: int,

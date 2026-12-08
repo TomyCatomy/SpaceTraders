@@ -158,7 +158,13 @@ uses the same lease.
   accepted without reading markets only when its arrival fuel reaches a known fuel station: a trip to a waypoint
   that sells fuel reads that market (1 request, a cache hit with the SQL cache); a trip to one that does not reads
   markets nearest it first until one in reach sells fuel, or all of them when none can. A destination farther from
-  fuel than the tank holds fails with `NoRouteError` (pass `keep_escape_fuel=False` for a deliberate one-way trip).
+  fuel than the tank holds (a far asteroid) keeps the reserve as FUEL in the hold instead (`use_cargo_fuel` and
+  room): a topped-up tank plus `routing.escape_cargo` units, the fewest a least-fuel CRUISE route out to one of the
+  3 nearest fuel stations pours on the way (multi-hop: no CRUISE hop may exceed the tank). Else, with
+  `drift_escape`, it arrives with 1 fuel (`DRIFT_RESERVE`) to drift out (CRUISE then DRIFT; slow: at speed 9, 164
+  units of DRIFT are about 76 min); else `NoRouteError` (`keep_escape_fuel=False`: a one-way trip keeping nothing).
+  The plan's `escape` (CRUISE / CARGO_FUEL / DRIFT / NONE), `escape_cargo` and `planned_seconds` show the choice
+  (`actors/travel/escape.py`).
   Why: the live command ship once planned A1 -> E45 (refuel) -> B28 correctly, but B28 sells no fuel and is 270+
   units from every fuel market, so it arrived with 70/400 and could not leave in CRUISE.
 - **Plan** (`plan_route`, pure): Dijkstra over (waypoint, fuel left), each hop in CRUISE, DRIFT or (with
@@ -179,13 +185,14 @@ uses the same lease.
   `actors/routing/` (CRUISE, DRIFT and BURN matched live flights to the second; BURN: X1-AN9, F53 -> D44, d 80.06,
   speed 36: 43 s and 160 fuel, as predicted); the FakeServer
   uses the same functions.
-- **Cargo fuel** (`use_cargo_fuel`, default on; ships with a tank of at least 100): FUEL carried in the hold refuels
+- **Cargo fuel** (`use_cargo_fuel`, default on): FUEL carried in the hold refuels
   the tank where no fuel is sold, so a trip needs fewer (or no) detours to fuel stations. 1 FUEL unit (market and
   cargo) = 100 ship fuel (the refuel endpoint's description). The planner's state adds the FUEL in the hold and
   whether it was bought yet: at the first fuel station the route stops at (the start counts) it fills the free room
   in the hold with FUEL, and wherever fuel is not sold it may move whole units into the tank (`refuel` with
-  `units=100*n, fromCargo=true`; whole units only, so no fraction is lost; the API's handling of a fraction is
-  unchecked). The purchase is free in the search, so a cargo-fuel route is never slower than a station-hopping one,
+  `units=100*n, fromCargo=true`; whole units only, so no fraction is lost, except that a tank smaller than 100 (an
+  80-fuel drone) takes one unit whenever it is not full and is filled, the rest lost: `routing.pour_units`; how the
+  API counts that unit is unchecked, the FakeServer takes one per started 100). The purchase is free in the search, so a cargo-fuel route is never slower than a station-hopping one,
   and is then cut to what the route uses: the units moved on the way plus a top-up of the tank on arrival (the tank
   ends less than 100 short of full and the hold without the fuel bought), less FUEL already in the hold, within the
   free room. A route that moves no cargo fuel on the way buys none (a trip that fits the tank is unchanged). When the
@@ -198,7 +205,8 @@ uses the same lease.
   from cargo until the hold is down to `cargo_fuel_to`. Both targets are absolute, so after a crash NavigateTo's
   reconcile reads the cargo and the tank and goes on from the truth, never buying or moving twice (crash replay
   covers the trip, with one and several purchases). **Unchecked:** whether `fromCargo` needs the ship docked, or a
-  marketplace, is not documented (the spec only says a market refuel needs docking at a market selling fuel). The
+  marketplace, is not documented (the spec's refuel description, written for buying, says docked at a marketplace
+  selling fuel; `fromCargo` has only "whether to use the FUEL in your cargo"). Far extraction sites rely on it. The
   plan docks first (any waypoint can be docked at) and assumes no market is needed; the FakeServer does the same. If
   the live API refuses, the hop fails after its retries, the trip replans into the same plan and fails after
   `MAX_HOP_FAILURES`; then `use_cargo_fuel=False` is the way round until the planner knows the rule. Check it live
@@ -1044,7 +1052,7 @@ the cache; the survey must then be sent back verbatim (`POST .../extract/survey`
   -> [`FetchWaypoints` (STATIC_MAX_AGE) -> PICK: `pick_waypoint`, pure: asteroid types (`SURVEYABLE_TYPES`), most
   wanted goods suggested by the deposit traits first (`TRAIT_GOODS`, approximate: live, a COMMON_METAL asteroid's
   surveys also held SILICON_CRYSTALS and ICE_WATER), not STRIPPED, nearest] -> TRAVEL (`TravelState(dock=False)`,
-  skipped when there) -> ARRIVED -> ORBIT (only if the trip did not end in orbit) -> SURVEY, repeated. SURVEY checks
+  skipped when there; `one_way`: `drift_escape`, for a far site; `trip_seconds` keeps the plan's time) -> ARRIVED -> ORBIT (only if the trip did not end in orbit) -> SURVEY, repeated. SURVEY checks
   the stop conditions (`max_surveys` requests made; or `target_valid` surveys of the waypoint with a wanted good valid
   for `min_validity` more, counted in the cache plus `own`; neither: until cancelled), waits out the cooldown with
   `busy_until` (no request), else surveys once, stores the surveys if the context's cache has `store_surveys`, and
@@ -1100,12 +1108,24 @@ SIPHON at a gas giant) until free room is under one yield, then wait to be empti
 extractor -> store, and store -> transport once the store holds enough to fill the transport's free hold (or is
 nearly full). Transports then sell on a sale route planned per trip (`SellCargo(route=True)`: price, distance, time
 and our own price impact) and jettison only what no market buys. A surveyor keeps `surveys` valid surveys cached.
+- **Far sites** (beyond the tank from fuel, e.g. X1-AN9-B20, 164 from C41 for 80-fuel drones): every leg's trip
+  may carry FUEL (`use_cargo_fuel`; the planner buys it only where the trip needs it) and keeps the escape FUEL in the
+  hold; ExtractCargo, MineGood, SellCargo and the stand-bys `keep` FUEL, so it is never jettisoned, sold or
+  transferred. A site's `drift` lets its extractors, store and surveyor fly there with only the fuel to drift out
+  where no CRUISE escape fits (`drift_escape`); the surveyor (no hold) needs it for a far site, and parked there it
+  needs no fuel. `SurveyState.one_way` (and the `survey` / `survey_sites` jobs' `one_way`) does the same for a
+  survey trip, with `trip_seconds` from the plan.
 - **Site choice:** `rank_sites` values each site's goods at the best known sell price minus a round trip's time (at
   `HAUL_TIME_VALUE`, 2 credits/s) and fuel per hold unit; MINE sites by their surveys (deposit shares x value, size
   weighted), SIPHON sites by equal shares of HYDROCARBON / LIQUID_HYDROGEN / LIQUID_NITROGEN (a guess).
-  `survey_candidates` lists unsurveyed, non-STRIPPED asteroids near markets, as a nearest-neighbour tour.
-- **Jobs:** `survey_sites` (a surveyor surveys the candidates, or given `waypoints`), `extraction` (`sites`: extractor,
-  mode inferred from mounts, waypoint or "auto", store, surveyor; `transports` or `transports_wanted` borrowed from
+  `survey_candidates` lists unsurveyed, non-STRIPPED asteroids near markets, as a nearest-neighbour tour. With
+  `crafts` (the site's ships; HQ `ships=` and `drift=`), `access.py` plans each ship's trip from its nearest fuel
+  station as TravelTo would (`site_access`: CRUISE, CARGO_FUEL with the units kept, DRIFT, or out of reach, with the
+  seconds there and back); a site some ship cannot reach (DRIFT counts only for drifting crafts) ranks last, and
+  `trip_seconds` is the slowest one-way trip. The "auto" waypoint skips sites the named cached ships cannot reach.
+  About 25 ms per site and ship (worst 0.4 s) on an 80-waypoint system.
+- **Jobs:** `survey_sites` (a surveyor surveys the candidates, or given `waypoints`; `one_way`), `extraction`
+  (`sites`: extractor, mode inferred from mounts, waypoint or "auto", store, surveyor, `drift`; `transports` or `transports_wanted` borrowed from
   pools; `max_trips`; `time_value`). `stop_extraction` winds it down.
 - **HQ:** `/systems/{s}/waypoints?type=`, `/surveys`, `/systems/{s}/extraction-sites`, `/systems/{s}/survey-candidates`,
   `/earnings/rates` (net per hour per ship).

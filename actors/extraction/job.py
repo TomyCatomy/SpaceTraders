@@ -2,6 +2,7 @@
 from typing import Any
 
 from actors.extract import MINE, SIPHON, extractor_mounts
+from actors.extraction.access import Craft, craft_of
 from actors.extraction.candidates import DEFAULT_MAX_DISTANCE, survey_candidates
 from actors.extraction.rank import HAUL_TIME_VALUE, Hauler, rank_sites
 from actors.extraction.state import DEFAULT_SURVEYS, ExtractionState, SiteSpec
@@ -15,9 +16,11 @@ def extraction_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) 
     """
     Run extraction sites. Params: `sites`, a list of {`extractor` (or `extractors`), `mode` (MINE / SIPHON; default
     from the extractor's mounts if it is idle, else MINE), `waypoint` (default "auto": the best ranked site of the
-    mode, `rank_sites`, from cached surveys and prices), `store`, `surveyor`, `surveys` (valid surveys to keep, default
-    DEFAULT_SURVEYS)}; `transports` (ship list), `transports_wanted` (borrow pool ships until this many transports;
-    a site without `store` borrows one too), `burn` (default true), `time_value` (credits/s, default
+    mode that the site's named ships can reach, `rank_sites`, from cached surveys and prices), `store`, `surveyor`,
+    `surveys` (valid surveys to keep, default DEFAULT_SURVEYS), `drift` (a far site: its extractors, store and
+    surveyor fly there keeping only the fuel to DRIFT out where no CRUISE escape fits, in the tank or as FUEL in
+    the hold; default false)}; `transports` (ship list), `transports_wanted` (borrow pool ships until this many
+    transports; a site without `store` borrows one too), `burn` (default true), `time_value` (credits/s, default
     HAUL_TIME_VALUE), `max_trips` (stop after this many sale trips; default: run until cancelled), `hauler_speed`
     / `hauler_capacity` (for "auto": the transport assumed, default 15 / 40).
     The offered ship must be one of the named ships. Declines while any named ship is leased, or when "auto" finds
@@ -48,37 +51,50 @@ def _site(spec: dict[str, Any], ship: ShipInfo, context: JobContext, hauler: Hau
     mode = spec.get("mode") or _mode_of(context.idle_ships.get(extractors[0]))
     waypoint = spec.get("waypoint") or "auto"
     if waypoint == "auto":
-        waypoint = _best_site(context, ship.system, mode, hauler, time_value)
+        named = [*extractors, spec.get("store"), spec.get("surveyor")]
+        crafts = _crafts(context, named, bool(spec.get("drift", False)))
+        waypoint = _best_site(context, ship.system, mode, hauler, time_value, crafts)
     if waypoint is None:
         return None
     return SiteSpec(waypoint=waypoint, mode=mode, extractors=extractors, store=spec.get("store"),
-                    surveyor=spec.get("surveyor"), surveys=int(spec.get("surveys", DEFAULT_SURVEYS)))
+                    surveyor=spec.get("surveyor"), surveys=int(spec.get("surveys", DEFAULT_SURVEYS)),
+                    drift=bool(spec.get("drift", False)))
 
 
 def _mode_of(extractor: ShipInfo | None) -> str:
     return SIPHON if extractor is not None and extractor_mounts(extractor.mounts, SIPHON) else MINE
 
 
-def _best_site(context: JobContext, system: str, mode: str, hauler: Hauler, time_value: float) -> str | None:
+def _crafts(context: JobContext, ships: list[str | None], drift: bool) -> list[Craft]:
+    """The named ships the cache knows, for reachability (DRIFT counting with the site's `drift`)."""
+    reader = context.reader
+    cached = [reader.ship(x) for x in ships if x] if reader is not None and hasattr(reader, "ship") else []
+    return [craft_of(c.value, drift) for c in cached if c is not None]
+
+
+def _best_site(context: JobContext, system: str, mode: str, hauler: Hauler, time_value: float,
+               crafts: list[Craft]) -> str | None:
     reader = context.reader
     if reader is None or not hasattr(reader, "surveys"):
         return None
-    ranked = [r for r in rank_sites(reader, system, context.now, mode, hauler, time_value=time_value)
-              if r.value_per_unit is not None and r.value_per_unit > 0]
+    ranked = [r for r in rank_sites(reader, system, context.now, mode, hauler, time_value=time_value, crafts=crafts)
+              if r.value_per_unit is not None and r.value_per_unit > 0 and r.reachable is not False]
     return ranked[0].waypoint if ranked else None
 
 
 JOBS.register("extraction", extraction_job,
               "extraction sites: extractors mine or siphon, a parked store buffers, transports sell on the best "
-              "sale route (params: sites [{extractor, mode, waypoint|auto, store, surveyor, surveys}], transports, "
-              "transports_wanted, burn, time_value, max_trips, hauler_speed, hauler_capacity)", wants_context=True)
+              "sale route (params: sites [{extractor, mode, waypoint|auto, store, surveyor, surveys, drift}], "
+              "transports, transports_wanted, burn, time_value, max_trips, hauler_speed, hauler_capacity)",
+              wants_context=True)
 
 
 def survey_sites_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> SequenceState | None:
     """
     Survey the candidate mining sites once each with a surveyor: `waypoints` (default: `survey_candidates`, the
     cached asteroids within `max_distance` (default DEFAULT_MAX_DISTANCE) of a market with fewer than `per_site`
-    (default 1) valid surveys, in a tour from the ship), `surveys` survey requests per site (default 1). Declines
+    (default 1) valid surveys, in a tour from the ship), `surveys` survey requests per site (default 1), `one_way`
+    (default false; true: far sites are flown to keeping only the fuel to DRIFT out, `SurveyState.one_way`). Declines
     ships without a surveyor, without a cache, or with no candidate left.
     """
     reader = context.reader
@@ -89,11 +105,11 @@ def survey_sites_job(ship: ShipInfo, params: dict[str, Any], context: JobContext
         int(params.get("per_site", 1))))
     if not waypoints:
         return None
-    surveys = int(params.get("surveys", 1))
-    return SequenceState(ship=ship.symbol, steps=[SurveyState(ship=ship.symbol, waypoint=w, max_surveys=surveys)
-                                                  for w in waypoints])
+    surveys, one_way = int(params.get("surveys", 1)), bool(params.get("one_way", False))
+    return SequenceState(ship=ship.symbol, steps=[SurveyState(ship=ship.symbol, waypoint=w, max_surveys=surveys,
+                                                              one_way=one_way) for w in waypoints])
 
 
 JOBS.register("survey_sites", survey_sites_job,
               "survey candidate mining sites once each, to rank them (params: waypoints, max_distance, per_site, "
-              "surveys)", wants_context=True)
+              "surveys, one_way)", wants_context=True)

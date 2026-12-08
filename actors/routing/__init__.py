@@ -49,10 +49,14 @@ tankless ship (fuel capacity 0) always cruises, since whether the game lets one 
 
 A state is accepting when it is at the destination with at least `arrival_fuel` left (the escape reserve, see
 `escape_fuel`): the search runs on through states at the destination with less, so the plan may refuel earlier, or
-top up, to arrive with the reserve; FUEL left in the hold counts for the reserve as far as it fits whole into the
-tank on arrival. A popped state is skipped when the same waypoint was popped before with at least as much fuel in the
-tank and in the hold (and FUEL not bought yet if this one has not): that earlier label is no worse in cost and in
-resources (and acceptance only asks for more fuel), so it dominates. Exact with either cost: every component is a sum
+top up, to arrive with the reserve; FUEL left in the hold counts for the reserve as far as it fits into the tank on
+arrival (`pour_units`: whole units, or one unit into a tank smaller than one). Where the escape needs more than the
+tank, it is kept in the hold instead: `arrival_cargo` units (`escape_cargo`: the fewest units a least-fuel CRUISE
+route from the destination to one of the nearest fuel stations pours, starting `topped_up`), on top of a topped-up
+tank. Leaving in DRIFT needs only DRIFT_RESERVE (1) fuel.
+A popped state is skipped when the same waypoint was popped before with at least as much fuel in the tank and in
+the hold (and FUEL not bought yet if this one has not): that earlier label is no worse in cost and in resources
+(and acceptance only asks for more fuel or FUEL), so it dominates. Exact with either cost: every component is a sum
 of non-negative per-hop terms that depend only on the hop (distance, mode, how the ship left), never on the fuel
 aboard, so whatever the later label can still do the earlier one can do at the same added cost, and Dijkstra pops
 labels in non-decreasing cost. A label does not record the mode it arrived in
@@ -67,11 +71,22 @@ more: re-measured on one machine (40 plans each, speed 30, FUEL at 73), CRUISE+B
 levels), a high one plans like the fastest route.
 """
 from actors.routing.cost import DEFAULT_FUEL_PRICE, CostModel
-from actors.routing.formulas import FUEL_UNIT, PLANNED_MODES, distance, fuel_cost, round_half_up, travel_seconds
+from actors.routing.escape import DRIFT_RESERVE, ESCAPE_STATIONS, escape_cargo, topped_up
+from actors.routing.formulas import (
+    FUEL_UNIT,
+    PLANNED_MODES,
+    distance,
+    fuel_cost,
+    pour_units,
+    poured,
+    round_half_up,
+    travel_seconds,
+)
 from actors.routing.planner import plan_route
 from actors.routing.route import Hop, Route, escape_fuel
 
 __all__ = [
-    "CostModel", "DEFAULT_FUEL_PRICE", "FUEL_UNIT", "Hop", "PLANNED_MODES", "Route", "distance", "escape_fuel",
-    "fuel_cost", "plan_route", "round_half_up", "travel_seconds",
+    "CostModel", "DEFAULT_FUEL_PRICE", "DRIFT_RESERVE", "ESCAPE_STATIONS", "FUEL_UNIT", "Hop", "PLANNED_MODES",
+    "Route", "distance", "escape_cargo", "escape_fuel", "fuel_cost", "plan_route", "pour_units", "poured",
+    "round_half_up", "topped_up", "travel_seconds",
 ]

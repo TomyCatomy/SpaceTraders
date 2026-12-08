@@ -31,9 +31,16 @@ failed cycle backs its ship off (2, 4, ... 30 min); after MAX_FAILURES in a row 
 extractor is, the actor fails (ExtractionError). It runs until cancelled, or winds down after `max_trips` sale trips
 or a `stop_extraction` change: no new cycles, every stand-by released, DONE once every leg has ended.
 
+Far sites (beyond the tank from fuel): every leg's trip may carry FUEL in the hold (TravelTo `use_cargo_fuel`, bought
+only where the trip needs it) and keeps the escape FUEL there; no leg moves, sells or jettisons FUEL (`keep`). With
+the site's `drift`, its extractors, store and surveyor fly there with only the fuel to DRIFT out where no CRUISE
+escape fits (the surveyor has no hold); parked there they need no fuel.
+
 `rank.py`: `good_values` (each good's net value per unit hauled from a site), `rank_sites` (MINE by surveys, SIPHON
-by gases); `candidates.py`: `survey_candidates`. Jobs (`job.py`): `extraction`, `survey_sites`.
+by gases; with `crafts`, per ship `access.py`: `site_access`, how it gets there and away); `candidates.py`:
+`survey_candidates`. Jobs (`job.py`): `extraction`, `survey_sites`.
 """
+from actors.extraction.access import Craft, SiteAccess, craft_of, fuel_stations, site_access
 from actors.extraction.actor import Extraction
 from actors.extraction.candidates import DEFAULT_MAX_DISTANCE, survey_candidates
 from actors.extraction.job import extraction_job, survey_sites_job
@@ -42,7 +49,8 @@ from actors.extraction.stand import SiteRole, SiteStand, SiteStandState
 from actors.extraction.state import ExtractionError, ExtractionState, SiteSpec, stop_extraction
 
 __all__ = [
-    "DEFAULT_MAX_DISTANCE", "Extraction", "ExtractionError", "ExtractionState", "HAUL_TIME_VALUE", "Hauler",
-    "SIPHON_GOODS", "SiteRank", "SiteRole", "SiteSpec", "SiteStand", "SiteStandState", "extraction_job",
-    "good_values", "rank_sites", "stop_extraction", "survey_candidates", "survey_sites_job",
+    "Craft", "DEFAULT_MAX_DISTANCE", "Extraction", "ExtractionError", "ExtractionState", "HAUL_TIME_VALUE", "Hauler",
+    "SIPHON_GOODS", "SiteAccess", "SiteRank", "SiteRole", "SiteSpec", "SiteStand", "SiteStandState", "craft_of",
+    "extraction_job", "fuel_stations", "good_values", "rank_sites", "site_access", "stop_extraction",
+    "survey_candidates", "survey_sites_job",
 ]

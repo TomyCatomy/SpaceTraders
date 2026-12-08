@@ -22,14 +22,17 @@ def _stand(s: ExtractionState, ship: str, site: SiteSpec, role: SiteRole) -> Sit
 
 
 def _trip(s: ExtractionState, ship: str, site: SiteSpec) -> TravelState:
-    return TravelState(ship=ship, dest=site.waypoint, dock=False, use_cargo_fuel=False, allow_burn=s.burn,
-                       time_value=s.time_value)
+    """To the site, with FUEL in the hold where the trip needs it (kept there for leaving a far site: no leg moves,
+    sells or jettisons FUEL), and, with `site.drift`, only the fuel to drift out where no CRUISE escape fits."""
+    return TravelState(ship=ship, dest=site.waypoint, dock=False, allow_burn=s.burn, time_value=s.time_value,
+                       drift_escape=site.drift)
 
 
 def extractor_leg(s: ExtractionState, ship: str, site: SiteSpec, values: dict[str, float]) -> CyclicalState:
     """Extract until one more yield could overflow the hold, then stand by (GIVE) until emptied."""
     extract = ExtractCargoState(ship=ship, at=site.waypoint, mode=site.mode, values=values,
-                                min_room=s.max_yield.get(ship) or None, burn=s.burn, time_value=s.time_value)
+                                min_room=s.max_yield.get(ship) or None, burn=s.burn, time_value=s.time_value,
+                                drift_escape=site.drift)
     task = SequenceState(ship=ship, steps=[extract, _stand(s, ship, site, SiteRole.GIVE)])
     return _cycle(s, ship, init=_trip(s, ship, site), task=task)
 
@@ -41,7 +44,8 @@ def store_leg(s: ExtractionState, ship: str, site: SiteSpec) -> CyclicalState:
 
 def surveyor_leg(s: ExtractionState, ship: str, site: SiteSpec) -> CyclicalState:
     """Survey the site until `site.surveys` valid surveys are cached."""
-    survey = SurveyState(ship=ship, waypoint=site.waypoint, target_valid=site.surveys, min_validity=SURVEY_VALIDITY)
+    survey = SurveyState(ship=ship, waypoint=site.waypoint, target_valid=site.surveys, min_validity=SURVEY_VALIDITY,
+                         one_way=site.drift)
     return _cycle(s, ship, init=_trip(s, ship, site), task=survey)
 
 
