@@ -65,15 +65,7 @@ class SqlFetchCache(_SqlCacheBase):
             return False
         with Session(self.engine) as session, session.begin():
             row = session.get(MarketGoodRow, (transaction.waypointSymbol, transaction.tradeSymbol))
-            if row is None:
-                return False
-            seen = getattr(row, f"{side}_at")
-            if seen is not None and seen > at:
-                return False
-            setattr(row, f"{side}_price", transaction.pricePerUnit)
-            setattr(row, f"{side}_at", at)
-            row.prices_at = _older(row.purchase_at, row.sell_at)
-            return True
+            return row is not None and _note_price(row, side, transaction.pricePerUnit, at)
 
     def store_surveys(self, surveys: list[Survey], at: datetime) -> None:
         """
@@ -98,3 +90,14 @@ class SqlFetchCache(_SqlCacheBase):
         with Session(self.engine) as session, session.begin():
             session.execute(delete(SurveyDepositRow).where(SurveyDepositRow.expiration <= now))
             return session.execute(delete(SurveyRow).where(SurveyRow.expiration <= now)).rowcount
+
+
+def _note_price(row: MarketGoodRow, side: str, price: int, at: datetime) -> bool:
+    """Set `side`'s price seen at `at`, unless the known one is newer."""
+    seen = getattr(row, f"{side}_at")
+    if seen is not None and seen > at:
+        return False
+    setattr(row, f"{side}_price", price)
+    setattr(row, f"{side}_at", at)
+    row.prices_at = _older(row.purchase_at, row.sell_at)
+    return True

@@ -24,15 +24,7 @@ class _SurveyReader(_MarketReader):
         at least one deposit of `good`. With `good`: best first (`survey_rank`: share of the good, size, expiration);
         without: by waypoint, then size and expiration.
         """
-        valid_at = datetime.now(UTC) if valid_at is None else valid_at
-        query = select(SurveyRow).where(SurveyRow.expiration > valid_at)
-        if waypoint is not None:
-            query = query.where(SurveyRow.waypoint == waypoint)
-        if system is not None:
-            query = query.where(SurveyRow.system == system)
-        if good is not None:
-            query = query.where(SurveyRow.signature.in_(
-                select(SurveyDepositRow.signature).where(SurveyDepositRow.good == good)))
+        query = _survey_query(waypoint, system, good, datetime.now(UTC) if valid_at is None else valid_at)
         with Session(self.engine) as session:
             views = [_survey_view(row) for row in session.scalars(query)]
         if good is not None:
@@ -56,17 +48,10 @@ class _SurveyReader(_MarketReader):
         `best_share`): which waypoints hold a lot of the good. Waypoints without such a survey are not listed (not
         surveyed, or surveyed without finding it).
         """
-        out = []
         by_waypoint: dict[str, list[SurveyView]] = {}
         for view in self.surveys(system=system, good=good, valid_at=now):
             by_waypoint.setdefault(view.waypoint, []).append(view)
-        for waypoint, views in by_waypoint.items():
-            best = views[0]  # surveys() ranks them
-            out.append(WaypointYield(
-                waypoint=waypoint, system=system, good=good, surveys=len(views),
-                deposits=sum(v.count(good) for v in views), best_share=best.share(good),
-                best_signature=best.signature,
-                score=sum(v.share(good) * SIZE_RANK.get(v.size, 1) for v in views)))
+        out = [_waypoint_yield(system, good, waypoint, views) for waypoint, views in by_waypoint.items()]
         return sorted(out, key=lambda y: (-y.score, -y.best_share, y.waypoint))
 
     def survey_count(self, waypoint: str | None = None, system: str | None = None,
@@ -76,3 +61,23 @@ class _SurveyReader(_MarketReader):
             return len(self.surveys(waypoint, system, valid_at=valid_at))
         signatures = {v.signature for good in goods for v in self.surveys(waypoint, system, good, valid_at)}
         return len(signatures)
+
+
+def _survey_query(waypoint: str | None, system: str | None, good: str | None, valid_at: datetime):
+    query = select(SurveyRow).where(SurveyRow.expiration > valid_at)
+    if waypoint is not None:
+        query = query.where(SurveyRow.waypoint == waypoint)
+    if system is not None:
+        query = query.where(SurveyRow.system == system)
+    if good is not None:
+        query = query.where(SurveyRow.signature.in_(
+            select(SurveyDepositRow.signature).where(SurveyDepositRow.good == good)))
+    return query
+
+
+def _waypoint_yield(system: str, good: str, waypoint: str, views: list[SurveyView]) -> WaypointYield:
+    best = views[0]  # surveys() ranks them
+    return WaypointYield(
+        waypoint=waypoint, system=system, good=good, surveys=len(views),
+        deposits=sum(v.count(good) for v in views), best_share=best.share(good), best_signature=best.signature,
+        score=sum(v.share(good) * SIZE_RANK.get(v.size, 1) for v in views))

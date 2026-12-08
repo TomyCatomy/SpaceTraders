@@ -33,27 +33,33 @@ def _upsert_ship(session: Session, symbol: str, at: datetime, full: Ship | None,
     is stored (False otherwise).
     """
     row = session.get(ShipRow, symbol)
-    if row is None:
-        if full is None:
-            return False
-        row = ShipRow(symbol=symbol, read_at=at, **{f"{p}_at": at for p in SHIP_PARTS})
-        session.add(row)
-        ship = full
-    else:
-        ship = Ship.model_validate_json(row.data)
-        if full is not None:
-            if at >= row.read_at:  # the static parts; parts known newer than this read are kept
-                ship = full.model_copy(update={p: getattr(ship, p) for p in SHIP_PARTS if getattr(row, f"{p}_at") > at})
-                row.read_at = at
-            parts = {p: getattr(full, p) for p in SHIP_PARTS}
-        for part, value in parts.items():
-            if at >= getattr(row, f"{part}_at"):
-                ship = ship.model_copy(update={part: value})
-                setattr(row, f"{part}_at", at)
+    if row is None and full is None:
+        return False
+    row, ship = (_new_ship_row(session, symbol, at), full) if row is None else (row, _merged_ship(row, at, full, parts))
     row.system, row.waypoint, row.status = ship.nav.systemSymbol, ship.nav.waypointSymbol, ship.nav.status
     row.data = ship.model_dump_json()
     row.fetched_at = min(getattr(row, f"{p}_at") for p in SHIP_PARTS)
     return True
+
+
+def _new_ship_row(session: Session, symbol: str, at: datetime) -> ShipRow:
+    row = ShipRow(symbol=symbol, read_at=at, **{f"{p}_at": at for p in SHIP_PARTS})
+    session.add(row)
+    return row
+
+
+def _merged_ship(row: ShipRow, at: datetime, full: Ship | None, parts: dict[str, Any]) -> Ship:
+    """The stored ship with what is at least as new as it in `full` and `parts`; updates the row's part times."""
+    ship = Ship.model_validate_json(row.data)
+    if full is not None:
+        if at >= row.read_at:  # the static parts; parts known newer than this read are kept
+            ship = full.model_copy(update={p: getattr(ship, p) for p in SHIP_PARTS if getattr(row, f"{p}_at") > at})
+            row.read_at = at
+        parts = {p: getattr(full, p) for p in SHIP_PARTS}
+    newer = {part: value for part, value in parts.items() if at >= getattr(row, f"{part}_at")}
+    for part in newer:
+        setattr(row, f"{part}_at", at)
+    return ship.model_copy(update=newer)
 
 
 def _store_agent(session: Session, agent: Agent, at: datetime) -> None:

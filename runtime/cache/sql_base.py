@@ -1,6 +1,6 @@
 """SqlFetchCache's base: lookup and store for the fetch actors."""
 from datetime import datetime
-from typing import Any
+from typing import Any, Callable
 
 from sqlalchemy import delete, or_
 from sqlalchemy.engine import Engine
@@ -30,50 +30,27 @@ class _SqlCacheBase:
         self.reader = CacheReader(engine)
 
     def lookup(self, request: Any) -> tuple[Any, datetime] | None:
-        match request.kind:
-            case "fetch_ship":
-                hit = self.reader.ship(request.ship)
-            case "fetch_ships":
-                hit = self.reader.fleet()
-            case "fetch_waypoints":
-                hit = self.reader.waypoints(request.system, request.traits)
-            case "fetch_market":
-                return self._lookup_market(request.waypoint)
-            case "fetch_shipyard":
-                return self._lookup_shipyard(request.waypoint)
-            case "fetch_agent":
-                hit = self.reader.agent(self.agent_symbol)
-            case "fetch_contract":
-                hit = self.reader.contract(request.contract_id)
-            case _:
-                return None
+        if request.kind in ("fetch_market", "fetch_shipyard"):
+            return self._lookup_place(request)
+        hit = self._reader_hit(request)
         return None if hit is None else (hit.value, hit.fetched_at)
+
+    def _reader_hit(self, request: Any):
+        read = _READS.get(request.kind)
+        return None if read is None else read(self, request)
+
+    def _lookup_place(self, request: Any) -> tuple[Any, datetime] | None:
+        if request.kind == "fetch_market":
+            return self._lookup_market(request.waypoint)
+        return self._lookup_shipyard(request.waypoint)
 
     def store(self, request: Any) -> None:
         if request.result is None or request.fetched_at is None:
             return
-        with Session(self.engine) as session, session.begin():
-            match request.kind:
-                case "fetch_ship":
-                    _store_ship(session, request.result, request.fetched_at)
-                case "fetch_ships":
-                    for ship in request.result:
-                        _store_ship(session, ship, request.fetched_at)
-                    if request.complete:
-                        _store_snapshot(session, SHIPS_LIST_KEY, SHIPS_LIST_KEY, request)
-                case "fetch_waypoints":
-                    _store_waypoints(session, request)
-                case "fetch_market":
-                    _store_market(session, request.system, request.result, request.fetched_at)
-                case "fetch_shipyard":
-                    _store_shipyard(session, request.system, request.result, request.fetched_at)
-                case "fetch_agent":
-                    _store_agent(session, request.result, request.fetched_at)
-                case "fetch_contract":
-                    _store_contract(session, request.result, request.fetched_at)
-                case "fetch_contracts":
-                    for contract in request.result:
-                        _store_contract(session, contract, request.fetched_at)
+        store = _STORES.get(request.kind)
+        if store is not None:
+            with Session(self.engine) as session, session.begin():
+                store(session, request, request.result, request.fetched_at)
 
     def invalidate_list(self, key: str) -> None:
         """
@@ -96,3 +73,35 @@ class _SqlCacheBase:
         with Session(self.engine) as session:
             row = session.get(ShipyardRow, waypoint)
             return None if row is None else (Shipyard.model_validate_json(row.data), row.fetched_at)
+
+
+def _store_ships(session: Session, request: Any, ships: list, at: datetime) -> None:
+    for ship in ships:
+        _store_ship(session, ship, at)
+    if request.complete:
+        _store_snapshot(session, SHIPS_LIST_KEY, SHIPS_LIST_KEY, request)
+
+
+def _store_contracts(session: Session, request: Any, contracts: list, at: datetime) -> None:
+    for contract in contracts:
+        _store_contract(session, contract, at)
+
+
+_READS: dict[str, Callable[[_SqlCacheBase, Any], Any]] = {
+    "fetch_ship": lambda cache, request: cache.reader.ship(request.ship),
+    "fetch_ships": lambda cache, request: cache.reader.fleet(),
+    "fetch_waypoints": lambda cache, request: cache.reader.waypoints(request.system, request.traits),
+    "fetch_agent": lambda cache, request: cache.reader.agent(cache.agent_symbol),
+    "fetch_contract": lambda cache, request: cache.reader.contract(request.contract_id),
+}
+
+_STORES: dict[str, Callable[[Session, Any, Any, datetime], None]] = {
+    "fetch_ship": lambda session, request, ship, at: _store_ship(session, ship, at),
+    "fetch_ships": _store_ships,
+    "fetch_waypoints": lambda session, request, _, at: _store_waypoints(session, request),
+    "fetch_market": lambda session, request, market, at: _store_market(session, request.system, market, at),
+    "fetch_shipyard": lambda session, request, yard, at: _store_shipyard(session, request.system, yard, at),
+    "fetch_agent": lambda session, request, agent, at: _store_agent(session, agent, at),
+    "fetch_contract": lambda session, request, contract, at: _store_contract(session, contract, at),
+    "fetch_contracts": _store_contracts,
+}
