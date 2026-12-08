@@ -36,30 +36,41 @@ class HQ:
 async def running_hq(server: FakeServer | None = None, policy: DispatcherPolicy | None = None,
                      settings: HQSettings | None = None, with_scheduler: bool = False):
     """The app with test services: its lifespan runs the dispatcher on the FakeServer; requests go in over ASGI."""
-    server = server or world(ships=2)
-    store = StateStore.in_memory()
-    cache = SqlFetchCache(store.engine)
-    holder: dict = {}
-
-    @asynccontextmanager
-    async def services():
-        scheduler = ApiScheduler(clock=server.clock) if with_scheduler else None
-        if scheduler is not None:
-            scheduler.start()
-        try:
-            ctx = StepContext(make_api(server.transport(), scheduler), server.clock, cache=cache)
-            async with Supervisor(ctx, store) as supervisor:
-                dispatcher = Dispatcher(supervisor, policy or DispatcherPolicy(rescan_seconds=None))
-                await dispatcher.start()
-                holder.update(supervisor=supervisor, dispatcher=dispatcher)
-                yield HQServices(dispatcher=dispatcher, cache=cache.reader, scheduler=scheduler, clock=server.clock)
-        finally:
-            if scheduler is not None:
-                await scheduler.aclose()
-
-    app = create_app(services=services, settings=settings)
+    services = _TestServices(server or world(ships=2), policy or DispatcherPolicy(rescan_seconds=None), with_scheduler)
+    app = create_app(services=services.run, settings=settings)
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://hq") as http:
-            hq = HQ(http, server, holder["supervisor"], holder["dispatcher"], cache, app)
+            hq = HQ(http, services.server, services.supervisor, services.dispatcher, services.cache, app)
             await hq.settle()
             yield hq
+
+
+class _TestServices:
+    """The HQ services factory over a FakeServer and an in-memory store; keeps the supervisor and dispatcher."""
+
+    def __init__(self, server: FakeServer, policy: DispatcherPolicy, with_scheduler: bool):
+        self.server, self.policy, self.with_scheduler = server, policy, with_scheduler
+        self.store = StateStore.in_memory()
+        self.cache = SqlFetchCache(self.store.engine)
+
+    @asynccontextmanager
+    async def run(self):
+        async with self._scheduler() as scheduler:
+            ctx = StepContext(make_api(self.server.transport(), scheduler), self.server.clock, cache=self.cache)
+            async with Supervisor(ctx, self.store) as self.supervisor:
+                self.dispatcher = Dispatcher(self.supervisor, self.policy)
+                await self.dispatcher.start()
+                yield HQServices(dispatcher=self.dispatcher, cache=self.cache.reader, scheduler=scheduler,
+                                 clock=self.server.clock)
+
+    @asynccontextmanager
+    async def _scheduler(self):
+        if not self.with_scheduler:
+            yield None
+            return
+        scheduler = ApiScheduler(clock=self.server.clock)
+        scheduler.start()
+        try:
+            yield scheduler
+        finally:
+            await scheduler.aclose()
