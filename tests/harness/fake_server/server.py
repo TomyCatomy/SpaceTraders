@@ -19,7 +19,8 @@ class FakeServer(_Gates):
         if self.on_request is not None:
             self.on_request(self.calls[-1])
         body = json.loads(request.content) if request.content else {}
-        for route in (self._fleet_route, self._ship_route, self._contract_route, self._system_route):
+        for route in (self._fleet_route, self._ship_route, self._contract_route, self._supply_route,
+                      self._system_route):
             response = route(request, path, body)
             if response is not None:
                 return response

@@ -543,7 +543,7 @@ initial policy; it nudges the actor whenever an actor that held a lease finishes
   `offer_ships(ships)` (a `Supervisor.update` change returning the ships taken); the borrower leases them in its next
   step, and ships it did not take go straight back. When the borrower ends, each lent ship goes back into its pool
   (if that still runs; else it is just released). At start, loans whose borrower no longer holds the ship are given
-  back and waiting requests are served. Used by `PlanContract`'s `borrow`.
+  back and waiting requests are served. Used by `PlanContract`'s `borrow` and by `BuildGate`.
 
 ### Multi-ship actors (`actors/multi_ship/`)
 A **pool** (`MultiShipState`, kind `multi_ship`, `MultiShipActor`) runs one actor `template` (any state with a `ship`
@@ -789,6 +789,38 @@ ship of the given speed, hold and tank. It ranks systems against each other and 
 same way; it is not a rate (real prices vary by market, supply and our own trading). HQ: `GET
 /systems/{system}/prospects`. Jumping is not built: a jump needs both gates complete, orbit at the gate, and buys one
 ANTIMATTER from the gate's market (about 5,000 credits live), with a reactor cooldown.
+
+### Building the gate: `BuildGate` (`actors/build_gate/`, `actors/construction/`)
+Our gate must be finished before any jump. **`SupplyConstruction`** (kind `construction_supply`, a `DropOffState`)
+is the construction drop-off, shaped like DeliverContract: read the ship (nothing of the good aboard: DONE), read the
+site fresh (`FetchConstruction`), travel there docked, `POST .../construction/supply` min(held, required -
+fulfilled, `max_units` target), then look again; reconcile after a supply re-reads both, so a lost supply is not
+repeated. The client call is `Systems.supply_construction` (body `shipSymbol`, `tradeSymbol`, `units`; response
+`construction` and `cargo`, per the spec). The docked requirement is assumed (as for deliveries; unverified live);
+the FakeServer answers 4802 (not at the site), 4244 (not docked), 4800 (not a material), 4801 (more than required),
+4219 (not held). Each fresh read and each supply response goes into the cache's `constructions` table
+(`CacheReader.construction`, write-back `note_construction`): fetches never take it, HQ shows it at `GET
+/systems/{system}/waypoints/{waypoint}/construction`.
+
+**`BuildGate`** (kind `build_gate`; the `gate` job, or `POST /actors` with no ship) is a small consumer like
+FulfillContract, over DirectTradeSuppliers built per round (the market may change). Setup: the system's waypoints
+(the JUMP_GATE unless `gate` is given), every market's listings (STATIC_MAX_AGE), each ship's hold. Each round: take
+the batches' pipelines, read the site, cut excess, and if a material is still uncovered read the credits. The
+budget is credits - `credit_reserve` (default 100,000) - what running batches may still spend (pipeline x unit
+price). Per material the seller is the cheapest price the cache knows within `price_max_age` (else the market nearest
+the gate); the **unit price** is `max_unit_price` (one for all, or per good), capped at the known price x
+`PRICE_MARGIN` (1.25), or that alone without a limit. A known price above the limit, or no price and no limit: the
+material waits (`waiting` says why) until the cache shows a lower one or the old price ages out. Each idle ship gets
+a batch of at most its hold and the budget at that unit price, whose BuyGood has `stop_above` = the unit price: it
+re-reads the market before every lot and ends DONE with what it has once the price is above it. So a scarce good
+(ADVANCED_CIRCUITRY live: small trade volume, the price climbs as we buy) is bought in rounds, each only while it is
+cheap enough, and never beyond the budget. When material is uncovered and affordable but no idle ship is left, it
+asks to borrow up to `borrow` (default 3) ships, kept while it runs (`ship_request` / `offer_ships`, Dispatcher
+lending); they go back to their pools when it ends. Complete: one TERMINATE batch per ship that ran (SellCargo),
+then DONE. A ship with `max_failures` failed batches in a row is left out; with none left and nothing to borrow,
+BuildGateError. Every step of a round takes over finished batches (a step that did not would drop them: found by the
+crash replay). Purchases reach the ledger under BuildGate. Crash-replay tested (BuildGate with its batches, and the
+drop-off), and with the Dispatcher lending pool ships.
 
 ### Buying ships: `BuyShips` (`actors/buy_ships/`)
 `BuyShipsState(order={"SHIP_MINING_DRONE": 2, "SHIP_LIGHT_HAULER": 2}, ship=None, system=None, max_total_price=None,

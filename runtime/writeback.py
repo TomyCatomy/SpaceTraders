@@ -29,8 +29,8 @@ def _method(ctx: StepContext, name: str):
 def note_response(ctx: StepContext, ship: str | None, response: Any) -> None:
     """
     Write back everything a ship or contract action response carries: the ship's nav / fuel / cargo / cooldown (for
-    `ship`; skipped when None), the agent, a market transaction and a contract; and the credits moved, into the
-    ledger (runtime/ledger.py), with the actor that held the ship.
+    `ship`; skipped when None), the agent, a market transaction, a contract and a construction site; and the credits
+    moved, into the ledger (runtime/ledger.py), with the actor that held the ship.
     """
     now = ctx.clock.now()
     parts = {p: v for p in _SHIP_PARTS if (v := getattr(response, p, None)) is not None}
@@ -40,6 +40,7 @@ def note_response(ctx: StepContext, ship: str | None, response: Any) -> None:
     _note(ctx, "note_agent", getattr(response, "agent", None), now)
     _note(ctx, "note_transaction", transaction if isinstance(transaction, Transaction) else None, now)
     _note(ctx, "note_contract", getattr(response, "contract", None), now)
+    _note(ctx, "note_construction", getattr(response, "construction", None), now)
     _note(ctx, "note_ledger", ledger_entries(ship, response, _holder(ctx, ship)) or None, now)
 
 

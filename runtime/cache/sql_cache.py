@@ -13,7 +13,7 @@ from models.systems.market import Market, Transaction
 from runtime.cache.sql_base import _SqlCacheBase
 from runtime.cache.store_fleet import _older, _store_agent, _store_contract, _store_ship, _upsert_ship
 from runtime.cache.store_markets import _store_market
-from runtime.cache.store_systems import _store_survey
+from runtime.cache.store_systems import _store_construction, _store_survey
 from runtime.cache_tables import (
     LedgerRow,
     MarketGoodRow,
@@ -59,6 +59,11 @@ class SqlFetchCache(_SqlCacheBase):
     def note_contract(self, contract: Contract, at: datetime) -> None:
         with Session(self.engine) as session, session.begin():
             _store_contract(session, contract, at)
+
+    def note_construction(self, construction: Any, at: datetime) -> None:
+        """A construction site as a supply response showed it (for views; fetches never take it)."""
+        with Session(self.engine) as session, session.begin():
+            _store_construction(session, construction, at)
 
     def note_market(self, system: str, market: Market, at: datetime) -> None:
         """A full market read made outside a fetch actor."""

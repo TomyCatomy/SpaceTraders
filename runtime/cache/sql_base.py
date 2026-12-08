@@ -12,7 +12,7 @@ from runtime.cache.keys import SHIPS_LIST_KEY
 from runtime.cache.reader import CacheReader
 from runtime.cache.store_fleet import _store_agent, _store_contract, _store_ship, _store_snapshot
 from runtime.cache.store_markets import _store_market, _store_shipyard
-from runtime.cache.store_systems import _store_jump_gate, _store_waypoints
+from runtime.cache.store_systems import _store_construction, _store_jump_gate, _store_waypoints
 from runtime.cache_tables import (
     ListSnapshotRow,
     MarketRow,
@@ -106,4 +106,5 @@ _STORES: dict[str, Callable[[Session, Any, Any, datetime], None]] = {
     "fetch_contract": lambda session, request, contract, at: _store_contract(session, contract, at),
     "fetch_contracts": _store_contracts,
     "fetch_jump_gate": lambda session, request, _, at: _store_jump_gate(session, request),
+    "fetch_construction": lambda session, request, site, at: _store_construction(session, site, at),  # not read
 }

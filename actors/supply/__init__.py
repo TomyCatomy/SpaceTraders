@@ -17,11 +17,13 @@ aboard its ships at the end) report what a finished batch did.
 
 **The drop-off interface** (`DropOffState`): "do Y with the good on this ship". It has a `ship` (set by whoever calls
 it), a `good`, `max_units` (None: as many as it takes), and reports `dropped` and `cargo` (the ship's hold at the
-end). DeliverContract (actors/deliver.py) delivers to a contract; storage drop-offs and sales can follow.
+end). DeliverContract (actors/deliver.py) delivers to a contract, SupplyConstruction (actors/construction/) to a
+construction site; storage drop-offs and sales can follow.
 
 **Acquisition** (`AcquireState`): "get `units` more of `good` into this ship's hold at `at`". It reports `held`
 (units of the good aboard) and `gained` (units it added). `units` may be lowered while it runs (`cut_supply`).
-- `BuyGood` (`BuyGoodState`, kind `acquire_buy`): buy at the market at `at`.
+- `BuyGood` (`BuyGoodState`, kind `acquire_buy`): buy at the market at `at`; with `stop_above`, re-read the market
+  before every lot and stop (DONE) once the price is above it.
 - `MineGood` (`MineGoodState`, kind `acquire_mine`, actors/mining.py): extract at the asteroid at `at`.
 
 **Every actor a supplier runs for a ship is a cyclical actor** (`CyclicalState`, actors/cyclical.py): one cycle per

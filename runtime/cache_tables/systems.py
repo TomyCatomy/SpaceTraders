@@ -1,4 +1,4 @@
-"""Cache tables of a system: waypoints with their traits, surveys with their deposits, and jump gates."""
+"""Cache tables of a system: waypoints with their traits, surveys with their deposits, jump gates, constructions."""
 from datetime import datetime
 
 from sqlalchemy import Integer, String, Text
@@ -68,4 +68,15 @@ class JumpGateRow(CacheBase):
     symbol: Mapped[str] = mapped_column(String, primary_key=True)
     system: Mapped[str] = mapped_column(String, index=True)
     data: Mapped[str] = mapped_column(Text)  # models.systems.jump_gate.JumpGate as JSON
+    fetched_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+class ConstructionRow(CacheBase):
+    """A construction site's materials (a gate being built), as last read or as a supply response showed them. Kept
+    for views only: fetches never take it (other agents supply the site too)."""
+    __tablename__ = "constructions"
+
+    symbol: Mapped[str] = mapped_column(String, primary_key=True)
+    system: Mapped[str] = mapped_column(String, index=True)
+    data: Mapped[str] = mapped_column(Text)  # models.systems.jump_gate.Construction as JSON
     fetched_at: Mapped[datetime] = mapped_column(UTCDateTime)
