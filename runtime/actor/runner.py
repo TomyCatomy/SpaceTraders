@@ -1,7 +1,7 @@
 """ActorRunner: drives one top-level actor until it is DONE, FAILED or CANCELLED."""
 from typing import Any, Awaitable
 
-from client.scheduler import request_listener, request_priority
+from client.scheduler import request_listener, request_priority, request_source
 from runtime.actor.current import current_actor
 from runtime.actor.registry import actor_for
 from runtime.actor.step import _RunnerSteps
@@ -23,6 +23,7 @@ class ActorRunner(_RunnerSteps):
     async def run(self) -> BaseState:
         request_priority.set(actor_for(self.state).priority)
         current_actor.set(self.state.actor_id)
+        request_source.set(self.state.kind)
         self._listener = _WaitingListener()
         request_listener.set(self._listener)
         while not await self._turn():

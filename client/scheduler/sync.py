@@ -1,5 +1,6 @@
 """The scheduler's base layer: its state, and syncing to the server's rate-limit headers."""
 import asyncio
+import logging
 from collections import Counter
 from datetime import datetime, timedelta
 
@@ -7,9 +8,12 @@ import httpx
 
 from client.scheduler.bucket import Buckets
 from client.scheduler.limits import _WINDOW, RateLimitInfo, SchedulerStats, _Pending, _retry_after_seconds
+from client.scheduler.records import RequestObserver, RequestRecord, endpoint_template, split_description
 from client.scheduler.request_queue import RequestQueue
 from client.scheduler.server_clock import RecentSends, ServerClock
 from runtime.clock import Clock, RealClock
+
+_log = logging.getLogger(__name__)
 
 
 class _SchedulerBase:
@@ -51,6 +55,24 @@ class _SchedulerBase:
         self._in_flight: set[asyncio.Task] = set()
         self._paused_until: datetime | None = None
         self._sent = self._rate_limited = 0
+        self._observers: list[RequestObserver] = []
+
+    def add_observer(self, observer: RequestObserver) -> None:
+        """Call `observer(record)` for every attempt sent from now on (`RequestRecord`), e.g. to record usage."""
+        self._observers.append(observer)
+
+    def _report(self, item: _Pending, status: int | None) -> None:
+        now = self._clock.now()
+        sent = item.sent_at or now
+        method, path = split_description(item.description)
+        priority = item.priority if item.asked_priority is None else item.asked_priority
+        record = RequestRecord(sent, method, endpoint_template(path), priority, item.source, status,
+                               (now - sent).total_seconds(), (sent - (item.waiting_since or sent)).total_seconds())
+        for observer in self._observers:
+            try:
+                observer(record)
+            except Exception:
+                _log.exception("request observer failed")
 
     def stats(self) -> SchedulerStats:
         live = self._queue.live()
