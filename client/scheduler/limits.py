@@ -52,20 +52,29 @@ def parse_rate_limit(response: httpx.Response) -> RateLimitInfo | None:
     window's end. The burst pool is not reported: requests drawn from it show `remaining: 0`. On 2xx `Retry-After` is
     always `1` and means nothing; on 429 the body's `retryAfter` is the exact, fractional time left in the window.
     """
-    headers = response.headers
+    info = _from_headers(response.headers)
+    if response.status_code == 429:
+        info = _with_429_body(info, response)
+    return info
+
+
+def _from_headers(headers: httpx.Headers) -> RateLimitInfo | None:
     try:
-        info = RateLimitInfo(int(headers["x-ratelimit-limit-per-second"]), int(headers["x-ratelimit-remaining"]),
+        return RateLimitInfo(int(headers["x-ratelimit-limit-per-second"]), int(headers["x-ratelimit-remaining"]),
                              _parse_iso(headers["x-ratelimit-reset"]))
     except (KeyError, ValueError):
-        info = None
-    if response.status_code == 429:
-        try:
-            data = response.json()["error"]["data"]
-            if info is None:
-                info = RateLimitInfo(int(data["limitPerSecond"]), int(data["remaining"]), _parse_iso(data["reset"]))
-            info.retry_after = max(0.0, float(data["retryAfter"]))
-        except (KeyError, ValueError, TypeError):
-            pass
+        return None
+
+
+def _with_429_body(info: RateLimitInfo | None, response: httpx.Response) -> RateLimitInfo | None:
+    """A 429's error body: the exact `retryAfter`, and the limits if the headers lacked them."""
+    try:
+        data = response.json()["error"]["data"]
+        if info is None:
+            info = RateLimitInfo(int(data["limitPerSecond"]), int(data["remaining"]), _parse_iso(data["reset"]))
+        info.retry_after = max(0.0, float(data["retryAfter"]))
+    except (KeyError, ValueError, TypeError):
+        pass
     return info
 
 
