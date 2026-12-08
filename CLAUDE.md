@@ -107,7 +107,9 @@ may import each other's `_private` names; code outside a package imports from it
   only goods no market buys). `extraction/` (`Extraction`: extraction sites, one actor over every site's extractors,
   parked store ship and surveyor, and the transports they share; it does every transfer; transports sell with
   `SellCargo(route=True)`, a per-trip sale route priced with our own impact; `rank_sites` / `survey_candidates`; the
-  `extraction` and `survey_sites` jobs; store and transports from params or pool loans). FakeServer: `add_gas_giant`.
+  `extraction` and `survey_sites` jobs; store and transports from params or pool loans; far sites: trips carry FUEL,
+  a site's `drift` / `SurveyState.one_way` fly there keeping only the fuel to drift out; `access.py`: how each ship
+  reaches a site, for the ranking and HQ `extraction-sites?ships=&drift=`). FakeServer: `add_gas_giant`.
 - `hq/` – the headquarters HTTP API (FastAPI): `app.py` (`create_app(services=None, settings=None)`: lifespan and routers), `routes/` (the endpoints, one module per area: health, actors, events, dispatcher, pools (manual allocation: `/pools`, `/ships/hold`, `/ships/release`, `/ships/{ship}/assign`), cache (with `/earnings`, `/ledger` and `/price-history`), shipyards (`/shipyards/{waypoint}`, `/ship-types/{type}/prices`), prospects (`/systems/{system}/prospects`), extraction (`/systems/{s}/waypoints?type=`, `/surveys`, `/systems/{s}/extraction-sites`, `/systems/{s}/survey-candidates`, `/earnings/rates`: net credits per hour per ship), requests (`/requests`, `/requests/endpoints`, `/requests/summary`: API usage
 across restarts; `/health`'s `scheduler.recorded`), construction (`/systems/{s}/waypoints/{w}/construction`, from the
   cache)), `deps.py` (dependencies; `CommandResult.error_kind` maps to 404/409/422/503/501), `sse.py` (the `/events` stream), `services.py` (`HQServices`: dispatcher, `CacheReader`, scheduler, clock; `live_services(settings)` wires the real process), `settings.py` (env vars), `schemas.py` (response models), `__main__.py` (uvicorn; `HQServer` ends event streams on the shutdown signal). `GET /events` streams the event bus as Server-Sent Events (snapshot first, `Last-Event-ID` replay from a 1000-event history, heartbeat comments). HQ calls the `Dispatcher`; nothing in `runtime/` or `actors/` imports `hq`. Tests (`tests/test_hq_*.py`, helpers in `tests/support/hq.py`) pass their own services factory (FakeServer, in-memory store) and call the app over `httpx.ASGITransport` (which buffers whole responses, so the `/events` tests drive the ASGI app directly with `EventStream`).
@@ -170,7 +172,11 @@ Rate limiting: `client/scheduler/` defines `ApiScheduler`, a process-wide priori
   stays CRUISE fuel. A tankless ship (probe) is never planned in BURN. A `time_value` prices only fuel burned (at
   `fuel_price`, default the cheapest cached FUEL price, else 100); without one BURN is taken wherever it is faster.
 - TravelTo may buy FUEL into the hold (as much as the trip uses, within the free room) and leaves little or none
-  there; actors that count free cargo should read the cargo after a trip rather than assume it is as before.
+  there; actors that count free cargo should read the cargo after a trip rather than assume it is as before. At a
+  destination farther from fuel than the tank holds it keeps the escape reserve as FUEL in the hold
+  (`escape_cargo` units; `TravelState.escape` CARGO_FUEL), or with `drift_escape` 1 fuel to DRIFT out: never sell,
+  jettison or transfer FUEL (`keep`). An 80-fuel tank takes one whole FUEL unit and wastes the rest
+  (`pour_units`); whether the live API allows `fromCargo` refuels away from a marketplace is unchecked.
 - Cache tables have no migrations: after changing `runtime/cache_tables/`, delete `state.cache.db` (it is rebuilt from the API). A cached `FetchMarket` answer is the latest read as returned (price-less unless a ship was there); last known prices are in `CacheReader.market()`/`prices()` with their own `prices_at`. List fetches are served only from complete list snapshots, never from item rows; call `invalidate_list` after changing a list's membership (buying a ship).
 - `FakeClock.sleep` jumps the shared time forward for every sleeper, so parallel actors in tests interleave step by
   step rather than in real time order; an outcome that depends on timing between parallel actors is not stable under

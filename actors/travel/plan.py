@@ -1,6 +1,7 @@
 """Planning the trip's hops from the ship's fuel, the waypoints and the known fuel prices."""
 from actors.navigate import cargo_fuel
 from actors.routing import DEFAULT_FUEL_PRICE, PLANNED_MODES, Hop, Route, distance, escape_fuel, fuel_cost, plan_route
+from actors.travel.escape import CRUISE, NONE, escapes, no_route
 from actors.travel.state import NoRouteError, TravelPhase, TravelState
 from runtime.actor import Outcome, StepContext
 
@@ -38,6 +39,7 @@ def _within_fuel(s: TravelState, common: dict, route: Route) -> Route | TravelPh
         if fits is None:
             return TravelPhase.MARKET  # the next market may settle it
     if fits:
+        s.escape, s.escape_cargo = CRUISE if s.keep_escape_fuel else NONE, 0
         return route
     return _plan_with_fuel(s, common) if s.markets_read else TravelPhase.MARKET
 
@@ -62,32 +64,23 @@ def _cruise_fuel(s: TravelState, waypoint: str) -> int:
 
 
 def _plan_with_fuel(s: TravelState, common: dict) -> Route:
-    """The full plan, knowing every fuel station: fuel stops, the escape reserve and, if allowed, BURN and DRIFT."""
-    reserve = _escape_reserve(s)
+    """The full plan, knowing every fuel station: fuel stops, the escape reserve (`escapes`, best first) and, if
+    allowed, BURN and DRIFT."""
     modes = _modes(s)
     cargo = dict(cargo_fuel=s.cargo_fuel, cargo_room=s.cargo_room) if s.use_cargo_fuel else {}
-    route = plan_route(**common, fuel_stations=s.fuel_stations, arrival_fuel=reserve, modes=modes, **cargo)
-    if route is None:
-        kept = f", keeping {reserve} fuel to leave it again" if reserve else ""
-        raise NoRouteError(f"{s.dest} is out of reach from {s.location} with {s.fuel}/{s.fuel_capacity} fuel "
-                           f"in {' or '.join(modes)}{kept}; fuel is sold at {s.fuel_stations}")
-    return route
+    for escape, fuel, units in escapes(s):
+        route = plan_route(**common, fuel_stations=s.fuel_stations, arrival_fuel=fuel, arrival_cargo=units,
+                           modes=modes, **cargo)
+        if route is not None:
+            s.escape, s.escape_cargo = escape, units
+            return route
+    raise no_route(s, modes)
 
 
 def _modes(s: TravelState) -> tuple[str, ...]:
     """The flight modes the trip may plan with: CRUISE, BURN if `allow_burn`, DRIFT if `allow_drift`."""
     allowed = {"CRUISE", "BURN" if s.allow_burn else "CRUISE", "DRIFT" if s.allow_drift else "CRUISE"}
     return tuple(m for m in PLANNED_MODES if m in allowed)
-
-
-def _escape_reserve(s: TravelState) -> int:
-    """Fuel to keep on arrival to reach a fuel station again in CRUISE (0 unless `keep_escape_fuel`)."""
-    reserve = escape_fuel(s.coords, s.dest, s.fuel_stations, s.fuel_capacity) if s.keep_escape_fuel else 0
-    if reserve > s.fuel_capacity:
-        raise NoRouteError(f"{s.dest} is {reserve} fuel from the nearest fuel station, more than the tank "
-                           f"({s.fuel_capacity}): the ship could not leave it in CRUISE. Pass keep_escape_fuel=False "
-                           f"to go anyway")
-    return reserve
 
 
 def _see_ship(s: TravelState, ship) -> None:

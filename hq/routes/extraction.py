@@ -5,7 +5,15 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
-from actors.extraction import DEFAULT_MAX_DISTANCE, HAUL_TIME_VALUE, Hauler, SiteRank, rank_sites, survey_candidates
+from actors.extraction import (
+    DEFAULT_MAX_DISTANCE,
+    HAUL_TIME_VALUE,
+    Hauler,
+    SiteRank,
+    craft_of,
+    rank_sites,
+    survey_candidates,
+)
 from hq.deps import Cache, Services
 
 router = APIRouter()
@@ -58,11 +66,20 @@ def surveys(hq: Services, cache: Cache, waypoint: str | None = None, system: str
 def extraction_sites(hq: Services, cache: Cache, system: str, mode: str = "MINE",
                      speed: Annotated[int, Query(gt=0)] = 15, capacity: Annotated[int, Query(gt=0)] = 40,
                      yield_units: Annotated[int, Query(gt=0)] = 10,
-                     time_value: Annotated[float, Query(ge=0)] = HAUL_TIME_VALUE) -> list[SiteRank]:
+                     time_value: Annotated[float, Query(ge=0)] = HAUL_TIME_VALUE,
+                     ships: Annotated[list[str] | None, Query()] = None,
+                     drift: Annotated[list[str] | None, Query()] = None) -> list[SiteRank]:
     """Asteroids (`mode` MINE, by their valid surveys) or gas giants (SIPHON) ranked by expected net value per unit
     and per extraction of `yield_units`, net of hauling to the best market with a transport of `speed` and
-    `capacity` whose time is worth `time_value` credits/s. Unsurveyed asteroids come last (run `survey_sites`)."""
-    return rank_sites(cache, system, hq.clock.now(), mode.upper(), Hauler(speed, capacity), yield_units, time_value)
+    `capacity` whose time is worth `time_value` credits/s. Unsurveyed asteroids come last (run `survey_sites`).
+    With `ships` (repeat the parameter; cached ships), each site shows per ship how it gets there and away (`access`:
+    CRUISE, CARGO_FUEL with the FUEL units kept in the hold, DRIFT one way, or null: out of reach) and the trip's
+    seconds from the nearest fuel station; sites some ship cannot reach come last (DRIFT counts as reaching a site
+    only for the ships also listed in `drift`, e.g. a surveyor parked there)."""
+    cached = [cache.ship(symbol) for symbol in ships or []]
+    crafts = [craft_of(c.value, c.value.symbol in (drift or [])) for c in cached if c is not None]
+    return rank_sites(cache, system, hq.clock.now(), mode.upper(), Hauler(speed, capacity), yield_units, time_value,
+                      crafts)
 
 
 @router.get("/systems/{system}/survey-candidates", response_model=list[str], tags=["cache"])

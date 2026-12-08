@@ -27,6 +27,7 @@ class SiteSpec(BaseModel):
     store: str | None = None  # the ship parked there that buffers the yield (None: borrowed, or none lent yet)
     surveyor: str | None = None  # keeps `surveys` valid surveys of the site in stock (MINE only)
     surveys: int = DEFAULT_SURVEYS
+    drift: bool = False  # far site: its ships' trips there keep only the fuel to DRIFT out where no CRUISE escape fits
 
     def ships(self) -> list[str]:
         return [*self.extractors, *([self.store] if self.store else []), *([self.surveyor] if self.surveyor else [])]

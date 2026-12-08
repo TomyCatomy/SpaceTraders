@@ -70,6 +70,7 @@ class ExtractCargoState(BaseState):
     min_room: int | None = None  # stop once the free room is below this (None: the largest yield, seen or guessed)
     burn: bool = False
     time_value: float | None = None
+    drift_escape: bool = False  # its trip to `at` may keep only the fuel to DRIFT out (TravelState.drift_escape)
 
     # The ship, as last seen (`good` and `held` only for see_ship / see_cargo).
     good: str = ""
@@ -107,8 +108,8 @@ def _junk(s: ExtractCargoState) -> list[str]:
 
 def _next(s: ExtractCargoState, ctx: StepContext) -> Outcome:
     if s.location != s.at or s.nav_status == "IN_TRANSIT":
-        trip = TravelState(ship=s.ship, dest=s.at, dock=False, use_cargo_fuel=False, allow_burn=s.burn,
-                           time_value=s.time_value)
+        trip = TravelState(ship=s.ship, dest=s.at, dock=False, allow_burn=s.burn, time_value=s.time_value,
+                           drift_escape=s.drift_escape)
         return Call(trip, then=ExtractPhase.ARRIVED)
     if s.nav_status != "IN_ORBIT":
         return ExtractPhase.ORBIT

@@ -18,7 +18,13 @@ TravelTo: get a ship to any waypoint of its current system, refuelling on the wa
    the rest of the trip moves into the tank where no fuel is sold plus a top-up on arrival, within the hold's free
    room. With `keep_escape_fuel` (default) the ship must arrive with the escape reserve: enough fuel to cruise from
    the destination to its nearest fuel station (0 where fuel is sold), so it is never stranded there (the reserve is
-   CRUISE fuel, with or without BURN). The fastest route ignoring fuel (in CRUISE, or BURN if allowed) is optimal as
+   CRUISE fuel, with or without BURN). Where that is more than the tank (a far asteroid), the reserve is kept as FUEL
+   in the hold instead, with `use_cargo_fuel` and room: a topped-up tank plus `escape_cargo` units, the fewest a
+   CRUISE route out pours (actors/routing/escape.py); else, with `drift_escape`, DRIFT_RESERVE (1) fuel to drift out;
+   else NoRouteError (`escape.py`: `escapes`, best first; the plan's `escape` and `escape_cargo` show which was
+   taken, `planned_seconds` what it costs). FUEL is moved from the hold only while docked (NavigateTo docks first,
+   anywhere: whether the game asks for a marketplace there is not stated by the spec).
+   The fastest route ignoring fuel (in CRUISE, or BURN if allowed) is optimal as
    is when it fits the fuel on board and keeps the reserve; deciding that may need markets: none when the arrival
    fuel reaches a known fuel station, else the next nearest market until it does, or until it is clear that it cannot
    (then all markets, for a full plan). No route: NoRouteError, which this actor treats as permanent.
@@ -38,8 +44,10 @@ is (or will be, if in transit) with the fuel it really has. By optimality the re
 one when the ship is on it, so this both resynchronises the cursor and recovers from the ship being off-route.
 """
 from actors.travel.actor import TravelTo
+from actors.travel.escape import CARGO, CRUISE, DRIFT, NONE, escapes
 from actors.travel.state import MAX_HOP_FAILURES, STATIC_MAX_AGE, TravelPhase, TravelState
 
 __all__ = [
-    "MAX_HOP_FAILURES", "STATIC_MAX_AGE", "TravelPhase", "TravelState", "TravelTo",
+    "CARGO", "CRUISE", "DRIFT", "MAX_HOP_FAILURES", "NONE", "STATIC_MAX_AGE", "TravelPhase", "TravelState",
+    "TravelTo", "escapes",
 ]

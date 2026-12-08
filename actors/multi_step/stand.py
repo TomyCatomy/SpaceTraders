@@ -17,8 +17,7 @@ def _stand_next(s: StandByState, ctx: StepContext) -> Outcome:
         return None
     if s.location != s.at or s.nav_status == "IN_TRANSIT":
         s.ready = False
-        trip = TravelState(ship=s.ship, dest=s.at, dock=False, use_cargo_fuel=False, allow_burn=s.burn,
-                           time_value=s.time_value)
+        trip = TravelState(ship=s.ship, dest=s.at, dock=False, allow_burn=s.burn, time_value=s.time_value)
         return Call(trip, then=StandPhase.ARRIVED)
     if s.nav_status != "IN_ORBIT":
         s.ready = False
