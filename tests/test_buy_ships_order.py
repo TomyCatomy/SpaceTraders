@@ -161,3 +161,22 @@ async def test_a_purchase_whose_response_was_lost_is_counted_not_repeated():
     assert len(new_ships(server)) == 3
     assert [(b.ship_type, b.estimated) for b in resumed.bought] == [(MINER, True), (MINER, False), (HAULER, False)]
     assert resumed.spent == reference.spent  # the lost one is estimated at its quote, which was the price paid
+
+
+def at_y2() -> BuyShipsState:
+    return BuyShipsState(order={MINER: 2, SURVEYOR: 1}, shipyard=Y2)
+
+
+async def test_buys_everything_at_the_chosen_shipyard():
+    server = world()
+    final, _ = await run_actor(server, StateStore.in_memory(), at_y2())
+    assert final.status is Status.DONE, final.last_error
+    # Y1 is nearer and cheaper for miners, but the order names Y2; Y2 sells no surveyors.
+    assert [(b.ship_type, b.shipyard, b.price) for b in final.bought] == [(MINER, Y2, 45_000), (MINER, Y2, 46_000)]
+    assert final.skipped == {SURVEYOR: f"not sold at {Y2}"}
+    assert final.system == SYSTEM and "GET /my/agent" not in server.calls[:2]  # the system came from the shipyard
+    assert f"GET {WAYPOINTS}/{Y1}/shipyard" not in server.calls  # only the chosen shipyard is read
+
+
+async def test_crash_safe_at_the_chosen_shipyard():
+    await assert_crash_safe(world, at_y2, cache=sql_cache)

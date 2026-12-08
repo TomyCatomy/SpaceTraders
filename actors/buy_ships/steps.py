@@ -2,7 +2,7 @@
 from actors.buy_ships.fleet_view import _see_fleet, _see_purchase
 from actors.buy_ships.plan import _skip, pick_presence, remaining
 from actors.buy_ships.rounds import _after_purchase, _learn_cached, _learn_offers, _next
-from actors.buy_ships.state import BuyPhase, BuyShipsError, BuyShipsState
+from actors.buy_ships.state import BuyPhase, BuyShipsError, BuyShipsState, system_of
 from actors.fetch import FetchAgentState, FetchShipsState, FetchShipyardState, FetchWaypointsState
 from actors.travel import STATIC_MAX_AGE, TravelState
 from runtime.actor import Call, Outcome, StepContext
@@ -16,13 +16,15 @@ async def fetch_ships(s: BuyShipsState, ctx: StepContext) -> Outcome:
 
 async def saw_ships(s: BuyShipsState, ctx: StepContext) -> Outcome:
     _see_fleet(s, finished_sub(s, FetchShipsState).result)
+    if s.system is None and s.shipyard is not None:
+        s.system = system_of(s.shipyard)
     if s.system is None:
         return Call(FetchAgentState(max_age=STATIC_MAX_AGE), then=BuyPhase.SAW_HQ)
     return _next(s)
 
 
 async def saw_hq(s: BuyShipsState, ctx: StepContext) -> Outcome:
-    s.system = finished_sub(s, FetchAgentState).result.headquarters.rsplit("-", 1)[0]
+    s.system = system_of(finished_sub(s, FetchAgentState).result.headquarters)
     return _next(s)
 
 
@@ -33,7 +35,7 @@ async def fetch_shipyards(s: BuyShipsState, ctx: StepContext) -> Outcome:
 
 async def saw_shipyards(s: BuyShipsState, ctx: StepContext) -> Outcome:
     waypoints = finished_sub(s, FetchWaypointsState).result
-    s.shipyards = sorted(w.symbol for w in waypoints)
+    s.shipyards = sorted(w.symbol for w in waypoints if s.shipyard in (None, w.symbol))
     s.coords.update({w.symbol: (w.x, w.y) for w in waypoints})
     s.coords.update({spot.waypoint: (spot.x, spot.y) for spot in s.fleet.values()})
     s.yard_cursor = 0

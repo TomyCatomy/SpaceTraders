@@ -16,6 +16,11 @@ BUY_SHIPS_LEASE = "buy_ships"  # held by every BuyShips actor: one order at a ti
 PRICE_MAX_AGE = timedelta(hours=1)  # cached ship prices younger than this count as known when choosing a shipyard
 
 
+def system_of(waypoint: str) -> str:
+    """The system of a waypoint symbol (X1-AB12-C3 -> X1-AB12)."""
+    return waypoint.rsplit("-", 1)[0]
+
+
 class BuyShipsError(Exception):
     """The order cannot go on (e.g. no ship to stand at the shipyard). Permanent."""
 
@@ -68,7 +73,8 @@ class BuyShipsState(BaseState):
 
     order: dict[str, int]  # ship type -> how many to buy (with fleet_target: how many the fleet should have)
     fleet_target: bool = False
-    system: str | None = None  # None: the presence ship's system, else the headquarters'
+    system: str | None = None  # None: the shipyard's system if given, else the presence ship's, else the HQ's
+    shipyard: str | None = None  # buy every type here only; None: choose a shipyard per type
     ship: str | None = None  # the presence ship; None: pick an unleased ship of the system
     dock: bool = True  # dock the presence ship at the shipyard
     max_total_price: int | None = None  # spend at most this much on ships (this run)
