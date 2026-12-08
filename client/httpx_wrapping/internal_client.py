@@ -75,21 +75,21 @@ class InternalClient:
         """Like `get_paginated_list`, plus `meta.total` of the first page (how many items the query has)."""
         response_type = self._get_list_model(response_item_type)
         items, meta = await self.get_with_meta(response_type, url=url, params=params)
-        item_list: List[response_item_type] = items.root
-        count = meta.total
-        if 0 <= max_count <= count:
-            count = max_count
+        count = meta.total if not 0 <= max_count <= meta.total else max_count
+        item_list = await self._more_pages(response_type, url, params, items.root, count)
+        return item_list[:count], meta.total
 
+    async def _more_pages(self, response_type: Type[T], url: str, params: Dict[str, str] | None, items: list,
+                          count: int) -> list:
+        """Fetch pages 2, 3, ... into `items` until it holds `count` items."""
         next_page = 2
-        while len(item_list) < count:
-            page_params = {**(params or {}), "page": str(next_page)}
-            page = await self.get(response_type, url, page_params)
+        while len(items) < count:
+            page = await self.get(response_type, url, {**(params or {}), "page": str(next_page)})
             if not page.root:  # the list shrank while paging: stop rather than ask for empty pages forever
                 break
-            item_list.extend(page.root)
+            items.extend(page.root)
             next_page += 1
-
-        return item_list[:count], meta.total
+        return items
 
     async def get_with_meta(self, response_type: Type[T], url: str, params: Dict[str, str] = None) -> Tuple[T, Meta]:
         response: Response = await self._send("GET", url, params=params)

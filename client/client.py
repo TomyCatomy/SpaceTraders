@@ -2,7 +2,7 @@ import random
 import string
 
 import httpx
-from httpx import AsyncClient, HTTPStatusError, Limits
+from httpx import HTTPStatusError, Limits
 
 from client.agent import Agent
 from client.contracts import Contracts
@@ -34,27 +34,21 @@ class Client:
         :param scheduler: Shared rate-limit scheduler. The limit is per IP, so pass the same scheduler to every
             client in the process. Without one, requests are not throttled.
         """
-        if agent_symbol is None:
-            agent_symbol = Client.random_string_generator(14)
-
-        httpx_client: AsyncClient = httpx.AsyncClient(base_url=API_BASE_URL,
-                                                      limits=Limits(max_connections=10),
-                                                      transport=transport)
-        internal_client: InternalClient = InternalClient(httpx_client, scheduler)
-        agent_property: Agent = Agent(internal_client)
-        contracts_property: Contracts = Contracts(internal_client)
-        fleet_property: Fleet = Fleet(internal_client)
-        systems_property: Systems = Systems(internal_client)
-        client = Client(internal_client, agent_property, contracts_property, fleet_property, systems_property)
+        internal_client = InternalClient(httpx.AsyncClient(base_url=API_BASE_URL, limits=Limits(max_connections=10),
+                                                           transport=transport), scheduler)
+        client = Client(internal_client, Agent(internal_client), Contracts(internal_client), Fleet(internal_client),
+                        Systems(internal_client))
         if not await client.is_valid_auth_token(auth_token):
-            # Registering requires the account token as the Bearer token; the agent token replaces it afterwards.
-            if account_token is not None:
-                internal_client.set_auth_token(account_token)
-            else:
-                internal_client.clear_auth_token()
-            await client.initialize_agent(agent_symbol, faction)
-
+            await client._register(agent_symbol or Client.random_string_generator(14), faction, account_token)
         return client
+
+    async def _register(self, agent_symbol: str, faction: str, account_token: str | None) -> None:
+        """Register a new agent. That requires the account token as the Bearer token; the agent token replaces it."""
+        if account_token is not None:
+            self._client.set_auth_token(account_token)
+        else:
+            self._client.clear_auth_token()
+        await self.initialize_agent(agent_symbol, faction)
 
     def __init__(self, internal_client: InternalClient, agent: Agent, contracts: Contracts, fleet: Fleet,
                  systems: Systems):
@@ -76,18 +70,17 @@ class Client:
         return response.token
 
     async def is_valid_auth_token(self, auth_token):
+        """Whether the token is accepted (it is set either way). A 401 means invalid; other errors propagate."""
         if auth_token is None:
             return False
-
         self._client.set_auth_token(auth_token)
         try:
             await self.agent.get_my_agent()
-            return True
         except HTTPStatusError as error:
             if error.response.status_code == 401:
                 return False
-
             raise
+        return True
 
     @staticmethod
     def random_string_generator(str_size):
