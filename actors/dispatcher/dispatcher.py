@@ -1,11 +1,11 @@
 """Dispatcher: the long-running object implementing DispatcherControl."""
-from typing import Any
+from typing import Any, Callable
 
 from pydantic import ValidationError
 
 from actors.dispatcher.assign import log
 from actors.dispatcher.policy import DispatcherPolicy, DispatcherState
-from actors.jobs import JOBS, JobRegistry
+from actors.jobs import JOBS, JobRegistry, ShipInfo
 from runtime.control import CommandResult, Conflict, ErrorKind, SetPolicy, StartActor, SupervisorControl
 from runtime.leases import ship_lease
 from runtime.state import BaseState, Status
@@ -34,21 +34,24 @@ class Dispatcher(SupervisorControl):
 
     async def start(self) -> str:
         """Resume the stored actors and start (or find) the dispatcher actor. Returns its actor_id."""
-        supervisor = self._supervisor
-        supervisor.resume_all()
-        stored = [s for s in supervisor.store.load(Status.RUNNING) if isinstance(s, DispatcherState)]
-        if stored:
-            self.actor_id = stored[-1].actor_id  # the most recently saved, if there are several (there should not)
-            for extra in stored[:-1]:
-                log.warning("cancelling extra dispatcher actor %s", extra.actor_id)
-                await supervisor.cancel(extra.actor_id)
-        else:
-            self._initial_policy.check_jobs(self._jobs)
-            state = DispatcherState(policy=self._initial_policy)
-            supervisor.add(state)
-            self.actor_id = state.actor_id
-        supervisor.add_finish_listener(self._on_finish)
+        self._supervisor.resume_all()
+        stored = [s for s in self._supervisor.store.load(Status.RUNNING) if isinstance(s, DispatcherState)]
+        self.actor_id = await self._adopt(stored) if stored else self._create()
+        self._supervisor.add_finish_listener(self._on_finish)
         return self.actor_id
+
+    async def _adopt(self, stored: list[DispatcherState]) -> str:
+        """The most recently saved dispatcher actor; any others (there should be none) are cancelled."""
+        for extra in stored[:-1]:
+            log.warning("cancelling extra dispatcher actor %s", extra.actor_id)
+            await self._supervisor.cancel(extra.actor_id)
+        return stored[-1].actor_id
+
+    def _create(self) -> str:
+        self._initial_policy.check_jobs(self._jobs)
+        state = DispatcherState(policy=self._initial_policy)
+        self._supervisor.add(state)
+        return state.actor_id
 
     def _on_finish(self, state: BaseState) -> None:
         if state.actor_id != self.actor_id and state.tree_claims():  # it held a ship, which may now be idle
@@ -84,13 +87,7 @@ class Dispatcher(SupervisorControl):
         except (ValidationError, ValueError) as error:
             return CommandResult(ok=False, actor_id=self.actor_id, error=f"{type(error).__name__}: {error}",
                                  error_kind=ErrorKind.INVALID)
-
-        def apply(state: BaseState) -> None:
-            if isinstance(state, DispatcherState) and not state.finished:
-                state.policy = policy
-                state.held = []  # a new policy restates intent: cancelled ships may be assigned again
-
-        state = await self._supervisor.update(self.actor_id, apply)
+        state = await self._supervisor.update(self.actor_id, _policy_change(policy))
         self._supervisor.nudge(self.actor_id)
         return CommandResult(ok=True, actor_id=self.actor_id, actor_ids=[self.actor_id],
                              state=state.model_dump(mode="json"))
@@ -102,19 +99,7 @@ class Dispatcher(SupervisorControl):
         """Every ship as of the last scan, with who holds it and what the dispatcher knows about it."""
         state = self._dispatcher_state()
         holders = self._supervisor.leases.snapshot()
-        out = []
-        for symbol, ship in sorted(state.ships.items()):
-            assignment = state.assignments.get(symbol)
-            out.append({**ship.model_dump(mode="json"),
-                        "held_by": holders.get(ship_lease(symbol), []),
-                        "assignment": assignment.model_dump(mode="json") if assignment else None,
-                        "reserved": symbol in state.policy.reserved,
-                        "held": symbol in state.held,
-                        "job_failures": state.job_failures.get(symbol, 0),
-                        "retry_after": state.retry_after[symbol].isoformat() if symbol in state.retry_after
-                        else None,
-                        "last_outcome": state.last_outcome.get(symbol)})
-        return out
+        return [_ship_entry(state, holders, symbol, ship) for symbol, ship in sorted(state.ships.items())]
 
     def jobs(self) -> list[dict[str, str]]:
         return self._jobs.describe()
@@ -124,3 +109,22 @@ class Dispatcher(SupervisorControl):
         if not isinstance(state, DispatcherState):
             raise RuntimeError("the dispatcher has not been started")
         return state
+
+
+def _policy_change(policy: DispatcherPolicy) -> Callable[[BaseState], None]:
+    def apply(state: BaseState) -> None:
+        if isinstance(state, DispatcherState) and not state.finished:
+            state.policy = policy
+            state.held = []  # a new policy restates intent: cancelled ships may be assigned again
+    return apply
+
+
+def _ship_entry(state: DispatcherState, holders: dict[str, list[str]], symbol: str, ship: ShipInfo) -> dict[str, Any]:
+    assignment = state.assignments.get(symbol)
+    retry_after = state.retry_after.get(symbol)
+    return {**ship.model_dump(mode="json"), "held_by": holders.get(ship_lease(symbol), []),
+            "assignment": assignment.model_dump(mode="json") if assignment else None,
+            "reserved": symbol in state.policy.reserved, "held": symbol in state.held,
+            "job_failures": state.job_failures.get(symbol, 0),
+            "retry_after": retry_after.isoformat() if retry_after is not None else None,
+            "last_outcome": state.last_outcome.get(symbol)}
