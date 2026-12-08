@@ -76,6 +76,7 @@ class FakeServer(_Gates):
             ("POST", ship + "/survey", self._survey),
             ("POST", ship + "/extract", self._extract),
             ("POST", ship + "/extract/survey", self._extract_with_survey),
+            ("POST", ship + "/siphon", self._siphon),
             ("POST", ship + "/transfer", self._transfer),
             ("POST", ship + "/jettison", self._jettison),
             ("GET", ship + "/cooldown", self._cooldown),
