@@ -1,0 +1,56 @@
+"""BuyGood's state and phases."""
+from enum import StrEnum
+from typing import Literal
+
+from actors.supply.acquire import AcquireState
+from runtime.state import Status
+
+
+def trade_lease(market: str, good: str) -> str:
+    """Held by the one limited buyer of `good` at `market` buying now (actors/supply/turns.py)."""
+    return f"trade:{market}:{good}"
+
+
+class BuyPhase(StrEnum):
+    SHIP = "SHIP"
+    SAW_SHIP = "SAW_SHIP"
+    ARRIVED = "ARRIVED"
+    TURN = "TURN"
+    MARKET = "MARKET"
+    SAW_MARKET = "SAW_MARKET"
+    BUY = "BUY"
+
+
+class BuyGoodState(AcquireState):
+    """
+    Buy `units` of `good` at the market at `at`: read the ship (fresh), travel there (docked), read the market
+    (fresh: prices are only shown while a ship is there), buy in transactions of at most `tradeVolume`. Ends docked
+    at the market. With a price limit it reads the market before every lot (a purchase moves the price): above
+    `max_unit_price` it ends DONE with what it has, or fails (SupplyError) if it has bought nothing; above
+    `stop_above` it ends DONE (maybe with nothing bought). With a limit it also waits for its turn at the market
+    (`trade_lease`), so ships arriving together never buy on the same stale price. Also fails when the good is not
+    for sale there, or the hold is full of other goods before anything was bought.
+    """
+    kind: Literal["acquire_buy"] = "acquire_buy"
+    phase: BuyPhase = BuyPhase.SHIP
+
+    max_unit_price: int | None = None
+    # Re-read the market before every lot, and once the price is above this, stop (DONE) with what it has. For goods
+    # whose price climbs as we buy (scarce goods, small trade volumes).
+    stop_above: int | None = None
+    # This visit to the market: cleared on every read of the ship.
+    price: int | None = None
+    trade_volume: int | None = None
+    trading: bool = False  # holds the market's trade lease: its turn to read the price and buy
+
+    bought: int = 0  # bookkeeping (lost for a purchase whose response a crash lost)
+    spent: int = 0
+
+    def limited(self) -> bool:
+        return self.stop_above is not None or self.max_unit_price is not None
+
+    def claims(self) -> set[str]:
+        claims = super().claims()
+        if self.trading and self.status is Status.RUNNING:
+            claims.add(trade_lease(self.at, self.good))
+        return claims
