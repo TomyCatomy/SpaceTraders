@@ -2,7 +2,6 @@ from datetime import timedelta
 
 import pytest
 
-import actors.contract.state as contract_state
 from actors.contract import INFEASIBLE_COOLDOWN, ContractState
 from actors.contract_plan import ContractPlanState, build_suppliers, contract_job, mine_contract_job
 from actors.jobs import JOBS, JobContext, ShipInfo
@@ -47,13 +46,6 @@ def world(units: int = 30, accepted: bool = False, contract: bool = True, price_
     if contract:
         server.contract("C1", (good, "X1-TEST-D4", units), accepted=accepted)
     return server
-
-
-@pytest.fixture(autouse=True)
-def forget_infeasible():
-    contract_state._INFEASIBLE.clear()
-    yield
-    contract_state._INFEASIBLE.clear()
 
 
 def sql_cache(store: StateStore) -> SqlFetchCache:

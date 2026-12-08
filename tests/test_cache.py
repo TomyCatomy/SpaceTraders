@@ -3,8 +3,8 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
-from test_travel import GATHER, SHIP, WAYPOINTS
-from test_travel import world as travel_world
+from support.travel import GATHER, SHIP, WAYPOINTS
+from support.travel import world as travel_world
 
 from actors.fetch import FetchAgentState, FetchMarketState, FetchShipsState, FetchShipState, FetchWaypointsState
 from actors.travel import TravelState

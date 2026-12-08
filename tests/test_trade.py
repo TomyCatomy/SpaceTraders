@@ -4,7 +4,6 @@ import httpx
 import pytest
 from test_dispatcher import settle
 
-import actors.trade.state as trade_state
 from actors.dispatcher import Dispatcher, DispatcherPolicy, JobRule
 from actors.fetch import FetchMarketState, FetchWaypointsState
 from actors.jobs import JOBS, Job, JobContext, ShipInfo
@@ -86,13 +85,6 @@ def seeded_cache(store: StateStore) -> SqlFetchCache:
 
 def seeded_quotes(server: FakeServer, at=T0) -> dict[str, dict[str, Quote]]:
     return {m.symbol: {q.good: q for q in market_quotes(m, at)} for m in markets_as_seen(server)}
-
-
-@pytest.fixture(autouse=True)
-def forget_idle():
-    trade_state._IDLE.clear()
-    yield
-    trade_state._IDLE.clear()
 
 
 # --- the planner ---------------------------------------------------------------------------------------------------

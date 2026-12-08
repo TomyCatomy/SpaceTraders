@@ -1,7 +1,5 @@
 from datetime import timedelta
 
-import pytest
-
 import actors.contract.batches as contract_batches
 import actors.contract.state as contract_state
 from actors.contract import ContractState, FulfillContract, recently_infeasible
@@ -33,13 +31,6 @@ def world(units: int = 70, accepted: bool = True, ships: int = 2) -> FakeServer:
         server.add_ship(f"SHIP-{n}", A1)
     server.contract("C1", ("IRON_ORE", D4, units), accepted=accepted)
     return server
-
-
-@pytest.fixture(autouse=True)
-def forget_infeasible():
-    contract_state._INFEASIBLE.clear()
-    yield
-    contract_state._INFEASIBLE.clear()
 
 
 def trader(ship: str = "SHIP-1", good: str = "IRON_ORE", market: str = S1, **kwargs) -> DirectTradeSupplierState:
