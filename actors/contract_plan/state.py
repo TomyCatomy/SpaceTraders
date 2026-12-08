@@ -52,7 +52,7 @@ class ContractPlanState(BaseState):
     ship: str  # the hauler
     contract_id: str | None = None  # None: use the first usable contract, or negotiate one
     negotiate: bool = True  # with no usable contract, negotiate one (else fail)
-    max_unit_price: int | None = None  # buyers refuse to buy above this purchase price
+    max_unit_price: int | None = None  # buyers stop buying above this purchase price (fail if they bought none)
     price_max_age: timedelta = PRICE_MAX_AGE  # cached prices this young decide the seller
     buyers: list[str] = []  # more ships that buy at the sellers (the ship itself always does)
     miners: list[str] = []  # ships with mining lasers, for goods no market sells

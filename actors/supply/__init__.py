@@ -22,8 +22,9 @@ construction site; storage drop-offs and sales can follow.
 
 **Acquisition** (`AcquireState`): "get `units` more of `good` into this ship's hold at `at`". It reports `held`
 (units of the good aboard) and `gained` (units it added). `units` may be lowered while it runs (`cut_supply`).
-- `BuyGood` (`BuyGoodState`, kind `acquire_buy`): buy at the market at `at`; with `stop_above`, re-read the market
-  before every lot and stop (DONE) once the price is above it.
+- `BuyGood` (`BuyGoodState`, kind `acquire_buy`): buy at the market at `at`; with a price limit, re-read the market
+  before every lot: above `max_unit_price` stop (DONE) with what it has, or fail if it bought none; above
+  `stop_above` stop (DONE) even with nothing.
 - `MineGood` (`MineGoodState`, kind `acquire_mine`, actors/mining.py): extract at the asteroid at `at`.
 
 **Every actor a supplier runs for a ship is a cyclical actor** (`CyclicalState`, actors/cyclical.py): one cycle per
