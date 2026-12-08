@@ -17,6 +17,7 @@ async def plan(s: BuildGateState, ctx: StepContext) -> Outcome:
     take_offered(s, ctx)
     absorb(s)
     if any(ship not in s.holds for ship in s.all_ships()):
+        s.busy_until = ctx.clock.now()  # read a joined ship's hold now, not when a running batch finishes
         return GatePhase.HOLD
     sample(s, ctx)
     return Call(FetchConstructionState(system=s.system, waypoint=s.gate), then=GatePhase.SAW_SITE)

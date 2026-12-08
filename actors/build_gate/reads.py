@@ -50,6 +50,7 @@ async def fetch_hold(s: BuildGateState, ctx: StepContext) -> Outcome:
     absorb(s)  # batches may be running (a borrowed ship joined): every step takes over the finished ones
     ship = _unknown_hold(s)
     if ship is None:
+        s.busy_until = ctx.clock.now()
         return GatePhase.PLAN
     return Call(FetchShipState(ship=ship, max_age=STATIC_MAX_AGE), then=GatePhase.SAW_HOLD)  # a hold's size is static
 
@@ -58,4 +59,5 @@ async def saw_hold(s: BuildGateState, ctx: StepContext) -> Outcome:
     absorb(s)
     fetched = finished_sub(s, FetchShipState)
     s.holds[fetched.ship] = fetched.result.cargo.capacity
+    s.busy_until = ctx.clock.now()  # go on at once: after a spawn, steps otherwise wait for a batch to finish
     return GatePhase.HOLD if _unknown_hold(s) else GatePhase.PLAN

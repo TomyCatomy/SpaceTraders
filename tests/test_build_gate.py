@@ -1,13 +1,16 @@
 """BuildGate: supplying a construction site in rounds within a budget, with climbing prices; crash replay; the job."""
 from datetime import timedelta
+from types import SimpleNamespace
 
 from support.gate import D44, F53, GATE, SUPPLY, build, gate_world, priced_cache
 
 from actors.build_gate import BuildGateState, GatePhase, gate_job, plan_batches, unit_budget
+from actors.build_gate.actor import plan as gate_plan
 from actors.jobs import JobContext, ShipInfo
 from harness.crash import assert_crash_safe, run_actor
 from runtime.actor import StepContext
 from runtime.cache import SqlFetchCache
+from runtime.clock import FakeClock
 from runtime.leases import ship_lease
 from runtime.state import Status
 from runtime.store import StateStore
@@ -140,3 +143,12 @@ async def test_the_gate_job_supplies_until_complete_then_declines():
     assert final.status is Status.DONE and final.phase is GatePhase.TERMINATED
     assert gate_job(ship_info(), params, context) is None  # the cache shows the gate complete
     assert gate_job(ship_info(), {}, context) is None  # its gate found from the cached waypoints
+
+
+async def test_a_ship_that_joins_while_a_batch_runs_is_read_at_once():
+    # After a Spawn(wait="any") every step waits for a batch to finish unless busy_until is due: a lent ship that
+    # joined must not idle until then.
+    clock = FakeClock()
+    state = build(holds={"SHIP-1": 40}, borrowed=["SHIP-5"], wait_any=True)
+    ctx = SimpleNamespace(clock=clock, supervisor=None)
+    assert await gate_plan(state, ctx) is GatePhase.HOLD and state.busy_until == clock.now()
