@@ -884,7 +884,8 @@ one order runs at a time (two would count each other's ships).
   there by a `Stay` actor, `actors/stay.py`), the actor buys there without travelling and without a presence ship of
   its own (with `ship=None` it then claims only `BUY_SHIPS_LEASE`, never the stationed ship: a purchase sends no
   request for it). A probe kept at each shipyard makes every purchase immediate, so a growing income turns into ships
-  without taking a working ship off its job.
+  without taking a working ship off its job. The `stay` job's `unique` param (it declines while another ship's
+  running `stay` keeps that waypoint) lets a policy park one probe per shipyard with one rule per yard.
 - **Budget:** a type is skipped (`skipped[type]` = why) when its next ship would leave fewer credits than
   `credit_reserve`, push `spent` above `max_total_price`, or is not sold in the system / at the shipyard; the actor ends
   DONE when each type is bought or skipped. So the order's order is its priority when money runs out.
@@ -1190,6 +1191,30 @@ times. Shutdown saves nothing extra: the store already holds each actor's last c
 
 ### Clock (`runtime/clock.py`)
 `RealClock` / `FakeClock`. The scheduler and runner only use the injected clock, so tests run in virtual time.
+
+### Startup script (`scripts/startup/`)
+`python -m scripts.startup --symbol S --faction F --token-file T --target-credits N` registers a new agent (the token
+into `T`, 0600, never printed; a saved token is reused) and runs it unattended to a complete jump gate plus `N`
+credits. Run the same command again after a crash: it resumes.
+- **In-process, on HQ's runtime** (`runtime.py`, the wiring of `live_services`): scheduler, client, store, SQL cache,
+  Supervisor, Dispatcher in one process, with its own database (`--db`). Driving an HQ over HTTP would add a port,
+  a second process holding the token and a second failure point for nothing: the controller sends the same
+  commands HQ does (`Dispatcher.execute`). The database can be handed to HQ afterwards to keep the agent running.
+- **The controller** (`controller.py`) is a front end, not an actor: each tick (`waker.py`: when a top-level actor
+  finishes, else every `tick_seconds` of the runtime's clock) it observes (`observe.py`: cached agent, waypoints,
+  shipyards, construction and surveys; the dispatcher's scan; running actors and leases), sets the policy the phase
+  wants (`policy.py`) and applies the phase's decisions (`phases/`, pure functions returning `Action`s).
+- **Phases**, forward only: BOOT (waypoints and shipyards read; contracts start) -> PROBES (one probe parked per
+  shipyard we buy from with unique `stay` rules, plus `scout_probes` scouting) -> FLEET (2 mining drones, surveyor,
+  siphon drone, stores + transports, each only above `contract_reserve`; the surveyor runs `survey_sites`) ->
+  EXTRACTION (one `extraction` job: the miners' site and the gas giant site, "auto" ranked; the mining site dropped
+  after half of `extraction_wait`, everything after all of it) -> GATE (the gate's shuttles, then BuildGate with
+  them, borrow 0) -> EARN (contracts go on; the free shuttles trade in a pool that contracts borrow from) -> DONE.
+- **Determinism and resumability:** every threshold is a `StartupConfig` field documented with the live number
+  behind it (`--config` overrides any as JSON); every action and every new reason to wait is a `Decision` in the
+  JSON report (with milestones and credits over time; a markdown summary next to it). Decisions come from game state
+  (fleet targets via BuyShips `fleet_target`, running actors, the cached construction), never from counters, so a
+  resumed run neither buys twice nor starts a second operation (tested by killing a run at several points).
 
 ## Verification
 

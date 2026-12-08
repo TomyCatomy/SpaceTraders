@@ -26,10 +26,11 @@ def _types(server) -> dict[str, int]:
 
 async def test_a_new_agent_runs_to_a_complete_gate_and_the_target(tmp_path):
     server, store = world(), StateStore.in_memory()
-    run = options(tmp_path)
+    run = options(tmp_path, target_credits=600_000)  # EARN runs a while: the trade pool starts
     progress = await run_startup(run, hooks(server, store))
 
-    assert progress.phase is Phase.DONE and server.credits >= 300_000
+    assert progress.phase is Phase.DONE and server.credits >= 600_000
+    assert any(d.key == "pool" and d.ok for d in progress.decisions)
     assert sorted(progress.milestones, key=progress.milestones.get) == ORDER
     assert server.snapshot()["construction"][GATE] == {"FAB_MATS": (20, 20), "ADVANCED_CIRCUITRY": (5, 5)}
     assert _types(server) == FLEET

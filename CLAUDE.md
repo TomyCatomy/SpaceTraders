@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Async Python client library for the [SpaceTraders v2 API](https://api.spacetraders.io/v2). Early stage: no README yet; the one entry point is the HQ HTTP API (`python -m hq`). Uses `typing.Self`, so Python 3.11+. `.gitignore` excludes `.idea/`, `Scripts/` (a Windows venv), `.env`, `state.db*` and `state.cache.db*`.
+Async Python client library for the [SpaceTraders v2 API](https://api.spacetraders.io/v2). Early stage: no README yet; the entry points are the HQ HTTP API (`python -m hq`) and the startup script (`python -m scripts.startup`). Uses `typing.Self`, so Python 3.11+. `.gitignore` excludes `.idea/`, `Scripts/` (a Windows venv), `.env`, `state.db*` and `state.cache.db*`.
 
 Imports are absolute from the repo root (`from client...`, `from models...`), so run code from the repository root.
 
@@ -16,6 +16,9 @@ ruff check .                 # lint (rules E, F, I; line length 120)
 pytest                       # all tests, in parallel (pytest-xdist, -n auto); asyncio_mode=auto, so async tests need no decorator
 pytest -n0 --pdb             # serially, e.g. to debug
 pytest tests/test_internal_client.py::test_get_unwraps_data_envelope   # single test
+python -m scripts.startup --symbol NEW1 --faction COSMIC --token-file tokens/NEW1.token --target-credits 1000000
+                             # register a new agent (account token: $SPACETRADERS_ACCOUNT_TOKEN or .env) and run it
+                             # to a complete gate + spare cash; run the same command again to resume (--help)
 ```
 
 HQ (the headquarters HTTP API, FastAPI + uvicorn): `python -m hq` from the repo root. Env vars: `HQ_HOST` (default `127.0.0.1`), `HQ_PORT` (8000), `HQ_DB` (`state.db`; HQ resumes every unfinished actor stored there, so one process per database), `HQ_CORS_ORIGINS` (comma-separated), `HQ_INITIAL_POLICY` (JSON; only used when no dispatcher is stored), `HQ_ENV_FILE` (`.env`), `HQ_EVENTS_HEARTBEAT` (15 s), `HQ_EVENTS_QUEUE` (1000), `SPACETRADERS_AGENT_TOKEN` (else read from the env file; HQ never registers an agent). OpenAPI docs at `/docs`. **No authentication**: never bind it beyond localhost until auth exists.
@@ -24,7 +27,7 @@ CI (`.github/workflows/ci.yml`) runs `ruff check .` and `pytest` on pushes to `m
 
 ## Architecture
 
-Five top-level packages (design and roadmap: `docs/architecture.md`; live run journals: `docs/live-runs/`):
+Five top-level packages, plus `scripts/` (design and roadmap: `docs/architecture.md`; live run journals: `docs/live-runs/`):
 
 Code layout: files stay small (at most 150 lines; test files at most 250) and functions short (about 10 lines; a
 function that needs much shared state becomes a class). A module that outgrew that is a package of the same name:
@@ -119,6 +122,13 @@ may import each other's `_private` names; code outside a package imports from it
 across restarts; `/health`'s `scheduler.recorded`), construction (`/systems/{s}/waypoints/{w}/construction`, from the
   cache)), `deps.py` (dependencies; `CommandResult.error_kind` maps to 404/409/422/503/501), `sse.py` (the `/events` stream), `services.py` (`HQServices`: dispatcher, `CacheReader`, scheduler, clock; `live_services(settings)` wires the real process), `settings.py` (env vars), `schemas.py` (response models), `__main__.py` (uvicorn; `HQServer` ends event streams on the shutdown signal). `GET /events` streams the event bus as Server-Sent Events (snapshot first, `Last-Event-ID` replay from a 1000-event history, heartbeat comments). HQ calls the `Dispatcher`; nothing in `runtime/` or `actors/` imports `hq`. Tests (`tests/test_hq_*.py`, helpers in `tests/support/hq.py`) pass their own services factory (FakeServer, in-memory store) and call the app over `httpx.ASGITransport` (which buffers whole responses, so the `/events` tests drive the ASGI app directly with `EventStream`).
 
+- `scripts/startup/` – the startup script (docstring in its `__init__`; `docs/architecture.md` "Startup script"):
+  registers an agent (token to a 0600 file, never printed) and runs it on HQ's runtime in-process (`runtime.py`)
+  through fixed phases BOOT -> PROBES -> FLEET -> EXTRACTION -> GATE -> EARN -> DONE; a controller (a front end
+  like HQ, not an actor) observes, sets the dispatcher policy and sends commands; every threshold is a
+  `StartupConfig` field (`config.py`, justified by live numbers, `--config` JSON overrides); decisions, milestones
+  and credits go to a JSON report (also its resume record) and a markdown summary. Tests: `tests/test_startup_*.py`
+  (FakeServer world in `tests/support/startup.py`, `POST /register` in the fake; kill-and-resume).
 Tests share a harness in `tests/harness/` (`FakeServer`, a package of one mixin per area under `fake_server/`; waypoints
 of several systems (a waypoint's system comes from its symbol), jump gates with construction (`add_gate`); crash injection, `assert_crash_safe`), imported as `harness.*`. Helpers shared by test files live in `tests/support/<topic>.py` (imported as `support.<topic>`); test files never import each other. Every actor gets a crash-replay test, and `tests/test_step_lint.py` checks its steps.
 
