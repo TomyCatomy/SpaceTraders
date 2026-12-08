@@ -43,15 +43,13 @@ def pick_waypoint(waypoints: list[Waypoint], goods: list[str], position: str | N
     goods every candidate ties), not STRIPPED before stripped, then the nearest to `position`, then by type
     (`SURVEYABLE_TYPES` order) and symbol. None if the list has no surveyable waypoint. Pure.
     """
-    coords = {w.symbol: (w.x, w.y) for w in waypoints}
-    here = coords.get(position, (0, 0))
-    wanted = set(goods)
-
-    def rank(w: Waypoint) -> tuple:
-        traits = _traits(w)
-        suggested = set().union(*(TRAIT_GOODS.get(t, frozenset()) for t in traits))
-        return (-len(wanted & suggested), "STRIPPED" in traits, math.hypot(w.x - here[0], w.y - here[1]),
-                SURVEYABLE_TYPES.index(w.type), w.symbol)
-
+    here = next(((w.x, w.y) for w in waypoints if w.symbol == position), (0, 0))
     candidates = [w for w in waypoints if w.type in SURVEYABLE_TYPES]
-    return min(candidates, key=rank).symbol if candidates else None
+    return min(candidates, key=lambda w: _rank(w, set(goods), here)).symbol if candidates else None
+
+
+def _rank(w: Waypoint, wanted: set[str], here: tuple[int, int]) -> tuple:
+    traits = _traits(w)
+    suggested = set().union(*(TRAIT_GOODS.get(t, frozenset()) for t in traits))
+    return (-len(wanted & suggested), "STRIPPED" in traits, math.hypot(w.x - here[0], w.y - here[1]),
+            SURVEYABLE_TYPES.index(w.type), w.symbol)

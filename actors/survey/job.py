@@ -26,16 +26,21 @@ def survey_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> S
     target = params.get("target", DEFAULT_TARGET)
     min_validity = timedelta(seconds=params.get("min_validity", DEFAULT_MIN_VALIDITY.total_seconds()))
     reader = context.reader
-    if target is not None and reader is not None and hasattr(reader, "survey_count"):
-        where = {"waypoint": waypoint}
-        if waypoint is None:
-            cached = reader.waypoints(ship.system)
-            picked = None if cached is None else pick_waypoint(cached.value, goods, ship.waypoint)
-            where = {"waypoint": picked} if picked is not None else {"system": ship.system}
+    if target is not None and hasattr(reader, "survey_count"):
+        where = _survey_scope(reader, ship, waypoint, goods)
         if reader.survey_count(**where, goods=goods, valid_at=context.now + min_validity) >= target:
             return None
     return SurveyState(ship=ship.symbol, waypoint=waypoint, goods=goods, target_valid=target,
                        max_surveys=params.get("max_surveys"), min_validity=min_validity)
+
+
+def _survey_scope(reader, ship: ShipInfo, waypoint: str | None, goods: list[str]) -> dict[str, str]:
+    """Where the cached surveys count: the waypoint, else the one the actor would pick, else the whole system."""
+    if waypoint is not None:
+        return {"waypoint": waypoint}
+    cached = reader.waypoints(ship.system)
+    picked = None if cached is None else pick_waypoint(cached.value, goods, ship.waypoint)
+    return {"waypoint": picked} if picked is not None else {"system": ship.system}
 
 
 JOBS.register("survey", survey_job, "survey an asteroid with a surveyor ship until enough valid surveys are cached "

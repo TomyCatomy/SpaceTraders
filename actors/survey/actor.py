@@ -1,10 +1,13 @@
 """The SurveyWaypoint actor and its steps."""
+from datetime import datetime
+
 from actors.fetch import FetchShipState, FetchWaypointsState
 from actors.survey.pick import SurveyError, can_survey, pick_waypoint
 from actors.survey.state import SurveyPhase, SurveyState, _matches, _note_cooldown, _stop
 from actors.travel import STATIC_MAX_AGE, TravelState
 from client.errors import is_permanent_error
 from client.scheduler import Priority
+from models.fleet.ship import Ship
 from runtime.actor import Actor, Call, Outcome, StepContext
 from runtime.cache import system_of
 from runtime.state import finished_sub
@@ -19,16 +22,19 @@ async def saw_ship(s: SurveyState, ctx: StepContext) -> Outcome:
     ship = finished_sub(s, FetchShipState).result
     if not can_survey(ship.mounts):
         raise SurveyError(f"{s.ship} has no surveyor mount")
-    nav = ship.nav
-    s.system = nav.systemSymbol
-    s.position = nav.route.destination.symbol if nav.status == "IN_TRANSIT" else nav.waypointSymbol
-    s.nav_status = nav.status
-    _note_cooldown(s, ship.cooldown, ctx.clock.now())
+    _see_ship(s, ship, ctx)
     if s.waypoint is None:
         return Call(FetchWaypointsState(system=s.system, max_age=STATIC_MAX_AGE), then=SurveyPhase.PICK)
     if system_of(s.waypoint) != s.system:
         raise SurveyError(f"{s.waypoint} is not in {s.system}, where {s.ship} is; the survey actor does not jump")
     return SurveyPhase.TRAVEL
+
+
+def _see_ship(s: SurveyState, ship: Ship, ctx: StepContext) -> None:
+    nav = ship.nav
+    s.system, s.nav_status = nav.systemSymbol, nav.status
+    s.position = nav.route.destination.symbol if nav.status == "IN_TRANSIT" else nav.waypointSymbol
+    _note_cooldown(s, ship.cooldown, ctx.clock.now())
 
 
 async def pick(s: SurveyState, ctx: StepContext) -> Outcome:
@@ -69,6 +75,15 @@ async def survey(s: SurveyState, ctx: StepContext) -> Outcome:
     result = await ctx.api.fleet.create_survey(s.ship)
     note_response(ctx, s.ship, result)  # the cooldown; the surveys are stored below
     now = ctx.clock.now()
+    _surveyed(s, ctx, result, now)
+    if _stop(s, ctx, now):
+        return None  # done: no need to wait out the last cooldown
+    s.busy_until = s.cooldown_until
+    return SurveyPhase.SURVEY
+
+
+def _surveyed(s: SurveyState, ctx: StepContext, result, now: datetime) -> None:
+    """Store the surveys in the cache, if it takes them, and count them."""
     store = getattr(ctx.cache, "store_surveys", None)
     if store is not None:
         store(result.surveys, now)
@@ -82,10 +97,6 @@ async def survey(s: SurveyState, ctx: StepContext) -> Outcome:
         s.own.update({survey.signature: survey.expiration for survey in result.surveys
                       if _matches(s, survey.goods())})
     _note_cooldown(s, result.cooldown, now)
-    if _stop(s, ctx, now):
-        return None  # done: no need to wait out the last cooldown
-    s.busy_until = s.cooldown_until
-    return SurveyPhase.SURVEY
 
 
 class SurveyWaypoint(Actor[SurveyState]):
@@ -108,16 +119,11 @@ class SurveyWaypoint(Actor[SurveyState]):
             return  # the other phases only Call sub-actors (which reconcile themselves) or decide
         ship = await ctx.api.fleet.get_ship(s.ship)
         note_ship(ctx, ship)
-        nav = ship.nav
-        s.nav_status = nav.status
-        s.position = nav.route.destination.symbol if nav.status == "IN_TRANSIT" else nav.waypointSymbol
-        _note_cooldown(s, ship.cooldown, ctx.clock.now())
-        if nav.status == "IN_TRANSIT" or s.position != s.waypoint:
+        _see_ship(s, ship, ctx)
+        if s.nav_status == "IN_TRANSIT" or s.position != s.waypoint:
             s.phase = SurveyPhase.TRAVEL
-        elif nav.status != "IN_ORBIT":
-            s.phase = SurveyPhase.ORBIT
         else:
-            s.phase = SurveyPhase.SURVEY
+            s.phase = SurveyPhase.ORBIT if s.nav_status != "IN_ORBIT" else SurveyPhase.SURVEY
 
     @staticmethod
     def is_permanent(error: Exception) -> bool:
