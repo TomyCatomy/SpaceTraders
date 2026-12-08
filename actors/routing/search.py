@@ -25,15 +25,17 @@ def _departures(here: str, tank: int, cargo: int, bought: bool, unconstrained: b
     if unconstrained:
         return [(tank, cargo, bought, False, False, 0)]
     if here in stations:
-        buys = not bought
-        cargo = hold if buys else cargo
-        leaving = [(tank, cargo, True, False, buys, 0)]
-        if tank < fuel_capacity:
-            leaving.append((fuel_capacity, cargo, True, True, buys, 0))
-        return leaving
-    leaving = [(tank, cargo, bought, False, False, 0)]
-    for units in range(1, min(cargo, (fuel_capacity - tank) // FUEL_UNIT) + 1):
-        leaving.append((tank + units * FUEL_UNIT, cargo - units, bought, False, False, units))
+        return _station_departures(tank, hold if not bought else cargo, not bought, fuel_capacity)
+    pours = range(1, min(cargo, (fuel_capacity - tank) // FUEL_UNIT) + 1)
+    return [(tank, cargo, bought, False, False, 0)] + [
+        (tank + units * FUEL_UNIT, cargo - units, bought, False, False, units) for units in pours]
+
+
+def _station_departures(tank: int, cargo: int, buys: bool, fuel_capacity: int) -> list[Leave]:
+    """At a fuel station: as it is or with a full tank; `buys` (the first station) fills the hold too."""
+    leaving = [(tank, cargo, True, False, buys, 0)]
+    if tank < fuel_capacity:
+        leaving.append((fuel_capacity, cargo, True, True, buys, 0))
     return leaving
 
 
@@ -43,25 +45,28 @@ def _route(coords: Mapping[str, tuple[int, int]], parent: dict, label: Label, sp
     Rebuild the hops ending at `label`. What the ship does before leaving waypoint w (refuel, buy, pour) it does on
     arrival there, so it goes on the hop to w (or on a hop to the start, for the start).
     """
-    edges: list[tuple[Label, Label, Leave, str]] = []  # (from, to, how it left `from`, mode)
-    while label in parent:
-        prev, leave, mode = parent[label]
-        edges.append((prev, label, leave, mode))
-        label = prev
-    edges.reverse()
+    edges = _edges(parent, label)
     # At each edge's origin: [refuel from the market, FUEL units bought, units moved from the hold into the tank].
     actions = [[leave[3], 0, leave[5]] for _, _, leave, _ in edges]
     last_pour = _cut_purchase(edges, actions, last_pour, arrival_fuel, 0 if dest_sells_fuel else fuel_capacity)
-    hops: list[Hop] = []
     refuel, buy, pour = actions[0]
-    if refuel or buy or pour:
-        hops.append(Hop(waypoint=edges[0][0][0], refuel=refuel, buy_fuel=buy, cargo_refuel=pour))
+    hops = [Hop(waypoint=edges[0][0][0], refuel=refuel, buy_fuel=buy, cargo_refuel=pour)] if any(actions[0]) else []
     for i, (frm, to, _, mode) in enumerate(edges):
         dist = distance(coords[frm[0]], coords[to[0]])
         refuel, buy, pour = actions[i + 1] if i + 1 < len(edges) else (False, 0, last_pour)
         hops.append(Hop(waypoint=to[0], refuel=refuel, fuel=fuel_cost(dist, mode, fuel_capacity),
                         seconds=travel_seconds(dist, speed, mode), mode=mode, buy_fuel=buy, cargo_refuel=pour))
     return Route(hops=hops)
+
+
+def _edges(parent: dict, label: Label) -> list[tuple[Label, Label, Leave, str]]:
+    """The edges (from, to, how it left `from`, mode) from the start to `label`."""
+    edges = []
+    while label in parent:
+        prev, leave, mode = parent[label]
+        edges.append((prev, label, leave, mode))
+        label = prev
+    return edges[::-1]
 
 
 def _cut_purchase(edges: list, actions: list[list], last_pour: int, arrival_fuel: int, top_up_to: int) -> int:
