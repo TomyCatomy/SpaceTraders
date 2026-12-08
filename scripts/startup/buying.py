@@ -38,8 +38,9 @@ def purchase(obs: Observation, progress: Progress, cfg: StartupConfig, ship_type
     """
     Grow the fleet to `target` ships of `ship_type` with a BuyShips order (fleet_target) at a shipyard where a probe
     is parked, never below `contract_reserve`. Waits while another order runs, while no probe is parked at a yard
-    selling the type, while the credits do not cover the known (else estimated) price above the reserve, and for
-    `buy_retry` after the last order of this type.
+    selling the type, while the credits do not cover the known (else estimated) price above the reserve, until the
+    fleet was scanned after the last order of this type (the controller asks for a scan when an order ends), and
+    for `buy_retry` after it.
     """
     key = f"buy:{ship_type}"
     if "buy_ships" in obs.running_kinds():
@@ -52,6 +53,9 @@ def purchase(obs: Observation, progress: Progress, cfg: StartupConfig, ship_type
     price = obs.prices.get(ship_type) or cfg.price_estimates.get(ship_type, 0)
     if obs.credits is None or obs.credits - cfg.contract_reserve < price:
         return wait(key, f"{ship_type}: credits {obs.credits} - reserve {cfg.contract_reserve} < price {price}")
+    last = progress.attempts.get(key)
+    if last is not None and (obs.scanned_at is None or obs.scanned_at <= last):
+        return wait(key, f"{ship_type}: waiting for the dispatcher's fleet scan after the last order")
     since = progress.since(key, obs.now)
     if since is not None and since < cfg.buy_retry:
         return wait(key, f"{ship_type}: the last order started {since:.0f} s ago (retry after {cfg.buy_retry:.0f} s)")

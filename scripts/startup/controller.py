@@ -27,6 +27,7 @@ class StartupController:
 
     def __init__(self, rt: StartupRuntime, progress: Progress, cfg: StartupConfig, report: Path | None = None):
         self.rt, self.progress, self.cfg, self.report = rt, progress, cfg, report
+        self._orders: set[str] = set()  # BuyShips actors running at the last tick
 
     async def run(self, idle_seconds: float | None = None) -> Progress:
         """Tick until DONE; between ticks wait for the Waker."""
@@ -42,6 +43,7 @@ class StartupController:
     async def tick(self) -> bool:
         """One look and the decisions it leads to. True once DONE."""
         obs = observe(self.rt)
+        self._rescan_after_orders(obs)
         self._sample(obs)
         await self._policy(obs)
         for action in decide(self.progress.phase, obs, self.progress, self.cfg):
@@ -81,6 +83,14 @@ class StartupController:
         if not same_policy(policy, obs.policy):
             text = f"policy: {[(r.job, r.roles or r.frames or r.ships) for r in policy.rules]}"
             await self.apply(Action("policy", text, SetPolicy(policy=policy.model_dump(mode="json"))), obs.now)
+
+    def _rescan_after_orders(self, obs: Observation) -> None:
+        """An order that ended changed the fleet: have the dispatcher list it now (its own nudge may be missed while
+        it is busy), so the next purchase decision counts the new ships."""
+        orders = {s.actor_id for s in obs.of_kind("buy_ships")}
+        if self._orders - orders:
+            self.rt.dispatcher.rescan()
+        self._orders = orders
 
     def _sample(self, obs: Observation, force: bool = False) -> None:
         samples = self.progress.credits

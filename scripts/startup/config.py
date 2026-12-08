@@ -50,7 +50,7 @@ class StartupConfig:
     gate_start_credits: int = 400_000  # start BuildGate at this many credits (it spends only above gate_reserve)
     gate_reserve: int = 100_000  # BuildGate never spends below this (BuildGate's default, as live)
     gate_max_unit_price: dict[str, int] | int | None = None  # None: known price x 1.25 per round (see above)
-    earn_trade: bool = True  # after the gate, the gate's shuttles trade (rule `trade`) while contracts go on
+    earn_trade: bool = True  # after the gate, the gate's shuttles trade in a pool contracts borrow from
     trade_reserve: int = 100_000  # credit_reserve of those trades
     buy_retry: float = 300.0  # seconds before a purchase of the same type is tried again
     gate_retry: float = 600.0  # seconds before BuildGate is started again after it ended with the gate unfinished

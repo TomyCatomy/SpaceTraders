@@ -21,6 +21,7 @@ class Observation:
     yards: dict[str, list[str]] = field(default_factory=dict)  # cached shipyard -> ship types it sells
     prices: dict[str, int] = field(default_factory=dict)  # ship type -> cheapest known price in the system
     ships: dict[str, ShipInfo] = field(default_factory=dict)  # the dispatcher's last scan
+    scanned_at: datetime | None = None  # ... and when it was taken
     leased: set[str] = field(default_factory=set)  # ships some actor holds
     running: list[BaseState] = field(default_factory=list)  # top-level actors running
     policy: dict = field(default_factory=dict)  # the dispatcher's current policy (JSON)
@@ -55,6 +56,7 @@ def observe(rt: StartupRuntime) -> Observation:
     reader, now = rt.cache.reader, rt.clock.now()
     obs = Observation(now=now, ships=_scan(rt), running=[s for s in rt.supervisor.running() if s.parent_id is None],
                       policy=rt.dispatcher.policy())
+    obs.scanned_at = getattr(rt.supervisor.get(rt.dispatcher.actor_id), "scanned_at", None)
     leases = rt.supervisor.leases.snapshot()
     obs.leased = {s for s in obs.ships if leases.get(ship_lease(s))}
     agent = reader.agent(rt.agent_symbol)

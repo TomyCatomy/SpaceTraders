@@ -3,6 +3,7 @@ operation, the gate, the target; and resuming after the process is killed."""
 import asyncio
 import os
 
+import pytest
 from support.startup import AGENT, GATE, hooks, options, world
 
 from runtime.store import StateStore
@@ -64,3 +65,20 @@ async def test_a_run_killed_twice_resumes_from_its_database_and_report(tmp_path)
     assert [s.kind for s in store.load() if s.kind == "extraction"] == ["extraction"]
     assert server.snapshot()["construction"][GATE] == {"FAB_MATS": (20, 20), "ADVANCED_CIRCUITRY": (5, 5)}
     assert len([s for s in store.load() if s.kind == "build_gate"]) == 1  # (it may still wind its buyers down)
+
+
+KILL_POINTS = {
+    "right after registering": lambda s, _: len(s.calls) >= 3,
+    "after the first probes": lambda s, _: len(s.ships) >= 4,
+    "once the extraction started": lambda _, st: any(x.kind == "extraction" for x in st.load()),
+}
+
+
+@pytest.mark.parametrize("point", KILL_POINTS)
+async def test_a_run_killed_anywhere_ends_with_the_same_fleet(tmp_path, point):
+    server, store = world(), StateStore.in_memory()
+    run = options(tmp_path)
+    await _killed_when(KILL_POINTS[point], run, server, store)
+    progress = await run_startup(run, hooks(server, store))
+    assert progress.phase is Phase.DONE and progress.runs == 2 and _types(server) == FLEET
+    assert server.registered == [AGENT] and len([s for s in store.load() if s.kind == "extraction"]) == 1

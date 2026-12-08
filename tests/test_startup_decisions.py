@@ -9,7 +9,7 @@ from actors.jobs import ShipInfo
 from actors.stay import StayState
 from models.systems.waypoint import Waypoint
 from runtime.clock import FakeClock
-from runtime.control import AssignJob, StartActor
+from runtime.control import AssignJob, StartActor, StartPool
 from scripts.startup.buying import park_yards, probes_wanted, purchase
 from scripts.startup.crew import extraction_crew
 from scripts.startup.observe import Observation
@@ -86,8 +86,6 @@ def test_the_policy_of_each_phase():
     assert jobs(Phase.EXTRACTION, observation("FPV", surveys=5))[-1] == "scout"  # enough surveys: none more
     started = progress(Phase.GATE, **{EXTRACTION_STARTED: NOW})
     assert jobs(Phase.GATE, observation("FPV"), started)[-1] == "scout"
-    rules = desired_policy(Phase.EARN, observation("FPHH"), started, cfg).rules
-    assert (rules[-1].job, rules[-1].ships) == ("trade", ["A-3", "A-4"])
 
 
 def test_the_extraction_crew_mines_with_both_miners_and_siphons_at_the_gas_giant():
@@ -124,3 +122,18 @@ def test_the_gate_waits_for_its_buyers_and_credits_then_ends_when_complete():
 def test_the_run_ends_at_the_target():
     assert decide(Phase.EARN, observation(credits=299_999), progress(Phase.EARN), config())[-1].waiting
     assert decide(Phase.EARN, observation(credits=300_000), progress(Phase.EARN), config())[-1].advance is Phase.DONE
+
+
+def test_without_surveys_the_mining_site_is_left_out_after_half_the_wait():
+    cfg, half = config(), progress(Phase.EXTRACTION)
+    half.milestones[Phase.EXTRACTION] = NOW - timedelta(seconds=cfg.extraction_wait / 2 + 1)
+    action = decide(Phase.EXTRACTION, observation("FPMMVSHHH", surveys=0), half, cfg)[-1]
+    assert [s["mode"] for s in action.command.params["sites"]] == ["SIPHON"] and "without the mining" in action.text
+
+
+def test_after_the_gate_free_haulers_trade_in_a_pool_contracts_can_borrow_from():
+    actions = decide(Phase.EARN, observation("FPHH", credits=200_000), progress(Phase.EARN), config())
+    pool = next(a.command for a in actions if isinstance(a.command, StartPool))
+    assert pool.ships == ["A-3", "A-4"] and pool.template["kind"] == "trade" and pool.template["rounds"] is None
+    quiet = decide(Phase.EARN, observation("FPHH"), progress(Phase.EARN), config(earn_trade=False))
+    assert not [a for a in quiet if isinstance(a.command, StartPool)]
