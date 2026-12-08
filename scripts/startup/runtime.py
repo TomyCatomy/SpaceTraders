@@ -59,7 +59,8 @@ async def startup_runtime(token: str, store: StateStore, policy: DispatcherPolic
 
 
 @asynccontextmanager
-async def _scheduler(rate_limited: bool, clock: Clock, recorder: ApiUsageRecorder) -> AsyncIterator[ApiScheduler | None]:
+async def _scheduler(rate_limited: bool, clock: Clock,
+                     recorder: ApiUsageRecorder) -> AsyncIterator[ApiScheduler | None]:
     if not rate_limited:
         yield None
         return

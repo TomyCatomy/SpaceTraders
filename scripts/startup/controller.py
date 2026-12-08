@@ -1,0 +1,98 @@
+"""StartupController: each tick observes the game, sets the policy, takes the phase's decisions and saves Progress."""
+import logging
+from datetime import datetime
+from pathlib import Path
+
+from runtime.control import SetPolicy
+from scripts.startup.actions import Action
+from scripts.startup.config import StartupConfig
+from scripts.startup.observe import Observation, observe
+from scripts.startup.phases import decide
+from scripts.startup.policy import desired_policy, same_policy
+from scripts.startup.progress import Decision, Phase, Progress, save_progress
+from scripts.startup.runtime import StartupRuntime
+from scripts.startup.summary import write_summary
+from scripts.startup.waker import Waker
+
+log = logging.getLogger("startup")
+
+
+class StartupController:
+    """
+    The front end of the runtime, as HQ is: it only reads (cache, dispatcher, supervisor) and sends the dispatcher
+    commands (SetPolicy, StartActor, AssignJob, CancelActor). Every action is logged as a `Decision` with its reason
+    and outcome; waiting reasons only when they change. `report` (a JSON file, plus a markdown summary next to it)
+    is rewritten after every tick, so a restart continues from it.
+    """
+
+    def __init__(self, rt: StartupRuntime, progress: Progress, cfg: StartupConfig, report: Path | None = None):
+        self.rt, self.progress, self.cfg, self.report = rt, progress, cfg, report
+
+    async def run(self, idle_seconds: float | None = None) -> Progress:
+        """Tick until DONE; between ticks wait for the Waker."""
+        now = self.rt.clock.now()
+        self.progress.started_at = self.progress.started_at or now
+        self.progress.runs += 1
+        self.progress.reach(self.progress.phase, now)
+        with Waker(self.rt, self.cfg.tick_seconds, idle_seconds or self.cfg.tick_seconds) as waker:
+            while not await self.tick():
+                await waker.wait()
+        return self.progress
+
+    async def tick(self) -> bool:
+        """One look and the decisions it leads to. True once DONE."""
+        obs = observe(self.rt)
+        self._sample(obs)
+        await self._policy(obs)
+        for action in decide(self.progress.phase, obs, self.progress, self.cfg):
+            await self.apply(action, obs.now)
+        self.progress.fleet = obs.classes()
+        if self.progress.phase is Phase.DONE and self.progress.finished_at is None:
+            self.progress.finished_at = obs.now
+            self._sample(obs, force=True)
+        self._save()
+        return self.progress.phase is Phase.DONE
+
+    async def apply(self, action: Action, now: datetime) -> None:
+        if action.waiting:
+            if self.progress.waits.get(action.key) != action.text:
+                self.progress.waits[action.key] = action.text
+                self._log(now, action.key, f"wait: {action.text}")
+            return
+        result = None
+        if action.command is not None:
+            self.progress.attempts[action.key] = now
+            result = await self.rt.dispatcher.execute(action.command)
+        ok = None if result is None else result.ok
+        self.progress.waits.pop(action.key, None)
+        self._log(now, action.key, action.text, ok, None if result is None else result.error)
+        if ok is False:
+            return
+        if action.milestone:
+            self.progress.reach(action.milestone, now)
+        if action.advance is not None and action.advance is not self.progress.phase:
+            self.progress.phase = action.advance
+            self.progress.reach(action.advance, now)
+
+    async def _policy(self, obs: Observation) -> None:
+        policy = desired_policy(self.progress.phase, obs, self.progress, self.cfg)
+        if not same_policy(policy, obs.policy):
+            text = f"policy: {[(r.job, r.roles or r.frames or r.ships) for r in policy.rules]}"
+            await self.apply(Action("policy", text, SetPolicy(policy=policy.model_dump(mode="json"))), obs.now)
+
+    def _sample(self, obs: Observation, force: bool = False) -> None:
+        samples = self.progress.credits
+        if obs.credits is None or (samples and samples[-1][0] == obs.now):
+            return
+        if force or not samples or (obs.now - samples[-1][0]).total_seconds() >= self.cfg.sample_every:
+            samples.append((obs.now, obs.credits))
+
+    def _log(self, now: datetime, key: str, text: str, ok: bool | None = None, error: str | None = None) -> None:
+        self.progress.decisions.append(Decision(at=now, phase=self.progress.phase, key=key, text=text, ok=ok,
+                                                error=error))
+        log.info("[%s] %s%s", self.progress.phase, text, "" if ok is not False else f" -> FAILED: {error}")
+
+    def _save(self) -> None:
+        if self.report is not None:
+            save_progress(self.progress, self.report)
+            write_summary(self.progress, self.report.with_suffix(".md"))
