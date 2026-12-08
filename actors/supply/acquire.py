@@ -21,6 +21,7 @@ class DropOffState(BaseState):
     ship: str | None = None
     good: str
     max_units: int | None = None  # at most this many units; None: as many as it takes and the ship holds
+    burn: bool = False  # its trips may fly BURN hops (TravelState.allow_burn)
 
     dropped: int = 0  # units it took (lost for a request whose response a crash lost)
     cargo: dict[str, int] = {}  # the ship's hold, as last seen
@@ -38,6 +39,7 @@ class AcquireState(BaseState):
     good: str
     at: str  # where the good is acquired: a market, an asteroid
     units: int  # how many more units to get (may be lowered while it runs: `cut_supply`)
+    burn: bool = False  # its trips may fly BURN hops (TravelState.allow_burn)
 
     start_held: int | None = None  # units of `good` aboard at the first read of the ship; fixed
     held: int = 0

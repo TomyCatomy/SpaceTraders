@@ -36,6 +36,7 @@ class _Flight(_Trading):
         if refused is not None:
             return refused
         ship.fuel -= cost
+        self.flights.append((ship.symbol, dest, ship.flight_mode, cost))
         ship.origin, ship.destination, ship.departure = ship.location, dest, self.clock.now()
         ship.arrival = ship.departure + timedelta(seconds=travel_seconds(distance, ship.speed, ship.flight_mode))
         ship.status = "IN_TRANSIT"

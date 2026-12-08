@@ -12,9 +12,9 @@ from models.systems.market import Market
 from runtime.actor import Call, Outcome, StepContext
 
 
-def _go(dest: str) -> TravelState:
+def _go(s: ContractPlanState, dest: str) -> TravelState:
     """An intra-system trip for a cyclical part (the ship is filled in when it runs)."""
-    return TravelState(ship="", dest=dest, dock=False)
+    return TravelState(ship="", dest=dest, dock=False, allow_burn=s.burn)
 
 
 def build_suppliers(s: ContractPlanState) -> list[SupplierState]:
@@ -27,6 +27,9 @@ def build_suppliers(s: ContractPlanState) -> list[SupplierState]:
     Every ship's cyclical actor gets its parts here: a cycle is a trip from where it starts (the market, the asteroid)
     to the contract, so `init` takes the ship to that beginning point and `reset` brings it back there (the trip the
     other way); `terminate` sells what is left aboard (`SellCargo`).
+
+    `burn` (the plan's switch) goes into every part built here (trips, SellCargo, MineGood) and into the suppliers,
+    which pass it to the parts they build (BuyGood, the stand-by states); FulfillContract passes it to the drop-offs.
     """
     goods = list(dict.fromkeys(t.tradeSymbol for t in _open_goods(s)))
     return [supplier for good in goods
@@ -35,17 +38,19 @@ def build_suppliers(s: ContractPlanState) -> list[SupplierState]:
 
 def _mining_supplier(s: ContractPlanState, good: str) -> SupplierState:
     mine = s.mines[good]
-    parts = dict(init=_go(mine), reset=_go(mine), terminate=SellCargoState(ship=""))
-    steps = [[CyclicalState(ship=ship, task=MineGoodState(good=good, at=mine, units=0), **parts) for ship in s.miners]]
+    parts = dict(init=_go(s, mine), reset=_go(s, mine), terminate=SellCargoState(ship="", burn=s.burn))
+    task = MineGoodState(good=good, at=mine, units=0, burn=s.burn)
+    steps = [[CyclicalState(ship=ship, task=task, **parts) for ship in s.miners]]
     if s.haulers:  # they take the good over at the asteroid (the meeting point)
         steps.append([CyclicalState(ship=ship, **parts) for ship in s.haulers])
-    return MultiStepSupplierState(good=good, steps=steps)
+    return MultiStepSupplierState(good=good, steps=steps, burn=s.burn)
 
 
 def _trade_suppliers(s: ContractPlanState, good: str) -> list[SupplierState]:
     market = s.sellers[good]
     return [DirectTradeSupplierState(good=good, ship=ship, market=market, max_unit_price=s.max_unit_price,
-                                     init=_go(market), reset=_go(market), terminate=SellCargoState(ship=""))
+                                     init=_go(s, market), reset=_go(s, market), burn=s.burn,
+                                     terminate=SellCargoState(ship="", burn=s.burn))
             for ship in [s.ship, *s.buyers]]
 
 
@@ -73,7 +78,7 @@ def _next(s: ContractPlanState, ctx: StepContext) -> Outcome:
     _plan_sources(s, ctx)  # every good must have a source before we commit to the contract
     if not s.accepted:
         return PlanPhase.ACCEPT
-    haul = ContractState(contract_id=s.contract_id, suppliers=build_suppliers(s))
+    haul = ContractState(contract_id=s.contract_id, suppliers=build_suppliers(s), burn=s.burn)
     return Call(haul, then=PlanPhase.HAULED)
 
 

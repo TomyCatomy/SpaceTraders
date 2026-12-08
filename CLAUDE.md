@@ -38,7 +38,8 @@ may import each other's `_private` names; code outside a package imports from it
 - `models/` – pydantic models for requests and responses, grouped by domain (`agents/{requests,responses}`, `contracts`, `factions`, `fleet`, `systems`). Checked against the official OpenAPI spec (`https://api.spacetraders.io/v2/documentation/json`); some class names differ from the spec's.
 - `runtime/` – actor runtime: `state/` (persistent `BaseState` trees), `actor/` (`Actor` base, `ActorRunner`, `Call`, `Spawn`), `store.py` (SQLAlchemy `StateStore`: `actors` and `leases` tables), `db.py` (`RuntimeBase`/`CacheBase`: `runtime` and `cache` schemas; on SQLite the cache is `state.cache.db`, attached), `cache_tables/` (cache tables: ships, systems, waypoints, waypoint traits, markets, market goods with prices, shipyards and their ship types with prices, agents, contracts), `fetch_cache.py` (`FetchCache` hook, set as `StepContext.cache`), `cache/` (`SqlFetchCache(store.engine)`, the persistent `FetchCache`, with `invalidate_list(key)`; `CacheReader` queries such as `cheapest(good)`; write-back `note_*` methods), `writeback.py` (`note_response` / `note_ship` / ...: steps write what action responses show into the cache, if it takes them, including the credits moved into the `ledger` (`ledger.py`: entries per ship and per top-level actor; `CacheReader.earnings`)), `control/` (`Command`s and `DispatcherControl`, the dispatcher's control API; `allocation.py`: the manual allocation commands `start_pool`, `add_ships`, `remove_ships`, `move_ships`, `hold_ships`, `release_ships`, `assign_job`), `events/` (`supervisor.events`: a non-blocking `EventBus` of `RuntimeEvent`s, published after every committed step, control change, start and finish; bounded per-subscriber queues that drop and send `lagged` instead of blocking), `supervisor/`, `leases.py`, `clock.py`, `step_lint/`.
 - `actors/` – concrete actors: `fetch/` (`FetchShip`, `FetchShips`, `FetchWaypoints`, `FetchMarket`, `FetchShipyard`, `FetchAgent`, `FetchContract`, `FetchContracts`: one read each as a `Call`-able sub-actor with a typed `result` and a `max_age`), `navigate/` (`NavigateTo`, one hop; sets the flight mode, buys FUEL as cargo and refuels from it when told), `travel/` (`TravelTo`, multi-hop with refuel
-  stops, FUEL carried in the hold, an escape fuel reserve on arrival and DRIFT when CRUISE cannot get there; a
+  stops, FUEL carried in the hold, an escape fuel reserve on arrival and DRIFT when CRUISE cannot get there; with
+  `allow_burn` (off by default) BURN hops too, the fastest route with more refuel stops; a
   `SequenceBase` whose steps are its hops, one `NavigateTo` each), `sequence.py` (`SequenceBase`: steps run one after
   the other as sub-actors, with hooks `build_step` / `step_done` / `step_failed` / `before_step`; `SequenceActor`
   (`SequenceState`, kind `sequence`): the plain one over a list of actor templates), `cyclical/` (`CyclicalActor`:
@@ -49,7 +50,8 @@ may import each other's `_private` names; code outside a package imports from it
   `terminate` part), `contract_plan/` (`PlanContract`: picks or negotiates a PROCUREMENT
   contract, finds a seller per good (cheapest known, else nearest) or an asteroid for `miners`, builds one supplier
   per source, accepts, then `Call`s FulfillContract; the `contract` job, and `mine_contract`, which starts it with idle
-  miners and haulers), `contract/` (`FulfillContract`: receives an accepted contract and supplier templates; spawns
+  miners and haulers; its `burn` (job param, default true) is passed into every supplier part and drop-off, so all
+  of the contract's trips may BURN), `contract/` (`FulfillContract`: receives an accepted contract and supplier templates; spawns
   capped batches of them so that the batches' reported `pipeline` covers what is still needed, cuts them
   (`cut_supply`) when too much flows, fulfills, then winds the suppliers down with a TERMINATE batch each;
   `stop_contract` gets there early), `supply/` (the interfaces: `SupplierState` (a good, a cap `units`,
@@ -77,7 +79,8 @@ may import each other's `_private` names; code outside a package imports from it
   id or by count (returning the freed ids; `allow_finish_task` lets a cyclical copy finish its task first), and
   raises an `AllocationError` on any erroneous request; the base for allocating ships by utility),
   `routing/` holds
-  the pure fuel/time formulas and the Dijkstra planner; the test FakeServer uses the same formulas. `survey/`
+  the pure fuel/time formulas and the Dijkstra planner (modes CRUISE, BURN, DRIFT; fastest first, fuel not part of
+  the cost; BURN formulas unverified live); the test FakeServer uses the same formulas and logs `flights`. `survey/`
   (`SurveyWaypoint` + `survey` job): a surveyor ship surveys an asteroid, paced by its cooldown, into the cache's
   `surveys` tables (`CacheReader.best_survey` / `waypoint_yield`, `SqlFetchCache.drop_survey`). `mining/`
   (`MineGood`, the mining acquisition: extract at an asteroid with the best cached survey, survey when it can and none
@@ -134,8 +137,11 @@ Rate limiting: `client/scheduler/` defines `ApiScheduler`, a process-wide priori
 - A `Survey` must go back to the API verbatim to extract with it: use `Survey.to_api()` (the raw JSON it was parsed
   from), never a re-dump of the model.
 - A ship's flight mode (`fleet.set_flight_mode`) persists for every later navigate. NavigateTo sets the mode of each
-  hop (CRUISE unless TravelTo planned DRIFT) when the ship is not known to be in it, so a ship may be left in DRIFT
-  after a trip; anything that navigates without NavigateTo must set the mode itself.
+  hop (CRUISE unless TravelTo planned BURN or DRIFT) when the ship is not known to be in it, so a ship may be left in
+  BURN or DRIFT after a trip; anything that navigates without NavigateTo must set the mode itself.
+- BURN (2x fuel, `max(2, 2*round(d))`; time multiplier 12.5) is the published formula, not yet checked against a live
+  flight. Trips that allow it (`TravelState.allow_burn`, the contract's `burn`) refuel more often; the escape reserve
+  stays CRUISE fuel. A tankless ship (probe) is never planned in BURN.
 - TravelTo may buy FUEL into the hold (as much as the trip uses, within the free room) and leaves little or none
   there; actors that count free cargo should read the cargo after a trip rather than assume it is as before.
 - Cache tables have no migrations: after changing `runtime/cache_tables/`, delete `state.cache.db` (it is rebuilt from the API). A cached `FetchMarket` answer is the latest read as returned (price-less unless a ship was there); last known prices are in `CacheReader.market()`/`prices()` with their own `prices_at`. List fetches are served only from complete list snapshots, never from item rows; call `invalidate_list` after changing a list's membership (buying a ship).

@@ -80,5 +80,5 @@ def _next(s: DeliverContractState) -> Outcome:
         return None
     dest = picked[0].destinationSymbol
     if s.location != dest or s.nav_status != "DOCKED":
-        return Call(TravelState(ship=s.ship, dest=dest, dock=True), then=DeliverPhase.ARRIVED)
+        return Call(TravelState(ship=s.ship, dest=dest, dock=True, allow_burn=s.burn), then=DeliverPhase.ARRIVED)
     return DeliverPhase.DELIVER

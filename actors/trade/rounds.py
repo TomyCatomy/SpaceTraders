@@ -35,7 +35,7 @@ def _docked_at(s: TradeState, waypoint: str) -> bool:
 
 def _travel(s: TradeState, dest: str) -> Outcome:
     s.price = s.trade_volume = s.credits = None
-    return Call(TravelState(ship=s.ship, dest=dest, dock=True), then=TradePhase.ARRIVED)
+    return Call(TravelState(ship=s.ship, dest=dest, dock=True, allow_burn=s.burn), then=TradePhase.ARRIVED)
 
 
 def _drop_plan(s: TradeState, why: str) -> None:

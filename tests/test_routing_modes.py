@@ -1,4 +1,4 @@
-"""Routing with an escape reserve and drift, checked against brute force."""
+"""Routing with an escape reserve, drift and burn, checked against brute force."""
 import random
 
 import pytest
@@ -13,6 +13,8 @@ from actors.routing import (
     plan_route,
     travel_seconds,
 )
+
+CRUISE_DRIFT = ("CRUISE", "DRIFT")
 
 
 def test_escape_fuel():
@@ -59,7 +61,7 @@ def test_drift_only_when_no_cruise_route_exists():
 def test_stranded_ship_cruises_as_far_as_it_can_then_drifts_to_fuel_and_cruises_on():
     # 70 fuel; the only fuel (S) is 270 away. W is on the way, 60 out. D is beyond S.
     coords = {"A": (0, 0), "W": (60, 0), "S": (270, 0), "D": (350, 0)}
-    route = plan_route(coords, "A", "D", 70, 400, 30, {"S"}, modes=PLANNED_MODES)
+    route = plan_route(coords, "A", "D", 70, 400, 30, {"S"}, modes=CRUISE_DRIFT)
     assert [(h.waypoint, h.refuel, h.mode) for h in route.hops] == [
         ("W", False, "CRUISE"), ("S", True, "DRIFT"), ("D", False, "CRUISE")]
     assert route.drifts == 1
@@ -71,11 +73,11 @@ def test_no_fuel_at_all_cannot_even_drift():
 
 def test_unknown_modes_are_refused():
     with pytest.raises(ValueError):
-        plan_route({"A": (0, 0), "D": (1, 0)}, "A", "D", 10, 10, 30, modes=("BURN",))
+        plan_route({"A": (0, 0), "D": (1, 0)}, "A", "D", 10, 10, 30, modes=("STEALTH",))
 
 
-def brute_force_modes(coords, start, dest, fuel, capacity, speed, stations, arrival, max_hops=5):
-    """Smallest (drift seconds, seconds, refuels, hops) with CRUISE and DRIFT hops and an arrival reserve."""
+def brute_force_modes(coords, start, dest, fuel, capacity, speed, stations, arrival, modes, max_hops=5):
+    """Smallest (drift seconds, seconds, refuels, hops) with hops in `modes` and an arrival reserve."""
     best = None
     nodes = sorted(coords)
 
@@ -91,7 +93,7 @@ def brute_force_modes(coords, start, dest, fuel, capacity, speed, stations, arri
             if there == here:
                 continue
             d = distance(coords[here], coords[there])
-            for mode in PLANNED_MODES:
+            for mode in modes:
                 spend, secs = fuel_cost(d, mode), travel_seconds(d, speed, mode)
                 for departing_with, refuel in choices:
                     if spend <= departing_with:
@@ -102,8 +104,9 @@ def brute_force_modes(coords, start, dest, fuel, capacity, speed, stations, arri
     return best
 
 
+@pytest.mark.parametrize("modes", [CRUISE_DRIFT, PLANNED_MODES])
 @pytest.mark.parametrize("seed", range(30))
-def test_modes_and_reserve_match_brute_force(seed):
+def test_modes_and_reserve_match_brute_force(seed, modes):
     rng = random.Random(1000 + seed)
     names = ["A", "B", "C", "D"]
     coords = {n: (rng.randint(0, 150), rng.randint(0, 150)) for n in names}
@@ -112,8 +115,8 @@ def test_modes_and_reserve_match_brute_force(seed):
     fuel = rng.randint(0, capacity)
     start, dest = rng.sample(names, 2)
     arrival = rng.choice([0, rng.randint(0, capacity)])
-    expected = brute_force_modes(coords, start, dest, fuel, capacity, 10, stations, arrival)
-    route = plan_route(coords, start, dest, fuel, capacity, 10, stations, arrival_fuel=arrival, modes=PLANNED_MODES)
+    expected = brute_force_modes(coords, start, dest, fuel, capacity, 10, stations, arrival, modes)
+    route = plan_route(coords, start, dest, fuel, capacity, 10, stations, arrival_fuel=arrival, modes=modes)
     if expected is None:
         assert route is None
         return

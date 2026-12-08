@@ -60,7 +60,8 @@ class TradeRoute(Actor[TradeState]):
 def trade_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> TradeState | None:
     """
     Trade with this ship. Params (all optional): `min_profit` (DEFAULT_MIN_PROFIT), `credit_reserve` (0),
-    `price_max_age` (seconds, default 1 h), `rounds` (1; null: until no route clears min_profit).
+    `price_max_age` (seconds, default 1 h), `rounds` (1; null: until no route clears min_profit), `burn` (false;
+    true lets its trips fly BURN hops).
     Declines ships without a hold, without a cache to plan from, when the cache knows no route that clears
     `min_profit` for this ship (its free hold, the cached agent's credits, prices within `price_max_age`), and for
     NO_TRADE_COOLDOWN after a run of this ship found nothing to trade.
@@ -68,7 +69,7 @@ def trade_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> Tr
     reader = context.reader
     if ship.cargo_capacity <= 0 or recently_idle(ship.symbol) is not None or not hasattr(reader, "system_prices"):
         return None
-    params = {k: params[k] for k in ("min_profit", "credit_reserve", "price_max_age", "rounds") if k in params}
+    params = {k: params[k] for k in ("min_profit", "credit_reserve", "price_max_age", "rounds", "burn") if k in params}
     state = TradeState(ship=ship.symbol, **params)
     return state if _known_routes(state, ship, context) else None
 
@@ -86,5 +87,5 @@ def _known_routes(state: TradeState, ship: ShipInfo, context: JobContext) -> lis
                        min_profit=state.min_profit)
 
 
-JOBS.register("trade", trade_job, "buy low, sell high in the ship's system from known prices "
-                                  "(params: min_profit, credit_reserve, price_max_age, rounds)", wants_context=True)
+JOBS.register("trade", trade_job, "buy low, sell high in the ship's system from known prices (params: "
+                                  "min_profit, credit_reserve, price_max_age, rounds, burn)", wants_context=True)

@@ -14,7 +14,7 @@ from runtime.state import BaseState
 def _batch(s: ContractState, index: int, units: int) -> SupplierState:
     template = s.suppliers[index]
     holds = {ship: s.holds.get(ship, 0) for ship in template.ships()}
-    dropoff = DeliverContractState(contract_id=s.contract_id, good=template.good)
+    dropoff = DeliverContractState(contract_id=s.contract_id, good=template.good, burn=s.burn)
     prepare = Prepare.RESET if index in s.started else Prepare.INIT  # a supplier's first batch initializes
     if index not in s.started:
         s.started.append(index)

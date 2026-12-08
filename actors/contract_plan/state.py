@@ -46,6 +46,7 @@ class ContractPlanState(BaseState):
     miners: list[str] = []  # ships with mining lasers, for goods no market sells
     haulers: list[str] = []  # ships that carry what the miners extract (none: the miners deliver themselves)
     prefer_mining: bool = False  # mine a good (when an asteroid is known for it) even if a market sells it
+    burn: bool = True  # every trip of the contract's ships may fly BURN hops (the one switch; see build_suppliers)
 
     # The hauler, as last seen.
     system: str | None = None

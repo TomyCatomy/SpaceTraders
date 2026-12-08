@@ -16,10 +16,11 @@ def plan_route(coords: Mapping[str, tuple[int, int]], start: str, dest: str, fue
     The best route from `start` (with `fuel` in the tank) to `dest` that arrives with at least `arrival_fuel` in the
     tank, or None if there is none. A ship already at `dest` needs no route, whatever it has in the tank.
 
-    `fuel_stations` are the waypoints that sell fuel. `modes` are the flight modes allowed per hop (CRUISE and/or
-    DRIFT). A ship with `fuel_capacity` 0 has no fuel constraint, never refuels and only cruises. `ignore_fuel=True`
-    plans as if the tank were bottomless (hop fuel costs are still reported; only CRUISE; no arrival reserve): if
-    that route happens to fit the fuel on board, it is optimal without knowing where fuel is sold.
+    `fuel_stations` are the waypoints that sell fuel. `modes` are the flight modes allowed per hop (any of
+    PLANNED_MODES: CRUISE, BURN, DRIFT). A ship with `fuel_capacity` 0 has no fuel constraint, never refuels and only
+    cruises (whether such a ship may BURN is not known). `ignore_fuel=True` plans as if the tank were bottomless (hop
+    fuel costs are still reported; CRUISE, and BURN if allowed, never DRIFT; no arrival reserve): if that route
+    happens to fit the fuel on board, it is optimal without knowing where fuel is sold.
 
     Cargo fuel: `cargo_fuel` FUEL units are in the hold already and `cargo_room` more would fit. At the first fuel
     station the route stops at, the search fills the hold with FUEL; where fuel is not sold it may move whole units
@@ -34,7 +35,7 @@ def plan_route(coords: Mapping[str, tuple[int, int]], start: str, dest: str, fue
         return Route(hops=[])
     unconstrained = ignore_fuel or fuel_capacity <= 0
     if unconstrained:
-        modes, arrival_fuel = ("CRUISE",), 0  # without a fuel constraint DRIFT is only slower
+        modes, arrival_fuel = _unconstrained_modes(modes, fuel_capacity), 0
     if unconstrained or fuel_capacity < FUEL_UNIT:
         cargo_fuel, cargo_room = 0, 0
     search = _RouteSearch(coords, dest, frozenset(fuel_stations), fuel_capacity, speed, modes, unconstrained,
@@ -42,8 +43,15 @@ def plan_route(coords: Mapping[str, tuple[int, int]], start: str, dest: str, fue
     return search.run((start, 0 if unconstrained else fuel, cargo_fuel, cargo_room == 0))
 
 
+def _unconstrained_modes(modes: tuple[str, ...], fuel_capacity: int) -> tuple[str, ...]:
+    """Without a fuel constraint DRIFT is only slower. A tankless ship (a probe) cruises: it is not known whether the
+    game lets one BURN (unchecked live), and CRUISE costs it nothing either."""
+    fast = tuple(m for m in modes if m != "DRIFT")
+    return fast if fuel_capacity > 0 and fast else ("CRUISE",)
+
+
 def _checked_modes(modes: Iterable[str]) -> tuple[str, ...]:
-    """The modes in planning order (CRUISE first: on equal cost, the CRUISE hop wins)."""
+    """The modes in planning order (CRUISE, BURN, DRIFT: on equal cost, the earlier mode's hop wins)."""
     wanted = set(modes)
     if not wanted or not wanted <= set(PLANNED_MODES):
         raise ValueError(f"cannot plan with flight modes {sorted(wanted)}; the planner knows {PLANNED_MODES}")

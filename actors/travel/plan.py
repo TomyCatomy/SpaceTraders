@@ -11,7 +11,7 @@ def _plan(s: TravelState) -> Outcome:
                   speed=s.speed)
     if s.dest not in s.coords:
         raise NoRouteError(f"{s.dest} is not a waypoint of {s.system}")
-    route = plan_route(**common, ignore_fuel=True)
+    route = plan_route(**common, ignore_fuel=True, modes=_modes(s))
     if route is None:
         raise NoRouteError(f"{s.location} or {s.dest} is not a waypoint of {s.system}")
     if s.fuel_capacity > 0 and s.location != s.dest:
@@ -62,9 +62,9 @@ def _cruise_fuel(s: TravelState, waypoint: str) -> int:
 
 
 def _plan_with_fuel(s: TravelState, common: dict) -> Route:
-    """The full plan, knowing every fuel station: fuel stops, the escape reserve and, if allowed, DRIFT."""
+    """The full plan, knowing every fuel station: fuel stops, the escape reserve and, if allowed, BURN and DRIFT."""
     reserve = _escape_reserve(s)
-    modes = PLANNED_MODES if s.allow_drift else ("CRUISE",)
+    modes = _modes(s)
     cargo = dict(cargo_fuel=s.cargo_fuel, cargo_room=s.cargo_room) if s.use_cargo_fuel else {}
     route = plan_route(**common, fuel_stations=s.fuel_stations, arrival_fuel=reserve, modes=modes, **cargo)
     if route is None:
@@ -72,6 +72,12 @@ def _plan_with_fuel(s: TravelState, common: dict) -> Route:
         raise NoRouteError(f"{s.dest} is out of reach from {s.location} with {s.fuel}/{s.fuel_capacity} fuel "
                            f"in {' or '.join(modes)}{kept}; fuel is sold at {s.fuel_stations}")
     return route
+
+
+def _modes(s: TravelState) -> tuple[str, ...]:
+    """The flight modes the trip may plan with: CRUISE, BURN if `allow_burn`, DRIFT if `allow_drift`."""
+    allowed = {"CRUISE", "BURN" if s.allow_burn else "CRUISE", "DRIFT" if s.allow_drift else "CRUISE"}
+    return tuple(m for m in PLANNED_MODES if m in allowed)
 
 
 def _escape_reserve(s: TravelState) -> int:

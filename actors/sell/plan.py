@@ -23,6 +23,7 @@ class SellCargoState(BaseState):
 
     ship: str
     keep: list[str] = ["FUEL"]
+    burn: bool = False  # its trips may fly BURN hops (TravelState.allow_burn)
 
     planned: bool = False
     plan: dict[str, str] = {}  # good -> market to sell it at
@@ -70,7 +71,7 @@ def _next(s: SellCargoState) -> Outcome:
     here = [good for market, good in left if market == s.location]
     if not here or s.nav_status != "DOCKED":
         market = min(left)[0] if not here else s.location
-        return Call(TravelState(ship=s.ship, dest=market, dock=True), then=SellPhase.ARRIVED)
+        return Call(TravelState(ship=s.ship, dest=market, dock=True, allow_burn=s.burn), then=SellPhase.ARRIVED)
     if s.market_read != s.location:
         return SellPhase.MARKET
     return SellPhase.SELL

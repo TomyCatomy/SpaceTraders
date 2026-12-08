@@ -46,7 +46,8 @@ class TravelState(SequenceBase):
     dest: str
     dock: bool = True  # dock at the destination
     keep_escape_fuel: bool = True  # arrive with the fuel to cruise on to a fuel station; False for one-way trips
-    allow_drift: bool = True  # plan DRIFT hops when no CRUISE-only route exists
+    allow_drift: bool = True  # plan DRIFT hops when no route without them exists
+    allow_burn: bool = False  # plan BURN hops: the fastest route, refuelling more often (BURN formulas unverified live)
     use_cargo_fuel: bool = True  # carry FUEL in the hold to refuel from where no fuel is sold
 
     # The ship, as last seen. `location` is where it is, or where it is going while `arrival` is in the future.

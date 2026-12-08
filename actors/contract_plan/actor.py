@@ -59,7 +59,8 @@ class PlanContract(Actor[ContractPlanState]):
 def contract_job(ship: ShipInfo, params: dict[str, Any]) -> ContractPlanState | None:
     """
     Take on a procurement contract with this ship. Params (all optional): `contract_id`, `negotiate` (default true),
-    `max_unit_price`, `buyers`, `miners` and `haulers` (lists of ship symbols), `prefer_mining`. Declines ships
+    `max_unit_price`, `buyers`, `miners` and `haulers` (lists of ship symbols), `prefer_mining`, `burn` (default
+    true: the contract's trips may fly BURN hops). Declines ships
     without a hold, ships listed as buyers or miners, and, for INFEASIBLE_COOLDOWN after a contract failed as
     infeasible (not sold here, too expensive, no supplier left, ...), every ship: the agent holds one contract at a
     time, so another ship would only fail on the same one. Other failures are left to the dispatcher's backoff.
@@ -73,12 +74,14 @@ def contract_job(ship: ShipInfo, params: dict[str, Any]) -> ContractPlanState | 
         return None
     return ContractPlanState(ship=ship.symbol, contract_id=contract_id, negotiate=params.get("negotiate", True),
                              max_unit_price=params.get("max_unit_price"), buyers=buyers, miners=miners,
-                             haulers=haulers, prefer_mining=bool(params.get("prefer_mining", False)))
+                             haulers=haulers, prefer_mining=bool(params.get("prefer_mining", False)),
+                             burn=bool(params.get("burn", True)))
 
 
 JOBS.register("contract", contract_job,
               "pick or negotiate a PROCUREMENT contract, find where its goods are sold (or mined), accept it and "
-              "supply it (params: contract_id, negotiate, max_unit_price, buyers, miners, haulers, prefer_mining)")
+              "supply it (params: contract_id, negotiate, max_unit_price, buyers, miners, haulers, prefer_mining, "
+              "burn)")
 
 
 def is_miner(ship: ShipInfo) -> bool:
@@ -93,7 +96,8 @@ def mine_contract_job(ship: ShipInfo, params: dict[str, Any], context: JobContex
     """
     Mine a contract's goods with `miners` (default 1) mining ships and `haulers` (default 1) haulers of this ship's
     system, once that many are idle (`JobContext.idle_ships`, by symbol): a `contract` plan with `prefer_mining`, no
-    negotiating, its ship the first hauler (else the first miner, which then also buys what cannot be mined). The
+    negotiating, its ship the first hauler (else the first miner, which then also buys what cannot be mined), `burn`
+    as for `contract` (default true). The
     offered ship must be one of those chosen. Declines while another contract plan runs (one contract at a time),
     while any actor holds the contract's lease, and after an infeasible failure (INFEASIBLE_COOLDOWN).
     """
@@ -106,7 +110,7 @@ def mine_contract_job(ship: ShipInfo, params: dict[str, Any], context: JobContex
     if miners is None or haulers is None or ship.symbol not in miners + haulers:
         return None
     return ContractPlanState(ship=(haulers or miners)[0], contract_id=contract_id, negotiate=False, miners=miners,
-                             haulers=haulers, prefer_mining=True)
+                             haulers=haulers, prefer_mining=True, burn=bool(params.get("burn", True)))
 
 
 def _contract_busy(contract_id: str | None, context: JobContext) -> bool:
@@ -126,4 +130,4 @@ def _crew(pool: list[ShipInfo], fits: Callable[[ShipInfo], bool], wanted: int) -
 
 JOBS.register("mine_contract", mine_contract_job,
               "mine a PROCUREMENT contract's goods with idle miners and haulers once enough are idle (params: miners, "
-              "haulers, contract_id)", wants_context=True)
+              "haulers, contract_id, burn)", wants_context=True)

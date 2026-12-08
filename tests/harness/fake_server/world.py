@@ -30,6 +30,7 @@ class _World:
     surveys: dict[str, dict] = field(default_factory=dict)  # every survey handed out, by signature
     survey_uses: dict[str, int] = field(default_factory=dict)  # signature -> extractions made with it
     extractions: list[tuple[str, str, int, str | None]] = field(default_factory=list)  # (ship, good, units, survey)
+    flights: list[tuple[str, str, str, int]] = field(default_factory=list)  # (ship, destination, flight mode, fuel)
 
     def add_waypoint(self, symbol: str, x: int, y: int, sells_fuel: bool = True, marketplace: bool | None = None,
                      fuel_listed_as: str = "exchange") -> FakeWaypoint:

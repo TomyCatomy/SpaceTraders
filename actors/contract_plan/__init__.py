@@ -3,7 +3,9 @@ PlanContract: take on a PROCUREMENT contract end to end. Pick (or negotiate) the
 comes from, accept it, then hand it to FulfillContract (actors/contract.py) with one supplier per source.
 
 `ContractPlanState(ship, contract_id=None, negotiate=True, max_unit_price=None, price_max_age=1h, buyers=[],
-miners=[], haulers=[], prefer_mining=False)`:
+miners=[], haulers=[], prefer_mining=False, burn=True)`. `burn` is the contract's one travel switch: every trip of
+its ships (suppliers' init/reset, BuyGood, MineGood, the stand-bys, DeliverContract, SellCargo) may fly BURN hops
+(`TravelState.allow_burn`), the fastest route; contracts are time-bound and fuel is a small part of their cost:
 1. **Contract:** read the ship (position), then the given contract, or the agent's contracts: the first usable one
    (unfulfilled PROCUREMENT before its deadlines, accepted ones first). With none, dock if needed and negotiate one at
    the ship's waypoint (unless `negotiate=False`).

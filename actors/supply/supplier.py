@@ -19,6 +19,7 @@ class SupplierState(BaseState):
     dropoff: SerializeAsAny[DropOffState] | None = None  # the end of the line; `ship` is filled in when it is called
     holds: dict[str, int] = {}  # cargo capacity of its ships, if known (set by the consumer)
     prepare: Prepare = Prepare.RESET  # for its cyclical actors: INIT on a supplier's first batch (set by the consumer)
+    burn: bool = False  # the trips of the parts it builds itself (acquisition, stand-by) may fly BURN hops
 
     pipeline: int = 0  # reported: units acquired or still to acquire, not yet dropped off (errs high)
     acquired: int = 0

@@ -28,7 +28,9 @@ def travel_seconds(dist: float, speed: int, mode: str = "CRUISE") -> int:
     return round_half_up(round_half_up(max(1.0, dist)) * FLIGHT_MULTIPLIER[mode] / speed + 15)
 
 
-PLANNED_MODES = ("CRUISE", "DRIFT")  # flight modes the planner uses; BURN is not planned (see docs/architecture.md)
+# Flight modes the planner can use, in planning order: on equal cost the earlier mode wins (CRUISE spends less fuel
+# than BURN). BURN is planned only where the caller allows it (`plan_route(modes=...)`).
+PLANNED_MODES = ("CRUISE", "BURN", "DRIFT")
 
 
 FUEL_UNIT = 100  # ship fuel per unit of FUEL (market and cargo unit), per the refuel endpoint's description
