@@ -34,6 +34,7 @@ class ScoutMarketsState(BaseState):
     positions: dict[str, str] = {}  # ship -> waypoint it is at (or flying to)
     assignment: dict[str, list[str]] = {}  # ship -> its rotation
     idle: list[str] = []  # probes left without a market
+    shipyards: list[str] = []  # the markets that are also shipyards (their probes read those too)
     restarts: dict[str, int] = {}  # ship -> restarts of its probe in a row
     restart_at: dict[str, datetime] = {}  # ship -> when its failed probe is restarted (the parent holds the ship)
     failed: list[str] = []  # ships given up: their probe failed after max_restarts, or the ship was taken meanwhile

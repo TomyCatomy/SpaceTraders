@@ -2,7 +2,7 @@
 from datetime import datetime
 
 from actors.fetch import FetchShipsState, FetchWaypointsState
-from actors.scout.assign import ScoutError, _is_marketplace, assign_markets
+from actors.scout.assign import ScoutError, _is_marketplace, _is_shipyard, assign_markets
 from actors.scout.markets_state import ScoutMarketsState, ScoutPhase, restart_backoff
 from actors.scout.probe_state import ScoutProbeState
 from actors.travel import STATIC_MAX_AGE
@@ -31,8 +31,9 @@ async def fetch_waypoints(s: ScoutMarketsState, ctx: StepContext) -> Outcome:
 
 
 def _probe(s: ScoutMarketsState, ship: str) -> ScoutProbeState:
-    return ScoutProbeState(ship=ship, system=s.system, markets=s.assignment[ship], refresh=s.refresh,
-                           max_rounds=s.max_rounds)
+    rotation = s.assignment[ship]
+    return ScoutProbeState(ship=ship, system=s.system, markets=rotation, refresh=s.refresh, max_rounds=s.max_rounds,
+                           shipyards=[m for m in rotation if m in s.shipyards])
 
 
 async def assign(s: ScoutMarketsState, ctx: StepContext) -> Outcome:
@@ -40,6 +41,7 @@ async def assign(s: ScoutMarketsState, ctx: StepContext) -> Outcome:
     coords = {w.symbol: (w.x, w.y) for w in waypoints}
     markets = _checked_markets(s, {w.symbol for w in waypoints if _is_marketplace(w)}, coords)
     s.assignment = assign_markets(s.positions, markets, coords)
+    s.shipyards = sorted(w.symbol for w in waypoints if _is_shipyard(w) and w.symbol in markets)
     s.idle = sorted(set(s.ships) - set(s.assignment))
     if not s.assignment:
         return None  # nothing to watch

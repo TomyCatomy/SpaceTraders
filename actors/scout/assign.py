@@ -24,6 +24,10 @@ def _is_marketplace(waypoint: Waypoint) -> bool:
     return any(t.symbol == "MARKETPLACE" for t in waypoint.traits or [])
 
 
+def _is_shipyard(waypoint: Waypoint) -> bool:
+    return any(t.symbol == "SHIPYARD" for t in waypoint.traits or [])
+
+
 def _distance(coords: dict[str, tuple[int, int]], a: str, b: str) -> float:
     (ax, ay), (bx, by) = coords[a], coords[b]
     return math.hypot(ax - bx, ay - by)

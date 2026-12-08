@@ -11,6 +11,8 @@ reaches the first shipyard soonest, satellites first on a tie) and claims it fro
    (`FetchWaypoints(traits=SHIPYARD)`) and what each sells (`FetchShipyard`, one per step), with STATIC_MAX_AGE.
    Known prices (`prices_seen`: those reads, and with a SqlFetchCache `CacheReader.ship_prices`, at most
    `price_max_age` old) choose the shipyard per type: the cheapest known, else the nearest to the presence ship.
+   With `shipyard` set, only that shipyard is read and every type is bought there (its system is the default
+   `system`); a type it does not sell is skipped.
 3. Types are bought in the order's order (its priority when the money runs out): travel the presence ship there
    (`Call(TravelState)`), read the shipyard fresh (price, and the specs of every type it sells), read the agent's
    credits fresh, then buy ONE ship per step and read the shipyard again (the price rises with each purchase).

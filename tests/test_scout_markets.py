@@ -2,7 +2,7 @@
 import asyncio
 from datetime import timedelta
 
-from support.scout import REFRESH, market_get, world
+from support.scout import REFRESH, market_get, world, world_with_shipyard
 
 from actors.scout import (
     MAX_FAILURES_IN_ROW,
@@ -117,6 +117,20 @@ async def test_rotating_probe_is_crash_safe():
     order = lambda: ScoutProbeState(ship="P1", system="X1-TEST", refresh=REFRESH, max_rounds=2,  # noqa: E731
                                     markets=["X1-TEST-M1", "X1-TEST-M3"])
     await assert_crash_safe(world, order)
+
+
+async def test_scout_markets_gives_each_probe_the_shipyards_in_its_rotation():
+    server = world_with_shipyard()
+    store = StateStore.in_memory()
+    ctx = StepContext(make_api(server.transport()), server.clock)
+    order = ScoutMarketsState(system="X1-TEST", ships=["P1", "P2"], refresh=REFRESH, max_rounds=1)
+    async with Supervisor(ctx, store) as supervisor:
+        supervisor.add(order)
+        final = await supervisor.wait(order.actor_id)
+    assert final.status is Status.DONE and final.shipyards == ["X1-TEST-M2"]
+    probes = {p.ship: p for p in (store.get(child) for child in store.children_of(order.actor_id))}
+    assert probes["P1"].shipyards == ["X1-TEST-M2"] and probes["P1"].shipyard_reads == 1
+    assert probes["P2"].shipyards == [] and probes["P2"].shipyard_reads == 0
 
 
 def test_restart_backoff_doubles_up_to_an_hour():

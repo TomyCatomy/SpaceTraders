@@ -1,13 +1,16 @@
 """
-Price scouting: park probes at marketplaces and re-read their markets, so that prices (`tradeGoods`, visible only
-while one of our ships is at the market) land in the cache.
+Price scouting: park probes at marketplaces and re-read their markets (and shipyards), so that prices (`tradeGoods`
+and shipyard `ships`, visible only while one of our ships is there) land in the cache.
 
 Two actors:
 
 - `ScoutProbe` (`ScoutProbeState`): one ship, an ordered list of markets (its rotation). For each market in turn it
   flies there (`Call(TravelState(dock=False))`; probes have no fuel tank, which TravelTo handles) and reads the market
   (`Call(FetchMarketState(max_age=None))`: always the server's current answer, which the fetch actor hands to
-  `StepContext.cache` if there is one; with no cache the read simply happens). A pass over all its markets is a
+  `StepContext.cache` if there is one; with no cache the read simply happens). At the markets listed in `shipyards`
+  (those that are also shipyards; the scout job and ScoutMarkets fill it from the waypoint traits) it then reads the
+  shipyard too (`Call(FetchShipyardState(max_age=None))`), so ship prices, also shown only while a ship is there,
+  reach the cache as well. A pass over all its markets is a
   round; a round starts at most once per `refresh`, so a probe parked at one market reads it once per `refresh`
   (one request, waited out with `busy_until`, no polling) and a probe rotating through a cluster never re-reads a
   market sooner than that. With a single market the probe does not travel again after its first arrival. It runs

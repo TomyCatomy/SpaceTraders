@@ -24,7 +24,7 @@ def _next(s: BuyShipsState) -> Outcome:
 def _next_for(s: BuyShipsState, ship_type: str) -> Outcome | object:
     yard = _choose_yard(s, ship_type)
     if yard is None:
-        return _skipped(s, ship_type, f"not sold in {s.system}")
+        return _skipped(s, ship_type, f"not sold {f'at {s.shipyard}' if s.shipyard else f'in {s.system}'}")
     return BuyPhase.PICK if s.ship is None else _at_yard(s, yard, ship_type)
 
 
