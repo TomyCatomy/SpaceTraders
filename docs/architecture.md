@@ -817,6 +817,8 @@ Shutdown unwinds in reverse (actors cancelled between steps, nothing extra saved
 | `GET /agent` | the cached agent (seeded at startup) |
 | `GET /systems/{system}/markets`, `GET /markets/{waypoint}` | cached markets, with the last known trade goods and `prices_at` |
 | `GET /goods/{good}/prices?system=&max_age_seconds=` | `buy` (`CacheReader.cheapest`) and `sell` (`best_sale`) |
+| `GET /systems/{system}/shipyards`, `GET /shipyards/{waypoint}` | cached shipyards; `ships` (prices, specs) from the last read that had them |
+| `GET /ship-types/{ship_type}/prices?system=&max_age_seconds=` | known prices of a ship type, cheapest first (`CacheReader.ship_prices`) |
 | `GET /events?kind=&actor_id=&type=&include_state=&snapshot=` | Server-Sent Events of actor changes (below) |
 
 **Event stream.** `GET /events` (`text/event-stream`, a plain `StreamingResponse`) relays the Supervisor's event bus
