@@ -43,3 +43,21 @@ def _page(params, items: list) -> httpx.Response:
 def _error(status: int, code: int, message: str, data: dict | None = None) -> httpx.Response:
     error = {"code": code, "message": message, **({"data": data} if data is not None else {})}
     return httpx.Response(status, json={"error": error})
+
+
+def _refusal(*checks: tuple) -> httpx.Response | None:
+    """The error of the first check that failed, each `(failed, status, code, message[, data])`; None if none did.
+    Chain stages with `or` where a later check needs an earlier one to pass."""
+    return next((_error(*error) for failed, *error in checks if failed), None)
+
+
+def _transaction(ship, symbol: str, kind: str, units: int, per_unit: int, total: int, at: datetime) -> dict:
+    return {"waypointSymbol": ship.location, "shipSymbol": ship.symbol, "tradeSymbol": symbol, "type": kind,
+            "units": units, "pricePerUnit": per_unit, "totalPrice": total, "timestamp": at.isoformat()}
+
+
+def _unload(cargo: dict[str, int], symbol: str, units: int) -> None:
+    """Take `units` of `symbol` out of a hold, dropping the entry when none are left."""
+    cargo[symbol] -= units
+    if not cargo[symbol]:
+        del cargo[symbol]

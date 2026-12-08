@@ -1,6 +1,7 @@
 """FakeServer: routes requests to the endpoints."""
 import json
 import re
+from typing import Callable
 
 import httpx
 
@@ -18,35 +19,43 @@ class FakeServer(_Contracts):
         if self.on_request is not None:
             self.on_request(self.calls[-1])
         body = json.loads(request.content) if request.content else {}
+        for route in (self._fleet_route, self._ship_route, self._contract_route, self._system_route):
+            response = route(request, path, body)
+            if response is not None:
+                return response
+        return _error(404, 0, f"fake server has no route for {request.method} {path}")
+
+    def _fleet_route(self, request: httpx.Request, path: str, body: dict) -> httpx.Response | None:
+        """The agent, the ship list, buying a ship, the contract list."""
+        lists = {"/my/ships": lambda: [self._ship_json(ship) for ship in self.ships.values()],
+                 "/my/contracts": lambda: [self._contract_json(c) for c in self.contracts.values()]}
         if request.method == "GET" and path == "/my/agent":
             return _ok(self._agent_json())
-        if request.method == "GET" and path == "/my/ships":
-            return _page(request.url.params, [self._ship_json(s) for s in self.ships.values()])
-        if request.method == "POST" and path == "/my/ships":
-            return self._purchase_ship(body)
-        for method, pattern, handler in self._routes():
-            match = re.fullmatch(pattern, path)
-            if match and method == request.method:
-                ship = self.ships.get(match.group(1))
-                if ship is None:
-                    return _error(404, 3000, "ship not found")
-                return handler(ship, body)
-        for method, pattern, handler in self._contract_routes():
-            match = re.fullmatch(pattern, path)
-            if match and method == request.method:
-                contract = self.contracts.get(match.group(1))
-                if contract is None:
-                    return _error(404, 4506, "contract not found")
-                return handler(contract, body)
-        if request.method == "GET" and path == "/my/contracts":
-            return _page(request.url.params, [self._contract_json(c) for c in self.contracts.values()])
-        for method, pattern, handler in self._system_routes():
-            match = re.fullmatch(pattern, path)
-            if match and method == request.method:
-                if match.group(1) != self.system:
-                    return _error(404, 0, "system not found")
-                return handler(request.url.params, *match.groups()[1:])
-        return _error(404, 0, f"fake server has no route for {request.method} {path}")
+        if request.method == "GET" and path in lists:
+            return _page(request.url.params, lists[path]())
+        return self._purchase_ship(body) if request.method == "POST" and path == "/my/ships" else None
+
+    def _ship_route(self, request: httpx.Request, path: str, body: dict) -> httpx.Response | None:
+        handler, match = _match(self._routes(), request.method, path)
+        if handler is None:
+            return None
+        ship = self.ships.get(match.group(1))
+        return _error(404, 3000, "ship not found") if ship is None else handler(ship, body)
+
+    def _contract_route(self, request: httpx.Request, path: str, body: dict) -> httpx.Response | None:
+        handler, match = _match(self._contract_routes(), request.method, path)
+        if handler is None:
+            return None
+        contract = self.contracts.get(match.group(1))
+        return _error(404, 4506, "contract not found") if contract is None else handler(contract, body)
+
+    def _system_route(self, request: httpx.Request, path: str, body: dict) -> httpx.Response | None:
+        handler, match = _match(self._system_routes(), request.method, path)
+        if handler is None:
+            return None
+        if match.group(1) != self.system:
+            return _error(404, 0, "system not found")
+        return handler(request.url.params, *match.groups()[1:])
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self.handle)
@@ -88,3 +97,12 @@ class FakeServer(_Contracts):
             ("GET", waypoints + r"/([^/]+)/market", self._market),
             ("GET", waypoints + r"/([^/]+)/shipyard", self._shipyard),
         ]
+
+
+def _match(routes: list, method: str, path: str) -> tuple[Callable | None, re.Match | None]:
+    """The handler of the first route matching `method` and `path`, and the match."""
+    for route_method, pattern, handler in routes:
+        match = re.fullmatch(pattern, path)
+        if match and route_method == method:
+            return handler, match
+    return None, None
