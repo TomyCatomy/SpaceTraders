@@ -11,6 +11,7 @@ without a cache or with one that does not take write-backs. Timestamps are the c
 after the response arrived. The cache ignores anything older than what it has, so a replayed step writing the same
 knowledge again is harmless; actors still keep in their state whatever they decide on.
 """
+from datetime import datetime
 from typing import Any
 
 from models.systems.market import Transaction
@@ -29,18 +30,18 @@ def note_response(ctx: StepContext, ship: str | None, response: Any) -> None:
     `ship`; skipped when None), the agent, a market transaction and a contract.
     """
     now = ctx.clock.now()
-    parts = {p: getattr(response, p, None) for p in _SHIP_PARTS}
-    parts = {p: v for p, v in parts.items() if v is not None}
+    parts = {p: v for p in _SHIP_PARTS if (v := getattr(response, p, None)) is not None}
     if ship is not None and parts and (patch := _method(ctx, "note_ship_parts")) is not None:
         patch(ship, now, **parts)
-    if (agent := getattr(response, "agent", None)) is not None and (note := _method(ctx, "note_agent")) is not None:
-        note(agent, now)
     transaction = getattr(response, "transaction", None)  # a market's only: shipyard transactions are not prices
-    if isinstance(transaction, Transaction) and (note := _method(ctx, "note_transaction")) is not None:
-        note(transaction, now)
-    contract = getattr(response, "contract", None)
-    if contract is not None and (note := _method(ctx, "note_contract")) is not None:
-        note(contract, now)
+    _note(ctx, "note_agent", getattr(response, "agent", None), now)
+    _note(ctx, "note_transaction", transaction if isinstance(transaction, Transaction) else None, now)
+    _note(ctx, "note_contract", getattr(response, "contract", None), now)
+
+
+def _note(ctx: StepContext, method: str, value: Any, now: datetime) -> None:
+    if value is not None and (note := _method(ctx, method)) is not None:
+        note(value, now)
 
 
 def note_ship(ctx: StepContext, ship: Any) -> None:

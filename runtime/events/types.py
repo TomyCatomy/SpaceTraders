@@ -53,17 +53,21 @@ class RuntimeEvent(BaseModel):
     @classmethod
     def for_actor(cls, type: EventType, state: BaseState, at: datetime, include_state: bool = False,
                   **fields: Any) -> "RuntimeEvent":
-        path = state.active_path()
-        leaf = path[-1]
         return cls(type=type, at=at, actor_id=state.actor_id, kind=state.kind, parent_id=state.parent_id,
                    phase=str(state.phase), status=state.status.value, paused=state.paused,
-                   waiting_for="paused" if state.paused and not state.finished else leaf.waiting_for,
-                   busy_until=leaf.busy_until,
-                   failures=leaf.failures, last_error=state.last_error or leaf.last_error,
-                   error_code=next((n.error_code for n in state.walk() if n.error_code is not None), None),
-                   summary=" > ".join(f"{n.kind}:{n.phase}" for n in path),
                    claims=[] if state.finished else sorted(state.tree_claims()),
-                   state=state.model_dump(mode="json") if include_state else None, **fields)
+                   state=state.model_dump(mode="json") if include_state else None,
+                   **_progress_fields(state), **fields)
+
+
+def _progress_fields(state: BaseState) -> dict[str, Any]:
+    """Where the actor's active chain stands: its leaf's wait and errors, and the chain's summary."""
+    path = state.active_path()
+    leaf = path[-1]
+    return dict(waiting_for="paused" if state.paused and not state.finished else leaf.waiting_for,
+                busy_until=leaf.busy_until, failures=leaf.failures, last_error=state.last_error or leaf.last_error,
+                error_code=next((n.error_code for n in state.walk() if n.error_code is not None), None),
+                summary=" > ".join(f"{n.kind}:{n.phase}" for n in path))
 
 
 @dataclass(frozen=True)

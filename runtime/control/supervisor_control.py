@@ -55,24 +55,26 @@ class SupervisorControl:
                              state=state.model_dump(mode="json"))
 
     async def _control(self, command: PauseActor | ResumeActor | CancelActor) -> CommandResult:
-        actor_id = command.actor_id
-        current = self._supervisor.get(actor_id)
-        if current is None:
-            return CommandResult(ok=False, actor_id=actor_id, error=f"unknown actor {actor_id}",
-                                 error_kind=ErrorKind.NOT_FOUND)
-        if current.finished:
-            return CommandResult(ok=False, actor_id=actor_id, error=f"actor already finished ({current.status.value})",
-                                 error_kind=ErrorKind.CONFLICT)
+        refused = self._refuse_control(command.actor_id)
+        if refused is not None:
+            return refused
         operation = {"pause": self._supervisor.pause, "resume": self._supervisor.resume,
                      "cancel": self._supervisor.cancel}[command.type]
         try:
-            states = await operation(actor_id)
+            states = await operation(command.actor_id)
         except (KeyError, RuntimeError) as error:  # vanished meanwhile, or stopped before the change applied
             kind = ErrorKind.NOT_FOUND if isinstance(error, KeyError) else ErrorKind.CONFLICT
-            return CommandResult(ok=False, actor_id=actor_id, error=f"{type(error).__name__}: {error}",
-                                 error_kind=kind)
-        return CommandResult(ok=True, actor_id=actor_id, actor_ids=[s.actor_id for s in states],
+            return _failed(command.actor_id, f"{type(error).__name__}: {error}", kind)
+        return CommandResult(ok=True, actor_id=command.actor_id, actor_ids=[s.actor_id for s in states],
                              state=states[0].model_dump(mode="json"))
+
+    def _refuse_control(self, actor_id: str) -> CommandResult | None:
+        current = self._supervisor.get(actor_id)
+        if current is None:
+            return _failed(actor_id, f"unknown actor {actor_id}", ErrorKind.NOT_FOUND)
+        if current.finished:
+            return _failed(actor_id, f"actor already finished ({current.status.value})", ErrorKind.CONFLICT)
+        return None
 
     @property
     def events(self) -> EventBus:
@@ -102,20 +104,25 @@ class SupervisorControl:
         pass
 
 
+def _failed(actor_id: str, error: str, kind: ErrorKind) -> CommandResult:
+    return CommandResult(ok=False, actor_id=actor_id, error=error, error_kind=kind)
+
+
 def lease_snapshot(supervisor: Supervisor) -> list[dict[str, Any]]:
     """The persisted leases joined with the cache's ships (`store.lease_holders_with_ships()`), JSON-ready."""
     store = supervisor.store
     ships = {(row.ship, row.actor_id): row for row in store.lease_holders_with_ships()}
-    out = []
-    for resource, holders in store.leases().items():
-        for actor_id in holders:
-            ship = resource.removeprefix(SHIP_PREFIX) if resource.startswith(SHIP_PREFIX) else None
-            row = ships.get((ship, actor_id))
-            holder = supervisor.get(actor_id)
-            cached = row.cached if row is not None else None
-            out.append({"resource": resource, "ship": ship, "actor_id": actor_id,
-                        "actor_kind": row.actor_kind if row is not None else (holder.kind if holder else None),
-                        "actor_paused": bool(holder and holder.paused),
-                        "ship_data": json.loads(cached.data) if cached is not None else None,
-                        "ship_fetched_at": cached.fetched_at.isoformat() if cached is not None else None})
-    return out
+    return [_lease_entry(supervisor, ships, resource, actor_id)
+            for resource, holders in store.leases().items() for actor_id in holders]
+
+
+def _lease_entry(supervisor: Supervisor, ships: dict, resource: str, actor_id: str) -> dict[str, Any]:
+    ship = resource.removeprefix(SHIP_PREFIX) if resource.startswith(SHIP_PREFIX) else None
+    row = ships.get((ship, actor_id))
+    holder = supervisor.get(actor_id)
+    cached = row.cached if row is not None else None
+    return {"resource": resource, "ship": ship, "actor_id": actor_id,
+            "actor_kind": row.actor_kind if row is not None else (holder.kind if holder else None),
+            "actor_paused": bool(holder and holder.paused),
+            "ship_data": json.loads(cached.data) if cached is not None else None,
+            "ship_fetched_at": cached.fetched_at.isoformat() if cached is not None else None}

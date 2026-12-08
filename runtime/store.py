@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import DateTime, String, Text, delete, insert, literal, select, update
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from runtime import db
@@ -75,19 +75,10 @@ class StateStore:
         # Core statements on one connection rather than ORM `Session.merge` (a SELECT, then a unit-of-work flush):
         # this runs after every actor step, and the ORM path was most of a step's cost.
         now = datetime.now(UTC)
-        actors, leases = ActorRow.__table__, LeaseRow.__table__
         with self.engine.begin() as connection:
             for state in states:
-                values = dict(kind=state.kind, status=state.status.value, parent_id=state.parent_id,
-                              state=state.model_dump_json(exclude={"waiting_for"}), updated_at=now)
-                updated = connection.execute(update(actors).where(actors.c.actor_id == state.actor_id), values)
-                if updated.rowcount == 0:
-                    connection.execute(insert(actors), dict(actor_id=state.actor_id, **values))
-                # The leases a stored state implies: its tree's claims while it runs, nothing once it has finished.
-                connection.execute(delete(leases).where(leases.c.actor_id == state.actor_id))
-                claims = [] if state.finished else sorted(state.tree_claims())
-                if claims:
-                    connection.execute(insert(leases), [dict(resource=r, actor_id=state.actor_id) for r in claims])
+                _save_row(connection, state, now)
+                _save_leases(connection, state)
 
     def leases(self) -> dict[str, list[str]]:
         """resource -> actors holding it, as stored (same shape as `LeaseTable.snapshot()`)."""
@@ -134,3 +125,21 @@ class StateStore:
             if row is not None:
                 session.delete(row)
             session.execute(delete(LeaseRow).where(LeaseRow.actor_id == actor_id))
+
+
+def _save_row(connection: Connection, state: BaseState, now: datetime) -> None:
+    actors = ActorRow.__table__
+    values = dict(kind=state.kind, status=state.status.value, parent_id=state.parent_id,
+                  state=state.model_dump_json(exclude={"waiting_for"}), updated_at=now)
+    updated = connection.execute(update(actors).where(actors.c.actor_id == state.actor_id), values)
+    if updated.rowcount == 0:
+        connection.execute(insert(actors), dict(actor_id=state.actor_id, **values))
+
+
+def _save_leases(connection: Connection, state: BaseState) -> None:
+    """The leases a stored state implies: its tree's claims while it runs, nothing once it has finished."""
+    leases = LeaseRow.__table__
+    connection.execute(delete(leases).where(leases.c.actor_id == state.actor_id))
+    claims = [] if state.finished else sorted(state.tree_claims())
+    if claims:
+        connection.execute(insert(leases), [dict(resource=r, actor_id=state.actor_id) for r in claims])
