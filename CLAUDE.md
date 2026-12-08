@@ -69,7 +69,7 @@ may import each other's `_private` names; code outside a package imports from it
   backoff; each probe parks at or rotates through its markets and re-reads them once per `refresh` at BACKGROUND
   priority, so prices reach the cache; the `scout` job gives each idle probe the markets no running probe covers),
   `buy_ships/` (`BuyShips`: buys an order of
-  ship types with a "presence" ship at the shipyard, one purchase per step; counts what is still needed from the
+  ship types with a "presence" ship at the shipyard (the cheapest known per type, or one given as `shipyard`), one purchase per step; counts what is still needed from the
   fleet listing, never from counters; the `buy_ships` job grows the fleet to a target), `multi_ship/` (`MultiShipState` pools: an actor template run once on each ship of a changing set
   that meets `ShipPrerequisites`, DONE when every copy has ended; `CyclicalMultiShipState` takes only cyclical
   templates, with an optional init actor per ship; `MultiShipControl` adds ships by id or id list, removes them by

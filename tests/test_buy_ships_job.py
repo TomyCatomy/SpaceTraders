@@ -38,6 +38,8 @@ async def test_buy_ships_job_declines_when_satisfied_or_another_order_runs():
                                                                                        SYSTEM, 1_000)
     assert buy_ships_job(probe, params, _context(server, cache, leases={BUY_SHIPS_LEASE: ["x"]})) is None
     assert buy_ships_job(probe, {**params, "system": "X1-OTHER"}, _context(server, cache)) is None
+    assert buy_ships_job(probe, {**params, "shipyard": "X1-OTHER-Y9"}, _context(server, cache)) is None
+    assert buy_ships_job(probe, {**params, "shipyard": Y1}, _context(server, cache)).shipyard == Y1
 
     final, _ = await run_actor(server, store, job, cache=lambda _store: cache)
     assert final.status is Status.DONE and len(new_ships(server)) == 1
