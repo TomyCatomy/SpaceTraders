@@ -51,41 +51,59 @@ def _start_selling(s: TradeState) -> None:
 def _next(s: TradeState) -> Outcome:
     """What to do next, from the ship's cargo as last seen, the target and whether the round is selling."""
     if s.plan is None:
-        if s.rounds is not None and s.rounds_done >= s.rounds:
-            return None
-        return TradePhase.CREDITS if s.credits is None else TradePhase.PLAN
-    plan, held = s.plan, s.cargo.get(s.plan.good, 0)
-    if s.selling:
-        if held == 0:  # round done
-            s.rounds_done += 1
-            s.plan, s.target_units, s.selling, s.replans = None, 0, False, 0
-            s.price = s.trade_volume = None
-            return _next(s)
-        if not _docked_at(s, plan.sell_market):
-            return _travel(s, plan.sell_market)
-        return TradePhase.MARKET if s.price is None else TradePhase.SELL
-    if held >= s.target_units or _free(s) <= 0:
-        _start_selling(s)
+        return _next_round(s)
+    return _next_sale(s) if s.selling else _next_purchase(s)
+
+
+def _next_round(s: TradeState) -> Outcome:
+    if s.rounds is not None and s.rounds_done >= s.rounds:
+        return None
+    return TradePhase.CREDITS if s.credits is None else TradePhase.PLAN
+
+
+def _next_sale(s: TradeState) -> Outcome:
+    if s.cargo.get(s.plan.good, 0) == 0:  # round done
+        s.rounds_done += 1
+        s.plan, s.target_units, s.selling, s.replans = None, 0, False, 0
+        s.price = s.trade_volume = None
         return _next(s)
-    if not _docked_at(s, plan.buy_market):
-        return _travel(s, plan.buy_market)
-    if s.price is None:
-        return TradePhase.MARKET
-    if s.credits is None:
-        return TradePhase.CREDITS
-    if s.price >= plan.sell_price:  # the next unit would earn nothing
-        if held:
-            _start_selling(s)
-        else:
-            _drop_plan(s, f"{plan.good} at {plan.buy_market} costs {s.price}, no less than {plan.sell_price}")
-        return _next(s)
-    if _units_to_buy(s) <= 0:  # out of credits above the reserve
-        if held:
-            _start_selling(s)
-        else:
-            _drop_plan(s, f"{s.credits} credits buy no {plan.good} at {s.price} above the reserve {s.credit_reserve}")
-        return _next(s)
-    return TradePhase.BUY
+    if not _docked_at(s, s.plan.sell_market):
+        return _travel(s, s.plan.sell_market)
+    return TradePhase.MARKET if s.price is None else TradePhase.SELL
+
+
+def _next_purchase(s: TradeState) -> Outcome:
+    if s.cargo.get(s.plan.good, 0) >= s.target_units or _free(s) <= 0:
+        return _sell_now(s)
+    if not _docked_at(s, s.plan.buy_market):
+        return _travel(s, s.plan.buy_market)
+    if s.price is None or s.credits is None:
+        return TradePhase.MARKET if s.price is None else TradePhase.CREDITS
+    why = _no_purchase(s)
+    return TradePhase.BUY if why is None else _give_up_buying(s, why)
+
+
+def _no_purchase(s: TradeState) -> str | None:
+    """Why no unit can be bought now: it would earn nothing, or the credits above the reserve buy none."""
+    plan = s.plan
+    if s.price >= plan.sell_price:
+        return f"{plan.good} at {plan.buy_market} costs {s.price}, no less than {plan.sell_price}"
+    if _units_to_buy(s) <= 0:
+        return f"{s.credits} credits buy no {plan.good} at {s.price} above the reserve {s.credit_reserve}"
+    return None
+
+
+def _give_up_buying(s: TradeState, why: str) -> Outcome:
+    """Sell what was bought; with nothing bought, drop the plan (`why`)."""
+    if s.cargo.get(s.plan.good, 0):
+        return _sell_now(s)
+    _drop_plan(s, why)
+    return _next(s)
+
+
+def _sell_now(s: TradeState) -> Outcome:
+    _start_selling(s)
+    return _next(s)
 
 
 def _units_to_buy(s: TradeState) -> int:

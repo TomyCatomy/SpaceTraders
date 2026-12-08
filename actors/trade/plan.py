@@ -1,8 +1,9 @@
 """The pure planner: the best good/buy/sell route from quotes."""
 import math
+from dataclasses import dataclass
 from datetime import datetime
 from fractions import Fraction
-from typing import Iterable, Mapping
+from typing import Iterable, Iterator, Mapping
 
 from pydantic import BaseModel
 
@@ -79,35 +80,61 @@ def plan_trades(quotes: Iterable[Quote], coords: Mapping[str, tuple[int, int]], 
     - Only routes with `profit >= min_profit` (and at least one unit) are returned.
     """
     quotes = [q for q in quotes if since is None or q.at >= since]
-    if fuel_price is None:
-        fuel_price = fuel_price_of(quotes)
     by_good: dict[str, list[Quote]] = {}
     for q in quotes:
         by_good.setdefault(q.good, []).append(q)
-    funds = math.inf if credits is None else credits - credit_reserve
-    plans: list[TradePlan] = []
-    for good, offers in sorted(by_good.items()):
-        for buy in offers:
-            if buy.listing not in BUYABLE or buy.market not in coords:
-                continue
-            fuel1, secs1 = _leg(coords, start, buy.market, speed, fuel_capacity)
-            for sell in offers:
-                if sell.market == buy.market or sell.market not in coords or sell.sell_price <= buy.purchase_price:
-                    continue
-                fuel2, secs2 = _leg(coords, buy.market, sell.market, speed, fuel_capacity)
-                fuel = fuel1 + fuel2
-                fuel_credits = math.ceil(fuel * fuel_price / 100)
-                units, cost, revenue = trade_units(buy.purchase_price, buy.trade_volume, sell.sell_price,
-                                                   sell.trade_volume, free_cargo, funds - fuel_credits, max_batches,
-                                                   price_step)
-                profit = revenue - cost - fuel_credits
-                if units <= 0 or profit < min_profit:
-                    continue
-                seconds = secs1 + secs2 + ROUND_OVERHEAD_SECONDS
-                plans.append(TradePlan(good=good, buy_market=buy.market, sell_market=sell.market, units=units,
-                                       buy_price=buy.purchase_price, sell_price=sell.sell_price,
-                                       buy_volume=buy.trade_volume, sell_volume=sell.trade_volume, cost=cost,
-                                       revenue=revenue, fuel=fuel, fuel_cost=fuel_credits, seconds=seconds,
-                                       profit=profit, profit_per_hour=profit * 3600 / seconds))
+    pricer = _RoutePricer(coords, start, free_cargo, math.inf if credits is None else credits - credit_reserve, speed,
+                          fuel_capacity, fuel_price_of(quotes) if fuel_price is None else fuel_price, min_profit,
+                          max_batches, price_step)
+    plans = [p for good, offers in sorted(by_good.items()) for p in pricer.routes(good, offers)]
     plans.sort(key=lambda p: (-p.profit_per_hour, -p.profit, p.good, p.buy_market, p.sell_market))
     return plans
+
+
+@dataclass(frozen=True)
+class _RoutePricer:
+    """`plan_trades`' parameters, pricing one buy/sell pair at a time."""
+    coords: Mapping[str, tuple[int, int]]
+    start: str
+    free_cargo: int
+    funds: float  # credits above the reserve
+    speed: int
+    fuel_capacity: int
+    fuel_price: int
+    min_profit: int
+    max_batches: int
+    price_step: float
+
+    def routes(self, good: str, offers: list[Quote]) -> Iterator[TradePlan]:
+        for buy in offers:
+            if buy.listing in BUYABLE and buy.market in self.coords:
+                plans = (self.route(good, buy, sell) for sell in offers if self.sells_higher(buy, sell))
+                yield from (p for p in plans if p is not None)
+
+    def sells_higher(self, buy: Quote, sell: Quote) -> bool:
+        return sell.market != buy.market and sell.market in self.coords and sell.sell_price > buy.purchase_price
+
+    def route(self, good: str, buy: Quote, sell: Quote) -> TradePlan | None:
+        """The plan of buying `good` at `buy` and selling at `sell`; None if it does not clear `min_profit`."""
+        (fuel1, secs1), (fuel2, secs2) = self.leg(self.start, buy.market), self.leg(buy.market, sell.market)
+        fuel_credits = math.ceil((fuel1 + fuel2) * self.fuel_price / 100)
+        units, cost, revenue = trade_units(buy.purchase_price, buy.trade_volume, sell.sell_price, sell.trade_volume,
+                                           self.free_cargo, self.funds - fuel_credits, self.max_batches,
+                                           self.price_step)
+        if units <= 0 or revenue - cost - fuel_credits < self.min_profit:
+            return None
+        return _trade_plan(good, buy, sell, (units, cost, revenue), fuel1 + fuel2, fuel_credits,
+                           secs1 + secs2 + ROUND_OVERHEAD_SECONDS)
+
+    def leg(self, a: str, b: str) -> tuple[int, int]:
+        return _leg(self.coords, a, b, self.speed, self.fuel_capacity)
+
+
+def _trade_plan(good: str, buy: Quote, sell: Quote, deal: tuple[int, int, int], fuel: int, fuel_credits: int,
+                seconds: int) -> TradePlan:
+    units, cost, revenue = deal
+    profit = revenue - cost - fuel_credits
+    return TradePlan(good=good, buy_market=buy.market, sell_market=sell.market, units=units,
+                     buy_price=buy.purchase_price, sell_price=sell.sell_price, buy_volume=buy.trade_volume,
+                     sell_volume=sell.trade_volume, cost=cost, revenue=revenue, fuel=fuel, fuel_cost=fuel_credits,
+                     seconds=seconds, profit=profit, profit_per_hour=profit * 3600 / seconds)

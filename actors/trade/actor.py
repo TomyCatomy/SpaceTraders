@@ -2,7 +2,7 @@
 from typing import Any
 
 from actors.jobs import JOBS, JobContext, ShipInfo
-from actors.trade.plan import plan_trades
+from actors.trade.plan import TradePlan, plan_trades
 from actors.trade.quotes import DEFAULT_SPEED, TradeError, cached_coords, cached_quotes
 from actors.trade.state import MUTATING, TradePhase, TradeState, recently_idle
 from actors.trade.steps import (
@@ -65,23 +65,25 @@ def trade_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> Tr
     `min_profit` for this ship (its free hold, the cached agent's credits, prices within `price_max_age`), and for
     NO_TRADE_COOLDOWN after a run of this ship found nothing to trade.
     """
-    if ship.cargo_capacity <= 0 or recently_idle(ship.symbol) is not None:
-        return None
     reader = context.reader
-    if reader is None or not hasattr(reader, "system_prices"):
+    if ship.cargo_capacity <= 0 or recently_idle(ship.symbol) is not None or not hasattr(reader, "system_prices"):
         return None
-    state = TradeState(ship=ship.symbol, **{k: params[k] for k in ("min_profit", "credit_reserve", "price_max_age",
-                                                                   "rounds") if k in params})
-    agent = reader.agent()
-    cached = reader.ship(ship.symbol)
-    plans = plan_trades(cached_quotes(reader, ship.system, context.now - state.price_max_age),
-                        cached_coords(reader, ship.system), ship.waypoint,
-                        free_cargo=ship.cargo_capacity - ship.cargo_units,
-                        credits=None if agent is None else agent.value.credits,
-                        speed=DEFAULT_SPEED if cached is None else cached.value.engine.speed,
-                        fuel_capacity=ship.fuel_capacity, credit_reserve=state.credit_reserve,
-                        min_profit=state.min_profit)
-    return state if plans else None
+    params = {k: params[k] for k in ("min_profit", "credit_reserve", "price_max_age", "rounds") if k in params}
+    state = TradeState(ship=ship.symbol, **params)
+    return state if _known_routes(state, ship, context) else None
+
+
+def _known_routes(state: TradeState, ship: ShipInfo, context: JobContext) -> list[TradePlan]:
+    """The routes the cache knows for this ship: its free hold, the cached agent's credits, recent prices."""
+    reader = context.reader
+    agent, cached = reader.agent(), reader.ship(ship.symbol)
+    return plan_trades(cached_quotes(reader, ship.system, context.now - state.price_max_age),
+                       cached_coords(reader, ship.system), ship.waypoint,
+                       free_cargo=ship.cargo_capacity - ship.cargo_units,
+                       credits=None if agent is None else agent.value.credits,
+                       speed=DEFAULT_SPEED if cached is None else cached.value.engine.speed,
+                       fuel_capacity=ship.fuel_capacity, credit_reserve=state.credit_reserve,
+                       min_profit=state.min_profit)
 
 
 JOBS.register("trade", trade_job, "buy low, sell high in the ship's system from known prices "
