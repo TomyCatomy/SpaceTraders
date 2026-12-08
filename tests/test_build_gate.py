@@ -1,0 +1,142 @@
+"""BuildGate: supplying a construction site in rounds within a budget, with climbing prices; crash replay; the job."""
+from datetime import timedelta
+
+from support.gate import D44, F53, GATE, SUPPLY, build, gate_world, priced_cache
+
+from actors.build_gate import BuildGateState, GatePhase, gate_job, plan_batches, unit_budget
+from actors.jobs import JobContext, ShipInfo
+from harness.crash import assert_crash_safe, run_actor
+from runtime.actor import StepContext
+from runtime.cache import SqlFetchCache
+from runtime.leases import ship_lease
+from runtime.state import Status
+from runtime.store import StateStore
+
+DONE_SITE = {GATE: {"FAB_MATS": (60, 60), "ADVANCED_CIRCUITRY": (10, 10)}}
+
+
+async def run(server, state: BuildGateState, store: StateStore | None = None, cache=priced_cache):
+    store = store or StateStore.in_memory()
+    final, _ = await run_actor(server, store, state, cache=cache)
+    return final, store
+
+
+async def test_buys_every_material_at_its_seller_and_completes_the_gate():
+    server = gate_world()
+    final, store = await run(server, build())
+    assert final.status is Status.DONE, final.last_error
+    snap = server.snapshot()
+    assert final.complete and snap["construction"] == DONE_SITE
+    assert (final.acquired, final.supplied, final.left) == (46, 46, 0) and final.spent == 40 * 100 + 6 * 500
+    assert snap["cargo"]["SHIP-1"] == [] and server.calls.count(SUPPLY) == 2
+    ledger = SqlFetchCache(store.engine).reader.ledger()
+    assert {(e.good, e.waypoint) for e in ledger if e.kind == "PURCHASE" and e.good != "FUEL"} == {
+        ("FAB_MATS", F53), ("ADVANCED_CIRCUITRY", D44)}
+    assert {e.actor_id for e in ledger if e.kind == "PURCHASE"} == {final.actor_id}  # counted for BuildGate
+
+
+async def test_two_ships_buy_side_by_side_and_split_a_material_by_hold():
+    server = gate_world(fab=(100, 0), ships=2)
+    final, _ = await run(server, build(buyers=["SHIP-2"]))
+    assert final.status is Status.DONE, final.last_error
+    assert server.snapshot()["construction"][GATE] == {"FAB_MATS": (100, 100), "ADVANCED_CIRCUITRY": (10, 10)}
+    assert final.spawned_batches >= 3 and set(final.last_batch) == {"SHIP-1", "SHIP-2"}
+
+
+async def test_a_climbing_price_stops_buying_at_the_limit_until_it_comes_down():
+    server = gate_world(circuits=(16, 4), circuit_step=200, circuit_drift=-100)
+    state = build(max_unit_price={"ADVANCED_CIRCUITRY": 900}, price_max_age=timedelta(minutes=20))
+    final, store = await run(server, state)
+    assert final.status is Status.DONE, final.last_error
+    assert server.snapshot()["construction"][GATE]["ADVANCED_CIRCUITRY"] == (16, 16)
+    paid = [-e.amount // e.units for e in SqlFetchCache(store.engine).reader.ledger(limit=None)
+            if e.good == "ADVANCED_CIRCUITRY"]
+    assert max(paid) <= 900 and len(paid) >= 4  # 500, 700, 900, then only once it fell again
+
+
+def ctx_for(store: StateStore, server) -> StepContext:
+    return StepContext(None, server.clock, cache=priced_cache(store))
+
+
+def planned(**kwargs) -> BuildGateState:
+    """A state as setup leaves it, about to plan a round: both materials still needed, the sellers known."""
+    state = build(**kwargs)
+    state.gate, state.marketplaces = GATE, sorted([F53, D44, GATE])
+    state.coords = {F53: (20, 0), D44: (0, 20), GATE: (20, 20)}
+    state.sells = {F53: {"FAB_MATS": "EXPORT"}, D44: {"ADVANCED_CIRCUITRY": "EXPORT"}}
+    state.holds = {ship: 40 for ship in state.all_ships()}
+    state.remaining = {"FAB_MATS": 40, "ADVANCED_CIRCUITRY": 6}
+    return state
+
+
+def test_the_budget_keeps_the_credit_reserve():
+    server, store = gate_world(), StateStore.in_memory()
+    state = planned(credit_reserve=10_000, buyers=["SHIP-2"])
+    state.credits = 12_000  # 2,000 to spend: FAB_MATS at 125 (100 x the margin) -> 16 units, nothing left after
+    [batch] = plan_batches(state, ctx_for(store, server))
+    assert (batch.good, batch.units, batch.stop_above, batch.market) == ("FAB_MATS", 16, 125, F53)
+    assert "needs 625/unit" in state.waiting["ADVANCED_CIRCUITRY"] and state.borrow_wanted == 0
+    state.credits, state.committed = 30_000, 19_000  # running batches may still spend 19,000
+    [batch] = plan_batches(state, ctx_for(store, server))
+    assert batch.units == 8
+
+
+def test_prices_above_the_limit_or_unknown_wait():
+    assert unit_budget(build(max_unit_price=900), "X", 1000) == "X costs 1000, above the limit 900"
+    assert unit_budget(build(max_unit_price=900), "X", 800) == 900  # capped by the limit
+    assert unit_budget(build(max_unit_price=900), "X", 400) == 500  # known price x the margin
+    assert unit_budget(build(max_unit_price=900), "X", None) == 900
+    assert "no known price" in unit_budget(build(), "X", None)
+    server = gate_world()
+    state = planned(credits=100_000)
+    state.sells[F53] = {}  # nobody sells FAB_MATS
+    assert plan_batches(state, StepContext(None, server.clock)) == []  # no cache: no known price, no limit
+    assert state.waiting["FAB_MATS"] == "no market in X1-TEST sells FAB_MATS"
+    assert "no known price for ADVANCED_CIRCUITRY" in state.waiting["ADVANCED_CIRCUITRY"]
+    state.max_unit_price = {"ADVANCED_CIRCUITRY": 800}
+    [batch] = plan_batches(state, StepContext(None, server.clock))  # the limit is the budget: bought at the nearest
+    assert (batch.good, batch.market, batch.units, batch.stop_above) == ("ADVANCED_CIRCUITRY", D44, 6, 800)
+
+
+def test_with_too_few_ships_it_asks_to_borrow_and_takes_only_what_it_asked():
+    server, store = gate_world(), StateStore.in_memory()
+    state = planned(ship=None, borrow=2, credits=100_000)
+    assert plan_batches(state, ctx_for(store, server)) == [] and state.borrow_wanted == 2
+    assert state.ship_request().count == 2 and state.ship_request().system == "X1-TEST"
+    assert state.offer_ships(["SHIP-7", "SHIP-8", "SHIP-9"]) == ["SHIP-7", "SHIP-8"]
+    assert state.ship_request() is None and state.claims() == {f"construction:{GATE}"}
+    state.borrowed, state.offered = ["SHIP-7", "SHIP-8"], []
+    assert state.claims() == {ship_lease("SHIP-7"), ship_lease("SHIP-8"), f"construction:{GATE}"}
+
+
+async def test_without_ships_or_loans_it_fails():
+    final, _ = await run(gate_world(), build(ship=None, borrow=0))
+    assert final.status is Status.FAILED and "no ship left" in final.last_error
+
+
+async def test_build_gate_is_crash_safe():
+    report = await assert_crash_safe(lambda: gate_world(fab=(60, 40)), lambda: build(), cache=priced_cache)
+    assert report.scenarios == 2 * report.reference_calls > 30
+
+
+def ship_info(symbol: str = "SHIP-1", cargo: int = 40) -> ShipInfo:
+    return ShipInfo(symbol=symbol, role="HAULER", frame="FRAME_SHUTTLE", system="X1-TEST", waypoint="X1-TEST-A1",
+                    nav_status="DOCKED", cargo_capacity=cargo)
+
+
+async def test_the_gate_job_supplies_until_complete_then_declines():
+    server, store = gate_world(), StateStore.in_memory()
+    cache = priced_cache(store)
+    context = JobContext(now=server.clock.now(), cache=cache)
+    params = {"credit_reserve": 10_000, "max_unit_price": {"FAB_MATS": 200}, "borrow": 0, "time_value": None}
+    state = gate_job(ship_info(), params, context)
+    assert (state.ship, state.system, state.credit_reserve, state.limit("FAB_MATS"), state.time_value) == (
+        "SHIP-1", "X1-TEST", 10_000, 200, None)
+    assert gate_job(ship_info(cargo=0), params, context) is None
+    assert gate_job(ship_info(), {**params, "buyers": ["SHIP-1"]}, context) is None
+    running = JobContext(now=server.clock.now(), cache=cache, running_states=lambda: [state])
+    assert gate_job(ship_info("SHIP-2"), params, running) is None  # one BuildGate at a time
+    final, _ = await run(server, state, store)
+    assert final.status is Status.DONE and final.phase is GatePhase.TERMINATED
+    assert gate_job(ship_info(), params, context) is None  # the cache shows the gate complete
+    assert gate_job(ship_info(), {}, context) is None  # its gate found from the cached waypoints

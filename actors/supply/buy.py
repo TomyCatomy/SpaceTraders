@@ -26,12 +26,16 @@ class BuyGoodState(AcquireState):
     Buy `units` of `good` at the market at `at`: read the ship (fresh), travel there (docked), read the market
     (fresh: prices are only shown while a ship is there), buy in transactions of at most `tradeVolume`. Ends docked
     at the market. Fails (SupplyError) when the good is not for sale there, costs more than `max_unit_price`, or the
-    hold is full of other goods before anything was bought.
+    hold is full of other goods before anything was bought. With `stop_above` it reads the market before every lot
+    and ends DONE (maybe with nothing bought) once the price is above it.
     """
     kind: Literal["acquire_buy"] = "acquire_buy"
     phase: BuyPhase = BuyPhase.SHIP
 
     max_unit_price: int | None = None
+    # Re-read the market before every lot, and once the price is above this, stop (DONE) with what it has. For goods
+    # whose price climbs as we buy (scarce goods, small trade volumes).
+    stop_above: int | None = None
     # This visit to the market: cleared on every read of the ship.
     price: int | None = None
     trade_volume: int | None = None
@@ -81,6 +85,8 @@ async def buy_saw_market(s: BuyGoodState, ctx: StepContext) -> Outcome:
         raise SupplyError(f"{s.good} is not for sale at {s.at}")
     if s.max_unit_price is not None and trade.purchasePrice > s.max_unit_price:
         raise SupplyError(f"{s.good} costs {trade.purchasePrice} at {s.at}, above the limit {s.max_unit_price}")
+    if s.stop_above is not None and trade.purchasePrice > s.stop_above:
+        return None  # too dear now: done with what it has
     s.price, s.trade_volume = trade.purchasePrice, trade.tradeVolume
     return _buy_next(s)
 
@@ -92,6 +98,8 @@ async def buy_purchase(s: BuyGoodState, ctx: StepContext) -> Outcome:
     see_cargo(s, result.cargo)
     s.bought += result.transaction.units
     s.spent += result.transaction.totalPrice
+    if s.stop_above is not None:
+        s.price = None  # the purchase moved the price: read it again before the next lot
     return _buy_next(s)
 
 

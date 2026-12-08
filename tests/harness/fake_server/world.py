@@ -90,7 +90,8 @@ class _World:
                                 for g, good in w.goods.items()},
                 "fleet": {s.symbol: (s.role, s.frame, tuple(s.mounts)) for s in self.ships.values()},
                 "ship_prices": {(w.symbol, t): spec.price for w in self.waypoints.values()
-                                for t, spec in w.shipyard.items()}}
+                                for t, spec in w.shipyard.items()},
+                "construction": {w.symbol: dict(w.materials) for w in self.waypoints.values() if w.materials}}
 
     def _advance(self) -> None:
         now = self.clock.now()

@@ -41,6 +41,10 @@ read always lists `shipTypes`, and `ships` (prices and specs) only while one of 
 (`POST /my/ships`) needs one of our ships at the shipyard and the credits; the new ship appears docked there, named
 `<agent>-<n>`, built from the type's spec, and the type's price rises by its `price_step`, so a repeated purchase shows
 in `snapshot()` (the fleet and `ship_prices`).
+
+Jump gates (`add_gate`, gates.py): connections and, with `materials`, a construction site. Supplying it (`POST
+.../construction/supply`) needs the ship at the site (4802) and docked (4244), a required material (4800), no more
+than still required (4801) and the units aboard (4219); `snapshot()["construction"]` shows each site's materials.
 """
 from harness.fake_server.server import FakeServer
 

@@ -14,10 +14,17 @@ from runtime.cache_tables.fleet import AgentRow, ContractRow, ListSnapshotRow, S
 from runtime.cache_tables.history import PriceHistoryRow
 from runtime.cache_tables.ledger import LedgerRow
 from runtime.cache_tables.markets import MarketGoodRow, MarketRow, ShipyardRow, ShipyardShipRow
-from runtime.cache_tables.systems import JumpGateRow, SurveyDepositRow, SurveyRow, WaypointRow, WaypointTraitRow
+from runtime.cache_tables.systems import (
+    ConstructionRow,
+    JumpGateRow,
+    SurveyDepositRow,
+    SurveyRow,
+    WaypointRow,
+    WaypointTraitRow,
+)
 
 __all__ = [
-    "AgentRow", "ContractRow", "JumpGateRow", "LedgerRow", "ListSnapshotRow", "MarketGoodRow", "MarketRow",
-    "PriceHistoryRow", "ShipRow", "ShipyardRow", "ShipyardShipRow", "SurveyDepositRow", "SurveyRow", "UTCDateTime",
-    "WaypointRow", "WaypointTraitRow",
+    "AgentRow", "ConstructionRow", "ContractRow", "JumpGateRow", "LedgerRow", "ListSnapshotRow", "MarketGoodRow",
+    "MarketRow", "PriceHistoryRow", "ShipRow", "ShipyardRow", "ShipyardShipRow", "SurveyDepositRow", "SurveyRow",
+    "UTCDateTime", "WaypointRow", "WaypointTraitRow",
 ]

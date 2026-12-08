@@ -4,7 +4,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from models.systems.jump_gate import JumpGate
+from models.systems.jump_gate import Construction, JumpGate
 from models.systems.market import Market
 from models.systems.waypoint import Waypoint
 from runtime.cache.keys import _TRADE_GOODS, waypoints_list_key
@@ -12,6 +12,7 @@ from runtime.cache.reader_fleet import _FleetReader
 from runtime.cache.store_markets import _good_price
 from runtime.cache.views import Cached, GoodPrice, MarketView
 from runtime.cache_tables import (
+    ConstructionRow,
     JumpGateRow,
     MarketGoodRow,
     MarketRow,
@@ -51,6 +52,12 @@ class _MarketReader(_FleetReader):
         with Session(self.engine) as session:
             row = session.get(JumpGateRow, waypoint)
             return None if row is None else Cached(JumpGate.model_validate_json(row.data), row.fetched_at)
+
+    def construction(self, waypoint: str) -> Cached[Construction] | None:
+        """A construction site as last seen (a fresh read or a supply response); None if never seen."""
+        with Session(self.engine) as session:
+            row = session.get(ConstructionRow, waypoint)
+            return None if row is None else Cached(Construction.model_validate_json(row.data), row.fetched_at)
 
     def market(self, waypoint: str) -> MarketView | None:
         with Session(self.engine) as session:
