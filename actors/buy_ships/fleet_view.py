@@ -32,7 +32,7 @@ def _place_presence(s: BuyShipsState) -> None:
     spot = s.fleet.get(s.ship)
     if spot is None:
         raise BuyShipsError(f"{s.ship} is not one of our ships")
-    s.location = spot.waypoint
+    s.location = spot.here()  # None in transit: TravelTo waits for the arrival (and docks) before the shipyard is read
     s.system = s.system or spot.system
     if spot.system != s.system:
         raise BuyShipsError(f"{s.ship} is in {spot.system}, not in {s.system}")

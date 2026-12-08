@@ -1,4 +1,6 @@
 """BuyShips: buying an order, leases, budgets, cached prices, crash safety."""
+from datetime import timedelta
+
 import pytest
 from support.buy_ships import A1, HAULER, MINER, SURVEYOR, SYSTEM, Y1, Y2, _fetch, new_ships, sql_cache, world
 
@@ -8,6 +10,7 @@ from actors.buy_ships import (
 )
 from actors.fetch import FetchShipsState, FetchShipyardState
 from harness.crash import Crash, assert_crash_safe, make_api, run_actor
+from harness.fake_server import FakeServer
 from runtime.actor import StepContext
 from runtime.cache import SHIPS_LIST_KEY
 from runtime.leases import ship_lease
@@ -180,3 +183,23 @@ async def test_buys_everything_at_the_chosen_shipyard():
 
 async def test_crash_safe_at_the_chosen_shipyard():
     await assert_crash_safe(world, at_y2, cache=sql_cache)
+
+
+def _probe_flying_to_y1() -> FakeServer:
+    """SHIP-2 in transit to Y1, named by its destination as the live API does (the FakeServer names the origin)."""
+    server = world()
+    probe = server.ships["SHIP-2"]
+    probe.status, probe.origin, probe.location, probe.destination = "IN_TRANSIT", A1, Y1, Y1
+    probe.departure, probe.arrival = server.clock.now(), server.clock.now() + timedelta(seconds=120)
+    return server
+
+
+async def test_a_presence_ship_still_flying_to_the_shipyard_waits_for_the_arrival():
+    server = _probe_flying_to_y1()
+    final, _ = await run_actor(server, StateStore.in_memory(), BuyShipsState(order={MINER: 1}, ship="SHIP-2"))
+    assert final.status is Status.DONE, final.last_error
+    assert [b.shipyard for b in final.bought] == [Y1] and server.ships["SHIP-2"].status == "DOCKED"
+
+
+async def test_crash_safe_with_the_presence_ship_in_transit():
+    await assert_crash_safe(_probe_flying_to_y1, lambda: BuyShipsState(order={MINER: 1}, ship="SHIP-2"))

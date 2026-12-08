@@ -66,7 +66,7 @@ async def pick(s: BuyShipsState, ctx: StepContext) -> Outcome:
     ship = pick_presence(s, s.yards[next(iter(remaining(s)))], leased)
     if ship is None:
         raise BuyShipsError(f"no unleased ship in {s.system} to stand at the shipyard")
-    s.ship, s.location = ship, s.fleet[ship].waypoint
+    s.ship, s.location = ship, s.fleet[ship].here()
     return _next(s)  # the Call of TravelTo leases the ship before it makes any request
 
 

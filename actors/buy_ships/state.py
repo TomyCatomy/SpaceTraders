@@ -52,13 +52,18 @@ class Spot(BaseModel):
     role: str
     signature: str
     docked: bool = False  # docked at `waypoint` when listed
+    in_transit: bool = False  # flying to `waypoint` when listed (the API names the destination as its waypoint)
 
     @classmethod
     def of(cls, ship: Ship) -> "Spot":
         dest = ship.nav.route.destination  # where it is, or where it is going while in transit
         return cls(system=ship.nav.systemSymbol, waypoint=ship.nav.waypointSymbol, x=dest.x, y=dest.y,
                    speed=ship.engine.speed, role=ship.registration.role, signature=ship_signature(ship),
-                   docked=ship.nav.status == "DOCKED")
+                   docked=ship.nav.status == "DOCKED", in_transit=ship.nav.status == "IN_TRANSIT")
+
+    def here(self) -> str | None:
+        """Where the ship is now: None while it is still flying."""
+        return None if self.in_transit else self.waypoint
 
 
 class Bought(BaseModel):
