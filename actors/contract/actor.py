@@ -2,14 +2,15 @@
 import asyncio
 import math
 
-from actors.contract.batches import _absorb, _cuts, _plan, _see_contract, _terminate
-from actors.contract.state import Batch, ContractError, ContractPhase, ContractState, _remembers_infeasible
+from actors.contract.batches import _cuts, _plan, _terminate
+from actors.contract.progress import CONTINUE, _absorb, _ending, _poll, _see_contract, _spawn_batches
+from actors.contract.state import ContractError, ContractPhase, ContractState, _remembers_infeasible
 from actors.fetch import FetchContractState, FetchShipsState
 from actors.supply import SupplierState
 from client.errors import is_permanent_error
 from client.scheduler import Priority
-from runtime.actor import Actor, Call, Outcome, Spawn, StepContext
-from runtime.state import Status, finished_children, finished_sub, running_children
+from runtime.actor import Actor, Call, Outcome, StepContext
+from runtime.state import Status, finished_children, finished_sub
 from runtime.writeback import note_response
 
 
@@ -42,35 +43,15 @@ async def plan(s: ContractState, ctx: StepContext) -> Outcome:
 async def saw_contract(s: ContractState, ctx: StepContext) -> Outcome:
     absorbed = _absorb(s)
     _see_contract(s, finished_sub(s, FetchContractState).result)
-    running = running_children(s)
-    if absorbed and not s.fulfilled:
-        # A batch finished between taking the pipelines and the read: whether its deliveries are in the read is
-        # unknown, so its sample cannot be trusted. Take them again and read again.
-        s.busy_until = ctx.clock.now()
-        return ContractPhase.PLAN
-    if s.fulfilled and not running:
-        return _terminate(s)
-    if not any(s.remaining.values()) and not running:
-        return ContractPhase.FULFILL  # all delivered: fulfilled even when asked to stop
-    if s.stop_requested:
-        if running:
-            await asyncio.gather(*_cuts(s, ctx, {info.good: math.inf for info in s.batches.values()}))
-            s.busy_until = ctx.clock.now() + s.poll
-            return ContractPhase.PLAN  # waits for the batches to finish
-        return _terminate(s)
+    ended = _ending(s, ctx, absorbed, _terminate)
+    if ended is not CONTINUE:
+        return ended
+    if s.stop_requested:  # batches are running: cut them to what they have, wait for them to finish
+        await asyncio.gather(*_cuts(s, ctx, {info.good: math.inf for info in s.batches.values()}))
+        return _poll(s, ctx)
     new, excess = _plan(s)
-    if excess:
-        await asyncio.gather(*_cuts(s, ctx, excess))
-    if new:
-        for index, batch in new:
-            s.batches[batch.actor_id] = Batch(supplier=index, good=batch.good)
-        s.spawned_batches += len(new)
-        s.busy_until = ctx.clock.now() + s.poll  # plan again after `poll` even if no batch finishes
-        return Spawn([batch for _, batch in new], then=ContractPhase.PLAN, wait="any")
-    if not running:
-        raise ContractError(f"cannot supply {s.remaining}: {'; '.join(s.problems[-3:]) or 'no idle supplier'}")
-    s.busy_until = ctx.clock.now() + s.poll
-    return ContractPhase.PLAN  # waits for a batch to finish, or `poll`
+    await asyncio.gather(*_cuts(s, ctx, excess))
+    return _spawn_batches(s, ctx, new) if new else _poll(s, ctx)
 
 
 async def fulfill(s: ContractState, ctx: StepContext) -> Outcome:
