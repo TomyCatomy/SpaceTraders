@@ -72,8 +72,10 @@ may import each other's `_private` names; code outside a package imports from it
   backoff; each probe parks at or rotates through its markets and re-reads them once per `refresh` at BACKGROUND
   priority (and the shipyard, where the market is one), so prices reach the cache; the `scout` job gives each idle probe the markets no running probe covers),
   `buy_ships/` (`BuyShips`: buys an order of
-  ship types with a "presence" ship at the shipyard (the cheapest known per type, or one given as `shipyard`), one purchase per step; counts what is still needed from the
-  fleet listing, never from counters; the `buy_ships` job grows the fleet to a target), `multi_ship/` (`MultiShipState` pools: an actor template run once on each ship of a changing set
+  ship types with a "presence" ship at the shipyard (the cheapest known per type, or one given as `shipyard`), or with none
+  where a ship of ours is already docked there (a `stay` probe), one purchase per step; counts what is still needed from the
+  fleet listing, never from counters; the `buy_ships` job grows the fleet to a target), `stay.py` (`Stay`: hold a ship at a waypoint until cancelled, e.g. a probe at a shipyard; the `stay`
+  job), `multi_ship/` (`MultiShipState` pools: an actor template run once on each ship of a changing set
   that meets `ShipPrerequisites`, DONE when every copy has ended; `CyclicalMultiShipState` takes only cyclical
   templates, with an optional init actor per ship; `MultiShipControl` adds ships by id or id list, removes them by
   id or by count (returning the freed ids; `allow_finish_task` lets a cyclical copy finish its task first), and

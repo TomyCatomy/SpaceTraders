@@ -757,6 +757,11 @@ one order runs at a time (two would count each other's ships).
   from those reads and `CacheReader.ship_prices` within `price_max_age`, else the nearest; fixed per type), PICK the
   presence ship if needed, `Call(TravelState(dock=True))`, read the shipyard fresh (price, and every type's spec),
   read the credits fresh once per visit, BUY one ship per step, read the shipyard again (the price rises), repeat.
+- **Stationed ships:** where another ship of ours is docked at the chosen shipyard (as last listed; e.g. a probe held
+  there by a `Stay` actor, `actors/stay.py`), the actor buys there without travelling and without a presence ship of
+  its own (with `ship=None` it then claims only `BUY_SHIPS_LEASE`, never the stationed ship: a purchase sends no
+  request for it). A probe kept at each shipyard makes every purchase immediate, so a growing income turns into ships
+  without taking a working ship off its job.
 - **Budget:** a type is skipped (`skipped[type]` = why) when its next ship would leave fewer credits than
   `credit_reserve`, push `spent` above `max_total_price`, or is not sold in the system / at the shipyard; the actor ends
   DONE when each type is bought or skipped. So the order's order is its priority when money runs out.

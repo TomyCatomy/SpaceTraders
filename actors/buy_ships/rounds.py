@@ -25,7 +25,16 @@ def _next_for(s: BuyShipsState, ship_type: str) -> Outcome | object:
     yard = _choose_yard(s, ship_type)
     if yard is None:
         return _skipped(s, ship_type, f"not sold {f'at {s.shipyard}' if s.shipyard else f'in {s.system}'}")
+    if s.location != yard and _stationed(s, yard):  # another ship of ours is docked there: buy without moving
+        s.location, s.price, s.credits = yard, None, None
+    if s.location == yard:
+        return _at_yard(s, yard, ship_type)
     return BuyPhase.PICK if s.ship is None else _at_yard(s, yard, ship_type)
+
+
+def _stationed(s: BuyShipsState, yard: str) -> bool:
+    """Whether a ship of ours (as last listed, e.g. a probe kept there by a `stay` actor) is docked at `yard`."""
+    return any(spot.waypoint == yard and spot.docked for symbol, spot in s.fleet.items() if symbol != s.ship)
 
 
 def _at_yard(s: BuyShipsState, yard: str, ship_type: str) -> Outcome | object:

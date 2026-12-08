@@ -51,12 +51,14 @@ class Spot(BaseModel):
     speed: int
     role: str
     signature: str
+    docked: bool = False  # docked at `waypoint` when listed
 
     @classmethod
     def of(cls, ship: Ship) -> "Spot":
         dest = ship.nav.route.destination  # where it is, or where it is going while in transit
         return cls(system=ship.nav.systemSymbol, waypoint=ship.nav.waypointSymbol, x=dest.x, y=dest.y,
-                   speed=ship.engine.speed, role=ship.registration.role, signature=ship_signature(ship))
+                   speed=ship.engine.speed, role=ship.registration.role, signature=ship_signature(ship),
+                   docked=ship.nav.status == "DOCKED")
 
 
 class Bought(BaseModel):
