@@ -713,6 +713,11 @@ sells it where it pays more, inside the ship's system, from known prices. It cla
 - **Planner** (`plan_trades`, pure, unit tested): every (good, buy market, sell market) from the known quotes seen
   within `price_max_age`: the cache's (`CacheReader.system_prices`, filled by scouts and by every fresh market read)
   merged with the actor's own reads (`quotes`, newest per market and good; a caller without a cache may seed it).
+  **Our own price impact** (`impact.py`): each quote is then moved by `price_step` per `tradeVolume` of units we
+  traded there since it was read (the ledger: purchases up, sales down, both prices together) and of units the other
+  running trade actors' plans will still buy or sell there (`Supervisor.running()`, walking called sub-actors). A read
+  newer than our trades wins. Without it, pool copies planning from the same cache herded onto one route (live: four
+  shuttles on FOOD, the last two at +493 and -3,335 against +11,135 for the first).
   Bought only where the good is an EXPORT or EXCHANGE (imports are not sold to us, as for contracts); sold anywhere it
   is listed. Units: at most the free hold, at most `max_batches` (3) transactions of `tradeVolume` per side, and what
   the credits above `credit_reserve` buy after fuel. **Price drift** is modelled conservatively: each transaction of

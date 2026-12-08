@@ -64,7 +64,8 @@ may import each other's `_private` names; code outside a package imports from it
   wait on a `ReceiveState` condition there; the last step's task ends with the drop-off; the supplier itself does
   every transfer between ready legs and restarts haulers while their givers run), `deliver/` (`DeliverContract`, the contract drop-off; the
   `deliver` job), `trade/` (`TradeRoute`: the pure planner `plan_trades` picks the best
-  good/buy/sell route from cached prices, each leg priced in CRUISE and (with `burn`, default true) BURN, then buys,
+  good/buy/sell route from cached prices (moved by our ledger trades since each read and by the other trade actors'
+  pending plans: `impact.py`, against herding), each leg priced in CRUISE and (with `burn`, default true) BURN, then buys,
   travels (valued at the plan's profit per second) and sells in rounds; DONE with a `reason` when no route
   pays; `history`: each round's plan next to its outcome; the `trade` job), `dispatcher/` (`DispatcherActor`, a persistent actor assigning jobs to idle
   ships per policy, and `Dispatcher`, the long-running object implementing `DispatcherControl`, with the manual
