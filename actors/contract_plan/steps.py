@@ -2,7 +2,7 @@
 from actors.contract import ContractError, ContractState
 from actors.contract_plan.sources import _see_contract, pick_contract
 from actors.contract_plan.state import ContractPlanState, PlanPhase, _remembers_infeasible
-from actors.contract_plan.suppliers import _learn_cached_prices, _next
+from actors.contract_plan.suppliers import _learn_cached_prices, _next, _see_market
 from actors.fetch import (
     FetchContractsState,
     FetchContractState,
@@ -91,15 +91,7 @@ async def fetch_markets(s: ContractPlanState, ctx: StepContext) -> Outcome:
 @_remembers_infeasible
 async def saw_markets(s: ContractPlanState, ctx: StepContext) -> Outcome:
     fetched = finished_sub(s, FetchMarketState)
-    market = fetched.result
-    sells = {item.symbol: "EXCHANGE" for item in market.exchange}
-    sells.update({item.symbol: "EXPORT" for item in market.exports})
-    s.sells[fetched.waypoint] = sells
-    if market.tradeGoods and ctx.clock.now() - fetched.fetched_at <= s.price_max_age:  # a ship of ours was there
-        wanted = {t.tradeSymbol for t in s.deliveries}
-        prices = {g.symbol: g.purchasePrice for g in market.tradeGoods if g.symbol in sells and g.symbol in wanted}
-        if prices:
-            s.prices_seen[fetched.waypoint] = prices
+    _see_market(s, fetched.waypoint, fetched.result, ctx.clock.now() - fetched.fetched_at <= s.price_max_age)
     s.market_cursor += 1
     if s.market_cursor < len(s.marketplaces):
         return PlanPhase.MARKETS

@@ -46,15 +46,12 @@ def choose_seller(s: ContractPlanState, good: str, dest: str) -> str | None:
     if good in s.sellers:
         return s.sellers[good]
     candidates = sorted(m for m in s.marketplaces if good in s.sells.get(m, {}))
-    if not candidates:
-        return None
     priced = [m for m in candidates if good in s.prices_seen.get(m, {})]
     if priced:
-        seller = min(priced, key=lambda m: (s.prices_seen[m][good], _trip(s, m, dest), m))
-    else:
-        seller = min(candidates, key=lambda m: (_trip(s, m, dest), s.sells[m][good] != "EXPORT", m))
-    s.sellers[good] = seller
-    return seller
+        s.sellers[good] = min(priced, key=lambda m: (s.prices_seen[m][good], _trip(s, m, dest), m))
+    elif candidates:
+        s.sellers[good] = min(candidates, key=lambda m: (_trip(s, m, dest), s.sells[m][good] != "EXPORT", m))
+    return s.sellers.get(good)
 
 
 def choose_mine(s: ContractPlanState, good: str, dest: str, ctx: StepContext) -> str | None:
@@ -63,34 +60,41 @@ def choose_mine(s: ContractPlanState, good: str, dest: str, ctx: StepContext) ->
     (`CacheReader.waypoint_yield`), else the nearest asteroid whose deposit traits suggest it (`TRAIT_GOODS`, an
     approximation), not stripped before stripped. Kept in `mines` once chosen.
     """
-    if good in s.mines:
-        return s.mines[good]
+    if good not in s.mines:
+        mine = _surveyed_mine(s, good, ctx) or _suggested_mine(s, good, dest)
+        if mine is not None:
+            s.mines[good] = mine
+    return s.mines.get(good)
+
+
+def _surveyed_mine(s: ContractPlanState, good: str, ctx: StepContext) -> str | None:
     reader = getattr(ctx.cache, "reader", None)
-    mine = None
-    if reader is not None and hasattr(reader, "waypoint_yield"):
-        mine = next((y.waypoint for y in reader.waypoint_yield(s.system, good, ctx.clock.now())
-                     if y.waypoint in s.asteroids), None)
-    if mine is None:
-        suggested = [w for w, traits in s.asteroids.items()
-                     if any(good in TRAIT_GOODS.get(t, frozenset()) for t in traits)]
-        if suggested:
-            mine = min(suggested, key=lambda w: ("STRIPPED" in s.asteroids[w], _trip(s, w, dest), w))
-    if mine is not None:
-        s.mines[good] = mine
-    return mine
+    if reader is None or not hasattr(reader, "waypoint_yield"):
+        return None
+    yields = reader.waypoint_yield(s.system, good, ctx.clock.now())
+    return next((y.waypoint for y in yields if y.waypoint in s.asteroids), None)
+
+
+def _suggested_mine(s: ContractPlanState, good: str, dest: str) -> str | None:
+    suggested = [w for w, traits in s.asteroids.items() if any(good in TRAIT_GOODS.get(t, frozenset()) for t in traits)]
+    if not suggested:
+        return None
+    return min(suggested, key=lambda w: ("STRIPPED" in s.asteroids[w], _trip(s, w, dest), w))
 
 
 def _plan_sources(s: ContractPlanState, ctx: StepContext) -> None:
     """A seller or a mine for every good still needed, or ContractError."""
     for term in _open_goods(s):
-        good, dest = term.tradeSymbol, term.destinationSymbol
-        if good in s.sellers or good in s.mines:
-            continue
-        if s.prefer_mining and s.miners and choose_mine(s, good, dest, ctx) is not None:
-            continue
-        if choose_seller(s, good, dest) is not None:
-            continue
-        if not s.miners:
-            raise ContractError(f"{good} is not sold in {s.system} (no market exports or exchanges it)")
-        if choose_mine(s, good, dest, ctx) is None:
-            raise ContractError(f"{good} is not sold in {s.system}, and no asteroid there is known to hold it")
+        if term.tradeSymbol not in s.sellers and term.tradeSymbol not in s.mines:
+            _plan_source(s, term.tradeSymbol, term.destinationSymbol, ctx)
+
+
+def _plan_source(s: ContractPlanState, good: str, dest: str, ctx: StepContext) -> None:
+    if s.prefer_mining and s.miners and choose_mine(s, good, dest, ctx) is not None:
+        return
+    if choose_seller(s, good, dest) is not None:
+        return
+    if not s.miners:
+        raise ContractError(f"{good} is not sold in {s.system} (no market exports or exchanges it)")
+    if choose_mine(s, good, dest, ctx) is None:
+        raise ContractError(f"{good} is not sold in {s.system}, and no asteroid there is known to hold it")

@@ -8,6 +8,7 @@ from actors.multi_step import MultiStepSupplierState
 from actors.sell import SellCargoState
 from actors.supply import DirectTradeSupplierState, SupplierState
 from actors.travel import TravelState
+from models.systems.market import Market
 from runtime.actor import Call, Outcome, StepContext
 
 
@@ -28,23 +29,24 @@ def build_suppliers(s: ContractPlanState) -> list[SupplierState]:
     other way); `terminate` sells what is left aboard (`SellCargo`).
     """
     goods = list(dict.fromkeys(t.tradeSymbol for t in _open_goods(s)))
-    suppliers: list[SupplierState] = []
-    for good in goods:
-        if good in s.mines:
-            mine = s.mines[good]
-            parts = dict(init=_go(mine), reset=_go(mine), terminate=SellCargoState(ship=""))
-            steps = [[CyclicalState(ship=ship, task=MineGoodState(good=good, at=mine, units=0), **parts)
-                      for ship in s.miners]]
-            if s.haulers:  # they take the good over at the asteroid (the meeting point)
-                steps.append([CyclicalState(ship=ship, **parts) for ship in s.haulers])
-            suppliers.append(MultiStepSupplierState(good=good, steps=steps))
-        else:
-            market = s.sellers[good]
-            suppliers += [DirectTradeSupplierState(good=good, ship=ship, market=market,
-                                                   max_unit_price=s.max_unit_price, init=_go(market),
-                                                   reset=_go(market), terminate=SellCargoState(ship=""))
-                          for ship in [s.ship, *s.buyers]]
-    return suppliers
+    return [supplier for good in goods
+            for supplier in ([_mining_supplier(s, good)] if good in s.mines else _trade_suppliers(s, good))]
+
+
+def _mining_supplier(s: ContractPlanState, good: str) -> SupplierState:
+    mine = s.mines[good]
+    parts = dict(init=_go(mine), reset=_go(mine), terminate=SellCargoState(ship=""))
+    steps = [[CyclicalState(ship=ship, task=MineGoodState(good=good, at=mine, units=0), **parts) for ship in s.miners]]
+    if s.haulers:  # they take the good over at the asteroid (the meeting point)
+        steps.append([CyclicalState(ship=ship, **parts) for ship in s.haulers])
+    return MultiStepSupplierState(good=good, steps=steps)
+
+
+def _trade_suppliers(s: ContractPlanState, good: str) -> list[SupplierState]:
+    market = s.sellers[good]
+    return [DirectTradeSupplierState(good=good, ship=ship, market=market, max_unit_price=s.max_unit_price,
+                                     init=_go(market), reset=_go(market), terminate=SellCargoState(ship=""))
+            for ship in [s.ship, *s.buyers]]
 
 
 def _learn_cached_prices(s: ContractPlanState, ctx: StepContext) -> None:
@@ -54,9 +56,13 @@ def _learn_cached_prices(s: ContractPlanState, ctx: StepContext) -> None:
         return
     since = ctx.clock.now() - s.price_max_age
     for good in {t.tradeSymbol for t in s.deliveries}:
-        for price in reader.cheapest(good, system=s.system, since=since):
-            if price.listing != "IMPORT" and good in s.sells.get(price.market, {}):
-                s.prices_seen.setdefault(price.market, {}).setdefault(good, price.purchase_price)
+        _learn_prices(s, good, reader.cheapest(good, system=s.system, since=since))
+
+
+def _learn_prices(s: ContractPlanState, good: str, prices: list) -> None:
+    for price in prices:
+        if price.listing != "IMPORT" and good in s.sells.get(price.market, {}):
+            s.prices_seen.setdefault(price.market, {}).setdefault(good, price.purchase_price)
 
 
 def _next(s: ContractPlanState, ctx: StepContext) -> Outcome:
@@ -69,3 +75,14 @@ def _next(s: ContractPlanState, ctx: StepContext) -> Outcome:
         return PlanPhase.ACCEPT
     haul = ContractState(contract_id=s.contract_id, suppliers=build_suppliers(s))
     return Call(haul, then=PlanPhase.HAULED)
+
+
+def _see_market(s: ContractPlanState, waypoint: str, market: Market, recent: bool) -> None:
+    """What `market` sells; with prices `recent` enough (a ship of ours was there), those of the contract's goods."""
+    sells = {item.symbol: "EXCHANGE" for item in market.exchange} | {item.symbol: "EXPORT" for item in market.exports}
+    s.sells[waypoint] = sells
+    if market.tradeGoods and recent:
+        wanted = {t.tradeSymbol for t in s.deliveries}
+        prices = {g.symbol: g.purchasePrice for g in market.tradeGoods if g.symbol in sells and g.symbol in wanted}
+        if prices:
+            s.prices_seen[waypoint] = prices

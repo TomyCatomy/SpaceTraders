@@ -1,5 +1,5 @@
 """The PlanContract actor and the `contract` and `mine_contract` jobs."""
-from typing import Any
+from typing import Any, Callable
 
 from actors.contract import ContractError, recently_infeasible
 from actors.contract_plan.state import MUTATING, ContractPlanState, PlanPhase
@@ -97,24 +97,31 @@ def mine_contract_job(ship: ShipInfo, params: dict[str, Any], context: JobContex
     offered ship must be one of those chosen. Declines while another contract plan runs (one contract at a time),
     while any actor holds the contract's lease, and after an infeasible failure (INFEASIBLE_COOLDOWN).
     """
-    want_miners, want_haulers = int(params.get("miners", 1)), int(params.get("haulers", 1))
-    if not (is_miner(ship) or is_hauler(ship)):
-        return None
-    if any(state.kind in ("contract_plan", "contract") and not state.finished for state in context.running()):
-        return None
     contract_id = params.get("contract_id")
-    if contract_id is not None and context.leases.get(contract_lease(contract_id)):
-        return None
-    if recently_infeasible(contract_id) is not None:
+    if not (is_miner(ship) or is_hauler(ship)) or _contract_busy(contract_id, context):
         return None
     pool = [other for other in context.idle_ships.values() if other.system == ship.system]
-    miners = sorted(other.symbol for other in pool if is_miner(other))[:want_miners]
-    haulers = sorted(other.symbol for other in pool if is_hauler(other))[:want_haulers]
-    if len(miners) < want_miners or len(haulers) < want_haulers or ship.symbol not in miners + haulers:
+    miners = _crew(pool, is_miner, int(params.get("miners", 1)))
+    haulers = _crew(pool, is_hauler, int(params.get("haulers", 1)))
+    if miners is None or haulers is None or ship.symbol not in miners + haulers:
         return None
-    lead = (haulers or miners)[0]
-    return ContractPlanState(ship=lead, contract_id=contract_id, negotiate=False, miners=miners, haulers=haulers,
-                             prefer_mining=True)
+    return ContractPlanState(ship=(haulers or miners)[0], contract_id=contract_id, negotiate=False, miners=miners,
+                             haulers=haulers, prefer_mining=True)
+
+
+def _contract_busy(contract_id: str | None, context: JobContext) -> bool:
+    """Another contract plan runs (one contract at a time), the contract is leased, or it was lately infeasible."""
+    if any(state.kind in ("contract_plan", "contract") and not state.finished for state in context.running()):
+        return True
+    if contract_id is not None and context.leases.get(contract_lease(contract_id)):
+        return True
+    return recently_infeasible(contract_id) is not None
+
+
+def _crew(pool: list[ShipInfo], fits: Callable[[ShipInfo], bool], wanted: int) -> list[str] | None:
+    """The first `wanted` ships of `pool` (by symbol) that fit, or None when fewer fit."""
+    chosen = sorted(other.symbol for other in pool if fits(other))[:wanted]
+    return chosen if len(chosen) == wanted else None
 
 
 JOBS.register("mine_contract", mine_contract_job,
