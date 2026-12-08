@@ -15,11 +15,13 @@ log = logging.getLogger(__name__)
 class _Lending(_Manual):
     """
     Dispatcher layer: whenever a running top-level actor asks for ships after a step, it lends idle pool ships (their
-    copy ended) and ships whose copy is `lendable()` (e.g. a trade round with nothing aboard), never a pool's last
-    running copy (a pool ends with its last copy). A loan is recorded on the dispatcher's state first, then the ship
-    is taken out of its pool (held, cancelling its copy) and offered (`offer_ships`); the borrower leases it in its
-    next step. When the borrower ends, the ship goes back to its pool (or, the pool gone, back to the dispatcher). At
-    start, loans whose borrower ended meanwhile are given back, and waiting requests are served.
+    copy ended, or waits for its rerun) and ships whose copy is `lendable()` (e.g. a trade round with nothing aboard),
+    never a pool's last running copy. A loan is recorded on the dispatcher's state first, then the ship is lent out of
+    its pool (held, its copy cancelled, kept in the pool's `lent`, so the pool does not end while it is away) and
+    offered (`offer_ships`); the borrower leases it in its next step. When the borrower ends, the ship rejoins its
+    pool, which starts a copy on it as on any added ship; if it cannot rejoin, the pool stops waiting for it
+    (`unlend`) and it is released to the dispatcher. At start, loans whose borrower ended meanwhile are given back,
+    pools stop waiting for ships no loan holds, and waiting requests are served.
     """
 
     def _init_lending(self) -> None:
@@ -71,7 +73,7 @@ class _Lending(_Manual):
                 continue
             fits = [s for s in pool.ships if s not in loans and s in fleet and _fits(fleet[s], request)]
             idle += [(pool.actor_id, s) for s in fits if s not in pool.running]
-            spare = len(pool.running) - 1  # keep one copy running, or the pool ends
+            spare = len(pool.running) - 1  # keep one copy running: the pool goes on working
             busy += [(pool.actor_id, s) for s in fits if s in pool.running and self._copy_lendable(pool, s)][:spare]
         return idle + busy
 
@@ -81,7 +83,7 @@ class _Lending(_Manual):
 
     async def _take_out(self, pool: str, ship: str) -> bool:
         try:
-            await self._remove_held(pool, [ship], allow_finish_task=False)
+            await self._remove_held(pool, [ship], allow_finish_task=False, lend=True)
             return True
         except AllocationError as error:
             log.info("cannot lend %s from pool %s: %s", ship, pool, error)
@@ -106,17 +108,33 @@ class _Lending(_Manual):
                 await self._pool_control().add_ships(pool.actor_id, [ship])
             except AllocationError as error:
                 log.info("cannot give %s back to pool %s: %s", ship, pool.actor_id, error)
+                await self._unlend(pool.actor_id, [ship])
         await self._release([ship])
         await self._change_loans(lambda loans: loans.pop(ship, None))
 
+    async def _unlend(self, pool: str, ships: list[str]) -> None:
+        try:
+            await self._pool_control().unlend(pool, ships)
+        except AllocationError as error:  # the pool has ended meanwhile: nothing waits
+            log.info("pool %s: cannot stop waiting for %s: %s", pool, ships, error)
+
     async def _settle_loans(self) -> None:
-        """At start: give back what ended borrowers held, re-offer to borrowers still asking, serve waiting asks."""
+        """At start: give back what ended borrowers held, forget stale `lent` ships, serve waiting asks."""
         holders = self._supervisor.leases.snapshot()
         async with self._lend_lock:
             for ship, loan in list(self._dispatcher_state().loans.items()):
                 if loan.borrower not in holders.get(ship_lease(ship), []):
                     await self._give_back(ship)
+            await self._forget_stale_lent()
         await self._serve_waiting()
+
+    async def _forget_stale_lent(self) -> None:
+        """Pools waiting for lent ships that no loan holds (a crash between giving back and recording it)."""
+        loans = self._dispatcher_state().loans
+        for pool in [s for s in self._supervisor.running() if isinstance(s, MultiShipState) and not s.finished]:
+            stale = [ship for ship in pool.lent if ship not in loans or loans[ship].pool != pool.actor_id]
+            if stale:
+                await self._unlend(pool.actor_id, stale)
 
     async def _change_loans(self, change) -> None:
         def apply(state: BaseState) -> None:

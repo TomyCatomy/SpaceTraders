@@ -43,7 +43,8 @@ def _header(s: MultiShipState) -> dict[str, Any]:
     return {"actor_id": s.actor_id, "kind": s.kind, "status": s.status.value, "phase": str(s.phase),
             "paused": s.paused, "cyclical": isinstance(s, CyclicalMultiShipState), "template_kind": s.template.kind,
             "template": s.template.model_dump(mode="json"), "prerequisites": s.prerequisites.model_dump(mode="json"),
-            "completed": s.completed, "last_error": s.last_error}
+            "completed": s.completed, "last_error": s.last_error, "lent": list(s.lent),
+            "reruns": {ship: at.isoformat() for ship, at in s.reruns.items()}}
 
 
 def _copy_view(copy: BaseState) -> dict[str, Any]:

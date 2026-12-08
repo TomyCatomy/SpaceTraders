@@ -129,7 +129,7 @@ def _known_quotes(s: TradeState, ctx: StepContext, since: datetime) -> list[Quot
 
 
 def _stop(s: TradeState, ctx: StepContext, why: str) -> Outcome:
-    s.reason = why
+    s.reason, s.ran_out = why, True
     if s.rounds_done == 0:
         _IDLE[s.ship] = _Idle(ctx.clock.now() + NO_TRADE_COOLDOWN, ctx.clock, why)
     return None
