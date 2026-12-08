@@ -51,6 +51,12 @@ class Assignment(BaseModel):
     started_at: datetime
 
 
+class Loan(BaseModel):
+    """A ship lent out of a pool to an actor that asked for it (lending.py); given back when the borrower ends."""
+    pool: str
+    borrower: str
+
+
 class DispatcherPhase(StrEnum):
     SCAN = "SCAN"  # fetch every ship (parked here between rounds)
     PLAN = "PLAN"  # read them; settle finished jobs; choose the next job, if any
@@ -72,6 +78,7 @@ class DispatcherState(BaseState):
     # Ships kept for manual commands, not assigned until released (release_ships, assign_job) or the next SetPolicy:
     # their dispatcher job was cancelled, they were taken out of a pool by a command, or held with hold_ships.
     held: list[str] = []
+    loans: dict[str, Loan] = {}  # ship -> where it was lent from and to (kept across policies)
     last_outcome: dict[str, str] = {}  # ship -> "<job> <status>: <error>" of its last finished dispatcher job
 
     pending: SerializeAsAny[BaseState] | None = None  # the job chosen by PLAN, started by START

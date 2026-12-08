@@ -4,7 +4,7 @@ from typing import Any, Callable
 from pydantic import ValidationError
 
 from actors.dispatcher.assign import log
-from actors.dispatcher.manual import _Manual
+from actors.dispatcher.lending import _Lending
 from actors.dispatcher.policy import DispatcherPolicy, DispatcherState
 from actors.jobs import JOBS, JobRegistry, ShipInfo
 from runtime.control import (
@@ -21,7 +21,7 @@ from runtime.state import BaseState, Status
 from runtime.supervisor import Supervisor
 
 
-class Dispatcher(_Manual, SupervisorControl):
+class Dispatcher(_Lending, SupervisorControl):
     """
     The long-running dispatcher a front end holds and calls (`DispatcherControl`):
 
@@ -41,6 +41,7 @@ class Dispatcher(_Manual, SupervisorControl):
         self._jobs = jobs
         self.actor_id: str | None = None
         self._init_manual()
+        self._init_lending()
 
     async def start(self) -> str:
         """Resume the stored actors and start (or find) the dispatcher actor. Returns its actor_id."""
@@ -48,6 +49,7 @@ class Dispatcher(_Manual, SupervisorControl):
         stored = [s for s in self._supervisor.store.load(Status.RUNNING) if isinstance(s, DispatcherState)]
         self.actor_id = await self._adopt(stored) if stored else self._create()
         self._supervisor.add_finish_listener(self._on_finish)
+        self._start_lending()
         return self.actor_id
 
     async def _adopt(self, stored: list[DispatcherState]) -> str:
@@ -66,6 +68,7 @@ class Dispatcher(_Manual, SupervisorControl):
     def _on_finish(self, state: BaseState) -> None:
         if state.actor_id != self.actor_id and state.tree_claims():  # it held a ship, which may now be idle
             self._supervisor.nudge(self.actor_id)
+        self._on_borrower_finished(state)
 
     def rescan(self) -> None:
         """Scan the ships now (e.g. after buying one), instead of at the next event or rescan time."""

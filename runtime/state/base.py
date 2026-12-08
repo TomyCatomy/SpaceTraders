@@ -7,6 +7,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field, SerializeAsAny, field_validator
 
+from runtime.state.loans import ShipRequest
+
 
 class Status(StrEnum):
     RUNNING = "RUNNING"
@@ -106,6 +108,18 @@ class BaseState(BaseModel):
     def tree_claims(self) -> set[str]:
         """Claims of this node and every sub-actor it has called: what its top-level actor must lease."""
         return set().union(*(node.claims() for node in self.walk()))
+
+    def ship_request(self) -> ShipRequest | None:
+        """Ships this top-level node asks to borrow now (runtime/state/loans.py; lent by `offer_ships`)."""
+        return None
+
+    def offer_ships(self, ships: list[str]) -> list[str]:
+        """A `Supervisor.update` change: ships lent, leased in the node's next step. Returns those it took."""
+        return []
+
+    def lendable(self) -> bool:
+        """Whether its ship may be lent away now, ending this node at no loss (e.g. nothing aboard to sell)."""
+        return False
 
     def pending_parts(self) -> list["BaseState"]:
         """Templates of sub-actors this node will still `Call` (a composite actor's parts not started yet). Changes for

@@ -535,6 +535,15 @@ initial policy; it nudges the actor whenever an actor that held a lease finishes
 - The dispatcher refuses to be cancelled (pause it or set `enabled: false`) and to start a second dispatcher. It does
   not change fleet membership; whatever buys ships should `invalidate_list` the cache's ship list and may call
   `dispatcher.rescan()`.
+- **Lending** (`lending.py`): a running top-level actor may ask for ships after a step with `ship_request()` (a
+  `ShipRequest`: count, system, minimum cargo; default None). The Dispatcher watches STEP events and lends what fits:
+  idle pool ships (their copy ended) first, then ships whose copy is `lendable()` (default False; a `TradeState`
+  with nothing aboard), never a pool's last running copy. Each loan is recorded in `DispatcherState.loans` (ship ->
+  pool, borrower) before the ship is taken out of its pool (held, its copy cancelled) and offered with
+  `offer_ships(ships)` (a `Supervisor.update` change returning the ships taken); the borrower leases them in its next
+  step, and ships it did not take go straight back. When the borrower ends, each lent ship goes back into its pool
+  (if that still runs; else it is just released). At start, loans whose borrower no longer holds the ship are given
+  back and waiting requests are served. Used by `PlanContract`'s `borrow`.
 
 ### Multi-ship actors (`actors/multi_ship/`)
 A **pool** (`MultiShipState`, kind `multi_ship`, `MultiShipActor`) runs one actor `template` (any state with a `ship`
@@ -688,8 +697,8 @@ much flows from each source, and **suppliers** move a good from its source to th
   to a crash or a failure makes both legs read their ships again; a reloaded leg reads its ship and nudges again, and
   a reloaded supplier looks at once. Every actor has a crash-replay test.
 - **Jobs.** `contract` (params `contract_id`, `negotiate`, `max_unit_price`, `buyers`, `miners`, `haulers`,
-  `prefer_mining`, `burn` (default true), `time_value` (default 20 credits/s; null: the fastest route)) declines ships
-  without a hold. `mine_contract` (`wants_context`; params `miners`, `haulers` counts, `contract_id`, `burn`,
+  `prefer_mining`, `borrow` (default 3: pool ships it may borrow as extra buyers, see Dispatcher lending), `burn`
+  (default true), `time_value` (default 20 credits/s; null: the fastest route)) declines ships without a hold. `mine_contract` (`wants_context`; params `miners`, `haulers` counts, `contract_id`, `burn`,
   `time_value`) starts a `contract` plan with `prefer_mining` and no negotiating once enough idle miners (laser and
   hold) and haulers (hold, tank, no laser) of the system exist, the offered ship among them; it declines while a plan
   or contract runs or the contract is leased. A contract that fails as infeasible (any `ContractError`) is remembered

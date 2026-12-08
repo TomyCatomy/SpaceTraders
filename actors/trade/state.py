@@ -77,6 +77,10 @@ class TradeState(BaseState):
     round_start: RoundStart | None = None  # the books when this round's plan was chosen
     history: list[RoundRecord] = []  # the latest rounds: plan vs outcome (actors/trade/history.py)
 
+    def lendable(self) -> bool:
+        """Nothing aboard (as last seen): lending the ship away loses at most a trip to a buy market."""
+        return not any(self.cargo.values())
+
     def claims(self) -> set[str]:
         return {ship_lease(self.ship)}
 

@@ -1,5 +1,6 @@
 """Building one supplier per source, and the phase that comes next."""
 from actors.contract import ContractState
+from actors.contract_plan.loans import _ask_to_borrow
 from actors.contract_plan.sources import _open_goods, _plan_sources
 from actors.contract_plan.state import ContractPlanState, PlanPhase
 from actors.cyclical import CyclicalState
@@ -82,6 +83,8 @@ def _next(s: ContractPlanState, ctx: StepContext) -> Outcome:
     if not s.markets_read:
         return PlanPhase.WAYPOINTS  # then every market, one per step
     _plan_sources(s, ctx)  # every good must have a source before we commit to the contract
+    if _ask_to_borrow(s, ctx):
+        return PlanPhase.BORROW
     if not s.accepted:
         return PlanPhase.ACCEPT
     haul = ContractState(contract_id=s.contract_id, suppliers=build_suppliers(s), burn=s.burn,

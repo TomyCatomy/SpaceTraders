@@ -53,7 +53,9 @@ may import each other's `_private` names; code outside a package imports from it
   per source, accepts, then `Call`s FulfillContract; the `contract` job, and `mine_contract`, which starts it with idle
   miners and haulers; its `burn` (job param, default true) and `time_value` (default `CONTRACT_TIME_VALUE`, 20
   credits/s, a documented constant) are passed into every supplier part and drop-off, so all of the contract's trips
-  may BURN where it pays), `contract/` (`FulfillContract`: receives an accepted contract and supplier templates; spawns
+  may BURN where it pays; with `borrow` (default 3) it asks the Dispatcher, before building suppliers, for up to that
+  many pool ships as extra buyers when the bought goods need more holds (`BaseState.ship_request`/`offer_ships`,
+  phase BORROW, waits `BORROW_WAIT`); the ships go back to their pools when the plan ends), `contract/` (`FulfillContract`: receives an accepted contract and supplier templates; spawns
   capped batches of them so that the batches' reported `pipeline` covers what is still needed, cuts them
   (`cut_supply`) when too much flows, fulfills, then winds the suppliers down with a TERMINATE batch each;
   `stop_contract` gets there early), `supply/` (the interfaces: `SupplierState` (a good, a cap `units`,
@@ -69,7 +71,9 @@ may import each other's `_private` names; code outside a package imports from it
   travels (valued at the plan's profit per second) and sells in rounds; DONE with a `reason` when no route
   pays; `history`: each round's plan next to its outcome; the `trade` job), `dispatcher/` (`DispatcherActor`, a persistent actor assigning jobs to idle
   ships per policy, and `Dispatcher`, the long-running object implementing `DispatcherControl`, with the manual
-  allocation commands over `MultiShipControl` and the pool views; ships taken out of pools are `held` from it), `jobs/` (`JOBS`
+  allocation commands over `MultiShipControl` and the pool views; ships taken out of pools are `held` from it; `lending.py`: lends idle pool ships and `lendable()` copies (a trade round with an empty
+  hold), never a pool's last running copy, to actors that ask (`ship_request`), recorded in `DispatcherState.loans`
+  and given back when the borrower ends), `jobs/` (`JOBS`
   registry: job kind -> state factory; register new job kinds there, never edit the dispatcher; a factory registered
   with `wants_context=True` also gets a `JobContext` with the cache reader, the idle ships and the running actors),
   `scout/` (`ScoutMarkets` spawns one `ScoutProbe` per probe with `wait="any"` and restarts failed ones with

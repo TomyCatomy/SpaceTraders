@@ -1,6 +1,6 @@
 """PlanContract's state."""
 import functools
-from datetime import timedelta
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Literal
 
@@ -10,7 +10,7 @@ from actors.contract import ContractError, remember_infeasible
 from models.contracts.contract import ContractOrder
 from runtime.actor import Outcome, StepContext
 from runtime.leases import contract_lease, ship_lease
-from runtime.state import BaseState
+from runtime.state import BaseState, ShipRequest
 
 PRICE_MAX_AGE = timedelta(hours=1)  # cached prices younger than this count as known when choosing a seller
 
@@ -21,6 +21,9 @@ PRICE_MAX_AGE = timedelta(hours=1)  # cached prices younger than this count as k
 # speed / 12.5 credits/s (about 3/s at speed 36 and 100 per FUEL unit), so at 20/s the routes are nearly the fastest;
 # the value keeps BURN off only where it saves too little time for its fuel.
 CONTRACT_TIME_VALUE = 20.0
+
+
+DEFAULT_BORROW = 3  # the `contract` job borrows at most this many pool ships (a pool keeps one running copy)
 
 
 class PlanPhase(StrEnum):
@@ -34,6 +37,7 @@ class PlanPhase(StrEnum):
     SAW_WAYPOINTS = "SAW_WAYPOINTS"
     MARKETS = "MARKETS"
     SAW_MARKETS = "SAW_MARKETS"
+    BORROW = "BORROW"  # waiting (at most BORROW_WAIT) for the ships it asked to borrow
     ACCEPT = "ACCEPT"
     HAULED = "HAULED"
 
@@ -56,6 +60,15 @@ class ContractPlanState(BaseState):
     prefer_mining: bool = False  # mine a good (when an asteroid is known for it) even if a market sells it
     burn: bool = True  # every trip of the contract's ships may fly BURN hops (the one switch; see build_suppliers)
     time_value: float | None = CONTRACT_TIME_VALUE  # those trips' value of time, credits/s; None: the fastest route
+    borrow: int = 0  # at most this many more ships to borrow as buyers when the goods need more than one hold
+
+    # Borrowing (loans.py): asked once, before the suppliers are built; borrowed ships join `buyers`.
+    cargo_capacity: int = 0  # the hauler's hold, as last seen
+    borrow_asked: bool = False
+    borrow_wanted: int = 0  # ships asked for, while in BORROW
+    borrow_until: datetime | None = None  # when the plan stops waiting for lent ships
+    offered: list[str] = []  # lent, taken (leased) in the BORROW step
+    borrowed: list[str] = []  # the buyers that were lent; the lender takes them back when the plan ends
 
     # The hauler, as last seen.
     system: str | None = None
@@ -97,6 +110,20 @@ class ContractPlanState(BaseState):
 
     def all_ships(self) -> list[str]:
         return list(dict.fromkeys([self.ship, *self.buyers, *self.miners, *self.haulers]))
+
+    def ship_request(self) -> ShipRequest | None:
+        missing = self.borrow_wanted - len(self.offered) - len(self.borrowed)
+        if self.phase != PlanPhase.BORROW or self.finished or missing <= 0:
+            return None
+        return ShipRequest(count=missing, system=self.system)
+
+    def offer_ships(self, ships: list[str]) -> list[str]:
+        request = self.ship_request()
+        if request is None:
+            return []
+        taken = [s for s in ships if s not in self.all_ships() and s not in self.offered][:request.count]
+        self.offered = [*self.offered, *taken]
+        return taken
 
     def claims(self) -> set[str]:
         claims = {ship_lease(ship) for ship in self.all_ships()}

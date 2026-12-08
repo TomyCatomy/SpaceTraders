@@ -6,6 +6,7 @@ States form a tree: a node that has called a sub-actor holds the child's state i
 and loaded as one document.
 """
 from runtime.state.base import BaseState, Status, state_from_dict, state_from_json
+from runtime.state.loans import ShipRequest
 from runtime.state.tree import (
     ChildFailed,
     cancel_tree,
@@ -16,6 +17,6 @@ from runtime.state.tree import (
 )
 
 __all__ = [
-    "BaseState", "ChildFailed", "Status", "cancel_tree", "finished_children", "finished_sub",
+    "BaseState", "ChildFailed", "ShipRequest", "Status", "cancel_tree", "finished_children", "finished_sub",
     "newly_finished_children", "running_children", "state_from_dict", "state_from_json",
 ]

@@ -2,9 +2,10 @@
 from typing import Any, Callable
 
 from actors.contract import ContractError, recently_infeasible
-from actors.contract_plan.state import CONTRACT_TIME_VALUE, MUTATING, ContractPlanState, PlanPhase
+from actors.contract_plan.state import CONTRACT_TIME_VALUE, DEFAULT_BORROW, MUTATING, ContractPlanState, PlanPhase
 from actors.contract_plan.steps import (
     accept,
+    borrow,
     fetch_markets,
     fetch_ship,
     fetch_waypoints,
@@ -38,6 +39,7 @@ class PlanContract(Actor[ContractPlanState]):
         PlanPhase.SAW_WAYPOINTS: saw_waypoints,
         PlanPhase.MARKETS: fetch_markets,
         PlanPhase.SAW_MARKETS: saw_markets,
+        PlanPhase.BORROW: borrow,
         PlanPhase.ACCEPT: accept,
         PlanPhase.HAULED: hauled,
     }
@@ -59,7 +61,8 @@ class PlanContract(Actor[ContractPlanState]):
 def contract_job(ship: ShipInfo, params: dict[str, Any]) -> ContractPlanState | None:
     """
     Take on a procurement contract with this ship. Params (all optional): `contract_id`, `negotiate` (default true),
-    `max_unit_price`, `buyers`, `miners` and `haulers` (lists of ship symbols), `prefer_mining`, `burn` (default
+    `max_unit_price`, `buyers`, `miners` and `haulers` (lists of ship symbols), `prefer_mining`, `borrow` (default
+    DEFAULT_BORROW: at most this many pool ships to borrow as buyers when the goods need more holds), `burn` (default
     true: the contract's trips may fly BURN hops), `time_value` (credits/s the trips' routes value the ships' time
     at, default CONTRACT_TIME_VALUE; null: the fastest route). Declines ships
     without a hold, ships listed as buyers or miners, and, for INFEASIBLE_COOLDOWN after a contract failed as
@@ -76,7 +79,7 @@ def contract_job(ship: ShipInfo, params: dict[str, Any]) -> ContractPlanState | 
     return ContractPlanState(ship=ship.symbol, contract_id=contract_id, negotiate=params.get("negotiate", True),
                              max_unit_price=params.get("max_unit_price"), buyers=buyers, miners=miners,
                              haulers=haulers, prefer_mining=bool(params.get("prefer_mining", False)),
-                             **_travel(params))
+                             borrow=int(params.get("borrow", DEFAULT_BORROW)), **_travel(params))
 
 
 def _travel(params: dict[str, Any]) -> dict[str, Any]:
@@ -88,7 +91,7 @@ def _travel(params: dict[str, Any]) -> dict[str, Any]:
 JOBS.register("contract", contract_job,
               "pick or negotiate a PROCUREMENT contract, find where its goods are sold (or mined), accept it and "
               "supply it (params: contract_id, negotiate, max_unit_price, buyers, miners, haulers, prefer_mining, "
-              "burn, time_value)")
+              "borrow, burn, time_value)")
 
 
 def is_miner(ship: ShipInfo) -> bool:
