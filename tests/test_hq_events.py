@@ -3,8 +3,8 @@ import asyncio
 import json
 from typing import Any
 
+from support.dispatcher import STATION_B, C
 from support.hq import running_hq
-from test_dispatcher import STATION_B, C
 
 from hq.app import close_event_streams
 from hq.settings import HQSettings

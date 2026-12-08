@@ -3,8 +3,8 @@ from datetime import timedelta
 
 import httpx
 import pytest
+from support.dispatcher import settle
 from support.trade import A1, B1, S1, SHIP, SYSTEM, T0, seed, world
-from test_dispatcher import settle
 
 from actors.dispatcher import Dispatcher, DispatcherPolicy, JobRule
 from actors.fetch import FetchWaypointsState

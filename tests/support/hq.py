@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from typing import Any
 
 import httpx
-from test_dispatcher import settle, world
 
 from actors.dispatcher import Dispatcher, DispatcherPolicy
 from client.scheduler import ApiScheduler
@@ -17,6 +16,7 @@ from runtime.actor import StepContext
 from runtime.cache import SqlFetchCache
 from runtime.store import StateStore
 from runtime.supervisor import Supervisor
+from support.dispatcher import settle, world
 
 
 @dataclass

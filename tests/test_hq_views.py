@@ -2,9 +2,9 @@
 from datetime import timedelta
 
 import pytest
+from support.cache import market, store_market
+from support.dispatcher import STATION_B, A, B, C
 from support.hq import running_hq
-from test_cache import market, store_market
-from test_dispatcher import STATION_B, A, B, C
 
 from actors.fetch import FetchAgentState
 from hq.app import create_app

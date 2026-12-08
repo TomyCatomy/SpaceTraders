@@ -3,8 +3,8 @@ from contextlib import asynccontextmanager
 
 import httpx
 import pytest
+from support.dispatcher import A, B, C, world
 from support.hq import running_hq
-from test_dispatcher import A, B, C, world
 
 from actors.dispatcher import Dispatcher
 from harness.crash import make_api

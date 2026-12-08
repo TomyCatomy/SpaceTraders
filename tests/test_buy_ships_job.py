@@ -1,6 +1,6 @@
 """The buy_ships job and the dispatcher growing the fleet."""
 from support.buy_ships import A1, HAULER, MINER, SYSTEM, T0, Y1, _fetch, new_ships, sql_cache, world
-from test_dispatcher import settle
+from support.dispatcher import settle
 
 from actors.buy_ships import (
     BUY_SHIPS_LEASE,
