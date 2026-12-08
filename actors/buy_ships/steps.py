@@ -1,8 +1,8 @@
 """BuyShips' steps: one API call or sub-actor each."""
-from actors.buy_ships.plan import _skip, count_types, pick_presence, remaining
+from actors.buy_ships.fleet_view import _see_fleet, _see_purchase
+from actors.buy_ships.plan import _skip, pick_presence, remaining
 from actors.buy_ships.rounds import _after_purchase, _learn_cached, _learn_offers, _next
-from actors.buy_ships.signatures import ship_signature
-from actors.buy_ships.state import Bought, BuyPhase, BuyShipsError, BuyShipsState, Spot
+from actors.buy_ships.state import BuyPhase, BuyShipsError, BuyShipsState
 from actors.fetch import FetchAgentState, FetchShipsState, FetchShipyardState, FetchWaypointsState
 from actors.travel import STATIC_MAX_AGE, TravelState
 from runtime.actor import Call, Outcome, StepContext
@@ -15,33 +15,7 @@ async def fetch_ships(s: BuyShipsState, ctx: StepContext) -> Outcome:
 
 
 async def saw_ships(s: BuyShipsState, ctx: StepContext) -> Outcome:
-    ships = finished_sub(s, FetchShipsState).result
-    if s.before is None:
-        s.before = sorted(ship.symbol for ship in ships)
-    s.fleet = {ship.symbol: Spot.of(ship) for ship in ships}
-    s.price = s.credits = None
-    # A ship that is new, ordered, and not in `bought`: a purchase whose response was lost.
-    seen = {b.symbol for b in s.bought}
-    before = set(s.before)
-    for symbol, spot in sorted(s.fleet.items()):
-        if symbol in before or symbol in seen:
-            continue
-        types = count_types({symbol: spot.signature}, s.signatures, s.known_types)
-        ship_type = next(iter(types), None)
-        if ship_type in s.order:
-            price = s.quotes.get(ship_type)
-            s.bought.append(Bought(symbol=symbol, ship_type=ship_type, shipyard=spot.waypoint, price=price,
-                                   estimated=True))
-            s.spent += price or 0
-    if s.ship is not None:
-        spot = s.fleet.get(s.ship)
-        if spot is None:
-            raise BuyShipsError(f"{s.ship} is not one of our ships")
-        s.location = spot.waypoint
-        if s.system is None:
-            s.system = spot.system
-        if spot.system != s.system:
-            raise BuyShipsError(f"{s.ship} is in {spot.system}, not in {s.system}")
+    _see_fleet(s, finished_sub(s, FetchShipsState).result)
     if s.system is None:
         return Call(FetchAgentState(max_age=STATIC_MAX_AGE), then=BuyPhase.SAW_HQ)
     return _next(s)
@@ -130,14 +104,6 @@ async def buy(s: BuyShipsState, ctx: StepContext) -> Outcome:
     result = await ctx.api.fleet.purchase_ship(s.target_type, s.location)
     note_ship(ctx, result.ship)  # the new ship, whole
     note_response(ctx, None, result)  # the agent's credits
-    ship, transaction = result.ship, result.transaction
-    s.known_types[ship.symbol] = transaction.shipType
-    s.signatures.setdefault(transaction.shipType, ship_signature(ship))
-    s.fleet[ship.symbol] = Spot.of(ship)
-    s.bought.append(Bought(symbol=ship.symbol, ship_type=transaction.shipType, shipyard=s.location,
-                           price=transaction.price))
-    s.spent += transaction.price
-    s.credits = result.agent.credits
-    s.price = None  # it rose: read the shipyard again before the next purchase
+    _see_purchase(s, result)
     _after_purchase(ctx)
     return _next(s)

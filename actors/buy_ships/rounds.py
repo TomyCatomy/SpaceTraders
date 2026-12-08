@@ -7,39 +7,52 @@ from models.systems.shipyard import ShipyardShip
 from runtime.actor import Call, Outcome, StepContext
 from runtime.cache import SHIPS_LIST_KEY
 
+_SKIPPED = object()  # `_next_for` skipped the type: look at the next one
+
 
 def _next(s: BuyShipsState) -> Outcome:
     """What to do next, from the fleet as last seen and this visit's reads."""
-    while True:
-        rest = remaining(s)
-        if not rest:
-            return None
-        if s.shipyards is None:
-            return BuyPhase.SHIPYARDS
-        if not s.yards_read:
-            return BuyPhase.YARDS
-        ship_type = next(iter(rest))
-        yard = _choose_yard(s, ship_type)
-        if yard is None:
-            _skip(s, ship_type, f"not sold in {s.system}")
-            continue
-        if s.ship is None:
-            return BuyPhase.PICK
-        if s.location != yard:
-            s.price = s.credits = None
-            return Call(TravelState(ship=s.ship, dest=yard, dock=s.dock), then=BuyPhase.ARRIVED)
-        if s.price is None or s.target_type != ship_type:
-            s.target_type, s.price = ship_type, None
-            return BuyPhase.YARD
-        if s.credits is None:
-            return BuyPhase.CREDITS
-        if s.credits - s.price < s.credit_reserve:
-            _skip(s, ship_type, f"costs {s.price}; the agent has {s.credits}, the reserve is {s.credit_reserve}")
-            continue
-        if s.max_total_price is not None and s.spent + s.price > s.max_total_price:
-            _skip(s, ship_type, f"costs {s.price}; {s.spent} spent of max_total_price {s.max_total_price}")
-            continue
-        return BuyPhase.BUY
+    while rest := remaining(s):
+        if s.shipyards is None or not s.yards_read:
+            return BuyPhase.SHIPYARDS if s.shipyards is None else BuyPhase.YARDS
+        outcome = _next_for(s, next(iter(rest)))
+        if outcome is not _SKIPPED:
+            return outcome
+    return None
+
+
+def _next_for(s: BuyShipsState, ship_type: str) -> Outcome | object:
+    yard = _choose_yard(s, ship_type)
+    if yard is None:
+        return _skipped(s, ship_type, f"not sold in {s.system}")
+    return BuyPhase.PICK if s.ship is None else _at_yard(s, yard, ship_type)
+
+
+def _at_yard(s: BuyShipsState, yard: str, ship_type: str) -> Outcome | object:
+    """Go to `yard`, read its price of `ship_type` and the credits, then buy, unless the price is out of reach."""
+    if s.location != yard:
+        s.price = s.credits = None
+        return Call(TravelState(ship=s.ship, dest=yard, dock=s.dock), then=BuyPhase.ARRIVED)
+    if s.price is None or s.target_type != ship_type:
+        s.target_type, s.price = ship_type, None
+        return BuyPhase.YARD
+    if s.credits is None:
+        return BuyPhase.CREDITS
+    why = _unaffordable(s)
+    return BuyPhase.BUY if why is None else _skipped(s, ship_type, why)
+
+
+def _unaffordable(s: BuyShipsState) -> str | None:
+    if s.credits - s.price < s.credit_reserve:
+        return f"costs {s.price}; the agent has {s.credits}, the reserve is {s.credit_reserve}"
+    if s.max_total_price is not None and s.spent + s.price > s.max_total_price:
+        return f"costs {s.price}; {s.spent} spent of max_total_price {s.max_total_price}"
+    return None
+
+
+def _skipped(s: BuyShipsState, ship_type: str, reason: str) -> object:
+    _skip(s, ship_type, reason)
+    return _SKIPPED
 
 
 def _learn_offers(s: BuyShipsState, yard: str, offers: list[ShipyardShip]) -> None:
@@ -58,9 +71,13 @@ def _learn_cached(s: BuyShipsState, ctx: StepContext) -> None:
         s.signatures.setdefault(ship_type, offer_signature(offer))
     since = ctx.clock.now() - s.price_max_age
     for ship_type in s.order:
-        for price in reader.ship_prices(ship_type, system=s.system, since=since):
-            if ship_type in s.sells.get(price.shipyard, []):
-                s.prices_seen.setdefault(price.shipyard, {}).setdefault(ship_type, price.purchase_price)
+        _learn_cached_prices(s, ship_type, reader.ship_prices(ship_type, system=s.system, since=since))
+
+
+def _learn_cached_prices(s: BuyShipsState, ship_type: str, prices: list) -> None:
+    for price in prices:
+        if ship_type in s.sells.get(price.shipyard, []):
+            s.prices_seen.setdefault(price.shipyard, {}).setdefault(ship_type, price.purchase_price)
 
 
 def _after_purchase(ctx: StepContext) -> None:
@@ -68,8 +85,11 @@ def _after_purchase(ctx: StepContext) -> None:
     invalidate = getattr(ctx.cache, "invalidate_list", None)
     if invalidate is not None:
         invalidate(SHIPS_LIST_KEY)
-    supervisor = ctx.supervisor
-    if supervisor is not None:
-        for state in supervisor.snapshot():
-            if state.get("kind") == "dispatcher":
-                supervisor.nudge(state["actor_id"])
+    if ctx.supervisor is not None:
+        _nudge_dispatchers(ctx.supervisor)
+
+
+def _nudge_dispatchers(supervisor) -> None:
+    for state in supervisor.snapshot():
+        if state.get("kind") == "dispatcher":
+            supervisor.nudge(state["actor_id"])

@@ -82,28 +82,34 @@ def buy_ships_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -
     order = {t: int(n) for t, n in (params.get("order") or {}).items()}
     system = params.get("system") or ship.system
     reader = context.reader
-    if (not order or BUY_SHIPS_LEASE in context.leases or ship.system != system or reader is None
-            or not hasattr(reader, "ship_specs")):
-        return None
-    fleet = reader.fleet()
-    if fleet is None:
-        return None
-    specs = reader.ship_specs(system)
-    missing = missing_ships(order, fleet.value, {t: offer_signature(o) for t, o in specs.items()})
-    if reader.shipyards(system):  # the cache knows the system's shipyards: only types sold there
-        missing = {t: n for t, n in missing.items() if reader.shipyards_selling(t, system)}
-    if not missing:
+    if not order or BUY_SHIPS_LEASE in context.leases or ship.system != system or not hasattr(reader, "ship_specs"):
         return None
     reserve = int(params.get("credit_reserve", 0))
-    agent = reader.agent()
-    if agent is not None:
-        def affordable(t: str) -> bool:
-            prices = reader.ship_prices(t, system=system)
-            return not prices or agent.value.credits - prices[0].purchase_price >= reserve
-        if not any(affordable(t) for t in missing):
-            return None
+    if not _affords_any(reader, _cached_missing(reader, order, system), system, reserve):
+        return None
     return BuyShipsState(ship=ship.symbol, order=order, fleet_target=True, system=system,
                          max_total_price=params.get("max_total_price"), credit_reserve=reserve)
+
+
+def _cached_missing(reader, order: dict[str, int], system: str) -> dict[str, int]:
+    """What the cached fleet lacks of `order` (none without a complete ship list), sold in the known shipyards."""
+    fleet = reader.fleet()
+    if fleet is None:
+        return {}
+    signatures = {t: offer_signature(o) for t, o in reader.ship_specs(system).items()}
+    missing = missing_ships(order, fleet.value, signatures)
+    if reader.shipyards(system):  # the cache knows the system's shipyards: only types sold there
+        missing = {t: n for t, n in missing.items() if reader.shipyards_selling(t, system)}
+    return missing
+
+
+def _affords_any(reader, missing: dict[str, int], system: str, reserve: int) -> bool:
+    """Whether the cached credits minus `reserve` pay for any missing type at its known price (no agent: yes)."""
+    agent = reader.agent()
+    if agent is None:
+        return bool(missing)
+    prices = {t: reader.ship_prices(t, system=system) for t in missing}
+    return any(not p or agent.value.credits - p[0].purchase_price >= reserve for p in prices.values())
 
 
 JOBS.register("buy_ships", buy_ships_job,
