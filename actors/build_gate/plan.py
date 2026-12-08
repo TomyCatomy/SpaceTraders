@@ -1,5 +1,6 @@
 """Planning a round: where each material is bought, at what unit budget, and how much each idle ship buys."""
 import math
+from datetime import timedelta
 from uuid import uuid4
 
 from actors.build_gate.state import PRICE_MARGIN, BuildGateState, GateBatch
@@ -7,15 +8,17 @@ from actors.construction import SupplyConstructionState
 from actors.cyclical import Prepare
 from actors.routing import distance
 from actors.sell import SellCargoState
-from actors.supply import DirectTradeSupplierState
+from actors.supply import DirectTradeSupplierState, observed_step, units_under
 from actors.travel import TravelState
 from runtime.actor import StepContext
 
+IMPACT_MEMORY = timedelta(hours=6)  # purchases this recent measure how fast a price climbs
 
-def choose_seller(s: BuildGateState, ctx: StepContext, good: str) -> tuple[str, int | None] | None:
-    """Where to buy `good` now: the cheapest known recent price (`CacheReader.cheapest`, at most `price_max_age`
-    old) at a market selling it (export or exchange); else the market selling it nearest the gate, price unknown.
-    None if no market of the system sells it."""
+
+def choose_seller(s: BuildGateState, ctx: StepContext, good: str) -> tuple[str, int | None, int | None] | None:
+    """Where to buy `good` now, with its price and trade volume: the cheapest known recent price
+    (`CacheReader.cheapest`, at most `price_max_age` old) at a market selling it (export or exchange); else the market
+    selling it nearest the gate, price unknown. None if no market of the system sells it."""
     candidates = sorted(m for m in s.marketplaces if good in s.sells.get(m, {}))
     if not candidates:
         return None
@@ -23,9 +26,9 @@ def choose_seller(s: BuildGateState, ctx: StepContext, good: str) -> tuple[str, 
     if reader is not None and hasattr(reader, "cheapest"):
         for price in reader.cheapest(good, system=s.system, since=ctx.clock.now() - s.price_max_age):
             if price.market in candidates and price.listing != "IMPORT":
-                return price.market, price.purchase_price
+                return price.market, price.purchase_price, price.trade_volume
     gate = s.coords[s.gate]
-    return min(candidates, key=lambda m: (distance(s.coords.get(m, gate), gate), m)), None
+    return min(candidates, key=lambda m: (distance(s.coords.get(m, gate), gate), m)), None, None
 
 
 def unit_budget(s: BuildGateState, good: str, price: int | None) -> int | str:
@@ -66,15 +69,28 @@ def _batches_for(s: BuildGateState, ctx: StepContext, good: str, uncovered: int,
     if isinstance(unit, str):
         s.waiting[good] = unit
         return [], uncovered, budget
-    new = []
-    while idle and uncovered > 0:
-        units = min(uncovered, s.holds[idle[0]], max(0, budget) // unit)
+    new, buyable = [], min(uncovered, _under_limit(s, ctx, good, seller, unit))
+    if buyable < uncovered:
+        s.waiting[good] = f"{good} would pass {unit}/unit after {buyable} more units: the rest waits for a lower price"
+    while idle and buyable > 0:
+        units = min(buyable, s.holds[idle[0]], max(0, budget) // unit)
         if units <= 0:
             s.waiting[good] = f"{budget} credits above the reserve and the running batches; {good} needs {unit}/unit"
             break
         new.append(_batch(s, GateBatch(ship=idle.pop(0), good=good, market=seller[0], unit_price=unit), units))
-        uncovered, budget = uncovered - units, budget - units * unit
+        uncovered, buyable, budget = uncovered - units, buyable - units, budget - units * unit
     return new, uncovered, budget
+
+
+def _under_limit(s: BuildGateState, ctx: StepContext, good: str, seller: tuple, unit: int) -> int | float:
+    """Units more the seller sells us before our own buying lifts its price past `unit` (actors/supply/impact.py),
+    less what the running batches will still buy; unlimited without a known price and trade volume."""
+    market, price, volume = seller
+    if price is None or not volume:
+        return math.inf
+    since = ctx.clock.now() - IMPACT_MEMORY
+    step = observed_step(getattr(ctx.cache, "reader", None), market, good, volume, since)
+    return max(0, units_under(price, unit, step, volume) - s.sampled.get(good, 0))
 
 
 def _go(s: BuildGateState, dest: str) -> TravelState:

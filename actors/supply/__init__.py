@@ -45,10 +45,11 @@ from actors.supply.acquire import WAKE, AcquireState, DropOffState, SupplyError,
 from actors.supply.buy import BuyGood
 from actors.supply.buy_state import BuyGoodState, BuyPhase, trade_lease
 from actors.supply.direct import DirectTradeSupplier, DirectTradeSupplierState
+from actors.supply.impact import DEFAULT_STEP, observed_step, units_under
 from actors.supply.supplier import SupplierState, cut_supply
 
 __all__ = [
     "AcquireState", "BuyGood", "BuyGoodState", "BuyPhase", "DirectTradeSupplier", "DirectTradeSupplierState",
     "DropOffState", "SupplierState", "SupplyError", "WAKE", "cut_supply", "free_room", "see_cargo", "see_ship",
-    "trade_lease",
+    "trade_lease", "DEFAULT_STEP", "observed_step", "units_under",
 ]

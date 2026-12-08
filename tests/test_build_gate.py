@@ -152,3 +152,27 @@ async def test_a_ship_that_joins_while_a_batch_runs_is_read_at_once():
     state = build(holds={"SHIP-1": 40}, borrowed=["SHIP-5"], wait_any=True)
     ctx = SimpleNamespace(clock=clock, supervisor=None)
     assert await gate_plan(state, ctx) is GatePhase.HOLD and state.busy_until == clock.now()
+
+
+def test_it_sends_only_as_many_buyers_as_the_price_limit_lets_buy():
+    server, store = gate_world(), StateStore.in_memory()
+    state = planned(credits=100_000, buyers=["SHIP-2", "SHIP-3"])
+    state.remaining = {"FAB_MATS": 120, "ADVANCED_CIRCUITRY": 0}
+    batches = plan_batches(state, ctx_for(store, server))  # 100 a unit, the limit 125, 10 a lot, +5 % a lot
+    assert [b.units for b in batches] == [40, 10]  # five lots (100 .. 122) stay under 125; the third ship stays home
+    assert "after 50 more units" in state.waiting["FAB_MATS"] and state.borrow_wanted == 0
+    state.sampled = {"FAB_MATS": 30}  # a running batch will still buy 30 of them
+    assert [b.units for b in plan_batches(state, ctx_for(store, server))] == [20]
+
+
+def test_the_step_is_measured_from_our_own_recent_purchases():
+    from datetime import datetime, timezone
+
+    from actors.supply import observed_step
+    t0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    lots = [(0, 28, 2003), (1, 28, 2203), (2, 12, 2423), (60, 28, 2500)]  # the last pair is an hour apart
+    ledger = [SimpleNamespace(at=t0 + timedelta(minutes=m), kind="PURCHASE", waypoint=F53, good="FAB_MATS",
+                              units=units, amount=-units * price) for m, units, price in reversed(lots)]
+    reader = SimpleNamespace(ledger=lambda since, limit: ledger)
+    assert round(observed_step(reader, F53, "FAB_MATS", 28, t0), 3) == 0.1  # +10 % a 28-unit lot
+    assert observed_step(None, F53, "FAB_MATS", 28, t0) == 0.05
