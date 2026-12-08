@@ -1,4 +1,6 @@
 """ScoutMarkets: one ScoutProbe per probe, restarted with backoff when it fails."""
+from datetime import datetime
+
 from actors.fetch import FetchShipsState, FetchWaypointsState
 from actors.scout.assign import ScoutError, _is_marketplace, assign_markets
 from actors.scout.markets_state import ScoutMarketsState, ScoutPhase, restart_backoff
@@ -36,14 +38,7 @@ def _probe(s: ScoutMarketsState, ship: str) -> ScoutProbeState:
 async def assign(s: ScoutMarketsState, ctx: StepContext) -> Outcome:
     waypoints = finished_sub(s, FetchWaypointsState).result
     coords = {w.symbol: (w.x, w.y) for w in waypoints}
-    marketplaces = {w.symbol for w in waypoints if _is_marketplace(w)}
-    markets = sorted(marketplaces) if s.markets is None else s.markets
-    unknown = sorted(set(markets) - marketplaces)
-    if unknown:
-        raise ScoutError(f"not marketplaces of {s.system}: {unknown}")
-    lost = sorted(ship for ship, where in s.positions.items() if where not in coords)
-    if lost:
-        raise ScoutError(f"probes at unknown waypoints: {lost}")
+    markets = _checked_markets(s, {w.symbol for w in waypoints if _is_marketplace(w)}, coords)
     s.assignment = assign_markets(s.positions, markets, coords)
     s.idle = sorted(set(s.ships) - set(s.assignment))
     if not s.assignment:
@@ -51,31 +46,23 @@ async def assign(s: ScoutMarketsState, ctx: StepContext) -> Outcome:
     return Spawn([_probe(s, ship) for ship in s.assignment], then=ScoutPhase.COLLECT, wait="any")
 
 
+def _checked_markets(s: ScoutMarketsState, marketplaces: set[str], coords: dict[str, tuple[int, int]]) -> list[str]:
+    """The markets to scout (all marketplaces by default); every one a marketplace, every probe on the map."""
+    markets = sorted(marketplaces) if s.markets is None else s.markets
+    unknown = sorted(set(markets) - marketplaces)
+    if unknown:
+        raise ScoutError(f"not marketplaces of {s.system}: {unknown}")
+    lost = sorted(ship for ship, where in s.positions.items() if where not in coords)
+    if lost:
+        raise ScoutError(f"probes at unknown waypoints: {lost}")
+    return markets
+
+
 async def collect(s: ScoutMarketsState, ctx: StepContext) -> Outcome:
     now = ctx.clock.now()
     for probe in newly_finished_children(s, ScoutProbeState, allow_failed=True):
-        ship = probe.ship
-        if probe.status is Status.DONE:  # max_rounds reached
-            continue
-        if probe.status is Status.CANCELLED:
-            s.cancelled.append(ship)
-            continue
-        s.problems[ship] = probe.last_error or "failed"
-        if probe.reads:
-            s.restarts[ship] = 0  # it worked for a while: a new run of failures
-        if s.restarts.get(ship, 0) >= s.max_restarts:
-            s.failed.append(ship)
-        elif ctx.supervisor.leases.conflicts(s.actor_id, s.parent_id, {ship_lease(ship)}):
-            s.failed.append(ship)  # taken by another actor since the probe failed
-            s.problems[ship] += "; the ship was taken by another actor"
-        else:
-            s.restart_at[ship] = now + restart_backoff(s.restarts.get(ship, 0))
-    due = sorted(ship for ship, when in s.restart_at.items() if when <= now)
-    for ship in due:
-        del s.restart_at[ship]
-        s.restarts[ship] = s.restarts.get(ship, 0) + 1
-    if s.restart_at:
-        s.busy_until = min(s.restart_at.values())
+        _probe_ended(s, ctx, probe, now)
+    due = _due_restarts(s, now)
     if due:  # the new probes join the running ones; the parent's lease on their ships passes to them
         return Spawn([_probe(s, ship) for ship in due], then=ScoutPhase.COLLECT, wait="any")
     if running_children(s) or s.restart_at:
@@ -83,6 +70,39 @@ async def collect(s: ScoutMarketsState, ctx: StepContext) -> Outcome:
     if len(s.failed) == len(s.assignment):
         raise ChildFailed("every probe failed: " + "; ".join(f"{ship}: {s.problems[ship]}" for ship in s.failed))
     return None
+
+
+def _probe_ended(s: ScoutMarketsState, ctx: StepContext, probe: ScoutProbeState, now: datetime) -> None:
+    """DONE (max_rounds reached) is the end; a cancelled probe is not restarted; a failed one is, with backoff."""
+    if probe.status is Status.CANCELLED:
+        s.cancelled.append(probe.ship)
+    elif probe.status is not Status.DONE:
+        _probe_failed(s, ctx, probe, now)
+
+
+def _probe_failed(s: ScoutMarketsState, ctx: StepContext, probe: ScoutProbeState, now: datetime) -> None:
+    ship = probe.ship
+    s.problems[ship] = probe.last_error or "failed"
+    if probe.reads:
+        s.restarts[ship] = 0  # it worked for a while: a new run of failures
+    if s.restarts.get(ship, 0) >= s.max_restarts:
+        s.failed.append(ship)
+    elif ctx.supervisor.leases.conflicts(s.actor_id, s.parent_id, {ship_lease(ship)}):
+        s.failed.append(ship)  # taken by another actor since the probe failed
+        s.problems[ship] += "; the ship was taken by another actor"
+    else:
+        s.restart_at[ship] = now + restart_backoff(s.restarts.get(ship, 0))
+
+
+def _due_restarts(s: ScoutMarketsState, now: datetime) -> list[str]:
+    """The probes to restart now; `busy_until` is set to the next restart after them."""
+    due = sorted(ship for ship, when in s.restart_at.items() if when <= now)
+    for ship in due:
+        del s.restart_at[ship]
+        s.restarts[ship] = s.restarts.get(ship, 0) + 1
+    if s.restart_at:
+        s.busy_until = min(s.restart_at.values())
+    return due
 
 
 async def reconcile_scout(s: ScoutMarketsState, ctx: StepContext) -> None:

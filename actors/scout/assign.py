@@ -46,17 +46,18 @@ def assign_markets(positions: dict[str, str], markets: list[str],
     exactly one probe. Probes left without a market are not in the result. Deterministic.
     """
     markets = sorted(set(markets))
+    seeds = _seeds(positions, markets, coords)
+    clusters: dict[str, list[str]] = {ship: [] for ship in seeds}
+    for market in (m for m in markets if m not in seeds.values()):
+        clusters[min(seeds, key=lambda s: (_distance(coords, seeds[s], market), seeds[s]))].append(market)
+    return {ship: _tour(seeds[ship], clusters[ship], coords) for ship in sorted(seeds)}
+
+
+def _seeds(positions: dict[str, str], markets: list[str], coords: dict[str, tuple[int, int]]) -> dict[str, str]:
+    """Each probe's first market: the closest probe/market pairs first, one market per probe."""
     pairs = sorted((_distance(coords, where, m), ship, m) for ship, where in positions.items() for m in markets)
-    seeds: dict[str, str] = {}  # ship -> its first market
+    seeds: dict[str, str] = {}
     for _, ship, market in pairs:
-        if len(seeds) == min(len(positions), len(markets)):
-            break
         if ship not in seeds and market not in seeds.values():
             seeds[ship] = market
-    clusters: dict[str, list[str]] = {ship: [] for ship in seeds}
-    for market in markets:
-        if market in seeds.values():
-            continue
-        ship = min(seeds, key=lambda s: (_distance(coords, seeds[s], market), seeds[s]))
-        clusters[ship].append(market)
-    return {ship: _tour(seeds[ship], clusters[ship], coords) for ship in sorted(seeds)}
+    return seeds

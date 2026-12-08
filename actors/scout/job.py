@@ -19,18 +19,12 @@ def covered_markets(actors: list[BaseState], system: str) -> tuple[set[str], boo
     Markets of `system` that running actors already scout: the rotations of running ScoutProbes, and of the
     probes a ScoutMarkets is about to restart. Also whether a probe is discovering the system's markets.
     """
-    covered: set[str] = set()
-    discovering = False
-    for actor in actors:
-        if actor.finished:
-            continue
-        if isinstance(actor, ScoutProbeState) and actor.system == system:
-            covered.update(actor.markets)
-            discovering = discovering or not actor.markets
-        elif isinstance(actor, ScoutMarketsState) and actor.system == system:
-            for ship in actor.restart_at:
-                covered.update(actor.assignment.get(ship, []))
-    return covered, discovering
+    live = [actor for actor in actors if not actor.finished and getattr(actor, "system", None) == system]
+    probes = [actor for actor in live if isinstance(actor, ScoutProbeState)]
+    covered = {market for probe in probes for market in probe.markets}
+    covered |= {market for actor in live if isinstance(actor, ScoutMarketsState)
+                for ship in actor.restart_at for market in actor.assignment.get(ship, [])}
+    return covered, any(not probe.markets for probe in probes)
 
 
 def scout_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> ScoutProbeState | None:
@@ -58,19 +52,22 @@ def scout_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> Sc
     if known is None:  # no complete waypoint list cached: find the markets first, with one probe
         return None if discovering else ScoutProbeState(ship=ship.symbol, system=system, markets=[], refresh=refresh)
     coords = {w.symbol: (w.x, w.y) for w in known.value}
-    markets = [w.symbol for w in known.value if _is_marketplace(w)]
-    if params.get("markets"):
-        markets = [m for m in markets if m in set(params["markets"])]
-    uncovered = [m for m in markets if m not in covered]
+    allowed = set(params.get("markets") or [])
+    uncovered = [w.symbol for w in known.value
+                 if _is_marketplace(w) and w.symbol not in covered and (not allowed or w.symbol in allowed)]
     if not uncovered or ship.waypoint not in coords:
         return None
+    rotation = _rotation(ship, uncovered, coords, context)
+    return ScoutProbeState(ship=ship.symbol, system=system, markets=rotation, refresh=refresh) if rotation else None
+
+
+def _rotation(ship: ShipInfo, uncovered: list[str], coords: dict[str, tuple[int, int]],
+              context: JobContext) -> list[str] | None:
+    """This ship's share of `uncovered`, split with the other idle probes of its system."""
     positions = {other.symbol: other.waypoint for other in context.idle_ships.values()
-                 if is_probe(other) and other.system == system and other.waypoint in coords}
+                 if is_probe(other) and other.system == ship.system and other.waypoint in coords}
     positions[ship.symbol] = ship.waypoint
-    rotation = assign_markets(positions, uncovered, coords).get(ship.symbol)
-    if not rotation:
-        return None
-    return ScoutProbeState(ship=ship.symbol, system=system, markets=rotation, refresh=refresh)
+    return assign_markets(positions, uncovered, coords).get(ship.symbol)
 
 
 JOBS.register("scout", scout_job, "keep market prices fresh with probes, each taking markets no running probe "
