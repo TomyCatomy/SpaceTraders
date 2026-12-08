@@ -1,8 +1,10 @@
 """The fetch steps: served from the cache when fresh enough, else one GET."""
 from actors.fetch.states import (
     FetchAgentState,
+    FetchConstructionState,
     FetchContractsState,
     FetchContractState,
+    FetchJumpGateState,
     FetchMarketState,
     FetchShipsState,
     FetchShipState,
@@ -92,4 +94,16 @@ async def fetch_contracts(s: FetchContractsState, ctx: StepContext) -> Outcome:
     if _from_cache(s, ctx):
         return None
     s.result = await ctx.api.contracts.get_contract_list()
+    return _fetched(s, ctx)
+
+
+async def fetch_jump_gate(s: FetchJumpGateState, ctx: StepContext) -> Outcome:
+    if _from_cache(s, ctx):
+        return None
+    s.result = await ctx.api.systems.get_jump_gate(s.system, s.waypoint)
+    return _fetched(s, ctx)
+
+
+async def fetch_construction(s: FetchConstructionState, ctx: StepContext) -> Outcome:
+    s.result = await ctx.api.systems.get_construction(s.system, s.waypoint)
     return _fetched(s, ctx)

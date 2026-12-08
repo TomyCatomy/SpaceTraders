@@ -2,17 +2,18 @@
 import httpx
 
 from harness.fake_server.fakes import FakeGood, FakeShip, FakeShipType, FakeWaypoint
-from harness.fake_server.json_views import _Json
+from harness.fake_server.json_views import _Json, _system_of
 from harness.fake_server.responses import _error, _ok, _page, _parts_json, _refusal
 
 
 class _Markets(_Json):
     """Reading waypoints, markets and shipyards; buying ships."""
 
-    def _list_waypoints(self, params, *_) -> httpx.Response:
+    def _list_waypoints(self, params, system: str) -> httpx.Response:
         """Paginated like the real API: `page` from 1, `limit` 1-20 (default 10), optional `traits` filter."""
         wanted = params.get("traits")
-        matching = [wp for wp in self.waypoints.values() if wanted is None or wanted in self._traits(wp)]
+        matching = [wp for wp in self.waypoints.values()
+                    if (wanted is None or wanted in self._traits(wp)) and _system_of(wp.symbol) == system]
         return _page(params, [self._waypoint_json(wp) for wp in matching])
 
     def _market(self, params, symbol: str) -> httpx.Response:

@@ -1,4 +1,4 @@
-"""Cache tables of a system: waypoints with their traits, and surveys with their deposits."""
+"""Cache tables of a system: waypoints with their traits, surveys with their deposits, and jump gates."""
 from datetime import datetime
 
 from sqlalchemy import Integer, String, Text
@@ -59,3 +59,13 @@ class SurveyDepositRow(CacheBase):
     count: Mapped[int] = mapped_column(Integer)  # deposits of this good in the survey
     total: Mapped[int] = mapped_column(Integer)  # all deposits of the survey
     expiration: Mapped[datetime] = mapped_column(UTCDateTime)  # copied from the survey, to filter without a join
+
+
+class JumpGateRow(CacheBase):
+    """A jump gate's connections (gate waypoint symbols in other systems), as last read."""
+    __tablename__ = "jump_gates"
+
+    symbol: Mapped[str] = mapped_column(String, primary_key=True)
+    system: Mapped[str] = mapped_column(String, index=True)
+    data: Mapped[str] = mapped_column(Text)  # models.systems.jump_gate.JumpGate as JSON
+    fetched_at: Mapped[datetime] = mapped_column(UTCDateTime)

@@ -5,11 +5,11 @@ from typing import Callable
 
 import httpx
 
-from harness.fake_server.contracts import _Contracts
+from harness.fake_server.gates import _Gates
 from harness.fake_server.responses import _error, _ok, _page
 
 
-class FakeServer(_Contracts):
+class FakeServer(_Gates):
     """In-memory SpaceTraders (see the package docstring): serves the routes as an httpx transport."""
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -53,9 +53,9 @@ class FakeServer(_Contracts):
         handler, match = _match(self._system_routes(), request.method, path)
         if handler is None:
             return None
-        if match.group(1) != self.system:
+        if match.group(1) not in self._systems():
             return _error(404, 0, "system not found")
-        return handler(request.url.params, *match.groups()[1:])
+        return handler(request.url.params, *match.groups()[1:] or match.groups())
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self.handle)
@@ -96,6 +96,8 @@ class FakeServer(_Contracts):
             ("GET", waypoints, self._list_waypoints),
             ("GET", waypoints + r"/([^/]+)/market", self._market),
             ("GET", waypoints + r"/([^/]+)/shipyard", self._shipyard),
+            ("GET", waypoints + r"/([^/]+)/jump-gate", self._jump_gate),
+            ("GET", waypoints + r"/([^/]+)/construction", self._construction),
         ]
 
 

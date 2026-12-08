@@ -16,12 +16,13 @@ class _Json(_World):
         return (["MARKETPLACE"] if wp.marketplace else []) + (["SHIPYARD"] if wp.shipyard else []) + wp.traits
 
     def _waypoint_json(self, wp: FakeWaypoint) -> dict:
-        return {**self._route_waypoint(wp.symbol), "orbitals": [],
+        building = {"isUnderConstruction": any(done < req for req, done in wp.materials.values())}
+        return {**self._route_waypoint(wp.symbol), "orbitals": [], **building,
                 "traits": [{"symbol": t, "name": t.title(), "description": t} for t in self._traits(wp)]}
 
     def _route_waypoint(self, symbol: str) -> dict:
         wp = self.waypoints[symbol]
-        return {"symbol": symbol, "type": wp.type, "systemSymbol": self.system, "x": wp.x, "y": wp.y}
+        return {"symbol": symbol, "type": wp.type, "systemSymbol": _system_of(symbol), "x": wp.x, "y": wp.y}
 
     def _nav_json(self, ship: FakeShip) -> dict:
         now = self.clock.now().isoformat()
@@ -83,3 +84,8 @@ class _Json(_World):
         return {"shipSymbol": ship.symbol, "totalSeconds": ship.cooldown_total,
                 "remainingSeconds": math.ceil((ship.cooldown_until - now).total_seconds()),
                 "expiration": _timestamp(ship.cooldown_until)}
+
+
+def _system_of(waypoint: str) -> str:
+    """X1-SYS-WP is in X1-SYS."""
+    return "-".join(waypoint.split("-")[:2])

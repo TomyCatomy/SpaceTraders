@@ -40,10 +40,10 @@ outcome (`RoundRecord`: planned vs actual units, gross and seconds), to measure 
 """
 from actors.trade.actor import TradeRoute, trade_job
 from actors.trade.plan import TradePlan, plan_trades, trade_units
-from actors.trade.quotes import DEFAULT_FUEL_PRICE, NO_TRADE_COOLDOWN, Quote, market_quotes
+from actors.trade.quotes import DEFAULT_FUEL_PRICE, NO_TRADE_COOLDOWN, Quote, cached_coords, market_quotes
 from actors.trade.state import TradeState, recently_idle
 
 __all__ = [
-    "DEFAULT_FUEL_PRICE", "NO_TRADE_COOLDOWN", "Quote", "TradePlan", "TradeRoute", "TradeState", "market_quotes",
-    "plan_trades", "recently_idle", "trade_job", "trade_units",
+    "cached_coords", "DEFAULT_FUEL_PRICE", "market_quotes", "NO_TRADE_COOLDOWN", "plan_trades", "Quote",
+    "recently_idle", "trade_job", "trade_units", "TradePlan", "TradeRoute", "TradeState",
 ]

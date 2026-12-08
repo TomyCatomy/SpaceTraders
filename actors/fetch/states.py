@@ -6,6 +6,7 @@ from typing import Any, Literal
 from models.agents.agent import Agent
 from models.contracts.contract import Contract
 from models.fleet.ship import Ship
+from models.systems.jump_gate import Construction, JumpGate
 from models.systems.market import Market
 from models.systems.shipyard import Shipyard
 from models.systems.waypoint import Waypoint
@@ -106,3 +107,19 @@ class FetchContractsState(FetchState):
     """All our contracts (every page). Never answered by the cache (contracts appear unseen); its items are stored."""
     kind: Literal["fetch_contracts"] = "fetch_contracts"
     result: list[Contract] | None = None
+
+
+class FetchJumpGateState(FetchState):
+    """A jump gate's connections (static: they change only when a gate is built)."""
+    kind: Literal["fetch_jump_gate"] = "fetch_jump_gate"
+    system: str
+    waypoint: str
+    result: JumpGate | None = None
+
+
+class FetchConstructionState(FetchState):
+    """A construction site's materials (a gate being built). Never answered by the cache: others supply it too."""
+    kind: Literal["fetch_construction"] = "fetch_construction"
+    system: str
+    waypoint: str
+    result: Construction | None = None

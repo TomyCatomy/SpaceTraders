@@ -67,9 +67,9 @@ from runtime.cache.reader import CacheReader
 from runtime.cache.reader_history import PricePoint
 from runtime.cache.reader_ledger import Bucket, Earnings, LedgerEntry
 from runtime.cache.sql_cache import SqlFetchCache
-from runtime.cache.views import system_of
+from runtime.cache.views import GoodPrice, system_of
 
 __all__ = [
-    "Bucket", "CacheReader", "Earnings", "LedgerEntry", "PricePoint", "SHIPS_LIST_KEY", "SqlFetchCache", "system_of",
-    "waypoints_list_key",
+    "Bucket", "CacheReader", "Earnings", "GoodPrice", "LedgerEntry", "PricePoint", "SHIPS_LIST_KEY",
+    "SqlFetchCache", "system_of", "waypoints_list_key",
 ]

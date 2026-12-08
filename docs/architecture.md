@@ -767,6 +767,20 @@ sells it where it pays more, inside the ship's system, from known prices. It cla
   the other: the planner found no route, so nothing was traded. Trading there needs scouted prices: the agent has one
   probe, and `ScoutMarkets` (below) with more probes would keep the candidate markets' prices within `price_max_age`.
 
+### Prospecting other systems: `ProspectSystems` (`actors/prospect/`)
+Stage 1 of trading beyond the home system (stage 0 is the price history, to measure how markets recover).
+`ProspectState(system)` needs no ship: it reads the system's waypoints (its JUMP_GATE), the gate's connections
+(`FetchJumpGate`, cached in `jump_gates`), what the gate still needs if it is under construction
+(`FetchConstruction`, never cached: other agents supply it too; kept on the state), then each connected system's
+waypoints (its gate's status in `neighbour_gates`) and every one of its markets. Listings need no ship there, prices
+do. Static reads accept cached answers up to STATIC_MAX_AGE, so a rerun costs one request.
+`system_prospects(reader, home, now, ship)` guesses each system's best trade routes from its listings alone, priced
+at the median price we know for each good under that listing (`typical_prices`), run through `plan_trades` for a
+ship of the given speed, hold and tank. It ranks systems against each other and against the home system priced the
+same way; it is not a rate (real prices vary by market, supply and our own trading). HQ: `GET
+/systems/{system}/prospects`. Jumping is not built: a jump needs both gates complete, orbit at the gate, and buys one
+ANTIMATTER from the gate's market (about 5,000 credits live), with a reactor cooldown.
+
 ### Buying ships: `BuyShips` (`actors/buy_ships/`)
 `BuyShipsState(order={"SHIP_MINING_DRONE": 2, "SHIP_LIGHT_HAULER": 2}, ship=None, system=None, max_total_price=None,
 credit_reserve=0, fleet_target=False, dock=True, price_max_age=1h)` buys ships. The API sells a ship only while one of
@@ -1174,7 +1188,8 @@ Then add a crash-replay test with `assert_crash_safe`.
 - **Scouting:** re-assign when probes are bought, given up or markets appear (ScoutMarkets keeps its first
   assignment; the `scout` job only hands uncovered markets to new probes and never rebalances running ones, so a probe
   added later may get nothing while another rotates through many markets); weight markets by trade volume or by what
-  trading actors ask for; vary `refresh` per market (busy markets more often); scouting other systems (jumps). The
+  trading actors ask for; vary `refresh` per market (busy markets more often); scouting other systems (jumps; the
+  listings are read by `ProspectSystems`). The
   `scout` job has no crash-replay test of its own (the dispatcher never finishes; its probes are covered).
 - **Wait-any parents that fail** leave their running children running (reachable with `cancel(parent)`); cancelling
   them automatically would need the runner to call the supervisor from `_fail`.

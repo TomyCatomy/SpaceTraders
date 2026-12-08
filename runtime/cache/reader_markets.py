@@ -4,6 +4,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from models.systems.jump_gate import JumpGate
 from models.systems.market import Market
 from models.systems.waypoint import Waypoint
 from runtime.cache.keys import _TRADE_GOODS, waypoints_list_key
@@ -11,6 +12,7 @@ from runtime.cache.reader_fleet import _FleetReader
 from runtime.cache.store_markets import _good_price
 from runtime.cache.views import Cached, GoodPrice, MarketView
 from runtime.cache_tables import (
+    JumpGateRow,
     MarketGoodRow,
     MarketRow,
     WaypointRow,
@@ -44,6 +46,11 @@ class _MarketReader(_FleetReader):
                  .order_by(WaypointRow.symbol))
         with Session(self.engine) as session:
             return [Waypoint.model_validate_json(data) for data in session.scalars(query)]
+
+    def jump_gate(self, waypoint: str) -> Cached[JumpGate] | None:
+        with Session(self.engine) as session:
+            row = session.get(JumpGateRow, waypoint)
+            return None if row is None else Cached(JumpGate.model_validate_json(row.data), row.fetched_at)
 
     def market(self, waypoint: str) -> MarketView | None:
         with Session(self.engine) as session:

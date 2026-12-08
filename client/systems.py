@@ -1,6 +1,7 @@
 from typing import List, Tuple
 
 from client.httpx_wrapping.internal_client import InternalClient
+from models.systems.jump_gate import Construction, JumpGate
 from models.systems.market import Market
 from models.systems.shipyard import Shipyard
 from models.systems.system import System
@@ -58,3 +59,13 @@ class Systems:
         shipyards with `list_waypoints(system, traits="SHIPYARD")`."""
         return await self._client.get(response_type=Shipyard,
                                       url=f"/systems/{system_symbol}/waypoints/{waypoint_symbol}/shipyard")
+
+    async def get_jump_gate(self, system_symbol: str, waypoint_symbol: str) -> JumpGate:
+        """The gates a jump from this JUMP_GATE waypoint reaches (also while it is under construction)."""
+        return await self._client.get(response_type=JumpGate,
+                                      url=f"/systems/{system_symbol}/waypoints/{waypoint_symbol}/jump-gate")
+
+    async def get_construction(self, system_symbol: str, waypoint_symbol: str) -> Construction:
+        """What a waypoint under construction (a jump gate) still needs: materials required and fulfilled."""
+        return await self._client.get(response_type=Construction,
+                                      url=f"/systems/{system_symbol}/waypoints/{waypoint_symbol}/construction")
