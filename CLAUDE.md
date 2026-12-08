@@ -80,7 +80,8 @@ may import each other's `_private` names; code outside a package imports from it
   ships per policy, and `Dispatcher`, the long-running object implementing `DispatcherControl`, with the manual
   allocation commands over `MultiShipControl` and the pool views; ships taken out of pools are `held` from it; `lending.py`: lends idle pool ships and `lendable()` copies (a trade round with an empty
   hold), never a pool's last running copy, to actors that ask (`ship_request`), recorded in `DispatcherState.loans`
-  and given back when the borrower ends), `jobs/` (`JOBS`
+  and in the pool's `lent` (the pool does not end while a ship is on loan); when the borrower ends each ship rejoins
+  its pool, which runs a copy on it again, or the pool gives it up (`unlend`)), `jobs/` (`JOBS`
   registry: job kind -> state factory; register new job kinds there, never edit the dispatcher; a factory registered
   with `wants_context=True` also gets a `JobContext` with the cache reader, the idle ships and the running actors),
   `scout/` (`ScoutMarkets` spawns one `ScoutProbe` per probe with `wait="any"` and restarts failed ones with
@@ -97,7 +98,9 @@ may import each other's `_private` names; code outside a package imports from it
   waits); borrows pool ships like contracts; no ship of its own needed via `POST
   /actors`), `stay.py` (`Stay`: hold a ship at a waypoint until cancelled, e.g. a probe at a shipyard; the `stay`
   job), `multi_ship/` (`MultiShipState` pools: an actor template run once on each ship of a changing set
-  that meets `ShipPrerequisites`, DONE when every copy has ended; `CyclicalMultiShipState` takes only cyclical
+  that meets `ShipPrerequisites`, DONE when every copy has ended and no ship is on loan (`lent`); a copy that ends
+  DONE `out_of_work()` (a trade run with no paying route) runs again after `NO_WORK_RERUN` (`reruns`), so such a pool
+  ends only when its ships are taken out; `CyclicalMultiShipState` takes only cyclical
   templates, with an optional init actor per ship; `MultiShipControl` adds ships by id or id list, removes them by
   id or by count (returning the freed ids; `allow_finish_task` lets a cyclical copy finish its task first), and
   raises an `AllocationError` on any erroneous request; the base for allocating ships by utility),

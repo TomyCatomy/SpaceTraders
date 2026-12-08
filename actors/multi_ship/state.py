@@ -1,4 +1,5 @@
 """The pool states, and the prerequisites a ship must meet to join a pool."""
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any, Literal
 
@@ -38,9 +39,12 @@ class ShipPrerequisites(BaseModel):
                  "no surveyor mount" if self.can_survey else "has a surveyor mount")]
 
 
+NO_WORK_RERUN = timedelta(minutes=15)  # a copy that ended out of work (`out_of_work()`) runs again after this
+
+
 class PoolPhase(StrEnum):
-    RUN = "RUN"  # take finished copies, start copies for ships that have none yet, wait
-    END = "END"  # every copy has ended (their outcomes are saved): DONE, or FAILED if one did not end DONE
+    RUN = "RUN"  # take finished copies, start copies for ships that have none yet (or a rerun is due), wait
+    END = "END"  # copies all ended, no rerun waits, no ship on loan: DONE, or FAILED if a copy did not end DONE
 
 
 class MultiShipState(BaseState):
@@ -55,6 +59,8 @@ class MultiShipState(BaseState):
     outcomes: dict[str, str] = {}  # ship -> how its copy ended ("DONE", "FAILED: ...", "CANCELLED: ..."); idle ships
     dropped: dict[str, bool] = {}  # running copies of removed ships -> allow_finish_task, until they have ended
     completed: int = 0  # copies that ended DONE
+    reruns: dict[str, datetime] = {}  # ship -> when its copy, which ended out of work, runs again
+    lent: list[str] = []  # ships the dispatcher lent out of the pool: it does not end until they are back or given up
 
     @field_validator("template", mode="before")
     @classmethod
@@ -68,8 +74,8 @@ class MultiShipState(BaseState):
         return [self.template]
 
     def idle(self) -> list[str]:
-        """Ships whose copy has ended, in pool order."""
-        return [ship for ship in self.ships if ship in self.outcomes]
+        """Ships whose copy has ended (for good, or until its rerun), in pool order."""
+        return [ship for ship in self.ships if ship in self.outcomes or ship in self.reruns]
 
     def build_copy(self, ship: str) -> BaseState:
         """The copy of the template that `ship` runs: a fresh state with the ship filled in."""
@@ -78,6 +84,7 @@ class MultiShipState(BaseState):
     def forget(self, ship: str) -> None:
         """Drop what the pool keeps about a ship that leaves it (its running copy is handled by the caller)."""
         self.outcomes.pop(ship, None)
+        self.reruns.pop(ship, None)
 
 
 class CyclicalMultiShipState(MultiShipState):

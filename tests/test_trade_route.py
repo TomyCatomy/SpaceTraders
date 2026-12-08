@@ -36,7 +36,7 @@ async def test_trades_one_round_from_cached_prices():
         "GET " + SHIP, "GET " + WAYPOINTS, "GET /my/agent", *travel_calls(), f"GET {WAYPOINTS}/{B1}/market",
         "GET /my/agent", *["POST " + SHIP + "/purchase"] * 3, *travel_calls(), f"GET {WAYPOINTS}/{S1}/market",
         *["POST " + SHIP + "/sell"] * 3]
-    assert (final.plan, final.rounds_done, final.reason) == (None, 1, None)
+    assert (final.plan, final.rounds_done, final.reason) == (None, 1, None) and not final.out_of_work()
     assert (final.bought, final.spent, final.sold, final.earned) == (30, 1_500, 30, 3_600)
     assert final.profit == 2_100
     [record] = final.history  # the round's plan next to its outcome
@@ -61,7 +61,7 @@ async def test_no_known_prices_means_no_trade():
     server = world()
     final, _ = await run_actor(server, StateStore.in_memory(), order())
     assert final.status is Status.DONE and final.rounds_done == 0
-    assert "no trade route" in final.reason
+    assert "no trade route" in final.reason and final.out_of_work()  # a pool runs it again later
     assert server.calls == ["GET " + SHIP, "GET " + WAYPOINTS, "GET /my/agent"]
     assert recently_idle("SHIP-1") == final.reason
 

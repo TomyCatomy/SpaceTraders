@@ -79,16 +79,12 @@ class BaseState(BaseModel):
     @field_validator("sub", mode="before")
     @classmethod
     def _load_sub(cls, value: Any) -> Any:
-        if isinstance(value, dict):
-            return state_from_dict(value)
-        return value
+        return state_from_dict(value) if isinstance(value, dict) else value
 
     @field_validator("spawned", mode="before")
     @classmethod
     def _load_spawned(cls, value: Any) -> Any:
-        if isinstance(value, list):
-            return [state_from_dict(v) if isinstance(v, dict) else v for v in value]
-        return value
+        return [state_from_dict(v) if isinstance(v, dict) else v for v in value] if isinstance(value, list) else value
 
     @property
     def finished(self) -> bool:
@@ -119,6 +115,10 @@ class BaseState(BaseModel):
 
     def lendable(self) -> bool:
         """Whether its ship may be lent away now, ending this node at no loss (e.g. nothing aboard to sell)."""
+        return False
+
+    def out_of_work(self) -> bool:
+        """Ended DONE only for lack of work now (e.g. no paying trade route): a pool runs it again later."""
         return False
 
     def pending_parts(self) -> list["BaseState"]:

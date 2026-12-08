@@ -14,8 +14,9 @@ cruises where it is not. With `burn` off: CRUISE only.
 
 1. Ship and credits: read the ship (position, fuel, engine, cargo) and the system's waypoints (STATIC_MAX_AGE), then
    the agent's credits (fresh).
-2. PLAN (no API call): the best route, or none. With none the actor finishes DONE with `reason` set; it never trades
-   at a loss on stale hopes. The job factory declines in the same situation (from the cache), so the dispatcher does
+2. PLAN (no API call): the best route, or none. With none the actor finishes DONE with `reason` set and `ran_out`
+   (`out_of_work()`: a pool runs it on the ship again after NO_WORK_RERUN); it never trades at a loss on stale hopes.
+   The job factory declines in the same situation (from the cache), so the dispatcher does
    not start a job that ends at once; and a run that ends without any round is remembered for NO_TRADE_COOLDOWN
    (`recently_idle`), in process memory, so the factory also declines when the cache looked better than the fresh
    reads did.

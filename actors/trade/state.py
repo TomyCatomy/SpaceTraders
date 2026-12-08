@@ -67,6 +67,7 @@ class TradeState(BaseState):
 
     rounds_done: int = 0
     reason: str | None = None  # why the actor stopped or last dropped a plan
+    ran_out: bool = False  # stopped at PLAN with no paying route (not at its `rounds` limit): a pool runs it again
 
     # Bookkeeping for observability. Lost for a transaction whose response a crash lost; fuel not included.
     bought: int = 0
@@ -80,6 +81,9 @@ class TradeState(BaseState):
     def lendable(self) -> bool:
         """Nothing aboard (as last seen): lending the ship away loses at most a trip to a buy market."""
         return not any(self.cargo.values())
+
+    def out_of_work(self) -> bool:
+        return self.ran_out
 
     def claims(self) -> set[str]:
         return {ship_lease(self.ship)}

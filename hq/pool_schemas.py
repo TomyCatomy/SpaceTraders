@@ -70,6 +70,8 @@ class PoolView(BaseModel):
     last_error: str | None
     ships: list[PoolMember]
     releasing: list[Releasing]  # copies of removed ships that have not ended yet
+    lent: list[str] = []  # ships lent out by the dispatcher; the pool waits for them before it may end
+    reruns: dict[str, str] = {}  # ship -> when its copy, which ended out of work, runs again (ISO time)
     candidates: list[Candidate]
 
 

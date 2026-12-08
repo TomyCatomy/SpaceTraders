@@ -89,6 +89,5 @@ def _drop(s: MultiShipState, ships: list[str], allow_finish_task: bool) -> list[
 def removal_order(s: MultiShipState) -> list[str]:
     """Which ships `remove_ship_count` takes first: idle ones (their copy has ended), then the others, most recently
     added first within each group."""
-    newest_first = list(reversed(s.ships))
-    return ([ship for ship in newest_first if ship in s.outcomes]
-            + [ship for ship in newest_first if ship not in s.outcomes])
+    newest_first, idle = list(reversed(s.ships)), set(s.idle())
+    return [ship for ship in newest_first if ship in idle] + [ship for ship in newest_first if ship not in idle]

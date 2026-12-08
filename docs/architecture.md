@@ -561,13 +561,19 @@ initial policy; it nudges the actor whenever an actor that held a lease finishes
   `dispatcher.rescan()`.
 - **Lending** (`lending.py`): a running top-level actor may ask for ships after a step with `ship_request()` (a
   `ShipRequest`: count, system, minimum cargo; default None). The Dispatcher watches STEP events and lends what fits:
-  idle pool ships (their copy ended) first, then ships whose copy is `lendable()` (default False; a `TradeState`
-  with nothing aboard), never a pool's last running copy. Each loan is recorded in `DispatcherState.loans` (ship ->
-  pool, borrower) before the ship is taken out of its pool (held, its copy cancelled) and offered with
+  idle pool ships (their copy ended, or waits for its rerun) first, then ships whose copy is `lendable()` (default
+  False; a `TradeState` with nothing aboard), never a pool's last running copy. Each loan is recorded in
+  `DispatcherState.loans` (ship -> pool, borrower) before the ship is lent out of its pool
+  (`remove_ships(lend=True)`: held, its copy cancelled, kept in the pool's `lent`) and offered with
   `offer_ships(ships)` (a `Supervisor.update` change returning the ships taken); the borrower leases them in its next
-  step, and ships it did not take go straight back. When the borrower ends, each lent ship goes back into its pool
-  (if that still runs; else it is just released). At start, loans whose borrower no longer holds the ship are given
-  back and waiting requests are served. Used by `PlanContract`'s `borrow` and by `BuildGate`.
+  step, and ships it did not take go straight back. A pool does not end while any of its ships is on loan, even if its
+  last copy ends meanwhile (seen live: three of four trade shuttles lent, the fourth found no route, the pool ended
+  and the loans came back to nothing). When the borrower ends, each lent ship rejoins its pool (`add_ships`), which
+  starts a copy on it as on any added ship; if it cannot rejoin (e.g. it no longer meets the prerequisites) the pool
+  gives it up (`unlend`) and it is released to the dispatcher; a pool that has ended otherwise (cancelled) just gets
+  nothing back. At start, loans whose borrower no longer holds the ship are given back, pools stop waiting for `lent`
+  ships no loan holds, and waiting requests are served. Used by `PlanContract`'s `borrow`, `BuildGate` and
+  `Extraction`.
 
 ### Multi-ship actors (`actors/multi_ship/`)
 A **pool** (`MultiShipState`, kind `multi_ship`, `MultiShipActor`) runs one actor `template` (any state with a `ship`
@@ -576,9 +582,15 @@ field) once on each ship of a set that can change while it runs. It is created w
 `min_fuel_capacity`, `can_survey`; `problems(ShipInfo)` says what is missing) and at least one ship. For each ship it
 spawns a **copy** of the template (`build_copy`: a fresh state with the ship filled in and a new actor id; its own
 child actor, `Spawn(wait="any")`). A copy runs once and is not repeated or restarted; its ship then stays in the pool,
-idle (`outcomes`), until the pool ends. The pool ends once every copy has ended (END phase, after the outcomes are
-saved): DONE if all of its ships' copies ended DONE, else FAILED. Copies of removed ships do not count. Cancelling
-the pool cancels its copies.
+idle (`outcomes`), until the pool ends. The one exception is a copy that ends DONE **out of work**
+(`BaseState.out_of_work()`, default False; a `TradeState` that stopped at PLAN with no paying route, `ran_out`): its
+ship waits NO_WORK_RERUN (15 min, `reruns`: ship -> when) and runs a fresh copy again, since prices recover and
+scouts keep reading them; meanwhile the ship is idle, so the dispatcher lends it first. Such a pool does not end by
+itself while its copies keep finding no work: a person removes or moves its ships (a rerun costs a few cached reads,
+and the alternative, ending and releasing the ships, left them idle in the dispatcher with no rule to use them). The
+pool ends once every copy has ended, no rerun waits and none of its ships is on loan (`lent`, see the Dispatcher's
+Lending) (END phase, after the outcomes are saved): DONE if all of its ships' copies ended DONE, else FAILED. Copies
+of removed ships do not count. Cancelling the pool cancels its copies.
 
 A **cyclical pool** (`CyclicalMultiShipState`, kind `multi_ship_cyclical`) only takes a `CyclicalState` template,
 so each copy is one cycle of a ship's work. Each ship may have its own **init actor** (`inits`: ship -> actor state,
@@ -593,7 +605,8 @@ again (and how: `prepare`) becomes telling the pool to run a ship's cycle again.
 - `start(template, prerequisites, ships)` / `start_cyclical(template, prerequisites, ships, inits=)` -> actor id;
 - `await add_ships(id, "S1" | ["S1", "S2"], inits=)`: the ships join; the pool leases them at once and starts a copy
   on each (`inits` for cyclical pools only);
-- `await remove_ships(id, ids, allow_finish_task=False)` and `await remove_ship_count(id, n, allow_finish_task=False)`
+- `await remove_ships(id, ids, allow_finish_task=False, lend=False)` (with `lend` the ships are lent out: kept in
+  `lent` until `add_ships` gives them back or `await unlend(id, ids)` gives them up) and `await remove_ship_count(id, n, allow_finish_task=False)`
   -> the removed ids. By count the pool picks (`removal_order`): idle ships, then the others, newest first. Running
   copies of removed ships are cancelled, except with `allow_finish_task` (cyclical pools only): a copy in the middle of
   its task (`CyclicalState.in_task()`, the cycle's main actor) when its ship is picked finishes the task and its cycle

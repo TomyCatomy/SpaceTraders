@@ -5,9 +5,12 @@ A `MultiShipState` (kind `multi_ship`) is a pool. It is created with an actor `t
 field), ship `prerequisites` (`ShipPrerequisites`: what a ship must have to join) and its first ships, and runs a copy
 of the template on each ship: a fresh copy of the template state with the ship filled in and a new actor id
 (`with_ship`), spawned as its own child actor (`Spawn(wait="any")`, so the pool wakes whenever one ends). A copy runs
-once and is not repeated; its ship then stays in the pool, idle, until the pool ends. The pool ends once every copy
-has ended: DONE if all of its ships' copies ended DONE, else FAILED (each ship's outcome is in `outcomes`). Copies of
-removed ships do not count. Cancelling the pool cancels its copies.
+once and is not repeated; its ship then stays in the pool, idle, until the pool ends. Except a copy that ends DONE
+out of work (`BaseState.out_of_work()`, e.g. a trade run that found no paying route): it runs again on its ship
+after NO_WORK_RERUN (`reruns`), and the ship is idle (lendable) meanwhile, so such a pool goes on until its ships
+are removed or moved. The pool ends once every copy has ended, no rerun waits and no ship is on loan (`lent`: ships
+the dispatcher lent out, see `remove_ships(lend=True)`): DONE if all of its ships' copies ended DONE, else FAILED
+(each ship's outcome is in `outcomes`). Copies of removed ships do not count. Cancelling the pool cancels its copies.
 
 `CyclicalMultiShipState` (kind `multi_ship_cyclical`) only takes a `CyclicalState` template (actors/cyclical.py),
 so each copy is one cycle of a ship's work. Each ship may get its own init actor (`inits`, given with `start_cyclical`
@@ -22,7 +25,9 @@ whether and how a ship runs another cycle will move from the cyclical actor to t
   (cyclical pools only): a copy that is in the middle of its task (the cycle's main actor) when its ship is picked is
   let finish the task, and the cycle then ends. The call returns once every removed ship is free (no actor holds a
   lease on it), so the caller can hand them to another actor at once; with a task finishing, that can take as long
-  as the task.
+  as the task. With `lend=True` the ships are lent out: the pool keeps them in `lent` and does not end until
+  `add_ships` gives them back (a copy then starts on each, as on any added ship) or `unlend(actor_id, ids)` gives
+  them up.
 
 Every erroneous call raises an `AllocationError` and changes nothing (all or nothing): an unknown ship, a ship that
 does not meet the prerequisites, a ship another actor holds (`ShipLeased`), a ship already in the pool, removing a
@@ -56,10 +61,10 @@ from actors.multi_ship.errors import (
     ShipNotHeld,
     UnknownShip,
 )
-from actors.multi_ship.state import CyclicalMultiShipState, MultiShipState, ShipPrerequisites
+from actors.multi_ship.state import NO_WORK_RERUN, CyclicalMultiShipState, MultiShipState, ShipPrerequisites
 
 __all__ = [
     "AllocationError", "CyclicalMultiShipActor", "CyclicalMultiShipState", "MultiShipActor", "MultiShipControl",
-    "MultiShipState", "NotAPool", "NotEnoughShips", "PrerequisitesNotMet", "ShipAlreadyHeld", "ShipLeased",
-    "ShipNotHeld", "ShipPrerequisites", "UnknownShip", "removal_order",
+    "MultiShipState", "NO_WORK_RERUN", "NotAPool", "NotEnoughShips", "PrerequisitesNotMet", "ShipAlreadyHeld",
+    "ShipLeased", "ShipNotHeld", "ShipPrerequisites", "UnknownShip", "removal_order",
 ]

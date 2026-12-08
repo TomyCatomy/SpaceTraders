@@ -52,11 +52,13 @@ class _Allocation(_Holds):
         await self._remove_held(command.actor_id, ships, command.allow_finish_task, command.hold)
         return self._done(ships, command.actor_id, self._supervisor.get(command.actor_id), self._finishing(ships))
 
-    async def _remove_held(self, actor_id: str, ships: list[str], allow_finish_task: bool, hold: bool = True) -> None:
-        """Hold `ships`, then take them out of the pool without waiting for tasks; a refused removal lifts the hold."""
+    async def _remove_held(self, actor_id: str, ships: list[str], allow_finish_task: bool, hold: bool = True,
+                           lend: bool = False) -> None:
+        """Hold `ships`, then take them out of the pool without waiting for tasks (`lend`: as lent out); a refused
+        removal lifts the hold."""
         held = await self._hold(ships) if hold else []
         try:
-            await self._pool_control().remove_ships(actor_id, ships, allow_finish_task, wait=False)
+            await self._pool_control().remove_ships(actor_id, ships, allow_finish_task, wait=False, lend=lend)
         except AllocationError:
             await self._release(held)
             raise

@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterable, Mapping
 from actors.cyclical import CyclicalState
 from actors.jobs import ShipInfo
 from actors.multi_ship.actor import release_copy
-from actors.multi_ship.changes import _AddShips, _RemoveShips
+from actors.multi_ship.changes import _AddShips, _RemoveShips, _Unlend
 from actors.multi_ship.checks import _check_fleet, _check_inits, _check_start, _ids, _pool, removal_order
 from actors.multi_ship.errors import (
     AllocationError,
@@ -58,10 +58,11 @@ class MultiShipControl:
         return ids
 
     async def remove_ships(self, actor_id: str, ships: str | Iterable[str],
-                           allow_finish_task: bool = False, wait: bool = True) -> list[str]:
+                           allow_finish_task: bool = False, wait: bool = True, lend: bool = False) -> list[str]:
         """Take the given ships out of a running pool and stop their copies (`allow_finish_task`: see the module).
         When it returns, nothing holds them; except with `wait=False`, which does not wait for copies finishing
-        their task (cancelled copies are still waited for: one step)."""
+        their task (cancelled copies are still waited for: one step). With `lend` the ships are lent out: the pool
+        keeps them in `lent` and does not end until `add_ships` gives them back or `unlend` gives them up."""
         ids = _ids(ships)
 
         def pick(s: MultiShipState) -> list[str]:
@@ -70,7 +71,12 @@ class MultiShipControl:
                 raise ShipNotHeld(f"not in pool {s.actor_id}: {missing}")
             return ids
 
-        return await self._remove(actor_id, pick, allow_finish_task, wait)
+        return await self._remove(actor_id, pick, allow_finish_task, wait, lend)
+
+    async def unlend(self, actor_id: str, ships: str | Iterable[str]) -> None:
+        """Give up waiting for lent ships (they will not come back); a pool with nothing else to wait for ends."""
+        await self._update(actor_id, _Unlend(_ids(ships)))
+        self._supervisor.nudge(actor_id)
 
     async def remove_ship_count(self, actor_id: str, count: int, allow_finish_task: bool = False,
                                 wait: bool = True) -> list[str]:
@@ -106,8 +112,8 @@ class MultiShipControl:
         return state.actor_id
 
     async def _remove(self, actor_id: str, pick: Callable[[MultiShipState], list[str]],
-                      allow_finish_task: bool, wait: bool) -> list[str]:
-        change = _RemoveShips(self._supervisor, pick, allow_finish_task)
+                      allow_finish_task: bool, wait: bool, lend: bool = False) -> list[str]:
+        change = _RemoveShips(self._supervisor, pick, allow_finish_task, lend)
         await self._update(actor_id, change)
         await asyncio.gather(*(release_copy(self._supervisor, copy, allow_finish_task, wait)
                                for copy in change.copies))
