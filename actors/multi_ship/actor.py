@@ -1,5 +1,6 @@
 """The pool actors: one copy of the template per ship; and how a copy is released."""
 import asyncio
+from dataclasses import dataclass
 
 from actors.cyclical import CyclicalState, request_stop
 from actors.multi_ship.state import CyclicalMultiShipState, MultiShipState, PoolPhase
@@ -21,17 +22,7 @@ def _due(s: MultiShipState) -> list[str]:
 
 async def pool_run(s: MultiShipState, ctx: StepContext) -> Outcome:
     for child in newly_finished_children(s, BaseState, allow_failed=True):
-        if s.dropped.pop(child.actor_id, None) is not None:  # its ship was removed
-            continue
-        ship = _ship_of(s, child.actor_id)
-        if ship is None:
-            continue
-        del s.running[ship]
-        if child.status is Status.DONE:
-            s.completed += 1
-            s.outcomes[ship] = "DONE"
-        else:
-            s.outcomes[ship] = f"{child.status}: {child.last_error}"
+        _copy_ended(s, child)
     due = _due(s)
     copies = [s.build_copy(ship) for ship in due]
     for ship, copy in zip(due, copies):
@@ -40,6 +31,17 @@ async def pool_run(s: MultiShipState, ctx: StepContext) -> Outcome:
         return PoolPhase.END
     s.awaiting_nudge = True  # ships added between steps wake the pool (MultiShipControl nudges it)
     return Spawn(copies, then=PoolPhase.RUN, wait="any") if copies else PoolPhase.RUN
+
+
+def _copy_ended(s: MultiShipState, child: BaseState) -> None:
+    """Record a finished copy's outcome; a removed ship's copy is only forgotten."""
+    if s.dropped.pop(child.actor_id, None) is not None:
+        return
+    ship = _ship_of(s, child.actor_id)
+    if ship is not None:
+        del s.running[ship]
+        s.completed += child.status is Status.DONE
+        s.outcomes[ship] = "DONE" if child.status is Status.DONE else f"{child.status}: {child.last_error}"
 
 
 async def pool_end(s: MultiShipState, ctx: StepContext) -> Outcome:
@@ -84,24 +86,29 @@ async def release_copy(supervisor: Supervisor, copy_id: str, allow_finish_task: 
     of the copy's state, between two of its steps. Returns once it has stopped, or with `wait=False` and a task
     finishing, at once.
     """
-    finishing = False
-
-    def decide(state: BaseState) -> None:
-        nonlocal finishing
-        if state.finished:
-            return
-        if allow_finish_task and isinstance(state, CyclicalState) and state.in_task():
-            request_stop(state)
-            finishing = True
-        else:
-            cancel_tree(state)
-
+    release = _Release(allow_finish_task)
     try:
-        await supervisor.update(copy_id, decide)
+        await supervisor.update(copy_id, release.decide)
     except KeyError:
         return  # no such row: nothing to stop
-    if finishing and not wait:
+    if release.finishing and not wait:
         return
     await supervisor.wait(copy_id)  # until its task has ended and its lease is released
-    if not finishing:
+    if not release.finishing:
         await asyncio.gather(*(supervisor.cancel(child) for child in supervisor.store.children_of(copy_id)))
+
+
+@dataclass
+class _Release:
+    """The change that stops a copy; `finishing` tells whether it was left to finish its task."""
+    allow_finish_task: bool
+    finishing: bool = False
+
+    def decide(self, state: BaseState) -> None:
+        if state.finished:
+            return
+        if self.allow_finish_task and isinstance(state, CyclicalState) and state.in_task():
+            request_stop(state)
+            self.finishing = True
+        else:
+            cancel_tree(state)

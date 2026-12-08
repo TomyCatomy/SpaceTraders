@@ -5,17 +5,17 @@ from collections.abc import Callable, Iterable, Mapping
 from actors.cyclical import CyclicalState
 from actors.jobs import ShipInfo
 from actors.multi_ship.actor import release_copy
-from actors.multi_ship.checks import _check_fleet, _check_inits, _check_start, _drop, _ids, _lease, _pool, removal_order
+from actors.multi_ship.changes import _AddShips, _RemoveShips
+from actors.multi_ship.checks import _check_fleet, _check_inits, _check_start, _ids, _pool, removal_order
 from actors.multi_ship.errors import (
     AllocationError,
     NotAPool,
     NotEnoughShips,
-    ShipAlreadyHeld,
     ShipLeased,
     ShipNotHeld,
 )
-from actors.multi_ship.state import CyclicalMultiShipState, MultiShipState, PoolPhase, ShipPrerequisites
-from runtime.leases import LeaseConflict, ship_lease
+from actors.multi_ship.state import CyclicalMultiShipState, MultiShipState, ShipPrerequisites
+from runtime.leases import LeaseConflict
 from runtime.state import BaseState
 from runtime.supervisor import Supervisor
 
@@ -53,23 +53,7 @@ class MultiShipControl:
         pools only): ship -> its own init actor, for ships among those added. Returns the ships."""
         ids = _ids(ships)
         _check_inits(ids, inits)
-
-        def change(state: BaseState) -> None:
-            s = _pool(state)
-            if s.phase is PoolPhase.END:
-                raise NotAPool(f"actor {s.actor_id} is ending: every copy has ended")
-            if inits and not isinstance(s, CyclicalMultiShipState):
-                raise AllocationError(f"inits need a cyclical multi-ship actor, not a {s.kind}")
-            _check_fleet(self._fleet(), ids, s.prerequisites)
-            held = sorted(set(ids) & set(s.ships))
-            if held:
-                raise ShipAlreadyHeld(f"already in pool {s.actor_id}: {held}")
-            _lease(self._supervisor, s, s.tree_claims() | {ship_lease(ship) for ship in ids})
-            s.ships += ids
-            if inits:
-                s.inits.update({ship: init.model_copy(deep=True) for ship, init in inits.items()})
-
-        await self._update(actor_id, change)
+        await self._update(actor_id, _AddShips(self._supervisor, self._fleet(), ids, inits))
         self._supervisor.nudge(actor_id)  # a pool waiting on its copies looks at its ships now
         return ids
 
@@ -121,21 +105,10 @@ class MultiShipControl:
 
     async def _remove(self, actor_id: str, pick: Callable[[MultiShipState], list[str]],
                       allow_finish_task: bool) -> list[str]:
-        removed: list[str] = []
-        copies: list[str] = []
-
-        def change(state: BaseState) -> None:
-            s = _pool(state)
-            if allow_finish_task and not isinstance(s, CyclicalMultiShipState):
-                raise AllocationError(f"allow_finish_task needs a cyclical multi-ship actor, not a {s.kind}")
-            ships = pick(s)
-            copies[:] = _drop(s, ships, allow_finish_task)
-            removed[:] = ships
-            _lease(self._supervisor, s, s.tree_claims())  # shrinks: never conflicts
-
+        change = _RemoveShips(self._supervisor, pick, allow_finish_task)
         await self._update(actor_id, change)
-        await asyncio.gather(*(release_copy(self._supervisor, copy, allow_finish_task) for copy in copies))
-        return removed
+        await asyncio.gather(*(release_copy(self._supervisor, copy, allow_finish_task) for copy in change.copies))
+        return change.removed
 
     async def _update(self, actor_id: str, change: Callable[[BaseState], None]) -> None:
         # Only running pools: the change edits the live lease table, which a stored actor without a task is not in.

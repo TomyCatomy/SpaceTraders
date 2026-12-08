@@ -23,23 +23,19 @@ class ShipPrerequisites(BaseModel):
 
     def problems(self, ship: ShipInfo) -> list[str]:
         """Why `ship` does not qualify; empty when it does."""
-        out = []
-        if self.roles and ship.role not in self.roles:
-            out.append(f"role {ship.role} not in {self.roles}")
-        if self.frames and ship.frame not in self.frames:
-            out.append(f"frame {ship.frame} not in {self.frames}")
-        for mount in self.mounts:
-            if not any(m.startswith(mount) for m in ship.mounts):
-                out.append(f"no {mount} mount")
-        if self.system is not None and ship.system != self.system:
-            out.append(f"in {ship.system}, not {self.system}")
-        if ship.cargo_capacity < self.min_cargo_capacity:
-            out.append(f"cargo capacity {ship.cargo_capacity} < {self.min_cargo_capacity}")
-        if ship.fuel_capacity < self.min_fuel_capacity:
-            out.append(f"fuel capacity {ship.fuel_capacity} < {self.min_fuel_capacity}")
-        if self.can_survey is not None and ship.can_survey != self.can_survey:
-            out.append("no surveyor mount" if self.can_survey else "has a surveyor mount")
-        return out
+        checks = [(bool(self.roles) and ship.role not in self.roles, f"role {ship.role} not in {self.roles}"),
+                  (bool(self.frames) and ship.frame not in self.frames, f"frame {ship.frame} not in {self.frames}")]
+        checks += [(not any(m.startswith(mount) for m in ship.mounts), f"no {mount} mount") for mount in self.mounts]
+        return [message for failed, message in checks + self._capacity_checks(ship) if failed]
+
+    def _capacity_checks(self, ship: ShipInfo) -> list[tuple[bool, str]]:
+        return [(self.system is not None and ship.system != self.system, f"in {ship.system}, not {self.system}"),
+                (ship.cargo_capacity < self.min_cargo_capacity,
+                 f"cargo capacity {ship.cargo_capacity} < {self.min_cargo_capacity}"),
+                (ship.fuel_capacity < self.min_fuel_capacity,
+                 f"fuel capacity {ship.fuel_capacity} < {self.min_fuel_capacity}"),
+                (self.can_survey is not None and ship.can_survey != self.can_survey,
+                 "no surveyor mount" if self.can_survey else "has a surveyor mount")]
 
 
 class PoolPhase(StrEnum):
