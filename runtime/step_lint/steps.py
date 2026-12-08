@@ -29,33 +29,32 @@ def _steps_dicts(tree: ast.Module) -> list[tuple[ast.ClassDef, set[str]]]:
     """Each class with a `steps = {...}` dict, with the names of the functions in it."""
     found = []
     for cls in (n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)):
-        step_names = set()
-        for stmt in cls.body:
-            if isinstance(stmt, ast.Assign):
-                targets = stmt.targets
-            elif isinstance(stmt, ast.AnnAssign):
-                targets = [stmt.target]
-            else:
-                targets = []
-            if any(isinstance(t, ast.Name) and t.id == "steps" for t in targets) and isinstance(stmt.value, ast.Dict):
-                step_names.update(v.id for v in stmt.value.values if isinstance(v, ast.Name))
+        step_names = {v.id for stmt in cls.body if _is_steps_dict(stmt) for v in stmt.value.values
+                      if isinstance(v, ast.Name)}
         if step_names:
             found.append((cls, step_names))
     return found
+
+
+def _is_steps_dict(stmt: ast.stmt) -> bool:
+    """`steps = {...}` (or `steps: ... = {...}`)."""
+    if isinstance(stmt, ast.Assign):
+        targets = stmt.targets
+    elif isinstance(stmt, ast.AnnAssign):
+        targets = [stmt.target]
+    else:
+        return False
+    return any(isinstance(t, ast.Name) and t.id == "steps" for t in targets) and isinstance(stmt.value, ast.Dict)
 
 
 def _step_like_functions(tree: ast.Module, steps_elsewhere: frozenset[str]) -> dict[ast.AST, str]:
     """Step functions and `reconcile` methods, mapped to a display name. `steps_elsewhere`: names of this module's
     functions that a class in another module uses as steps."""
     module_functions = {f.name: f for f in tree.body if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))}
-    found: dict[ast.AST, str] = {}
-    for name in steps_elsewhere:
-        if name in module_functions:
-            found[module_functions[name]] = f"step {name}"
-    for cls, step_names in _steps_dicts(tree):
-        for name in step_names:
-            if name in module_functions:
-                found[module_functions[name]] = f"step {name}"
+    classes = _steps_dicts(tree)
+    step_names = set(steps_elsewhere).union(*(names for _, names in classes))
+    found: dict[ast.AST, str] = {module_functions[n]: f"step {n}" for n in step_names if n in module_functions}
+    for cls, _ in classes:
         for stmt in cls.body:
             if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)) and stmt.name == "reconcile":
                 found[stmt] = f"{cls.name}.reconcile"

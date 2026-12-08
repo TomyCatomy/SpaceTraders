@@ -14,21 +14,26 @@ def _dotted(file: Path, root: Path) -> str:
 
 def _imported_steps(tree: ast.Module, modules: dict[str, Path]) -> dict[Path, set[str]]:
     """Steps that this module's classes import from other linted modules: file -> names of functions there."""
-    imports: dict[str, tuple[str, str]] = {}  # local name -> (module, name there)
-    for stmt in tree.body:
-        if isinstance(stmt, ast.ImportFrom) and stmt.module and not stmt.level:
-            for alias in stmt.names:
-                imports[alias.asname or alias.name] = (stmt.module, alias.name)
+    imports = _from_imports(tree)
     found: dict[Path, set[str]] = {}
     for _, step_names in _steps_dicts(tree):
         for name in step_names & imports.keys():
             module, original = imports[name]
-            # Modules are named from the parent of the linted root, so match an import by its dotted suffix too
-            # (tests import `harness.x` for `tests/harness/x.py`).
-            for dotted, file in modules.items():
-                if dotted == module or dotted.endswith("." + module):
-                    found.setdefault(file, set()).add(original)
+            for file in _files_of(module, modules):
+                found.setdefault(file, set()).add(original)
     return found
+
+
+def _from_imports(tree: ast.Module) -> dict[str, tuple[str, str]]:
+    """Local name -> (module, name there), for the module's absolute `from ... import ...` statements."""
+    return {alias.asname or alias.name: (stmt.module, alias.name) for stmt in tree.body
+            if isinstance(stmt, ast.ImportFrom) and stmt.module and not stmt.level for alias in stmt.names}
+
+
+def _files_of(module: str, modules: dict[str, Path]) -> list[Path]:
+    """Modules are named from the parent of the linted root, so an import matches by its dotted suffix too (tests
+    import `harness.x` for `tests/harness/x.py`)."""
+    return [file for dotted, file in modules.items() if dotted == module or dotted.endswith("." + module)]
 
 
 def lint_paths(*roots: Path) -> list[Violation]:
@@ -36,12 +41,15 @@ def lint_paths(*roots: Path) -> list[Violation]:
     dict names it (imported with `from <module> import <step>`); it is checked as a step there."""
     files = {file: root for root in roots for file in sorted(root.rglob("*.py"))}
     sources = {file: file.read_text() for file in files}
-    modules = {_dotted(file, root): file for file, root in files.items()}
-    steps_elsewhere: dict[Path, set[str]] = {}
-    for file, source in sources.items():
+    steps_elsewhere = _steps_elsewhere(sources, {_dotted(file, root): file for file, root in files.items()})
+    return [violation for file, source in sources.items()
+            for violation in lint_source(source, str(file), frozenset(steps_elsewhere.get(file, ())))]
+
+
+def _steps_elsewhere(sources: dict[Path, str], modules: dict[str, Path]) -> dict[Path, set[str]]:
+    """File -> names of its functions that classes in other files use as steps."""
+    found: dict[Path, set[str]] = {}
+    for source in sources.values():
         for target, names in _imported_steps(ast.parse(source), modules).items():
-            steps_elsewhere.setdefault(target, set()).update(names)
-    violations = []
-    for file, source in sources.items():
-        violations.extend(lint_source(source, str(file), frozenset(steps_elsewhere.get(file, ()))))
-    return violations
+            found.setdefault(target, set()).update(names)
+    return found
