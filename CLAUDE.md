@@ -24,7 +24,7 @@ CI (`.github/workflows/ci.yml`) runs `ruff check .` and `pytest` on pushes to `m
 
 ## Architecture
 
-Five top-level packages (design and roadmap: `docs/architecture.md`):
+Five top-level packages (design and roadmap: `docs/architecture.md`; live run journals: `docs/live-runs/`):
 
 Code layout: files stay small (at most 150 lines; test files at most 250) and functions short (about 10 lines; a
 function that needs much shared state becomes a class). A module that outgrew that is a package of the same name:
