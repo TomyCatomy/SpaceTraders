@@ -46,7 +46,7 @@ def test_plan_ranks_by_profit_per_hour_and_counts_fuel():
     assert (best.cost, best.revenue) == (1_580, 3_420)
     assert best.fuel == 20 + 20 and best.fuel_cost == 29  # 40 tank units at 72 per 100
     assert best.profit == 3_420 - 1_580 - 29
-    assert best.seconds == 32 + 32 + 60 and best.profit_per_hour == pytest.approx(best.profit * 3600 / 124)
+    assert best.seconds == 32 + 32 + 5 and best.profit_per_hour == pytest.approx(best.profit * 3600 / 69)
     assert (other.sell_market, other.fuel) == (S2, 20 + 36)
     assert plans(quotes=QUOTES[:3])[0].fuel_cost == 40 * DEFAULT_FUEL_PRICE // 100  # no FUEL price known
 

@@ -705,8 +705,11 @@ sells it where it pays more, inside the ship's system, from known prices. It cla
   `tradeVolume` units moves the price by `price_step` (5%) against us (purchase up, sale down), and units are added
   only while the next one still earns something (`trade_units`). Fuel: CRUISE fuel of the direct flights
   ship -> buy -> sell (routing/ formulas) at the cheapest known FUEL price (default 100 per market unit); the trip
-  back is not counted (the next round starts there). Time: those two flights plus 60 s per round. Ranked by profit per
-  hour, then profit; only routes with `profit >= min_profit` count.
+  back is not counted (the next round starts there). Time: those two flights plus `ROUND_OVERHEAD_SECONDS` (5 s:
+  measured live, each stop adds 1-3 s to the flight formula; it was 60 s, which made short routes look up to 40%
+  slower than they are). Ranked by profit per hour, then profit; only routes with `profit >= min_profit` count.
+  Each finished round appends a `RoundRecord` to the state's `history` (the latest 20): the plan's units, gross
+  (revenue - cost) and seconds next to what the round sold, earned and took, to measure the planner's error live.
 - **No route:** the actor finishes **DONE** with `reason` set (not a failure: nothing is wrong, there is just nothing
   worth doing). The `trade` job's factory declines in the same case from the cache, so the dispatcher does not start a
   job that ends at once; a run that ends without trading is also remembered for `NO_TRADE_COOLDOWN` (30 min,

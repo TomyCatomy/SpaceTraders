@@ -29,7 +29,8 @@ in the step that decides to leave the buy market). After a purchase or sale (the
 not seen, reconcile sends the actor back to SHIP: the ship is re-read, and the market and the credits are read again
 before the next transaction, so an applied purchase shows as cargo (not bought again) and an applied sale as less
 cargo (not sold again). `bought`/`spent`/`sold`/`earned`/`profit` are bookkeeping only (they miss a transaction whose
-response was lost, and exclude fuel, which TravelTo buys).
+response was lost, and exclude fuel, which TravelTo buys). `history` keeps the latest rounds' plan next to their
+outcome (`RoundRecord`: planned vs actual units, gross and seconds), to measure the planner live.
 """
 from actors.trade.actor import TradeRoute, trade_job
 from actors.trade.plan import TradePlan, plan_trades, trade_units

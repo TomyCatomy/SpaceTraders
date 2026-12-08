@@ -63,7 +63,7 @@ may import each other's `_private` names; code outside a package imports from it
   every transfer between ready legs and restarts haulers while their givers run), `deliver/` (`DeliverContract`, the contract drop-off; the
   `deliver` job), `trade/` (`TradeRoute`: the pure planner `plan_trades` picks the best
   good/buy/sell route from cached prices, then buys, travels and sells in rounds; DONE with a `reason` when no route
-  pays; the `trade` job), `dispatcher/` (`DispatcherActor`, a persistent actor assigning jobs to idle
+  pays; `history`: each round's plan next to its outcome; the `trade` job), `dispatcher/` (`DispatcherActor`, a persistent actor assigning jobs to idle
   ships per policy, and `Dispatcher`, the long-running object implementing `DispatcherControl`, with the manual
   allocation commands over `MultiShipControl` and the pool views; ships taken out of pools are `held` from it), `jobs/` (`JOBS`
   registry: job kind -> state factory; register new job kinds there, never edit the dispatcher; a factory registered

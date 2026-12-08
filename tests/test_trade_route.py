@@ -39,6 +39,11 @@ async def test_trades_one_round_from_cached_prices():
     assert (final.plan, final.rounds_done, final.reason) == (None, 1, None)
     assert (final.bought, final.spent, final.sold, final.earned) == (30, 1_500, 30, 3_600)
     assert final.profit == 2_100
+    [record] = final.history  # the round's plan next to its outcome
+    assert (record.good, record.buy_market, record.sell_market, record.units, record.gross) == ("COPPER", B1, S1, 30,
+                                                                                             2_100)
+    assert record.planned_gross > 0 and record.planned_seconds > 0 and record.seconds > 0
+    assert final.round_start is None
     snap = server.snapshot()
     assert snap["credits"] == 100_000 + 2_100  # no refuel needed
     assert snap["cargo"] == {"SHIP-1": []}

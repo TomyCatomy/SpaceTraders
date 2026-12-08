@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Literal
 
+from actors.trade.history import RoundRecord, RoundStart
 from actors.trade.plan import TradePlan
 from actors.trade.quotes import DEFAULT_MIN_PROFIT, DEFAULT_SPEED, MAX_BATCHES, PRICE_MAX_AGE, PRICE_STEP, Quote
 from runtime.clock import Clock
@@ -73,6 +74,8 @@ class TradeState(BaseState):
     sold: int = 0
     earned: int = 0
     profit: int = 0  # earned - spent
+    round_start: RoundStart | None = None  # the books when this round's plan was chosen
+    history: list[RoundRecord] = []  # the latest rounds: plan vs outcome (actors/trade/history.py)
 
     def claims(self) -> set[str]:
         return {ship_lease(self.ship)}

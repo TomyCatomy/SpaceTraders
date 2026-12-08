@@ -1,6 +1,7 @@
 """TradeRoute's steps: one API call or sub-actor each."""
 
 from actors.fetch import FetchAgentState, FetchMarketState, FetchShipState, FetchWaypointsState
+from actors.trade.history import _end_round, _start_round
 from actors.trade.quotes import MAX_REPLANS
 from actors.trade.reading import _bought, _plans, _purchase_price, _sale_price, _sold
 from actors.trade.rounds import (
@@ -51,6 +52,7 @@ async def plan(s: TradeState, ctx: StepContext) -> Outcome:
                              f"last {s.price_max_age}")
     s.plan, s.selling = plans[0], False
     s.target_units = s.cargo.get(s.plan.good, 0) + s.plan.units
+    _start_round(s, ctx.clock.now())
     return _next(s)
 
 
@@ -86,4 +88,6 @@ async def sell(s: TradeState, ctx: StepContext) -> Outcome:
     result = await ctx.api.fleet.sell(s.ship, s.plan.good, units)
     note_response(ctx, s.ship, result)
     _sold(s, result)
+    if s.cargo.get(s.plan.good, 0) == 0:
+        _end_round(s, ctx.clock.now())
     return _next(s)
