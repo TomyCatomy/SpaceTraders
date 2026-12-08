@@ -10,6 +10,7 @@ from hq.schemas import (
     Health,
     SchedulerView,
 )
+from hq.usage_schemas import UsageTotalsView
 
 router = APIRouter()
 
@@ -19,6 +20,8 @@ def health(hq: Services) -> Health:
     """Liveness, actor counts and the API scheduler's queue (`ApiScheduler.stats()`)."""
     actors = hq.dispatcher.actors()
     scheduler = SchedulerView(**asdict(hq.scheduler.stats())) if hq.scheduler is not None else None
+    if scheduler is not None and hq.api_usage is not None:
+        scheduler.recorded = UsageTotalsView.model_validate(hq.api_usage.totals())
     return Health(status="ok", dispatcher_actor_id=getattr(hq.dispatcher, "actor_id", None),
                   actors=ActorCounts(running=len(actors), paused=sum(1 for a in actors if a.get("paused")),
                                      by_kind=dict(Counter(a["kind"] for a in actors))),

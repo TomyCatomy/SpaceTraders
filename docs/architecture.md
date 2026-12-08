@@ -60,6 +60,13 @@ and staying observable.
   response arrived (relative, so free of clock offset), else until `reset`, else for the `Retry-After` header;
   both buckets are drained and the request is requeued at the front.
 - `InternalClient` routes through it when given one; without a scheduler requests go straight out.
+- **Observers** (`scheduler.add_observer(fn)`, `client/scheduler/records.py`): every sent attempt (a retried 429 is
+  two) is reported synchronously as a `RequestRecord`: send time, method, endpoint template (`endpoint_template`:
+  `/v2` dropped, the segment after `ships` / `contracts` / `systems` / `waypoints` / `agents` / `factions` becomes
+  `{ship}` ...), the caller's priority (the original one on a retry), `source` (`request_source` ContextVar, set by
+  the runner to the top-level actor's kind), status (None if sending raised), latency and time queued (since the
+  submit, or the requeue after a 429). An observer that raises is logged and ignored. The scheduler knows nothing of
+  where records go: `runtime/api_usage/` (below) is the persistent one.
 
 ### State (`runtime/state/`)
 - Every actor's state is a pydantic `BaseState` subclass with a unique `kind` and a `phase` StrEnum.
@@ -261,6 +268,15 @@ On SQLite a schema is an attached database file: `StateStore.sqlite("state.db")`
 database to its single connection. On Postgres both are real schemas (`db.create_all()` creates them) and nothing
 is translated. WAL makes each file's commits atomic, not a transaction across both files; nothing needs that, since
 runtime writes stay in the main file and the cache can be rebuilt.
+
+**Request usage (`runtime/api_usage/`).** `ApiUsageRecorder(engine)` is a scheduler observer that adds each
+record to an in-memory counter per (minute, endpoint, method, priority, source, status class 2xx/3xx/4xx/429/5xx/
+error); `flush()` adds them to the `runtime.api_usage` rows (count, latency and queue-wait sums and maxima,
+queue-wait buckets <= 1/10/60 s) in one transaction, and `running()` flushes every 60 s and on exit (a crash loses at
+most the last minute). Runtime schema, so it survives a deleted cache; the recorder calls `create_all`, so an
+existing `state.db` gets the table at the next start. `ApiUsageReader(engine, recorder)` merges stored and unflushed
+rows; `minute_series`, `by_endpoint` and `usage_summary` (rate against the 2/s sustained limit, by priority and
+source, p95 wait as a bucket bound) are pure.
 
 To add a cache table, subclass `CacheBase` (the base sets the schema), import the module before the `StateStore` is
 created (or call `db.create_all(store.engine)` afterwards; it is idempotent), and open sessions on `store.engine`,
@@ -856,7 +872,7 @@ Shutdown unwinds in reverse (actors cancelled between steps, nothing extra saved
 
 | Method and path | What |
 |---|---|
-| `GET /health` | status, dispatcher actor id, running/paused actor counts by kind, `ApiScheduler.stats()` |
+| `GET /health` | status, dispatcher actor id, running/paused actor counts by kind, `ApiScheduler.stats()` (+ `recorded`: every request in the database, across restarts) |
 | `GET /actors?kind=&paused=` | running top-level actors (paused included), live; `ActorView` = common fields + `state` |
 | `POST /actors` | body: a state as JSON (`{"kind": "travel", "ship": ..., "dest": ...}`); StartActor; 201 |
 | `GET /actors/{id}` | live state, else stored (finished history too); 404 if unknown |
@@ -882,6 +898,9 @@ Shutdown unwinds in reverse (actors cancelled between steps, nothing extra saved
 | `GET /systems/{system}/shipyards`, `GET /shipyards/{waypoint}` | cached shipyards; `ships` (prices, specs) from the last read that had them |
 | `GET /ship-types/{ship_type}/prices?system=&max_age_seconds=` | known prices of a ship type, cheapest first (`CacheReader.ship_prices`) |
 | `GET /events?kind=&actor_id=&type=&include_state=&snapshot=` | Server-Sent Events of actor changes (below) |
+| `GET /requests?minutes=` | API requests per minute over the window (default 60; empty minutes as zeros) and its total: 429s, errors, latency, queue wait, `by_priority`; across restarts (`runtime/api_usage/`) |
+| `GET /requests/endpoints?minutes=&source=` | the same per endpoint template and method, most first, with `share`; `source`: one actor kind |
+| `GET /requests/summary?minutes=&rate_limit=` | requests/min average (from the window's first request) and peak, `limit_share_*` of `rate_limit` (2/s) * 60, `by_priority`, `by_source` (actor kind, "" outside actors), `by_status`, wait avg/max and `wait_p95_at_most` (1/10/60 s, null: longer) |
 
 **Event stream.** `GET /events` (`text/event-stream`, a plain `StreamingResponse`) relays the Supervisor's event bus
 (`HQServices.events`, by default the dispatcher's). Each message has `event:` (the `RuntimeEvent` type, e.g.

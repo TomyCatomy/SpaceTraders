@@ -6,6 +6,7 @@ from pydantic import BaseModel
 
 from actors.dispatcher import Assignment
 from actors.jobs import ShipInfo
+from hq.usage_schemas import SchedulerView
 from models.agents.agent import Agent
 from models.fleet.ship import Ship
 from models.systems.market import Market
@@ -125,17 +126,6 @@ class ShipPriceView(BaseModel):
 class AgentView(BaseModel):
     agent: Agent
     fetched_at: datetime
-
-
-class SchedulerView(BaseModel):
-    queued: int
-    queued_by_priority: dict[int, int]
-    in_flight: int
-    sent: int
-    rate_limited: int
-    oldest_wait_seconds: float
-    paused_until: datetime | None
-    pool_tokens: float
 
 
 class Health(BaseModel):
