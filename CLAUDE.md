@@ -80,7 +80,7 @@ may import each other's `_private` names; code outside a package imports from it
   raises an `AllocationError` on any erroneous request; the base for allocating ships by utility),
   `routing/` holds
   the pure fuel/time formulas and the Dijkstra planner (modes CRUISE, BURN, DRIFT; fastest first, fuel not part of
-  the cost; BURN formulas unverified live); the test FakeServer uses the same formulas and logs `flights`. `survey/`
+  the cost; BURN formulas checked live); the test FakeServer uses the same formulas and logs `flights`. `survey/`
   (`SurveyWaypoint` + `survey` job): a surveyor ship surveys an asteroid, paced by its cooldown, into the cache's
   `surveys` tables (`CacheReader.best_survey` / `waypoint_yield`, `SqlFetchCache.drop_survey`). `mining/`
   (`MineGood`, the mining acquisition: extract at an asteroid with the best cached survey, survey when it can and none
@@ -139,8 +139,8 @@ Rate limiting: `client/scheduler/` defines `ApiScheduler`, a process-wide priori
 - A ship's flight mode (`fleet.set_flight_mode`) persists for every later navigate. NavigateTo sets the mode of each
   hop (CRUISE unless TravelTo planned BURN or DRIFT) when the ship is not known to be in it, so a ship may be left in
   BURN or DRIFT after a trip; anything that navigates without NavigateTo must set the mode itself.
-- BURN (2x fuel, `max(2, 2*round(d))`; time multiplier 12.5) is the published formula, not yet checked against a live
-  flight. Trips that allow it (`TravelState.allow_burn`, the contract's `burn`) refuel more often; the escape reserve
+- BURN (2x fuel, `max(2, 2*round(d))`; time multiplier 12.5) matched a live flight exactly
+  (time and fuel). Trips that allow it (`TravelState.allow_burn`, the contract's `burn`) refuel more often; the escape reserve
   stays CRUISE fuel. A tankless ship (probe) is never planned in BURN.
 - TravelTo may buy FUEL into the hold (as much as the trip uses, within the free room) and leaves little or none
   there; actors that count free cargo should read the cargo after a trip rather than assume it is as before.

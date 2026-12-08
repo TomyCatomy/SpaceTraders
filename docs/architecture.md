@@ -161,7 +161,8 @@ uses the same lease.
   goes, drifts to fuel, refuels and cruises on. DRIFT can be turned off (`allow_drift=False`). With BURN allowed the
   fastest feasible mix wins (fuel is not in the cost), with refuel stops where a BURN hop does not fit the tank.
   Probes (fuel capacity 0) have no fuel constraint and only cruise. No route raises `NoRouteError`, which `TravelTo.is_permanent` treats as permanent. The formulas are in
-  `actors/routing/` (CRUISE and DRIFT matched live flights to the second; BURN not checked live yet); the FakeServer
+  `actors/routing/` (CRUISE, DRIFT and BURN matched live flights to the second; BURN: X1-AN9, F53 -> D44, d 80.06,
+  speed 36: 43 s and 160 fuel, as predicted); the FakeServer
   uses the same functions.
 - **Cargo fuel** (`use_cargo_fuel`, default on; ships with a tank of at least 100): FUEL carried in the hold refuels
   the tank where no fuel is sold, so a trip needs fewer (or no) detours to fuel stations. 1 FUEL unit (market and
@@ -1109,8 +1110,8 @@ Then add a crash-replay test with `assert_crash_safe`.
   allows it (`allow_burn`; contracts do by default through their `burn` switch, `trade` takes a `burn` param, off by
   default). BURN is one more mode per edge; fuel is not in the cost, so the planner takes the fastest feasible mix
   and adds refuel stops (or burns part of the way) where a BURN hop does not fit the tank: profit is time-bound
-  and fuel is a small part of it. The BURN formulas (fuel `max(2, 2*round(d))`, time multiplier 12.5) are still to
-  be confirmed against the first live BURN flights; probes are not planned in BURN (unknown whether a tankless ship
+  and fuel is a small part of it. The BURN formulas (fuel `max(2, 2*round(d))`, time multiplier 12.5) matched the
+  first live BURN flight exactly; probes are not planned in BURN (unknown whether a tankless ship
   may). A cost that weighs fuel (credits) against time would let the planner skip burns that save little; the trade
   planner's route estimates still assume CRUISE. Trips between systems (jump gates, warp) are not planned. The escape
   reserve is the direct CRUISE fuel to the nearest fuel station; a multi-hop escape could need slightly less.

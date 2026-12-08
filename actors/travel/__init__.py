@@ -9,7 +9,7 @@ TravelTo: get a ship to any waypoint of its current system, refuelling on the wa
 2. Plan (actors/routing/): Dijkstra over (waypoint, fuel), fastest first, DRIFT only when no route without it exists
    (`allow_drift`, default on). With `allow_burn` (default off) hops may also fly BURN (twice CRUISE's fuel, about
    half its time): the plan is then the fastest feasible mix of BURN and CRUISE hops, with refuel stops where a BURN
-   hop does not fit the tank (BURN formulas are unverified against the live API until the first live BURN flight).
+   hop does not fit the tank (the BURN formulas matched a live flight).
    With `use_cargo_fuel` (default) the hold carries FUEL: bought at the first fuel station of the route, as much as
    the rest of the trip moves into the tank where no fuel is sold plus a top-up on arrival, within the hold's free
    room. With `keep_escape_fuel` (default) the ship must arrive with the escape reserve: enough fuel to cruise from

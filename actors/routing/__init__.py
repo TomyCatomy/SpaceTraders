@@ -11,8 +11,8 @@ server's JavaScript `Math.round`:
 
 A ship with fuel capacity 0 (probes, satellites) spends no fuel. Two waypoints at the same coordinates (a planet
 and its moon) are distance 0 apart and still cost 1 fuel. CRUISE (fuel and time) and DRIFT (time) matched live
-navigate responses exactly; BURN is planned with but unverified against the live API until the first live BURN
-flight (it is the published formula); STEALTH is unchecked and not planned with.
+navigate responses exactly, and so did BURN (fuel and time; X1-AN9, F53 -> D44, d 80.06, speed 36: 43 s and
+160 fuel, as predicted); STEALTH is unchecked and not planned with.
 
 Planning (`plan_route`) is Dijkstra over states (waypoint, fuel in the tank, FUEL units in the cargo hold, FUEL
 bought yet). From a state, the ship may fly to any other waypoint in any allowed flight mode (`modes`, a subset of
