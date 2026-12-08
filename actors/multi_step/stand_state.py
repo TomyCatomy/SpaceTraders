@@ -26,6 +26,7 @@ class StandByState(ConditionState):
     supplier: str | None = None  # actor id to nudge once ready
     released: bool = False  # set by the supplier: no more transfers will come
     burn: bool = False  # its trips may fly BURN hops (TravelState.allow_burn)
+    time_value: float | None = None  # its trips' value of time, credits/s (TravelState.time_value)
 
     ready: bool = False  # at `at`, in orbit, waiting: the supplier may transfer
     # The ship, as last seen (or as the supplier wrote it after a transfer).

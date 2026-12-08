@@ -38,7 +38,7 @@ class TradeState(BaseState):
     credit_reserve: int = 0  # never spend credits below this
     price_max_age: timedelta = PRICE_MAX_AGE
     rounds: int | None = 1  # None: trade until no route clears min_profit
-    burn: bool = False  # trips may fly BURN hops (TravelState.allow_burn); the route estimates still assume CRUISE
+    burn: bool = True  # price legs in BURN too and let trips fly it, valued at the plan's profit per second
     max_batches: int = MAX_BATCHES
     price_step: float = PRICE_STEP
 

@@ -1,10 +1,9 @@
 """A contract's trips fly BURN hops by default (`burn`), and CRUISE with `burn=False`."""
 import pytest
-from support.contract_plan import ASTEROID, plan, run, ship_info, sql_cache, world
+from support.contract_plan import ASTEROID, plan, run, ship_info, sql_cache, travels, world
 
 from actors.contract_plan import build_suppliers, contract_job
 from actors.jobs import JOBS, JobContext
-from actors.travel import TravelState
 from harness.crash import assert_crash_safe
 from harness.fake_server import FakeServer
 from models.contracts.contract import ContractOrder
@@ -50,18 +49,6 @@ async def test_mined_contract_trips_follow_the_switch(burn):
 async def test_mined_burning_contract_is_crash_safe():
     await assert_crash_safe(mined_world, lambda: plan(contract_id="C1", miners=["MINER-1"], haulers=["HAUL-1"]),
                             cache=sql_cache)
-
-
-def travels(node) -> list[TravelState]:
-    """Every TravelState template in a supplier tree (its parts and theirs)."""
-    found = [node] if isinstance(node, TravelState) else []
-    for value in dict(node).values():
-        for item in (value if isinstance(value, list) else [value]):
-            if hasattr(item, "kind"):
-                found += travels(item)
-            elif isinstance(item, list):
-                found += [t for sub in item for t in travels(sub)]
-    return found
 
 
 @pytest.mark.parametrize("burn", [True, False])

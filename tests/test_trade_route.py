@@ -30,7 +30,7 @@ def travel_calls(read_waypoints: bool = False) -> list[str]:
 async def test_trades_one_round_from_cached_prices():
     server, store = world(), StateStore.in_memory()
     seed(SqlFetchCache(store.engine), server)
-    final, calls = await run_actor(server, store, order(), cache=lambda st: SqlFetchCache(st.engine))
+    final, calls = await run_actor(server, store, order(burn=False), cache=lambda st: SqlFetchCache(st.engine))
     assert final.status is Status.DONE, final.last_error
     assert server.calls == [
         "GET " + SHIP, "GET " + WAYPOINTS, "GET /my/agent", *travel_calls(), f"GET {WAYPOINTS}/{B1}/market",

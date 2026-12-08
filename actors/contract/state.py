@@ -49,6 +49,7 @@ class ContractState(BaseState):
     poll: timedelta = DEFAULT_POLL
     max_failures: int = 3  # failed batches of one supplier in a row (without a delivery) before it is given up
     burn: bool = False  # the drop-offs' trips (DeliverContract) may fly BURN hops
+    time_value: float | None = None  # the drop-offs' trips' value of time, credits/s
 
     holds: dict[str, int] = {}  # ship -> cargo capacity
     # The contract, as last seen.

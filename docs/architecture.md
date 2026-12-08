@@ -156,10 +156,18 @@ uses the same lease.
   units from every fuel market, so it arrived with 70/400 and could not leave in CRUISE.
 - **Plan** (`plan_route`, pure): Dijkstra over (waypoint, fuel left), each hop in CRUISE, DRIFT or (with
   `allow_burn`) BURN. A hop is allowed if its fuel fits what the ship departs with: its fuel, or a full tank where
-  fuel is sold. Cost is lexicographic (DRIFT seconds, seconds, refuels, hops): a route without DRIFT wins whenever
+  fuel is sold. Cost is lexicographic (DRIFT seconds, value, refuels, hops): a route without DRIFT wins whenever
   one exists, and otherwise the route drifts as little as possible, so a stranded ship cruises as far as its fuel
-  goes, drifts to fuel, refuels and cruises on. DRIFT can be turned off (`allow_drift=False`). With BURN allowed the
-  fastest feasible mix wins (fuel is not in the cost), with refuel stops where a BURN hop does not fit the tank.
+  goes, drifts to fuel, refuels and cruises on. DRIFT can be turned off (`allow_drift=False`). The value is the flight
+  time by default: with BURN allowed the fastest feasible mix wins (fuel is not in the cost), with refuel stops where
+  a BURN hop does not fit the tank. With a **value of time** (`TravelState.time_value`, credits per second; the
+  `CostModel` of `plan_route(time_value=, fuel_price=)`) it is credits, `seconds * time_value + fuel burned *
+  fuel_price / 100`, so BURN is flown only where the time it saves is worth its fuel (break-even about
+  `fuel_price / 100 * speed / 12.5` credits/s: 0.9/s at speed 15, 2.1/s at speed 36 with FUEL at 73). Only fuel
+  burned counts (what is bought and not burned stays aboard). `fuel_price` defaults to the cheapest FUEL price the
+  cache knows in the system, else 100, fixed on the state at the first plan. DRIFT stays a last resort with a time
+  value too (by value it would win only below about 0.1 credits/s). The dominance pruning stays exact: every cost
+  component is a non-negative per-hop sum that does not depend on the fuel aboard; brute-force tests check both costs.
   Probes (fuel capacity 0) have no fuel constraint and only cruise. No route raises `NoRouteError`, which `TravelTo.is_permanent` treats as permanent. The formulas are in
   `actors/routing/` (CRUISE, DRIFT and BURN matched live flights to the second; BURN: X1-AN9, F53 -> D44, d 80.06,
   speed 36: 43 s and 160 fuel, as predicted); the FakeServer
@@ -655,7 +663,8 @@ much flows from each source, and **suppliers** move a good from its source to th
   `stop_contract` (a `Supervisor.update` change, also for a tree holding the contract) gets there early: nothing new
   is sent, running batches are cut to what they have, then the wind-down; DONE, fulfilled only if all was delivered.
 - **The planner** (`PlanContract`, kind `contract_plan`): `ContractPlanState(ship, contract_id=None, negotiate=True,
-  max_unit_price=None, price_max_age=1h, buyers=[], miners=[], haulers=[], prefer_mining=False, burn=True)` picks
+  max_unit_price=None, price_max_age=1h, buyers=[], miners=[], haulers=[], prefer_mining=False, burn=True,
+  time_value=20.0)` picks
   the contract
   (the given one, else the first usable one, accepted first, else negotiates at the ship's waypoint), reads the
   waypoints and every market (`STATIC_MAX_AGE`), finds a source per good *before accepting*, accepts, and `Call`s
@@ -663,9 +672,13 @@ much flows from each source, and **suppliers** move a good from its source to th
   `CacheReader.cheapest`, else the shortest trip, exports first) and one DirectTradeSupplier per buying ship (the ship
   and `buyers`). A good no market sells (or any, with `prefer_mining`) gets an asteroid (best cached survey yield,
   else deposit traits) and one MultiStepSupplier: the miners, then the haulers if any (else the miners deliver).
-  `burn` is the contract's one travel switch: `build_suppliers` puts it into every part it builds (init/reset trips,
-  MineGood, SellCargo) and into the suppliers (`SupplierState.burn`: BuyGood, the stand-bys), and the plan into
-  FulfillContract (`ContractState.burn`: the DeliverContract drop-offs); each turns it into `TravelState.allow_burn`.
+  `burn` and `time_value` are the contract's travel settings: `build_suppliers` puts them into every part it builds
+  (init/reset trips, MineGood, SellCargo) and into the suppliers (`SupplierState.burn`/`time_value`: BuyGood, the
+  stand-bys), and the plan into FulfillContract (`ContractState`: the DeliverContract drop-offs); each turns them into
+  `TravelState.allow_burn` and `TravelState.time_value`. `time_value` defaults to `CONTRACT_TIME_VALUE`, 20 credits/s
+  (72k/h, about what a contract hauler earned live): a documented constant, not an estimate from the contract's
+  reward over its duration (not known when the trips are built). At 20/s routes are nearly the fastest; it keeps BURN
+  off only where it saves too little time for its fuel. None: by time, the fastest route.
 - **Crash safety.** Every actor decides from what it last read (cargo, the contract's `unitsFulfilled`, the other
   ships), never from counts of what it did; reconcile sends an actor back to a fresh read after a mutating request
   (purchase, extract, transfer, deliver, accept, fulfill, ...), so a request applied unseen shows as cargo or progress
@@ -674,8 +687,9 @@ much flows from each source, and **suppliers** move a good from its source to th
   to a crash or a failure makes both legs read their ships again; a reloaded leg reads its ship and nudges again, and
   a reloaded supplier looks at once. Every actor has a crash-replay test.
 - **Jobs.** `contract` (params `contract_id`, `negotiate`, `max_unit_price`, `buyers`, `miners`, `haulers`,
-  `prefer_mining`, `burn` (default true)) declines ships without a hold. `mine_contract` (`wants_context`; params
-  `miners`, `haulers` counts, `contract_id`, `burn`) starts a `contract` plan with `prefer_mining` and no negotiating once enough idle miners (laser and
+  `prefer_mining`, `burn` (default true), `time_value` (default 20 credits/s; null: the fastest route)) declines ships
+  without a hold. `mine_contract` (`wants_context`; params `miners`, `haulers` counts, `contract_id`, `burn`,
+  `time_value`) starts a `contract` plan with `prefer_mining` and no negotiating once enough idle miners (laser and
   hold) and haulers (hold, tank, no laser) of the system exist, the offered ship among them; it declines while a plan
   or contract runs or the contract is leased. A contract that fails as infeasible (any `ContractError`) is remembered
   in process memory for `INFEASIBLE_COOLDOWN` (1 h, `recently_infeasible()`), and both jobs decline meanwhile.
@@ -694,7 +708,7 @@ much flows from each source, and **suppliers** move a good from its source to th
   absorbed (paused and retried; a 429 is never applied, so retrying the navigate was safe).
 
 ### Trade routes: `TradeRoute` (`actors/trade/`)
-`TradeState(ship, min_profit=500, credit_reserve=0, price_max_age=1h, rounds=1)` buys a good where it is cheap and
+`TradeState(ship, min_profit=500, credit_reserve=0, price_max_age=1h, rounds=1, burn=True)` buys a good where it is cheap and
 sells it where it pays more, inside the ship's system, from known prices. It claims the ship.
 - **Planner** (`plan_trades`, pure, unit tested): every (good, buy market, sell market) from the known quotes seen
   within `price_max_age`: the cache's (`CacheReader.system_prices`, filled by scouts and by every fresh market read)
@@ -703,8 +717,10 @@ sells it where it pays more, inside the ship's system, from known prices. It cla
   is listed. Units: at most the free hold, at most `max_batches` (3) transactions of `tradeVolume` per side, and what
   the credits above `credit_reserve` buy after fuel. **Price drift** is modelled conservatively: each transaction of
   `tradeVolume` units moves the price by `price_step` (5%) against us (purchase up, sale down), and units are added
-  only while the next one still earns something (`trade_units`). Fuel: CRUISE fuel of the direct flights
-  ship -> buy -> sell (routing/ formulas) at the cheapest known FUEL price (default 100 per market unit); the trip
+  only while the next one still earns something (`trade_units`). Flights: the direct flights ship -> buy -> sell
+  (routing/ formulas), each in CRUISE or, with `burn` (default on), in BURN where a BURN hop fits the tank; of the
+  mode pairs the one with the best profit per hour wins (`TradePlan.modes`; refuel stops are not priced). Fuel: what
+  they burn at the cheapest known FUEL price (default 100 per market unit; `TradePlan.fuel_price`); the trip
   back is not counted (the next round starts there). Time: those two flights plus `ROUND_OVERHEAD_SECONDS` (5 s:
   measured live, each stop adds 1-3 s to the flight formula; it was 60 s, which made short routes look up to 40%
   slower than they are). Ranked by profit per hour, then profit; only routes with `profit >= min_profit` count.
@@ -716,7 +732,8 @@ sells it where it pays more, inside the ship's system, from known prices. It cla
   `recently_idle(ship)`, process memory) and the factory declines that ship meanwhile, which covers the case where the
   cache looked better than the fresh reads (a stale cached price).
 - **Phases:** SHIP (fresh) -> waypoints (STATIC_MAX_AGE) -> CREDITS (fresh) -> PLAN (no API call) ->
-  `Call(TravelState(buy market, dock=True))` -> MARKET (fresh) -> re-check: with the fresh purchase price (the first
+  `Call(TravelState(buy market, dock=True))` (with `burn`: `allow_burn` and `time_value` = the plan's profit per
+  second, floored at 0, at the plan's fuel price, so the router makes the choice the plan priced) -> MARKET (fresh) -> re-check: with the fresh purchase price (the first
   trip is sunk) the round must still clear `min_profit`, else, if nothing is bought yet, the plan is dropped and PLAN
   runs again from here with the fresh price known (at most `MAX_REPLANS` = 3 per round, then DONE) -> CREDITS (fresh)
   -> BUY `min(tradeVolume, target - held, free hold, (credits - reserve) // price)` per step until the target is held,
@@ -734,7 +751,8 @@ sells it where it pays more, inside the ship's system, from known prices. It cla
   FakeServer, which move with every purchase and sale (`price_step`, `sell_step`), so a double transaction would show.
   `bought`/`spent`/`sold`/`earned`/`profit` are bookkeeping only (they miss a transaction whose response was lost and
   exclude fuel).
-- **The `trade` job** (params `min_profit`, `credit_reserve`, `price_max_age` in seconds, `rounds`; `wants_context`):
+- **The `trade` job** (params `min_profit`, `credit_reserve`, `price_max_age` in seconds, `rounds`, `burn` (default
+  true: time-valued, so it only burns where it pays); `wants_context`):
   declines ships without a hold or with a full one, without a cache, when the cache knows no route that clears
   `min_profit` (cached prices within `price_max_age`, cached waypoint coordinates, the cached agent's credits; the
   cached ship's speed or 30), and during the ship's no-trade cooldown.
@@ -1115,13 +1133,14 @@ Then add a crash-replay test with `assert_crash_safe`.
 - **More cached reads:** jump gates, systems (coordinates), contracts; cache pruning (markets of systems
   we left) and a price history table if trade planning needs trends rather than the last price.
 - **Route planning:** `TravelTo` plans CRUISE and DRIFT, and BURN (twice the fuel, about twice as fast) when the trip
-  allows it (`allow_burn`; contracts do by default through their `burn` switch, `trade` takes a `burn` param, off by
-  default). BURN is one more mode per edge; fuel is not in the cost, so the planner takes the fastest feasible mix
-  and adds refuel stops (or burns part of the way) where a BURN hop does not fit the tank: profit is time-bound
-  and fuel is a small part of it. The BURN formulas (fuel `max(2, 2*round(d))`, time multiplier 12.5) matched the
-  first live BURN flight exactly; probes are not planned in BURN (unknown whether a tankless ship
-  may). A cost that weighs fuel (credits) against time would let the planner skip burns that save little; the trade
-  planner's route estimates still assume CRUISE. Trips between systems (jump gates, warp) are not planned. The escape
+  allows it (`allow_burn`; contracts and `trade` do by default through their `burn` switch). BURN is one more mode per
+  edge. Built: the time-valued cost (`time_value` credits/s against fuel burned at `fuel_price`): trade trips are
+  valued at their plan's profit per second (the planner prices both modes per leg), contracts at a constant 20/s;
+  without a time value the planner takes the fastest feasible mix as before. The BURN formulas (fuel
+  `max(2, 2*round(d))`, time multiplier 12.5) matched the first live BURN flight exactly; probes are not planned in
+  BURN (unknown whether a tankless ship may). Open: a contract time value derived from its reward and an estimated
+  duration; the ship's other work after the trip (its opportunity cost) is not in the value; the trade planner does
+  not price refuel stops (a leg too long for one BURN hop is priced in CRUISE only). Trips between systems (jump gates, warp) are not planned. The escape
   reserve is the direct CRUISE fuel to the nearest fuel station; a multi-hop escape could need slightly less.
 - **Contracts:** sellers are chosen by distance unless the cache has recent prices (scouting fills them); a scouting
   job that keeps the candidate markets' prices fresh would make cheapest-first buying the rule, and allow an estimate of the total cost (price rises per purchase) before accepting. Not built: mining or

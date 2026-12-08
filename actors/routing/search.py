@@ -1,18 +1,30 @@
 """The planner's search: labels, departures from a waypoint, and the route a label leads back to."""
-from typing import Mapping
+from typing import Iterable, Mapping
 
-from actors.routing.formulas import FUEL_UNIT, distance, fuel_cost, travel_seconds
+from actors.routing.formulas import FUEL_UNIT, PLANNED_MODES, distance, fuel_cost, travel_seconds
 from actors.routing.route import Hop, Route
 
 Label = tuple[str, int, int, bool]  # (waypoint, fuel in the tank, FUEL units in the hold, bought FUEL already)
 
 
-Cost = tuple[int, int, int, int, int]  # (DRIFT seconds, seconds, refuels, refuels from cargo, hops)
-
-
 # How the ship leaves a waypoint: (tank, hold, bought already, refuelled from the market, bought FUEL here, units
 # moved from the hold into the tank).
 Leave = tuple[int, int, bool, bool, bool, int]
+
+
+def _unconstrained_modes(modes: tuple[str, ...], fuel_capacity: int) -> tuple[str, ...]:
+    """Without a fuel constraint DRIFT is only slower. A tankless ship (a probe) cruises: it is not known whether the
+    game lets one BURN (unchecked live), and CRUISE costs it nothing either."""
+    fast = tuple(m for m in modes if m != "DRIFT")
+    return fast if fuel_capacity > 0 and fast else ("CRUISE",)
+
+
+def _checked_modes(modes: Iterable[str]) -> tuple[str, ...]:
+    """The modes in planning order (CRUISE, BURN, DRIFT: on equal cost, the earlier mode's hop wins)."""
+    wanted = set(modes)
+    if not wanted or not wanted <= set(PLANNED_MODES):
+        raise ValueError(f"cannot plan with flight modes {sorted(wanted)}; the planner knows {PLANNED_MODES}")
+    return tuple(m for m in PLANNED_MODES if m in wanted)
 
 
 def _departures(here: str, tank: int, cargo: int, bought: bool, unconstrained: bool, stations: frozenset[str],

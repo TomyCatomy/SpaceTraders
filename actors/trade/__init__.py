@@ -4,7 +4,10 @@ TradeRoute: buy a good where it is cheap and sell it where it pays more, with on
 Planning (`plan_trades`, pure; see its docstring for the model) works on known prices: the cache's (`CacheReader`,
 filled by scouting probes and by every ship that reads a market) merged with the prices this actor read itself
 (`quotes`), only those seen within `price_max_age`. It ranks every (good, buy market, sell market) by estimated profit
-per hour and keeps those that clear `min_profit`.
+per hour and keeps those that clear `min_profit`. With `burn` (default on) each of the round's two flights is priced
+in CRUISE and in BURN (where a BURN hop fits the tank) and the pair with the best profit per hour wins (`modes`); the
+trips are then valued at the plan's profit per second (`TravelState.time_value`, with the plan's fuel price), so the
+router burns where the round's time is worth the fuel and cruises where it is not. With `burn` off: CRUISE only.
 
 1. Ship and credits: read the ship (position, fuel, engine, cargo) and the system's waypoints (STATIC_MAX_AGE), then
    the agent's credits (fresh).

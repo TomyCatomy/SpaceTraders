@@ -1,8 +1,6 @@
 """Shared helpers of the trade tests."""
 from actors.fetch import FetchMarketState
-from actors.trade import (
-    TradeState,
-)
+from actors.trade import TradeState, market_quotes
 from harness.fake_server import FakeServer
 from models.systems.market import Market
 from runtime.cache import SqlFetchCache
@@ -63,3 +61,8 @@ def seeded_cache(store: StateStore) -> SqlFetchCache:
 
 def order(**kwargs) -> TradeState:
     return TradeState(ship="SHIP-1", **kwargs)
+
+
+def seen_quotes(server: FakeServer, at=T0) -> dict:
+    """Every market's quotes of `server`, as a TradeState's own `quotes` (market -> good -> Quote) seen at `at`."""
+    return {m.symbol: {q.good: q for q in market_quotes(m, at)} for m in markets_as_seen(server)}

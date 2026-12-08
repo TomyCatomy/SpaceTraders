@@ -46,7 +46,8 @@ def _buy_next(s: BuyGoodState) -> Outcome:
             raise SupplyError(f"{s.ship}'s hold is full ({s.cargo}); no room for {s.good}")
         return None
     if s.location != s.at or s.nav_status != "DOCKED":
-        return Call(TravelState(ship=s.ship, dest=s.at, dock=True, allow_burn=s.burn), then=BuyPhase.ARRIVED)
+        return Call(TravelState(ship=s.ship, dest=s.at, dock=True, allow_burn=s.burn,
+                                time_value=s.time_value), then=BuyPhase.ARRIVED)
     return BuyPhase.MARKET if s.price is None else BuyPhase.BUY
 
 

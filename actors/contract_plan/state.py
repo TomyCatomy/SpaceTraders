@@ -15,6 +15,14 @@ from runtime.state import BaseState
 PRICE_MAX_AGE = timedelta(hours=1)  # cached prices younger than this count as known when choosing a seller
 
 
+# The value of a contract ship's time, credits per second, for its trips' routes (TravelState.time_value): 20/s is
+# 72,000/h, about what a contract hauler earned live. A constant, not derived from the contract (its reward over an
+# estimated duration): that estimate is not available when the trips are built. BURN pays above fuel price / 100 *
+# speed / 12.5 credits/s (about 3/s at speed 36 and 100 per FUEL unit), so at 20/s the routes are nearly the fastest;
+# the value keeps BURN off only where it saves too little time for its fuel.
+CONTRACT_TIME_VALUE = 20.0
+
+
 class PlanPhase(StrEnum):
     SHIP = "SHIP"
     SAW_SHIP = "SAW_SHIP"
@@ -47,6 +55,7 @@ class ContractPlanState(BaseState):
     haulers: list[str] = []  # ships that carry what the miners extract (none: the miners deliver themselves)
     prefer_mining: bool = False  # mine a good (when an asteroid is known for it) even if a market sells it
     burn: bool = True  # every trip of the contract's ships may fly BURN hops (the one switch; see build_suppliers)
+    time_value: float | None = CONTRACT_TIME_VALUE  # those trips' value of time, credits/s; None: the fastest route
 
     # The hauler, as last seen.
     system: str | None = None

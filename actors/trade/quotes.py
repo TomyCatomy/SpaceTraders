@@ -4,6 +4,7 @@ from typing import Any, Iterable
 
 from pydantic import BaseModel
 
+from actors.routing import DEFAULT_FUEL_PRICE
 from models.systems.market import Market
 
 PRICE_MAX_AGE = timedelta(hours=1)  # known prices older than this are ignored
@@ -16,9 +17,6 @@ MAX_BATCHES = 3  # at most this many tradeVolume transactions per side and round
 
 
 PRICE_STEP = 0.05  # assumed price move per tradeVolume transaction: +5% buying, -5% selling
-
-
-DEFAULT_FUEL_PRICE = 100  # credits per market unit of FUEL (100 tank units) when no FUEL price is known
 
 
 DEFAULT_SPEED = 30  # engine speed the job factory assumes (it only ranks; the actor uses the ship's)

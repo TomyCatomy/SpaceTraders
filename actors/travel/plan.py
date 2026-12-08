@@ -1,14 +1,14 @@
 """Planning the trip's hops from the ship's fuel, the waypoints and the known fuel prices."""
 from actors.navigate import cargo_fuel
-from actors.routing import PLANNED_MODES, Hop, Route, distance, escape_fuel, fuel_cost, plan_route
+from actors.routing import DEFAULT_FUEL_PRICE, PLANNED_MODES, Hop, Route, distance, escape_fuel, fuel_cost, plan_route
 from actors.travel.state import NoRouteError, TravelPhase, TravelState
-from runtime.actor import Outcome
+from runtime.actor import Outcome, StepContext
 
 
 def _plan(s: TravelState) -> Outcome:
     """Plan from the ship's position, reading (more) markets first if fuel stops or the escape reserve need them."""
     common = dict(coords=s.coords, start=s.location, dest=s.dest, fuel=s.fuel, fuel_capacity=s.fuel_capacity,
-                  speed=s.speed)
+                  speed=s.speed, time_value=s.time_value, fuel_price=s.fuel_price)
     if s.dest not in s.coords:
         raise NoRouteError(f"{s.dest} is not a waypoint of {s.system}")
     route = plan_route(**common, ignore_fuel=True, modes=_modes(s))
@@ -100,3 +100,13 @@ def _see_ship(s: TravelState, ship) -> None:
     s.cargo_room, s.cargo_fuel = ship.cargo.capacity - ship.cargo.units, cargo_fuel(ship.cargo)
     if nav.status == "IN_TRANSIT":
         s.nav_status, s.location, s.arrival = "IN_ORBIT", nav.route.destination.symbol, nav.route.arrival
+
+
+def _price_fuel(s: TravelState, ctx: StepContext) -> None:
+    """With a time value and no fuel price given: the cheapest FUEL price the cache knows in the system (any age;
+    fuel prices move little), else DEFAULT_FUEL_PRICE. Kept on the state, so replans price fuel the same way."""
+    if s.time_value is None or s.fuel_price is not None:
+        return
+    reader = getattr(ctx.cache, "reader", None)
+    known = reader.cheapest("FUEL", system=s.system) if hasattr(reader, "cheapest") else []
+    s.fuel_price = next((p.purchase_price for p in known if p.listing != "IMPORT"), DEFAULT_FUEL_PRICE)

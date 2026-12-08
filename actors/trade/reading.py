@@ -22,7 +22,7 @@ def _plans(s: TradeState, ctx: StepContext) -> list[TradePlan]:
     quotes = _known_quotes(s, ctx, ctx.clock.now() - s.price_max_age)
     return plan_trades(quotes, s.coords, s.location, free_cargo=_free(s), credits=s.credits, speed=s.speed,
                        fuel_capacity=s.fuel_capacity, credit_reserve=s.credit_reserve, min_profit=s.min_profit,
-                       max_batches=s.max_batches, price_step=s.price_step)
+                       max_batches=s.max_batches, price_step=s.price_step, burn=s.burn)
 
 
 def _sale_price(s: TradeState, trade: TradeGood | None) -> Outcome:

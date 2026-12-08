@@ -80,7 +80,7 @@ async def trade_start(s: DirectTradeSupplierState, ctx: StepContext) -> Outcome:
 
 def _buy_and_drop(s: DirectTradeSupplierState) -> SequenceState:
     buy = BuyGoodState(ship=s.ship, good=s.good, at=s.market, units=s.units, max_unit_price=s.max_unit_price,
-                       burn=s.burn)
+                       burn=s.burn, time_value=s.time_value)
     drop = s.dropoff.model_copy(deep=True, update={"ship": s.ship, "good": s.good})
     return SequenceState(ship=s.ship, steps=[buy, drop])
 

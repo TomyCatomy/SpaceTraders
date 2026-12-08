@@ -49,6 +49,8 @@ class TravelState(SequenceBase):
     allow_drift: bool = True  # plan DRIFT hops when no route without them exists
     allow_burn: bool = False  # plan BURN hops: the fastest route, refuelling more often (BURN formulas checked live)
     use_cargo_fuel: bool = True  # carry FUEL in the hold to refuel from where no fuel is sold
+    time_value: float | None = None  # credits per second of the ship's time: rank routes by credits (None: by time)
+    fuel_price: float | None = None  # credits per FUEL unit for that; None: the cheapest cached, set when planning
 
     # The ship, as last seen. `location` is where it is, or where it is going while `arrival` is in the future.
     system: str | None = None

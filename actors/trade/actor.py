@@ -60,8 +60,9 @@ class TradeRoute(Actor[TradeState]):
 def trade_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> TradeState | None:
     """
     Trade with this ship. Params (all optional): `min_profit` (DEFAULT_MIN_PROFIT), `credit_reserve` (0),
-    `price_max_age` (seconds, default 1 h), `rounds` (1; null: until no route clears min_profit), `burn` (false;
-    true lets its trips fly BURN hops).
+    `price_max_age` (seconds, default 1 h), `rounds` (1; null: until no route clears min_profit), `burn` (true:
+    legs are priced in BURN too and trips may fly it where the round's profit per second pays for the fuel; false:
+    CRUISE only).
     Declines ships without a hold, without a cache to plan from, when the cache knows no route that clears
     `min_profit` for this ship (its free hold, the cached agent's credits, prices within `price_max_age`), and for
     NO_TRADE_COOLDOWN after a run of this ship found nothing to trade.
@@ -84,7 +85,7 @@ def _known_routes(state: TradeState, ship: ShipInfo, context: JobContext) -> lis
                        credits=None if agent is None else agent.value.credits,
                        speed=DEFAULT_SPEED if cached is None else cached.value.engine.speed,
                        fuel_capacity=ship.fuel_capacity, credit_reserve=state.credit_reserve,
-                       min_profit=state.min_profit)
+                       min_profit=state.min_profit, burn=state.burn)
 
 
 JOBS.register("trade", trade_job, "buy low, sell high in the ship's system from known prices (params: "

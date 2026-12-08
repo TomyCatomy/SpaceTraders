@@ -2,7 +2,7 @@
 from actors.fetch import FetchMarketState, FetchShipState, FetchWaypointsState
 from actors.routing import distance
 from actors.sequence import sequence_done_step, sequence_next
-from actors.travel.plan import _plan, _see_ship
+from actors.travel.plan import _plan, _price_fuel, _see_ship
 from actors.travel.state import STATIC_MAX_AGE, NoRouteError, TravelPhase, TravelState
 from client.errors import is_permanent_error
 from runtime.actor import Actor, Call, Outcome, StepContext
@@ -28,6 +28,7 @@ async def read_waypoints(s: TravelState, ctx: StepContext) -> Outcome:
     here = s.coords.get(s.dest)
     s.marketplaces = sorted(markets, key=lambda w: (0.0 if here is None else distance(here, s.coords[w]), w))
     s.markets_read = not s.marketplaces
+    _price_fuel(s, ctx)
     return _plan(s)
 
 

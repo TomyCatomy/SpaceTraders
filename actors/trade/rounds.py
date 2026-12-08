@@ -1,7 +1,8 @@
 """How a trade round moves on: what the steps learn and which phase comes next."""
 from datetime import datetime
 
-from actors.trade.plan import TradePlan, _leg
+from actors.trade.legs import _leg
+from actors.trade.plan import TradePlan
 from actors.trade.quotes import NO_TRADE_COOLDOWN, Quote, cached_quotes, market_quotes, merge_quotes
 from actors.trade.state import _IDLE, TradePhase, TradeState, _Idle
 from actors.travel import TravelState
@@ -34,8 +35,11 @@ def _docked_at(s: TradeState, waypoint: str) -> bool:
 
 
 def _travel(s: TradeState, dest: str) -> Outcome:
+    """To `dest`, docked. With `burn`, the trip is valued at the plan's profit per second (`time_value`), so the
+    router burns where the round's time is worth the fuel, as the plan priced it."""
     s.price = s.trade_volume = s.credits = None
-    return Call(TravelState(ship=s.ship, dest=dest, dock=True, allow_burn=s.burn), then=TradePhase.ARRIVED)
+    valued = dict(time_value=max(0, s.plan.profit) / s.plan.seconds, fuel_price=s.plan.fuel_price) if s.burn else {}
+    return Call(TravelState(ship=s.ship, dest=dest, dock=True, allow_burn=s.burn, **valued), then=TradePhase.ARRIVED)
 
 
 def _drop_plan(s: TradeState, why: str) -> None:
@@ -135,5 +139,5 @@ def _share_of_second_leg(s: TradeState, plan: TradePlan) -> float:
     """The part of the plan's fuel the buy -> sell flight burns (the first leg is flown by now)."""
     if plan.fuel <= 0:
         return 0.0
-    fuel, _ = _leg(s.coords, plan.buy_market, plan.sell_market, s.speed, s.fuel_capacity)
+    fuel, _ = _leg(s.coords, plan.buy_market, plan.sell_market, s.speed, s.fuel_capacity, plan.modes[1])
     return min(1.0, fuel / plan.fuel)

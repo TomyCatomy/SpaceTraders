@@ -20,6 +20,7 @@ class SupplierState(BaseState):
     holds: dict[str, int] = {}  # cargo capacity of its ships, if known (set by the consumer)
     prepare: Prepare = Prepare.RESET  # for its cyclical actors: INIT on a supplier's first batch (set by the consumer)
     burn: bool = False  # the trips of the parts it builds itself (acquisition, stand-by) may fly BURN hops
+    time_value: float | None = None  # and are valued at this many credits/s (TravelState.time_value)
 
     pipeline: int = 0  # reported: units acquired or still to acquire, not yet dropped off (errs high)
     acquired: int = 0

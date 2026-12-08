@@ -3,9 +3,11 @@ PlanContract: take on a PROCUREMENT contract end to end. Pick (or negotiate) the
 comes from, accept it, then hand it to FulfillContract (actors/contract.py) with one supplier per source.
 
 `ContractPlanState(ship, contract_id=None, negotiate=True, max_unit_price=None, price_max_age=1h, buyers=[],
-miners=[], haulers=[], prefer_mining=False, burn=True)`. `burn` is the contract's one travel switch: every trip of
-its ships (suppliers' init/reset, BuyGood, MineGood, the stand-bys, DeliverContract, SellCargo) may fly BURN hops
-(`TravelState.allow_burn`), the fastest route; contracts are time-bound and fuel is a small part of their cost:
+miners=[], haulers=[], prefer_mining=False, burn=True, time_value=CONTRACT_TIME_VALUE)`. `burn` and `time_value`
+are the contract's travel settings, passed to every trip of its ships (suppliers' init/reset, BuyGood, MineGood, the
+stand-bys, DeliverContract, SellCargo): with `burn` they may fly BURN hops (`TravelState.allow_burn`), where the time
+saved at `time_value` credits/s (default 20/s, 72k/h, a documented constant rather than an estimate from the contract;
+None: by time, the fastest route) is worth the fuel; contracts are time-bound and fuel is a small part of their cost:
 1. **Contract:** read the ship (position), then the given contract, or the agent's contracts: the first usable one
    (unfulfilled PROCUREMENT before its deadlines, accepted ones first). With none, dock if needed and negotiate one at
    the ship's waypoint (unless `negotiate=False`).
@@ -31,9 +33,9 @@ The planner claims every ship it names and, once known, the contract. Failures a
 remembered for INFEASIBLE_COOLDOWN, so the `contract` and `mine_contract` jobs decline meanwhile.
 """
 from actors.contract_plan.actor import PlanContract, contract_job, mine_contract_job
-from actors.contract_plan.state import ContractPlanState
+from actors.contract_plan.state import CONTRACT_TIME_VALUE, ContractPlanState
 from actors.contract_plan.suppliers import build_suppliers
 
 __all__ = [
-    "ContractPlanState", "PlanContract", "build_suppliers", "contract_job", "mine_contract_job",
+    "CONTRACT_TIME_VALUE", "ContractPlanState", "PlanContract", "build_suppliers", "contract_job", "mine_contract_job",
 ]
