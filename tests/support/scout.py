@@ -26,3 +26,14 @@ def world(drift: int = 0) -> FakeServer:
     for ship, where in [("P1", "X1-TEST-M1"), ("P2", "X1-TEST-M4")]:
         server.add_ship(ship, where, status="IN_ORBIT", fuel=0, fuel_capacity=0, speed=9)
     return server
+
+
+def shipyard_get(waypoint: str) -> str:
+    return f"GET {WAYPOINTS}/{waypoint}/shipyard"
+
+
+def world_with_shipyard() -> FakeServer:
+    """`world()`, with a shipyard selling SHIP_PROBE at M2."""
+    server = world()
+    server.add_shipyard("X1-TEST-M2", "SHIP_PROBE", price=20_000)
+    return server

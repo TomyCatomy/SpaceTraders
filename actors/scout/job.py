@@ -3,7 +3,7 @@ from datetime import timedelta
 from typing import Any
 
 from actors.jobs import JOBS, JobContext, ShipInfo
-from actors.scout.assign import DEFAULT_REFRESH, _is_marketplace, assign_markets
+from actors.scout.assign import DEFAULT_REFRESH, _is_marketplace, _is_shipyard, assign_markets
 from actors.scout.markets_state import ScoutMarketsState
 from actors.scout.probe_state import ScoutProbeState
 from runtime.state import BaseState
@@ -53,7 +53,10 @@ def scout_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> Sc
     if not uncovered or ship.waypoint not in coords:
         return None
     rotation = _rotation(ship, uncovered, coords, context)
-    return ScoutProbeState(ship=ship.symbol, system=system, markets=rotation, refresh=refresh) if rotation else None
+    if not rotation:
+        return None
+    shipyards = [w.symbol for w in known.value if _is_shipyard(w) and w.symbol in rotation]
+    return ScoutProbeState(ship=ship.symbol, system=system, markets=rotation, refresh=refresh, shipyards=shipyards)
 
 
 def _uncovered(waypoints: list, covered: set[str], allowed: set[str]) -> list[str]:

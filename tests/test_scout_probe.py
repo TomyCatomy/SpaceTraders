@@ -1,7 +1,7 @@
 """Scouting: assigning markets to probes, and one ScoutProbe reading its markets."""
 from datetime import timedelta
 
-from support.scout import REFRESH, WAYPOINTS, market_get, world
+from support.scout import REFRESH, WAYPOINTS, market_get, shipyard_get, world, world_with_shipyard
 
 from actors.scout import (
     ScoutProbe,
@@ -9,8 +9,9 @@ from actors.scout import (
     assign_markets,
 )
 from client.scheduler import Priority, request_priority
-from harness.crash import run_actor
+from harness.crash import assert_crash_safe, run_actor
 from harness.fake_server import FakeServer
+from runtime.cache import SqlFetchCache
 from runtime.state import Status
 from runtime.store import StateStore
 
@@ -86,3 +87,24 @@ async def test_probe_skips_a_market_it_cannot_read_and_gives_up_after_repeated_f
     probe = ScoutProbeState(ship="P1", system="X1-TEST", markets=["X1-TEST-M2"])  # unbounded, but always failing
     final, _ = await run_actor(server, StateStore.in_memory(), probe)
     assert final.status is Status.FAILED and "5 failures in a row" in final.last_error
+
+
+async def test_probe_reads_the_shipyard_at_its_shipyard_markets_while_there():
+    server = world_with_shipyard()
+    store = StateStore.in_memory()
+    cache = SqlFetchCache(store.engine)
+    probe = ScoutProbeState(ship="P1", system="X1-TEST", markets=["X1-TEST-M1", "X1-TEST-M2"], max_rounds=1,
+                            shipyards=["X1-TEST-M2"])
+    final, _ = await run_actor(server, store, probe, cache=lambda _store: cache)
+    assert final.status is Status.DONE and final.reads == 2 and final.shipyard_reads == 1
+    assert final.last_ships_priced == 1  # read while there: with prices
+    reads = [c for c in server.calls if c.endswith(("/market", "/shipyard"))]
+    assert reads == [market_get("X1-TEST-M1"), market_get("X1-TEST-M2"), shipyard_get("X1-TEST-M2")]
+    view = cache.reader.shipyard("X1-TEST-M2")
+    assert view.prices_at is not None and [s.purchasePrice for s in view.shipyard.ships] == [20_000]
+
+
+async def test_probe_reading_shipyards_is_crash_safe():
+    order = lambda: ScoutProbeState(ship="P1", system="X1-TEST", refresh=REFRESH, max_rounds=2,  # noqa: E731
+                                    markets=["X1-TEST-M1", "X1-TEST-M2"], shipyards=["X1-TEST-M2"])
+    await assert_crash_safe(world_with_shipyard, order, cache=lambda store: SqlFetchCache(store.engine))
