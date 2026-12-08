@@ -36,13 +36,10 @@ def for_each_part(state: BaseState) -> Iterator[BaseState]:
     stack = [state]
     while stack:
         node = stack.pop()
-        if id(node) in seen or node.finished:
-            continue
-        seen.add(id(node))
-        yield node
-        if node.sub is not None:
-            stack.append(node.sub)
-        stack += node.pending_parts()
+        if id(node) not in seen and not node.finished:
+            seen.add(id(node))
+            yield node
+            stack += ([] if node.sub is None else [node.sub]) + list(node.pending_parts())
 
 
 def result_nodes(state: BaseState) -> Iterator[BaseState]:

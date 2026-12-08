@@ -1,0 +1,109 @@
+"""BuyShips' state."""
+from datetime import timedelta
+from enum import StrEnum
+from typing import Literal
+
+from pydantic import BaseModel
+
+from actors.buy_ships.signatures import ship_signature
+from models.fleet.ship import Ship
+from runtime.leases import ship_lease
+from runtime.state import BaseState
+
+BUY_SHIPS_LEASE = "buy_ships"  # held by every BuyShips actor: one order at a time
+
+
+PRICE_MAX_AGE = timedelta(hours=1)  # cached ship prices younger than this count as known when choosing a shipyard
+
+
+class BuyShipsError(Exception):
+    """The order cannot go on (e.g. no ship to stand at the shipyard). Permanent."""
+
+
+class BuyPhase(StrEnum):
+    SHIPS = "SHIPS"
+    SAW_SHIPS = "SAW_SHIPS"
+    SAW_HQ = "SAW_HQ"
+    SHIPYARDS = "SHIPYARDS"
+    SAW_SHIPYARDS = "SAW_SHIPYARDS"
+    YARDS = "YARDS"
+    SAW_YARDS = "SAW_YARDS"
+    PICK = "PICK"
+    ARRIVED = "ARRIVED"
+    YARD = "YARD"
+    SAW_YARD = "SAW_YARD"
+    CREDITS = "CREDITS"
+    SAW_CREDITS = "SAW_CREDITS"
+    BUY = "BUY"
+
+
+class Spot(BaseModel):
+    """One of our ships as last listed: where it is (or is going), how fast, and its spec signature."""
+    system: str
+    waypoint: str
+    x: int
+    y: int
+    speed: int
+    role: str
+    signature: str
+
+    @classmethod
+    def of(cls, ship: Ship) -> "Spot":
+        dest = ship.nav.route.destination  # where it is, or where it is going while in transit
+        return cls(system=ship.nav.systemSymbol, waypoint=ship.nav.waypointSymbol, x=dest.x, y=dest.y,
+                   speed=ship.engine.speed, role=ship.registration.role, signature=ship_signature(ship))
+
+
+class Bought(BaseModel):
+    symbol: str
+    ship_type: str
+    shipyard: str
+    price: int | None = None
+    estimated: bool = False  # the purchase response was lost: `price` is the last quote
+
+
+class BuyShipsState(BaseState):
+    kind: Literal["buy_ships"] = "buy_ships"
+    phase: BuyPhase = BuyPhase.SHIPS
+
+    order: dict[str, int]  # ship type -> how many to buy (with fleet_target: how many the fleet should have)
+    fleet_target: bool = False
+    system: str | None = None  # None: the presence ship's system, else the headquarters'
+    ship: str | None = None  # the presence ship; None: pick an unleased ship of the system
+    dock: bool = True  # dock the presence ship at the shipyard
+    max_total_price: int | None = None  # spend at most this much on ships (this run)
+    credit_reserve: int = 0  # never buy a ship that leaves fewer credits than this
+    price_max_age: timedelta = PRICE_MAX_AGE
+
+    # The fleet, as last listed (plus ships returned by purchases). `before`: the ships that existed at the start.
+    before: list[str] | None = None
+    fleet: dict[str, Spot] = {}
+    known_types: dict[str, str] = {}  # ship symbol -> type, from purchase responses
+    signatures: dict[str, str] = {}  # ship type -> spec signature, from shipyard reads with specs
+
+    # The system's shipyards.
+    shipyards: list[str] | None = None
+    coords: dict[str, tuple[int, int]] = {}
+    yard_cursor: int = 0
+    yards_read: bool = False
+    sells: dict[str, list[str]] = {}  # shipyard -> types it sells
+    prices_seen: dict[str, dict[str, int]] = {}  # shipyard -> type -> price, recent enough to trust
+    yards: dict[str, str] = {}  # type -> shipyard we buy it at; fixed once chosen
+
+    # The presence ship's waypoint, and this visit's reads (cleared on every move and re-listing).
+    location: str | None = None
+    target_type: str | None = None  # the type `price` is for
+    price: int | None = None
+    credits: int | None = None
+    quotes: dict[str, int] = {}  # type -> last price seen (for a purchase whose response was lost)
+
+    # Bookkeeping.
+    bought: list[Bought] = []
+    spent: int = 0
+    skipped: dict[str, str] = {}  # type -> why no (more) ships of it are bought
+
+    def claims(self) -> set[str]:
+        claims = {BUY_SHIPS_LEASE}
+        if self.ship is not None:
+            claims.add(ship_lease(self.ship))
+        return claims

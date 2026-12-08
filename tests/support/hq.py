@@ -1,0 +1,76 @@
+"""Shared helpers of the hq tests."""
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+
+from actors.dispatcher import Dispatcher, DispatcherPolicy
+from client.scheduler import ApiScheduler
+from harness.crash import make_api
+from harness.fake_server import FakeServer
+from hq.app import create_app
+from hq.services import HQServices
+from hq.settings import HQSettings
+from runtime.actor import StepContext
+from runtime.cache import SqlFetchCache
+from runtime.store import StateStore
+from runtime.supervisor import Supervisor
+from support.dispatcher import settle, world
+
+
+@dataclass
+class HQ:
+    http: httpx.AsyncClient
+    server: FakeServer
+    supervisor: Supervisor
+    dispatcher: Dispatcher
+    cache: SqlFetchCache
+    app: Any = None
+
+    async def settle(self) -> None:
+        await settle(self.supervisor, self.dispatcher)
+
+
+@asynccontextmanager
+async def running_hq(server: FakeServer | None = None, policy: DispatcherPolicy | None = None,
+                     settings: HQSettings | None = None, with_scheduler: bool = False):
+    """The app with test services: its lifespan runs the dispatcher on the FakeServer; requests go in over ASGI."""
+    services = _TestServices(server or world(ships=2), policy or DispatcherPolicy(rescan_seconds=None), with_scheduler)
+    app = create_app(services=services.run, settings=settings)
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://hq") as http:
+            hq = HQ(http, services.server, services.supervisor, services.dispatcher, services.cache, app)
+            await hq.settle()
+            yield hq
+
+
+class _TestServices:
+    """The HQ services factory over a FakeServer and an in-memory store; keeps the supervisor and dispatcher."""
+
+    def __init__(self, server: FakeServer, policy: DispatcherPolicy, with_scheduler: bool):
+        self.server, self.policy, self.with_scheduler = server, policy, with_scheduler
+        self.store = StateStore.in_memory()
+        self.cache = SqlFetchCache(self.store.engine)
+
+    @asynccontextmanager
+    async def run(self):
+        async with self._scheduler() as scheduler:
+            ctx = StepContext(make_api(self.server.transport(), scheduler), self.server.clock, cache=self.cache)
+            async with Supervisor(ctx, self.store) as self.supervisor:
+                self.dispatcher = Dispatcher(self.supervisor, self.policy)
+                await self.dispatcher.start()
+                yield HQServices(dispatcher=self.dispatcher, cache=self.cache.reader, scheduler=scheduler,
+                                 clock=self.server.clock)
+
+    @asynccontextmanager
+    async def _scheduler(self):
+        if not self.with_scheduler:
+            yield None
+            return
+        scheduler = ApiScheduler(clock=self.server.clock)
+        scheduler.start()
+        try:
+            yield scheduler
+        finally:
+            await scheduler.aclose()

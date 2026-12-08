@@ -106,25 +106,37 @@ async def assert_crash_safe(make_world: Callable[[], FakeServer],
     reference_store = StateStore.in_memory()
     final, reference_calls = await run_actor(world, reference_store, state=make_state(), cache=cache)
     assert final.status is Status.DONE, f"reference run did not finish: {final.last_error}"
-    expected = world.snapshot()
-    expected_actors = len(reference_store.load())
+    replay = _Replay(make_world, make_state, cache, world.snapshot(), len(reference_store.load()))
+    scenarios = [(mode, crash_at) for mode in ("before", "after") for crash_at in range(reference_calls)]
+    for mode, crash_at in scenarios:
+        await replay.check(mode, crash_at)
+    return ReplayReport(reference_calls, len(scenarios))
 
-    scenarios = 0
-    for mode in ("before", "after"):
-        for crash_at in range(reference_calls):
-            world, store, state = make_world(), StateStore.in_memory(), make_state()
-            try:
-                await run_actor(world, store, state=state, crash_at=crash_at, mode=mode, cache=cache)
-            except Crash:
-                pass
-            else:
-                raise AssertionError(f"expected a crash at request {crash_at} ({mode})")
-            where = f"crash {mode} request {crash_at}"
-            assert store.leases() == stored_claims(store), f"{where}: stored leases disagree with stored states"
-            resumed, _ = await run_actor(world, store, actor_id=state.actor_id, cache=cache)
-            assert resumed.status is Status.DONE, f"{where}: resumed run ended {resumed.status}: {resumed.last_error}"
-            assert world.snapshot() == expected, f"{where}: outcome differs from the uninterrupted run"
-            assert len(store.load()) == expected_actors, f"{where}: spawned a different number of actors"
-            assert store.leases() == {}, f"{where}: leases left behind"
-            scenarios += 1
-    return ReplayReport(reference_calls, scenarios)
+
+@dataclass
+class _Replay:
+    """One crash scenario at a time, against the uninterrupted run's outcome."""
+    make_world: Callable[[], FakeServer]
+    make_state: Callable[[], BaseState]
+    cache: Callable[[StateStore], FetchCache] | None
+    expected: dict  # the game state the uninterrupted run left
+    expected_actors: int  # how many actors it stored
+
+    async def check(self, mode: Mode, crash_at: int) -> None:
+        world, store, state = self.make_world(), StateStore.in_memory(), self.make_state()
+        try:
+            await run_actor(world, store, state=state, crash_at=crash_at, mode=mode, cache=self.cache)
+        except Crash:
+            pass
+        else:
+            raise AssertionError(f"expected a crash at request {crash_at} ({mode})")
+        where = f"crash {mode} request {crash_at}"
+        assert store.leases() == stored_claims(store), f"{where}: stored leases disagree with stored states"
+        resumed, _ = await run_actor(world, store, actor_id=state.actor_id, cache=self.cache)
+        self.check_outcome(where, world, store, resumed)
+
+    def check_outcome(self, where: str, world: FakeServer, store: StateStore, resumed: BaseState) -> None:
+        assert resumed.status is Status.DONE, f"{where}: resumed run ended {resumed.status}: {resumed.last_error}"
+        assert world.snapshot() == self.expected, f"{where}: outcome differs from the uninterrupted run"
+        assert len(store.load()) == self.expected_actors, f"{where}: spawned a different number of actors"
+        assert store.leases() == {}, f"{where}: leases left behind"

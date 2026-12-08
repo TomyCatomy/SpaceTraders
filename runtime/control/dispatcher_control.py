@@ -1,0 +1,34 @@
+"""DispatcherControl: the dispatcher's control API, as front ends see it."""
+from typing import Any, Protocol
+
+from runtime.control.commands import Command, CommandResult
+
+
+class DispatcherControl(Protocol):
+    async def execute(self, command: Command) -> CommandResult:
+        """Carry out a command. Expected failures are reported as ok=False, not raised."""
+
+    def actors(self) -> list[dict[str, Any]]:
+        """Live state of every running (incl. paused) top-level actor, JSON-ready (`Supervisor.snapshot()`)."""
+
+    def actor(self, actor_id: str) -> dict[str, Any] | None:
+        """One top-level actor's state, live if running, else as stored (finished ones too); None if unknown."""
+
+    def leases(self) -> list[dict[str, Any]]:
+        """
+        Every lease, from the persisted `leases` table joined with the cache's copy of the ship. One dict each:
+        resource, ship (symbol, or None for a non-ship resource), actor_id, actor_kind, actor_paused,
+        ship_data (cached Ship JSON or None), ship_fetched_at (ISO time or None).
+        """
+
+    def ships(self) -> list[dict[str, Any]]:
+        """Every ship as of the dispatcher's last scan, with lease holder and assignment ([] without a dispatcher)."""
+
+    def policy(self) -> dict[str, Any]:
+        """The dispatcher's current policy ({} without a dispatcher)."""
+
+    def jobs(self) -> list[dict[str, str]]:
+        """The job kinds a policy may use: name and description ([] without a dispatcher)."""
+
+    def rescan(self) -> None:
+        """Ask the dispatcher to scan the ships now (no-op without a dispatcher)."""

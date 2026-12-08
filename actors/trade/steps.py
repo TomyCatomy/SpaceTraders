@@ -1,0 +1,89 @@
+"""TradeRoute's steps: one API call or sub-actor each."""
+
+from actors.fetch import FetchAgentState, FetchMarketState, FetchShipState, FetchWaypointsState
+from actors.trade.quotes import MAX_REPLANS
+from actors.trade.reading import _bought, _plans, _purchase_price, _sale_price, _sold
+from actors.trade.rounds import (
+    _learn,
+    _next,
+    _see_ship,
+    _stop,
+    _units_to_buy,
+)
+from actors.trade.state import TradePhase, TradeState
+from actors.travel import STATIC_MAX_AGE, TravelState
+from runtime.actor import Call, Outcome, StepContext
+from runtime.state import finished_sub
+from runtime.writeback import note_response
+
+
+async def fetch_ship(s: TradeState, ctx: StepContext) -> Outcome:
+    return Call(FetchShipState(ship=s.ship), then=TradePhase.SAW_SHIP)
+
+
+async def saw_ship(s: TradeState, ctx: StepContext) -> Outcome:
+    _see_ship(s, finished_sub(s, FetchShipState).result)
+    if s.coords is None:
+        return Call(FetchWaypointsState(system=s.system, max_age=STATIC_MAX_AGE), then=TradePhase.SAW_WAYPOINTS)
+    return _next(s)
+
+
+async def saw_waypoints(s: TradeState, ctx: StepContext) -> Outcome:
+    s.coords = {w.symbol: (w.x, w.y) for w in finished_sub(s, FetchWaypointsState).result}
+    return _next(s)
+
+
+async def fetch_credits(s: TradeState, ctx: StepContext) -> Outcome:
+    return Call(FetchAgentState(), then=TradePhase.SAW_CREDITS)
+
+
+async def saw_credits(s: TradeState, ctx: StepContext) -> Outcome:
+    s.credits = finished_sub(s, FetchAgentState).result.credits
+    return _next(s)
+
+
+async def plan(s: TradeState, ctx: StepContext) -> Outcome:
+    if s.replans > MAX_REPLANS:
+        return _stop(s, ctx, f"gave up after {MAX_REPLANS} vanished margins; last: {s.reason}")
+    plans = _plans(s, ctx)
+    if not plans:
+        return _stop(s, ctx, f"no trade route in {s.system} clears {s.min_profit} credits with prices from the "
+                             f"last {s.price_max_age}")
+    s.plan, s.selling = plans[0], False
+    s.target_units = s.cargo.get(s.plan.good, 0) + s.plan.units
+    return _next(s)
+
+
+async def arrived(s: TradeState, ctx: StepContext) -> Outcome:
+    trip = finished_sub(s, TravelState)
+    s.location, s.nav_status = trip.dest, "DOCKED"
+    if trip.fuel is not None:
+        s.fuel = trip.fuel
+    return _next(s)
+
+
+async def fetch_market(s: TradeState, ctx: StepContext) -> Outcome:
+    # Fresh: the prices here, now that the ship is here.
+    return Call(FetchMarketState(system=s.system, waypoint=s.location), then=TradePhase.SAW_MARKET)
+
+
+async def saw_market(s: TradeState, ctx: StepContext) -> Outcome:
+    fetched = finished_sub(s, FetchMarketState)
+    _learn(s, fetched.result, fetched.fetched_at)
+    trade = next((g for g in fetched.result.tradeGoods or [] if g.symbol == s.plan.good), None)
+    return _sale_price(s, trade) if s.selling else _purchase_price(s, trade)
+
+
+async def buy(s: TradeState, ctx: StepContext) -> Outcome:
+    result = await ctx.api.fleet.purchase(s.ship, s.plan.good, _units_to_buy(s))
+    note_response(ctx, s.ship, result)
+    _bought(s, result)
+    return _next(s)
+
+
+async def sell(s: TradeState, ctx: StepContext) -> Outcome:
+    units = min(s.trade_volume, s.cargo.get(s.plan.good, 0))
+    result = await ctx.api.fleet.sell(s.ship, s.plan.good, units)
+    note_response(ctx, s.ship, result)
+    _sold(s, result)
+    return _next(s)

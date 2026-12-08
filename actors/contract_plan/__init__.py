@@ -1,0 +1,37 @@
+"""
+PlanContract: take on a PROCUREMENT contract end to end. Pick (or negotiate) the contract, work out where each good
+comes from, accept it, then hand it to FulfillContract (actors/contract.py) with one supplier per source.
+
+`ContractPlanState(ship, contract_id=None, negotiate=True, max_unit_price=None, price_max_age=1h, buyers=[],
+miners=[], haulers=[], prefer_mining=False)`:
+1. **Contract:** read the ship (position), then the given contract, or the agent's contracts: the first usable one
+   (unfulfilled PROCUREMENT before its deadlines, accepted ones first). With none, dock if needed and negotiate one at
+   the ship's waypoint (unless `negotiate=False`).
+2. **Sources, before accepting:** read the system's waypoints and every marketplace (STATIC_MAX_AGE, one per step).
+   A market sells a good it lists as an export or exchange. Each good still needed gets:
+   - a seller (`choose_seller`): the cheapest market with a known recent price (from the reads and the cache's
+     `CacheReader.cheapest`, at most `price_max_age` old), else the shortest trip ship -> market -> destination,
+     exports first. The ship and every ship in `buyers` buy it there: one `DirectTradeSupplier` each;
+   - or, if no market sells it (or `prefer_mining`) and `miners` are given, an asteroid (`choose_mine`): the best
+     valid cached survey yield (`CacheReader.waypoint_yield`), else the nearest asteroid whose deposit traits suggest
+     the good, not stripped first. One `MultiStepSupplier`: the miners extract it (`MineGood`), and the `haulers`, if
+     any, take it over at the asteroid and deliver it (else the miners deliver it themselves).
+   A good with no source fails the plan *without accepting* (ContractError).
+3. **Accept** (if not yet), then `Call(ContractState(...))` with the suppliers. The plan is DONE when the contract is
+   fulfilled; a failed FulfillContract fails it.
+
+Every decision comes from `_next` and the contract as last read. Reconcile after a mutating phase (dock, negotiate,
+accept) goes back to SHIP, which re-reads the ship and the contract (or the list, which shows a negotiated contract
+whose response was lost), so neither is repeated. The sources and the chosen sellers are kept on the state, so a
+resumed plan buys where the first run would have.
+
+The planner claims every ship it names and, once known, the contract. Failures as infeasible (ContractError) are
+remembered for INFEASIBLE_COOLDOWN, so the `contract` and `mine_contract` jobs decline meanwhile.
+"""
+from actors.contract_plan.actor import PlanContract, contract_job, mine_contract_job
+from actors.contract_plan.state import ContractPlanState
+from actors.contract_plan.suppliers import build_suppliers
+
+__all__ = [
+    "ContractPlanState", "PlanContract", "build_suppliers", "contract_job", "mine_contract_job",
+]

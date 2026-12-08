@@ -1,0 +1,82 @@
+"""The dispatcher's policy (rules: which job for which ships) and its state."""
+from datetime import datetime, timedelta
+from enum import StrEnum
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field, SerializeAsAny, field_validator
+
+from actors.jobs import JobRegistry, ShipInfo
+from runtime.state import BaseState, state_from_dict
+
+SCAN_RETRY = timedelta(seconds=60)  # after a failed scan
+
+
+MAX_JOB_BACKOFF = timedelta(hours=1)
+
+
+def job_backoff(failures: int) -> timedelta:
+    """How long a ship waits for a new job after `failures` consecutive failed ones: 1 min, 2, 4, ... 1 h."""
+    return min(MAX_JOB_BACKOFF, timedelta(minutes=2 ** (failures - 1)))
+
+
+class JobRule(BaseModel):
+    """Run job kind `job` on ships matching every given filter (an empty filter matches any ship)."""
+    job: str
+    roles: list[str] = []  # registration roles, e.g. ["HAULER", "COMMAND"]
+    frames: list[str] = []  # frame symbols, e.g. ["FRAME_PROBE"]
+    ships: list[str] = []  # ship symbols
+    params: dict[str, Any] = {}  # passed to the job factory
+
+    def matches(self, ship: ShipInfo) -> bool:
+        return ((not self.roles or ship.role in self.roles) and (not self.frames or ship.frame in self.frames)
+                and (not self.ships or ship.symbol in self.ships))
+
+
+class DispatcherPolicy(BaseModel):
+    """What the dispatcher does; set with the SetPolicy command (the whole policy each time)."""
+    enabled: bool = True  # False: start no jobs (running ones go on)
+    rules: list[JobRule] = []  # tried in order for each idle ship
+    reserved: list[str] = []  # ships the dispatcher never assigns (left for manual commands)
+    rescan_seconds: float | None = Field(default=600, gt=0)  # also rescan this often; None: only on events
+
+    def check_jobs(self, registry: JobRegistry) -> None:
+        unknown = sorted({rule.job for rule in self.rules if rule.job not in registry})
+        if unknown:
+            raise ValueError(f"unknown job kind(s) {unknown}")
+
+
+class Assignment(BaseModel):
+    actor_id: str
+    job: str
+    started_at: datetime
+
+
+class DispatcherPhase(StrEnum):
+    SCAN = "SCAN"  # fetch every ship (parked here between rounds)
+    PLAN = "PLAN"  # read them; settle finished jobs; choose the next job, if any
+    START = "START"  # start the chosen job
+
+
+class DispatcherState(BaseState):
+    kind: Literal["dispatcher"] = "dispatcher"
+    phase: DispatcherPhase = DispatcherPhase.SCAN
+
+    policy: DispatcherPolicy = DispatcherPolicy()
+    ships: dict[str, ShipInfo] = {}  # as of the last scan
+    scanned_at: datetime | None = None
+    scan_error: str | None = None  # why the last scan failed, if it did
+
+    assignments: dict[str, Assignment] = {}  # ship -> the job the dispatcher started for it, until it finishes
+    job_failures: dict[str, int] = {}  # ship -> consecutive failed jobs
+    retry_after: dict[str, datetime] = {}  # ship -> no new job before then (after a failed job)
+    held: list[str] = []  # ships whose dispatcher job was cancelled: not reassigned until the next SetPolicy
+    last_outcome: dict[str, str] = {}  # ship -> "<job> <status>: <error>" of its last finished dispatcher job
+
+    pending: SerializeAsAny[BaseState] | None = None  # the job chosen by PLAN, started by START
+    pending_ship: str | None = None
+    pending_job: str | None = None
+
+    @field_validator("pending", mode="before")
+    @classmethod
+    def _load_pending(cls, value: Any) -> Any:
+        return state_from_dict(value) if isinstance(value, dict) else value

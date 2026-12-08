@@ -1,0 +1,53 @@
+"""
+The dispatcher's public control API: what may be asked of the long-running dispatcher (start, pause, resume, cancel
+actors; set its policy) and what it reports. The dispatcher (actors/dispatcher.py, `Dispatcher`) implements
+`DispatcherControl`; front ends (e.g. the HTTP headquarters app) hold a reference to the dispatcher instance and call
+it. The dispatcher never imports or knows about its callers.
+
+Commands are pydantic models (`parse_command(json)`), so a front end can pass requests through as they are. Everything
+runs in one process on one event loop: commands are calls, not stored rows; what survives a restart is their effect
+(an actor row, a paused flag on a state, a stored policy). Expected failures come back as `ok=False` with `error`;
+`execute` does not raise for them; `error_kind` (`ErrorKind`) classifies them for front ends.
+
+Semantics (implemented by the Supervisor: `pause`, `resume`, `cancel`, runtime/supervisor.py):
+- `StartActor(state={...})`: start a new top-level actor from a state as JSON (`kind` picks the class; its module
+  must be imported). ok=False if the kind is unknown or has no actor, the state does not validate, is not RUNNING,
+  reuses an existing `actor_id`, or claims a ship another actor holds (LeaseConflict). Returns the new `actor_id`.
+- `PauseActor(actor_id)`: the actor finishes the step in flight, then runs no further step until resumed. It stays
+  RUNNING, keeps its leases (it still owns its ship) and stays paused across a restart (`paused` on its state).
+  Its called sub-actors are part of it and pause with it; the actors it spawned are paused too, recursively.
+  Returns once all of them have stopped. Idempotent.
+- `ResumeActor(actor_id)`: undo a pause (same tree); each actor reconciles before its next step, since its ship
+  may have changed meanwhile. Idempotent.
+- `CancelActor(actor_id)`: the actor finishes the step in flight, then every unfinished node of its tree becomes
+  CANCELLED, its leases are released, and the same happens to the actors it spawned (parent first, so it never
+  continues on its children's end). Rows are kept as history. Nothing in the game is undone: a ship in transit
+  keeps flying and arrives; it is just no longer commanded. ok=False for an unknown or already finished actor.
+- `SetPolicy(policy={...})`: replace the dispatcher's policy (validated by the dispatcher). Applied between two of
+  its steps, saved, then it rescans at once.
+
+Pause, resume and cancel take effect between steps, so they return within one step of the actor (a step makes at
+most one API call, which may wait in the rate-limit queue).
+
+`SupervisorControl` implements the actor commands over a bare Supervisor (SetPolicy: ok=False); the `Dispatcher`
+extends it with policies and the ship view.
+"""
+from runtime.control.commands import (
+    CancelActor,
+    Command,
+    CommandResult,
+    Conflict,
+    ErrorKind,
+    PauseActor,
+    ResumeActor,
+    SetPolicy,
+    StartActor,
+    parse_command,
+)
+from runtime.control.dispatcher_control import DispatcherControl
+from runtime.control.supervisor_control import SupervisorControl
+
+__all__ = [
+    "CancelActor", "Command", "CommandResult", "Conflict", "DispatcherControl", "ErrorKind", "PauseActor",
+    "ResumeActor", "SetPolicy", "StartActor", "SupervisorControl", "parse_command",
+]

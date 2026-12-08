@@ -91,3 +91,20 @@ def test_lint_flags_api_use_outside_steps():
 def test_api_use_at_module_level_is_flagged():
     assert found("client = make_client()\nagent = asyncio.run(client.api.agent.get_my_agent())\n") == {
         ("<module>", "uses the API outside a step")}
+
+
+def test_steps_imported_from_another_module_are_checked_as_steps(tmp_path):
+    package = tmp_path / "actors" / "demo"
+    package.mkdir(parents=True)
+    (package / "steps.py").write_text(
+        "async def go(s, ctx):\n"
+        "    await ctx.api.fleet.orbit(s.ship)\n"
+        "    await ctx.api.fleet.dock(s.ship)\n\n\n"
+        "async def fine(s, ctx):\n"
+        "    return await ctx.api.fleet.dock(s.ship)\n")
+    (package / "actor.py").write_text(
+        "from actors.demo.steps import fine, go\n\n\n"
+        "class Demo:\n"
+        "    steps = {'A': go, 'B': fine}\n")
+    found = {(Path(v.path).name, v.function, v.message.split(";")[0]) for v in lint_paths(tmp_path / "actors")}
+    assert found == {("steps.py", "step go", "makes 2 API calls")}

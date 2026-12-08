@@ -1,0 +1,65 @@
+"""The commands a front end sends, and their results."""
+from enum import StrEnum
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, Field, TypeAdapter
+
+
+class StartActor(BaseModel):
+    type: Literal["start"] = "start"
+    state: dict[str, Any]  # a BaseState subclass as JSON, including its `kind`
+
+
+class PauseActor(BaseModel):
+    type: Literal["pause"] = "pause"
+    actor_id: str
+
+
+class ResumeActor(BaseModel):
+    type: Literal["resume"] = "resume"
+    actor_id: str
+
+
+class CancelActor(BaseModel):
+    type: Literal["cancel"] = "cancel"
+    actor_id: str
+
+
+class SetPolicy(BaseModel):
+    type: Literal["set_policy"] = "set_policy"
+    policy: dict[str, Any]
+
+
+Command = Annotated[StartActor | PauseActor | ResumeActor | CancelActor | SetPolicy, Field(discriminator="type")]
+
+
+_COMMAND = TypeAdapter(Command)
+
+
+def parse_command(data: str | bytes | dict[str, Any]) -> Command:
+    """A Command from JSON text or a dict; raises pydantic.ValidationError."""
+    if isinstance(data, dict):
+        return _COMMAND.validate_python(data)
+    return _COMMAND.validate_json(data)
+
+
+class ErrorKind(StrEnum):
+    """Why a command failed, for front ends to act on (e.g. HTTP 404 / 409 / 422 / 503 / 501)."""
+    NOT_FOUND = "not_found"  # no such actor
+    CONFLICT = "conflict"  # the actor or a resource is not in a state that allows it (lease held, finished, exists)
+    INVALID = "invalid"  # the request itself is wrong (unknown kind or job, state or policy does not validate)
+    UNAVAILABLE = "unavailable"  # the dispatcher has not been started
+    UNSUPPORTED = "unsupported"  # not offered by this control object (SetPolicy without a dispatcher)
+
+
+class Conflict(ValueError):
+    """Raised by start checks when the request is valid but clashes with what exists (reported as CONFLICT)."""
+
+
+class CommandResult(BaseModel):
+    ok: bool
+    actor_id: str | None = None  # the actor the command was about (the new one for StartActor)
+    error: str | None = None  # why ok=False, as "<ExceptionType>: message" where an exception was the cause
+    error_kind: ErrorKind | None = None  # set when ok=False
+    actor_ids: list[str] = []  # every actor it changed: the actor and, for pause/resume/cancel, its spawned ones
+    state: dict[str, Any] | None = None  # the actor's state after the command, JSON-ready

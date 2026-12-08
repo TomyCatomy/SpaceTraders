@@ -66,27 +66,36 @@ async def live_services(settings: HQSettings) -> AsyncIterator[HQServices]:
     if not settings.agent_token:
         raise AgentTokenRejected("SPACETRADERS_AGENT_TOKEN is not set (environment or HQ_ENV_FILE)")
     import_actor_modules()
+    async with ApiScheduler() as scheduler, _api(settings.agent_token, scheduler) as api:
+        agent = await _checked_agent(api)
+        clock, store = RealClock(), StateStore.sqlite(settings.db_path)
+        cache = SqlFetchCache(store.engine, agent_symbol=agent.symbol)
+        cache.store(FetchAgentState(result=agent, fetched_at=clock.now()))  # the token check's answer
+        async with Supervisor(StepContext(api, clock, cache=cache), store) as supervisor:
+            dispatcher = await _started_dispatcher(supervisor, settings)
+            yield HQServices(dispatcher=dispatcher, cache=cache.reader, scheduler=scheduler,
+                             agent_symbol=agent.symbol, clock=clock)
+
+
+@asynccontextmanager
+async def _api(token: str, scheduler: ApiScheduler) -> AsyncIterator[Client]:
+    async with httpx.AsyncClient(base_url=API_BASE_URL, limits=httpx.Limits(max_connections=10)) as http:
+        internal = InternalClient(http, scheduler)
+        internal.set_auth_token(token)
+        yield Client(internal, Agent(internal), Contracts(internal), Fleet(internal), Systems(internal))
+
+
+async def _checked_agent(api: Client):
+    try:
+        return await api.agent.get_my_agent()
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code == 401:
+            raise AgentTokenRejected("the agent token was rejected (401)") from None
+        raise
+
+
+async def _started_dispatcher(supervisor: Supervisor, settings: HQSettings) -> Dispatcher:
     policy = DispatcherPolicy.model_validate(settings.initial_policy) if settings.initial_policy else None
-    async with ApiScheduler() as scheduler:
-        http = httpx.AsyncClient(base_url=API_BASE_URL, limits=httpx.Limits(max_connections=10))
-        try:
-            internal = InternalClient(http, scheduler)
-            internal.set_auth_token(settings.agent_token)
-            api = Client(internal, Agent(internal), Contracts(internal), Fleet(internal), Systems(internal))
-            try:
-                agent = await api.agent.get_my_agent()
-            except httpx.HTTPStatusError as error:
-                if error.response.status_code == 401:
-                    raise AgentTokenRejected("the agent token was rejected (401)") from None
-                raise
-            store = StateStore.sqlite(settings.db_path)
-            clock = RealClock()
-            cache = SqlFetchCache(store.engine, agent_symbol=agent.symbol)
-            cache.store(FetchAgentState(result=agent, fetched_at=clock.now()))  # the token check's answer
-            async with Supervisor(StepContext(api, clock, cache=cache), store) as supervisor:
-                dispatcher = Dispatcher(supervisor, policy)
-                await dispatcher.start()
-                yield HQServices(dispatcher=dispatcher, cache=cache.reader, scheduler=scheduler,
-                                 agent_symbol=agent.symbol, clock=clock)
-        finally:
-            await http.aclose()
+    dispatcher = Dispatcher(supervisor, policy)
+    await dispatcher.start()
+    return dispatcher

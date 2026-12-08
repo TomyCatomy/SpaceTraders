@@ -24,6 +24,7 @@ own). That is fine as long as no transaction needs both: the cache is rebuildabl
 and their leases) only touch the main file.
 """
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import MetaData, create_engine, event, text
 from sqlalchemy.engine import Engine
@@ -52,17 +53,17 @@ def sqlite_engine(path: str | Path = "state.db") -> Engine:
     """SQLite in WAL mode: the runtime schema in `path`, the cache schema attached from `cache_path(path)`."""
     engine = create_engine(f"sqlite:///{path}")
     cache_file = str(cache_path(path))
-
-    @event.listens_for(engine, "connect")
-    def _on_connect(dbapi_connection, _record):
-        cursor = dbapi_connection.cursor()
-        cursor.execute("ATTACH DATABASE ? AS " + CACHE_SCHEMA, (cache_file,))
-        for schema in ("main", CACHE_SCHEMA):
-            cursor.execute(f"PRAGMA {schema}.journal_mode=WAL")
-            cursor.execute(f"PRAGMA {schema}.synchronous=NORMAL")
-        cursor.close()
-
+    event.listen(engine, "connect", lambda dbapi_connection, _record: _attach_cache(dbapi_connection, cache_file))
     return _translated(engine)
+
+
+def _attach_cache(dbapi_connection: Any, cache_file: str) -> None:
+    cursor = dbapi_connection.cursor()
+    cursor.execute("ATTACH DATABASE ? AS " + CACHE_SCHEMA, (cache_file,))
+    for schema in ("main", CACHE_SCHEMA):
+        cursor.execute(f"PRAGMA {schema}.journal_mode=WAL")
+        cursor.execute(f"PRAGMA {schema}.synchronous=NORMAL")
+    cursor.close()
 
 
 def memory_engine() -> Engine:

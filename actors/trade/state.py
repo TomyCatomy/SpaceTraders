@@ -1,0 +1,96 @@
+"""TradeRoute's state, and the cooldown after a ship found no trade."""
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from enum import StrEnum
+from typing import Literal
+
+from actors.trade.plan import TradePlan
+from actors.trade.quotes import DEFAULT_MIN_PROFIT, DEFAULT_SPEED, MAX_BATCHES, PRICE_MAX_AGE, PRICE_STEP, Quote
+from runtime.clock import Clock
+from runtime.leases import ship_lease
+from runtime.state import BaseState
+
+
+class TradePhase(StrEnum):
+    SHIP = "SHIP"
+    SAW_SHIP = "SAW_SHIP"
+    SAW_WAYPOINTS = "SAW_WAYPOINTS"
+    CREDITS = "CREDITS"
+    SAW_CREDITS = "SAW_CREDITS"
+    PLAN = "PLAN"
+    ARRIVED = "ARRIVED"
+    MARKET = "MARKET"
+    SAW_MARKET = "SAW_MARKET"
+    BUY = "BUY"
+    SELL = "SELL"
+
+
+MUTATING = frozenset({TradePhase.BUY, TradePhase.SELL})
+
+
+class TradeState(BaseState):
+    kind: Literal["trade"] = "trade"
+    phase: TradePhase = TradePhase.SHIP
+
+    ship: str
+    min_profit: int = DEFAULT_MIN_PROFIT  # per round, estimated, fuel included
+    credit_reserve: int = 0  # never spend credits below this
+    price_max_age: timedelta = PRICE_MAX_AGE
+    rounds: int | None = 1  # None: trade until no route clears min_profit
+    max_batches: int = MAX_BATCHES
+    price_step: float = PRICE_STEP
+
+    # The ship, as last seen. While in transit, `location` is where it is going.
+    system: str | None = None
+    location: str | None = None
+    nav_status: str | None = None
+    fuel: int = 0
+    fuel_capacity: int = 0
+    speed: int = DEFAULT_SPEED
+    cargo_capacity: int = 0
+    cargo: dict[str, int] = {}
+    coords: dict[str, tuple[int, int]] | None = None
+    quotes: dict[str, dict[str, Quote]] = {}  # market -> good -> prices this actor read (overlay on the cache)
+
+    # This round.
+    plan: TradePlan | None = None
+    target_units: int = 0  # units of the good to hold before selling (held at planning + plan.units)
+    selling: bool = False
+    replans: int = 0
+
+    # This visit to a market: valid while docked where they were read, cleared on every move and re-read.
+    price: int | None = None  # the good's current purchase price (buying) or sell price (selling), estimated after
+    trade_volume: int | None = None  # a transaction
+    credits: int | None = None
+
+    rounds_done: int = 0
+    reason: str | None = None  # why the actor stopped or last dropped a plan
+
+    # Bookkeeping for observability. Lost for a transaction whose response a crash lost; fuel not included.
+    bought: int = 0
+    spent: int = 0
+    sold: int = 0
+    earned: int = 0
+    profit: int = 0  # earned - spent
+
+    def claims(self) -> set[str]:
+        return {ship_lease(self.ship)}
+
+
+@dataclass
+class _Idle:
+    until: datetime
+    clock: Clock
+    reason: str
+
+
+_IDLE: dict[str, _Idle] = {}  # ship -> why its last run found nothing to trade, and until when to decline
+
+
+def recently_idle(ship: str) -> str | None:
+    """Why `ship`'s last trade run ended without a round, if within NO_TRADE_COOLDOWN; else None. Not persisted."""
+    entry = _IDLE.get(ship)
+    if entry is not None and entry.clock.now() >= entry.until:
+        del _IDLE[ship]
+        entry = None
+    return None if entry is None else entry.reason

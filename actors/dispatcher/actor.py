@@ -1,0 +1,66 @@
+"""DispatcherActor: scan the fleet, plan the assignments, start them."""
+from actors.dispatcher.assign import _choose, _park, _settle, _supervisor, log
+from actors.dispatcher.policy import Assignment, DispatcherPhase, DispatcherState
+from actors.fetch import FetchShipsState
+from actors.jobs import JobContext, ShipInfo
+from client.scheduler import Priority
+from runtime.actor import Actor, Call, Outcome, StepContext
+from runtime.events import EventType
+from runtime.leases import LeaseConflict
+from runtime.state import BaseState, Status, finished_sub
+from runtime.supervisor import Supervisor
+
+
+async def scan(s: DispatcherState, ctx: StepContext) -> Outcome:
+    return Call(FetchShipsState(), then=DispatcherPhase.PLAN)
+
+
+async def plan(s: DispatcherState, ctx: StepContext) -> Outcome:
+    supervisor, now = _supervisor(ctx), ctx.clock.now()
+    if s.sub is not None:  # back from a scan
+        _see_scan(s, finished_sub(s, FetchShipsState, allow_failed=True))
+    _settle(s, supervisor, now)
+    if s.scan_error is None:
+        choice = _choose(s, supervisor, JobContext(now=now, cache=ctx.cache, leases=supervisor.leases.snapshot()))
+        if choice is not None:
+            s.pending_ship, s.pending_job, s.pending = choice
+            return DispatcherPhase.START
+    _park(s, now)
+    return DispatcherPhase.SCAN
+
+
+def _see_scan(s: DispatcherState, fetch: FetchShipsState) -> None:
+    if fetch.status is Status.DONE:
+        s.ships = {ship.symbol: ShipInfo.from_ship(ship) for ship in fetch.result}
+        s.scanned_at, s.scan_error = fetch.fetched_at, None
+    else:
+        s.scan_error = fetch.last_error
+
+
+async def start(s: DispatcherState, ctx: StepContext) -> Outcome:
+    job, ship = s.pending, s.pending_ship
+    if _started(s, _supervisor(ctx), job, ship):
+        s.assignments[ship] = Assignment(actor_id=job.actor_id, job=s.pending_job, started_at=ctx.clock.now())
+    s.pending = s.pending_ship = s.pending_job = None
+    return DispatcherPhase.PLAN
+
+
+def _started(s: DispatcherState, supervisor: Supervisor, job: BaseState, ship: str) -> bool:
+    """Start the job (unless it already was, before a crash); False if its ship was taken since PLAN."""
+    if supervisor.get(job.actor_id) is not None:
+        return True
+    try:
+        supervisor.add(job)
+    except LeaseConflict as error:  # e.g. by a manual command: choose again
+        log.info("dispatcher: %s for %s not started: %s", s.pending_job, ship, error)
+        return False
+    supervisor.emit(EventType.JOB_STARTED, s, detail={"ship": ship, "job": s.pending_job,
+                                                      "job_actor_id": job.actor_id, "job_kind": job.kind})
+    return True
+
+
+class DispatcherActor(Actor[DispatcherState]):
+    State = DispatcherState
+    steps = {DispatcherPhase.SCAN: scan, DispatcherPhase.PLAN: plan, DispatcherPhase.START: start}
+    priority = Priority.INCOME  # one cheap read that puts idle ships to work
+    max_failures = 1_000_000  # long-running: a failing step backs off (up to 60 s) but never gives up
