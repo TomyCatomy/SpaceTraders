@@ -4,6 +4,7 @@ import asyncio
 from pydantic import ValidationError
 
 from actors.dispatcher.allocation import _Allocation
+from actors.dispatcher.extraction_ops import _ExtractionOps
 from actors.dispatcher.pool_views import _PoolViews
 from actors.multi_ship import (
     AllocationError,
@@ -19,8 +20,8 @@ from runtime.control import CommandResult, ErrorKind
 _CONFLICTS = (NotAPool, NotEnoughShips, ShipAlreadyHeld, ShipLeased, ShipNotHeld)
 
 
-class _Manual(_Allocation, _PoolViews):
-    """Dispatcher layer: `_allocate(command)` for every allocation command (runtime/control/allocation.py)."""
+class _Manual(_Allocation, _ExtractionOps, _PoolViews):
+    """Dispatcher layer: `_allocate(command)` for every allocation and extraction command (runtime/control)."""
 
     def _init_manual(self) -> None:
         self._moves: set[asyncio.Task] = set()  # background move_ships (allow_finish_task)
@@ -28,7 +29,10 @@ class _Manual(_Allocation, _PoolViews):
     async def _allocate(self, command) -> CommandResult:
         handler = {"start_pool": self._start_pool, "add_ships": self._add_ships, "remove_ships": self._remove_ships,
                    "move_ships": self._move_ships, "hold_ships": self._hold_ships,
-                   "release_ships": self._release_ships, "assign_job": self._assign_job}[command.type]
+                   "release_ships": self._release_ships, "assign_job": self._assign_job,
+                   "add_extraction_ships": self._add_extraction_ships,
+                   "remove_extraction_ships": self._remove_extraction_ships,
+                   "move_extractors": self._move_extractors}[command.type]
         try:
             return await handler(command)
         except (AllocationError, ValidationError, LookupError, ValueError) as error:

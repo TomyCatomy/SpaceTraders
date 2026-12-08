@@ -24,7 +24,7 @@ async def extract(s: ExtractCargoState, ctx: StepContext) -> Outcome:
         return ExtractPhase.SIPHON
     reader = _reader(ctx)
     best = None if reader is None else best_by_value(reader.surveys(waypoint=s.at, valid_at=now + SURVEY_MARGIN),
-                                                     s.values)
+                                                     s.kept_values())
     s.survey_signature = None if best is None else best.signature
     return ExtractPhase.EXTRACT_PLAIN if best is None else ExtractPhase.EXTRACT_SURVEY
 
@@ -34,6 +34,7 @@ def _extracted(s: ExtractCargoState, ctx: StepContext, result: Any) -> Outcome:
     got = result.extraction.yield_
     see_cargo(s, result.cargo)
     s.cooldown_until = cooldown_end(result.cooldown, ctx.clock.now())
+    s.first_extract_at = s.first_extract_at or ctx.clock.now()
     s.extractions += 1
     s.max_yield = max(s.max_yield, got.units)
     s.extracted[got.symbol] = s.extracted.get(got.symbol, 0) + got.units

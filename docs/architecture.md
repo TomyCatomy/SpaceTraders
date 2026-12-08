@@ -1125,9 +1125,38 @@ The game has no buildable storage, so a parked "store" ship in orbit buffers eac
 (kind `extraction`) holds every ship of every site plus the shared transports and runs one cyclical leg per ship
 (details in `actors/extraction/__init__.py`): extractors run `ExtractCargo` (MINE with the best survey by value, or
 SIPHON at a gas giant) until free room is under one yield, then wait to be emptied; the actor transfers
-extractor -> store, and store -> transport once the store holds enough to fill the transport's free hold (or is
-nearly full). Transports then sell on a sale route planned per trip (`SellCargo(route=True)`: price, distance, time
-and our own price impact) and jettison only what no market buys. A surveyor keeps `surveys` valid surveys cached.
+extractor -> store and store (or extractor) -> waiting transport. Transports then sell on a sale route planned per
+trip (`SellCargo(route=True)`: price, distance, time and our own price impact) and jettison only what no market buys.
+A surveyor keeps `surveys` valid surveys cached.
+- **When a transport leaves** (live finding: leaving only for a full store left the siphon drone idle behind a full
+  store, and leaving early wastes fuel): a free transport leaves for a site the moment the site will fill its free
+  hold completely on arrival: held now (store, retiring stores, every extractor's hold) + the active extractors'
+  measured rates x the transport's trip there (BURN where allowed: the shorter estimate), capped at what the site's
+  holds take, less the room of transports already heading there; or at once if the site will be full by then (a
+  site smaller than the transport). At the site it waits until full while any extractor there runs a leg; never a
+  partial load but on removal, wind-down or a site with nothing more coming. Several transports may serve a site;
+  the fullest waiting one is filled first.
+- **Yield rates** (`rates.py`): ExtractCargo reports kept units and its extracting time (first extraction to the end
+  of the last cooldown); an extractor's rate is over its 5 latest cycles, 0.02 units/s before any (conservative:
+  a Mining Laser I drone kept 3-5 units per ~70 s live).
+- **Low-value goods**: an extractor jettisons, right after extracting, goods worth less per unit (net of hauling,
+  `good_values`) than the site's `min_value`, else `min_value_share` (default 0.35) x the best good the site is
+  known to yield; with ores of 50+ that drops ICE_WATER (13) and QUARTZ_SAND (18). A unit of hold carries one unit
+  whatever it is, and transports are the bottleneck, so cheap goods only displace better ones. Goods only listed (no
+  known price) fall under the threshold too.
+- **Growing a site** (`control.py`): `ExtractionControl` adds free ships to a running Extraction by role
+  (extractor at a site, a new site made with a mode and no store; transport; store or surveyor, replacing the
+  site's one, which retires: a retiring store gives its cargo to transports or the new store, then leaves), removes
+  ships (each finishes its cycle; a transport waiting to load goes selling what it holds) and moves extractors to
+  another waypoint after their cycle. Like MultiShipControl: changes through `Supervisor.update`, leases taken in
+  the change, an `AllocationError` changing nothing on any erroneous request. Dispatcher commands
+  `add_extraction_ships`, `remove_extraction_ships` (holds the ships, like pools), `move_extractors`; HQ
+  `/extractions...`. The store is optional (`want_store: false`): with many extractors and transports always
+  present, extractors give straight to the waiting transports.
+- **Transports needed** (`sizing.py`, state `sizing`, HQ `GET /extractions/{id}`): per site, its rate x a
+  transport's cycle (to where its last load was sold and back, plus 120 s of selling) / the hold, for the actor's
+  largest transport and for 40 and 80 unit holds; the sum over sites. The operator buys: the largest holds (light
+  haulers, 80) while the shortfall is at least one of them, shuttles (40) for the last fraction.
 - **Far sites** (beyond the tank from fuel, e.g. X1-AN9-B20, 164 from C41 for 80-fuel drones): every leg's trip
   may carry FUEL (`use_cargo_fuel`; the planner buys it only where the trip needs it) and keeps the escape FUEL in the
   hold; ExtractCargo, MineGood, SellCargo and the stand-bys `keep` FUEL, so it is never jettisoned, sold or
@@ -1143,15 +1172,22 @@ and our own price impact) and jettison only what no market buys. A surveyor keep
   station as TravelTo would (`site_access`: CRUISE, CARGO_FUEL with the units kept, DRIFT, or out of reach, with the
   seconds there and back); a site some ship cannot reach (DRIFT counts only for drifting crafts) ranks last, and
   `trip_seconds` is the slowest one-way trip. The "auto" waypoint skips sites the named cached ships cannot reach.
-  About 25 ms per site and ship (worst 0.4 s) on an 80-waypoint system.
+  About 25 ms per site and ship (worst 0.4 s) on an 80-waypoint system. `earnings.py` adds one extractor's
+  expected `credits_per_hour` per site (kept value per unit with low-value goods at 0 x units per extraction
+  (strength + 1 per mount, or given) x 3600 / cooldown (the ship's cached one, else 70 s)); HQ sorts by it.
 - **Jobs:** `survey_sites` (a surveyor surveys the candidates, or given `waypoints`; `one_way`), `extraction`
-  (`sites`: extractor, mode inferred from mounts, waypoint or "auto", store, surveyor, `drift`; `transports` or `transports_wanted` borrowed from
-  pools; `max_trips`; `time_value`). `stop_extraction` winds it down.
-- **HQ:** `/systems/{s}/waypoints?type=`, `/surveys`, `/systems/{s}/extraction-sites`, `/systems/{s}/survey-candidates`,
-  `/earnings/rates` (net per hour per ship).
+  (`sites`: extractor, mode inferred from mounts, waypoint or "auto", store, `want_store`, surveyor, `drift`,
+  `min_value`; `transports` or `transports_wanted` borrowed from pools; `max_trips`; `time_value`;
+  `min_value_share`). `stop_extraction` winds it down.
+- **HQ:** `/systems/{s}/waypoints?type=`, `/surveys`, `/systems/{s}/extraction-sites` (with `extractor=`,
+  `cooldown=`, `min_value_share=`: `credits_per_hour`), `/systems/{s}/survey-candidates`, `/earnings/rates` (net per
+  hour per ship); `GET /extractions`, `GET /extractions/{id}` (sites, ships by role, rates, `transports_needed`),
+  `POST /extractions/{id}/ships` ({role, ships, site, mode}), `.../ships/remove` ({ships, hold}), `.../ships/move`
+  ({ships, waypoint, mode}).
 - **FakeServer:** `siphon` (MOUNT_GAS_SIPHON_I/II/III: 4/7/10 per mount, 60/70/80 s cooldown, at a GAS_GIANT added
   with `add_gas_giant`).
-- **Not yet:** live checks of siphon yields and mount rules; re-picking a site when it is exhausted or destabilized
+- **Not yet:** live checks of siphon yields and mount rules, and of the strength + 1 yield estimate for siphons;
+  buying transports from `transports_needed` (the operator does); re-picking a site when it is exhausted or destabilized
   (only backoff); a sale route re-planned during a trip.
 
 ### Resource leases (`runtime/leases.py`)

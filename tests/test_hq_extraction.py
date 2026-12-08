@@ -45,3 +45,18 @@ async def test_earnings_per_hour_per_ship():
                                                                               ("M1", -500, -1_000.0)]
         window = (await hq.http.get("/earnings/rates", params={"hours": 1.5})).json()
         assert [(r["ship"], r["net"], r["hours"]) for r in window] == [("T1", 3_000, 1.5), ("M1", -500, 1.5)]
+
+
+async def test_expected_credits_per_hour_per_extractor():
+    async with running_hq(server=world()) as hq:
+        seed(hq.cache)
+        hq.cache.store_surveys([survey("S1", ["COPPER_ORE", "IRON_ORE", "ICE_WATER"])], T0)
+        params = {"yield_units": 4, "cooldown": 60, "min_value_share": 0.6}
+        [best, far] = (await hq.http.get(f"/systems/{SYSTEM}/extraction-sites", params=params)).json()
+        assert best["waypoint"] == AST and far["credits_per_hour"] is None  # FAR: not surveyed
+        copper = best["values"]["COPPER_ORE"]
+        assert best["min_value"] == round(copper * 0.6, 2) and best["values"]["IRON_ORE"] < copper * 0.6
+        assert best["kept_value_per_unit"] == round(copper / 3, 2)  # IRON_ORE and ICE_WATER jettisoned
+        assert best["credits_per_hour"] == round(copper / 3 * 4 * 60, 1)
+        default = (await hq.http.get(f"/systems/{SYSTEM}/extraction-sites", params={"extractor": "M1"})).json()[0]
+        assert default["yield_units"] == 4 and default["cooldown_seconds"] == 70  # laser I strength 3 + 1

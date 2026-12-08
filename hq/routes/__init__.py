@@ -6,6 +6,7 @@ from hq.routes import (
     dispatcher,
     events,
     extraction,
+    extractions,
     health,
     pools,
     prospects,
@@ -14,4 +15,5 @@ from hq.routes import (
 )
 
 ROUTERS = [health.router, actors.router, events.router, dispatcher.router, pools.router, cache.router,
-           shipyards.router, prospects.router, requests.router, construction.router, extraction.router]
+           shipyards.router, prospects.router, requests.router, construction.router, extraction.router,
+           extractions.router]

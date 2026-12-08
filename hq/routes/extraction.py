@@ -7,12 +7,14 @@ from pydantic import BaseModel
 
 from actors.extraction import (
     DEFAULT_MAX_DISTANCE,
+    DEFAULT_MIN_VALUE_SHARE,
     HAUL_TIME_VALUE,
     Hauler,
     SiteRank,
     craft_of,
     rank_sites,
     survey_candidates,
+    with_earnings,
 )
 from hq.deps import Cache, Services
 
@@ -65,21 +67,30 @@ def surveys(hq: Services, cache: Cache, waypoint: str | None = None, system: str
 @router.get("/systems/{system}/extraction-sites", response_model=list[SiteRank], tags=["cache"])
 def extraction_sites(hq: Services, cache: Cache, system: str, mode: str = "MINE",
                      speed: Annotated[int, Query(gt=0)] = 15, capacity: Annotated[int, Query(gt=0)] = 40,
-                     yield_units: Annotated[int, Query(gt=0)] = 10,
+                     yield_units: Annotated[int | None, Query(gt=0)] = None,
                      time_value: Annotated[float, Query(ge=0)] = HAUL_TIME_VALUE,
                      ships: Annotated[list[str] | None, Query()] = None,
-                     drift: Annotated[list[str] | None, Query()] = None) -> list[SiteRank]:
+                     drift: Annotated[list[str] | None, Query()] = None, extractor: str | None = None,
+                     cooldown: Annotated[float | None, Query(gt=0)] = None,
+                     min_value_share: Annotated[float, Query(ge=0, le=1)] = DEFAULT_MIN_VALUE_SHARE) -> list[SiteRank]:
     """Asteroids (`mode` MINE, by their valid surveys) or gas giants (SIPHON) ranked by expected net value per unit
     and per extraction of `yield_units`, net of hauling to the best market with a transport of `speed` and
     `capacity` whose time is worth `time_value` credits/s. Unsurveyed asteroids come last (run `survey_sites`).
     With `ships` (repeat the parameter; cached ships), each site shows per ship how it gets there and away (`access`:
     CRUISE, CARGO_FUEL with the FUEL units kept in the hold, DRIFT one way, or null: out of reach) and the trip's
     seconds from the nearest fuel station; sites some ship cannot reach come last (DRIFT counts as reaching a site
-    only for the ships also listed in `drift`, e.g. a surveyor parked there)."""
+    only for the ships also listed in `drift`, e.g. a surveyor parked there).
+    Sorted by `credits_per_hour`: one extractor's expected net credits per hour there (actors/extraction/earnings.py),
+    with goods worth less than `min_value_share` x the site's best jettisoned; units per extraction from `yield_units`,
+    else the cached `extractor`'s mounts (strength + 1 each), else 4; `cooldown` seconds, else the extractor's last
+    cached cooldown, else 70. `value_per_extraction` uses `yield_units` (default 10)."""
     cached = [cache.ship(symbol) for symbol in ships or []]
     crafts = [craft_of(c.value, c.value.symbol in (drift or [])) for c in cached if c is not None]
-    return rank_sites(cache, system, hq.clock.now(), mode.upper(), Hauler(speed, capacity), yield_units, time_value,
-                      crafts)
+    now, picked = hq.clock.now(), cache.ship(extractor) if extractor else None
+    ranks = rank_sites(cache, system, now, mode.upper(), Hauler(speed, capacity), yield_units or 10, time_value,
+                       crafts)
+    return with_earnings(cache, ranks, now, min_value_share, yield_units, cooldown,
+                         picked.value if picked is not None else None)
 
 
 @router.get("/systems/{system}/survey-candidates", response_model=list[str], tags=["cache"])

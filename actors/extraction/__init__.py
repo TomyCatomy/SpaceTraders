@@ -3,25 +3,35 @@ Extraction sites: extractors mine an asteroid or siphon a gas giant, a parked st
 site, and transports carry it away and sell it on the best sale route. One `Extraction` actor runs every site and
 the transports they share, and does every transfer between its ships (no direct handoffs).
 
-`ExtractionState` (kind `extraction`): `sites` (`SiteSpec`: `waypoint`, `mode` MINE / SIPHON, `extractors`,
-`store`, `surveyor`, `surveys`), `transports`, `transports_wanted`, `burn`, `time_value` (HAUL_TIME_VALUE, 2
-credits/s, the transports' trips and sale routes). It claims every ship and lends each to its legs, one cyclical
-actor per ship and cycle (`legs.py`), spawned with `wait="any"`:
+`ExtractionState` (kind `extraction`): `sites` (`SiteSpec`, site.py: `waypoint`, `mode` MINE / SIPHON, `extractors`,
+`store`, `want_store`, `surveyor`, `surveys`, `min_value`, `retiring`), `transports`, `transports_wanted`, `burn`,
+`time_value` (HAUL_TIME_VALUE, 2 credits/s, the transports' trips and sale routes), `min_value_share`. It claims
+every ship and lends each to its legs, one cyclical actor per ship and cycle (`legs.py`), spawned with `wait="any"`:
 - extractor: init = the trip to the site; task = `ExtractCargo` (actors/extract: extract until one more yield could
-  overflow the hold, jettisoning only what no market is known to buy) then a GIVE stand-by (orbit, wait until
-  emptied). A new cycle starts as soon as one ends.
+  overflow the hold, jettisoning what no market is known to buy or is worth too little) then a GIVE stand-by
+  (orbit, wait until emptied). A new cycle starts as soon as one ends.
 - store: init = the trip; task = a STORE stand-by in orbit there until released (never, while the site runs).
 - surveyor (MINE): init = the trip; task = `SurveyWaypoint` until `surveys` valid surveys are cached; started
   again whenever the stock runs low, so the extractor always has fresh surveys to choose from by value.
 - transport: start = a TAKE stand-by at the site (flies there, orbits, waits until the hold is full); task =
   `SellCargo` with `route=True` (actors/sell: markets by price, distance and our own price impact, re-planned per
-  trip from the cache) and `jettison_unsold`. Started only when a site's store holds enough to fill the transport's
-  free hold, or is nearly full (`dispatch.py`); several transports and sites share the same pool of transports, the
-  fullest unserved site first, so one transport can serve both a mining and a siphon site.
+  trip from the cache) and `jettison_unsold`. A free transport leaves for a site only once the site will fill its
+  free hold completely on arrival (`departure.py`): what the site holds now (store, retiring stores, every
+  extractor's hold) plus its active extractors' measured rates x the transport's trip there (BURN where the actor
+  may burn, the shorter estimate), capped at what the site's holds can take, less the free room of the transports
+  already heading there; or, if the site will be full by then, at once (a site smaller than the transport). Several
+  transports may serve one site; the transport with the least room left is filled first.
+- yield rates (`rates.py`): each ExtractCargo cycle reports its kept units over its extracting seconds; an
+  extractor's rate is over its RATE_SAMPLES latest cycles, DEFAULT_RATE (0.02/s, conservative) before any.
+- what is kept: goods worth less than the site's `min_value`, else `min_value_share` (DEFAULT_MIN_VALUE_SHARE, 0.35)
+  x the best good the site is known to yield (surveys, gases, what its extractors brought), are jettisoned by the
+  extractor right after the extraction that brought them (ExtractCargo `min_value`).
 
-Transfers (`transfers.py`, one per step): store -> waiting transport first, then extractor -> transport, then
-extractor -> store; a transport waiting at a site whose store is empty and with no extractor giving is released
-(it goes with what it holds). The API wants both ships at the same waypoint in orbit (4271): every stand-by orbits.
+Transfers (`transfers.py`, one per step): store -> waiting transport first, then extractor or retiring store ->
+transport, then extractor or retiring store -> store. A waiting transport stays until full while any extractor of
+its site runs a leg; only then (nothing more will come), or when it is removed or the actor stops, it goes with
+what it holds. The API wants both ships at the same waypoint in orbit (4271): every stand-by orbits. A store is
+optional (`want_store`): with many extractors and transports always present it may be left out.
 Ships come from params or are borrowed from pools (Dispatcher lending): a site without `store`, and transports up to
 `transports_wanted`, are asked for with `ship_request()`; lent ships go back when the actor ends.
 
@@ -36,21 +46,36 @@ only where the trip needs it) and keeps the escape FUEL there; no leg moves, sel
 the site's `drift`, its extractors, store and surveyor fly there with only the fuel to DRIFT out where no CRUISE
 escape fits (the surveyor has no hold); parked there they need no fuel.
 
+Ships while running (`control.py`, `changes.py`, `leaving.py`): `ExtractionControl`, like MultiShipControl, adds
+free ships by role (extractor at a site, a new site made with its mode and no store; transport; store or surveyor,
+replacing the site's one, which retires: a retiring store gives its cargo away, then leaves), removes ships (each
+finishes its cycle: a transport waiting to load is released and sells what it holds; then it leaves the actor and
+its lease) and moves extractors to another site after their cycle. `leaving`: ship -> its new site, or None. Every
+erroneous request raises an `AllocationError` and changes nothing. The Dispatcher's AddExtractionShips /
+RemoveExtractionShips / MoveExtractors and HQ `/extractions/...` call it. `view.py`: `extraction_view`, for HQ.
+`sizing.py`: `transports_needed` per site and in all (state `sizing`, refreshed every RUN step).
+
 `rank.py`: `good_values` (each good's net value per unit hauled from a site), `rank_sites` (MINE by surveys, SIPHON
 by gases; with `crafts`, per ship `access.py`: `site_access`, how it gets there and away); `candidates.py`:
-`survey_candidates`. Jobs (`job.py`): `extraction`, `survey_sites`.
+`survey_candidates`; `earnings.py`: `with_earnings`, one extractor's expected credits per hour per site. Jobs
+(`job.py`): `extraction`, `survey_sites`.
 """
 from actors.extraction.access import Craft, SiteAccess, craft_of, fuel_stations, site_access
 from actors.extraction.actor import Extraction
 from actors.extraction.candidates import DEFAULT_MAX_DISTANCE, survey_candidates
+from actors.extraction.control import ExtractionControl
+from actors.extraction.earnings import with_earnings
 from actors.extraction.job import extraction_job, survey_sites_job
 from actors.extraction.rank import HAUL_TIME_VALUE, SIPHON_GOODS, Hauler, SiteRank, good_values, rank_sites
+from actors.extraction.site import SiteSpec
 from actors.extraction.stand import SiteRole, SiteStand, SiteStandState
-from actors.extraction.state import ExtractionError, ExtractionState, SiteSpec, stop_extraction
+from actors.extraction.state import DEFAULT_MIN_VALUE_SHARE, ExtractionError, ExtractionState, stop_extraction
+from actors.extraction.view import extraction_view
 
 __all__ = [
-    "Craft", "DEFAULT_MAX_DISTANCE", "Extraction", "ExtractionError", "ExtractionState", "HAUL_TIME_VALUE", "Hauler",
-    "SIPHON_GOODS", "SiteAccess", "SiteRank", "SiteRole", "SiteSpec", "SiteStand", "SiteStandState", "craft_of",
-    "extraction_job", "fuel_stations", "good_values", "rank_sites", "site_access", "stop_extraction",
-    "survey_candidates", "survey_sites_job",
+    "DEFAULT_MIN_VALUE_SHARE", "with_earnings",
+    "Craft", "DEFAULT_MAX_DISTANCE", "Extraction", "ExtractionControl", "ExtractionError", "ExtractionState",
+    "HAUL_TIME_VALUE", "Hauler", "SIPHON_GOODS", "SiteAccess", "SiteRank", "SiteRole", "SiteSpec", "SiteStand",
+    "SiteStandState", "craft_of", "extraction_job", "extraction_view", "fuel_stations", "good_values", "rank_sites",
+    "site_access", "stop_extraction", "survey_candidates", "survey_sites_job",
 ]

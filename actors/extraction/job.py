@@ -5,7 +5,8 @@ from actors.extract import MINE, SIPHON, extractor_mounts
 from actors.extraction.access import Craft, craft_of
 from actors.extraction.candidates import DEFAULT_MAX_DISTANCE, survey_candidates
 from actors.extraction.rank import HAUL_TIME_VALUE, Hauler, rank_sites
-from actors.extraction.state import DEFAULT_SURVEYS, ExtractionState, SiteSpec
+from actors.extraction.site import DEFAULT_SURVEYS, SiteSpec
+from actors.extraction.state import DEFAULT_MIN_VALUE_SHARE, ExtractionState
 from actors.jobs import JOBS, JobContext, ShipInfo
 from actors.sequence import SequenceState
 from actors.survey import SurveyState
@@ -19,10 +20,13 @@ def extraction_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) 
     mode that the site's named ships can reach, `rank_sites`, from cached surveys and prices), `store`, `surveyor`,
     `surveys` (valid surveys to keep, default DEFAULT_SURVEYS), `drift` (a far site: its extractors, store and
     surveyor fly there keeping only the fuel to DRIFT out where no CRUISE escape fits, in the tank or as FUEL in
-    the hold; default false)}; `transports` (ship list), `transports_wanted` (borrow pool ships until this many
+    the hold; default false), `want_store` (default true: without `store`, borrow one; false: no store), `min_value`
+    (keep goods worth at least this per unit; default `min_value_share` x the site's best good)}; `transports`
+    (ship list), `transports_wanted` (borrow pool ships until this many
     transports; a site without `store` borrows one too), `burn` (default true), `time_value` (credits/s, default
     HAUL_TIME_VALUE), `max_trips` (stop after this many sale trips; default: run until cancelled), `hauler_speed`
-    / `hauler_capacity` (for "auto": the transport assumed, default 15 / 40).
+    / `hauler_capacity` (for "auto": the transport assumed, default 15 / 40), `min_value_share` (default
+    DEFAULT_MIN_VALUE_SHARE, 0.35).
     The offered ship must be one of the named ships. Declines while any named ship is leased, or when "auto" finds
     no ranked site; raises ValueError on a malformed request (shown by HQ's assign).
     """
@@ -36,7 +40,8 @@ def extraction_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) 
     state = ExtractionState(sites=sites, transports=list(params.get("transports") or []), system=ship.system,
                             transports_wanted=int(params.get("transports_wanted", 0)),
                             burn=bool(params.get("burn", True)), time_value=time_value,
-                            max_trips=params.get("max_trips"))
+                            max_trips=params.get("max_trips"),
+                            min_value_share=float(params.get("min_value_share", DEFAULT_MIN_VALUE_SHARE)))
     named = state.all_ships()
     if ship.symbol not in named or any(context.leases.get(ship_lease(other)) for other in named):
         return None
@@ -58,7 +63,8 @@ def _site(spec: dict[str, Any], ship: ShipInfo, context: JobContext, hauler: Hau
         return None
     return SiteSpec(waypoint=waypoint, mode=mode, extractors=extractors, store=spec.get("store"),
                     surveyor=spec.get("surveyor"), surveys=int(spec.get("surveys", DEFAULT_SURVEYS)),
-                    drift=bool(spec.get("drift", False)))
+                    drift=bool(spec.get("drift", False)), want_store=bool(spec.get("want_store", True)),
+                    min_value=spec.get("min_value"))
 
 
 def _mode_of(extractor: ShipInfo | None) -> str:
@@ -84,8 +90,9 @@ def _best_site(context: JobContext, system: str, mode: str, hauler: Hauler, time
 
 JOBS.register("extraction", extraction_job,
               "extraction sites: extractors mine or siphon, a parked store buffers, transports sell on the best "
-              "sale route (params: sites [{extractor, mode, waypoint|auto, store, surveyor, surveys, drift}], "
-              "transports, transports_wanted, burn, time_value, max_trips, hauler_speed, hauler_capacity)",
+              "sale route (params: sites [{extractor, mode, waypoint|auto, store, want_store, surveyor, surveys, "
+              "drift, min_value}], transports, transports_wanted, burn, time_value, max_trips, hauler_speed, "
+              "hauler_capacity, min_value_share)",
               wants_context=True)
 
 

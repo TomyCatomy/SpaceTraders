@@ -3,7 +3,9 @@ import asyncio
 from typing import Any
 
 from actors.extraction.dispatch import absorb, due_legs
+from actors.extraction.leaving import settle_leaving, stand_bys_to_release
 from actors.extraction.loans import take_offered
+from actors.extraction.sizing import transport_sizing
 from actors.extraction.stand import set_cargo
 from actors.extraction.state import MAX_FAILURES, POLL, ExtractionError, ExtractionPhase, ExtractionState
 from actors.extraction.transfers import idle_takers, pick_transfer
@@ -30,16 +32,21 @@ async def saw_ships(s: ExtractionState, ctx: StepContext) -> Outcome:
         s.system = s.system or ship.nav.systemSymbol
         if symbol in s.transports and symbol not in s.legs:
             s.cargo[symbol] = {item.symbol: item.units for item in ship.cargo.inventory}
+            s.location[symbol] = ship.nav.waypointSymbol
+    s.unread = []
     s.busy_until = WAKE
     return ExtractionPhase.RUN
 
 
 async def run(s: ExtractionState, ctx: StepContext) -> Outcome:
-    absorb(s, ctx)
-    if take_offered(s, ctx):
-        return Call(FetchShipsState(), then=ExtractionPhase.SAW_SHIPS)  # the lent ships' holds and speeds
+    if absorb(s, ctx) or not s.sizing:
+        s.sizing = transport_sizing(s, ctx)  # rates or sale points may have changed
+    settle_leaving(s)
+    if take_offered(s, ctx) or s.unread:
+        return Call(FetchShipsState(), then=ExtractionPhase.SAW_SHIPS)  # the new ships' holds and speeds
     if s.stopping:
         return await _wind_down(s, ctx)
+    await _release(ctx, s, stand_bys_to_release(s, ctx))
     new = due_legs(s, ctx)
     s.awaiting_nudge = True  # a leg ready at the site nudges
     if new:
@@ -50,11 +57,16 @@ async def run(s: ExtractionState, ctx: StepContext) -> Outcome:
         s.busy_until = WAKE
         return ExtractionPhase.TRANSFER
     await _release(ctx, s, idle_takers(s, ctx))
-    if not running_children(s) and all(s.ship_failures.get(e, 0) >= MAX_FAILURES for e in s.extractors()):
+    if _given_up(s):
         raise ExtractionError("every extractor was given up: " + "; ".join(s.problems))
     now = ctx.clock.now()
     s.busy_until = min([now + POLL, *(t for t in s.retry_at.values() if t > now)])
     return ExtractionPhase.RUN
+
+
+def _given_up(s: ExtractionState) -> bool:
+    every = all(s.ship_failures.get(e, 0) >= MAX_FAILURES for e in s.extractors())
+    return bool(s.extractors()) and every and not running_children(s)
 
 
 async def _wind_down(s: ExtractionState, ctx: StepContext) -> Outcome:
