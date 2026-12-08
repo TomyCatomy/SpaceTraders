@@ -3,13 +3,20 @@ import os
 from pathlib import Path
 
 import httpx
+from pydantic import BaseModel
 
-from client.agent import Agent
 from client.client import API_BASE_URL
 from client.httpx_wrapping.internal_client import InternalClient
 from hq.settings import read_env_file
+from models.agents.requests.register_agent_req import RegisterAgentReq
 
 ACCOUNT_TOKEN_VARIABLE = "SPACETRADERS_ACCOUNT_TOKEN"
+
+
+class Registered(BaseModel):
+    """Only the token of the answer (`RegisterAgentResponse` has the rest): the agent exists once the server answered,
+    so a field the full model would reject must not lose its token."""
+    token: str
 
 
 class RegistrationError(RuntimeError):
@@ -48,7 +55,7 @@ async def ensure_agent_token(path: Path, symbol: str, faction: str, account: str
         internal = InternalClient(http)
         internal.set_auth_token(account)
         try:
-            response = await Agent(internal).register_agent(symbol, faction)
+            response = await internal.post(Registered, "/register", RegisterAgentReq(symbol=symbol, faction=faction))
         except httpx.HTTPStatusError as error:
             raise RegistrationError(f"registering {symbol} ({faction}) failed: HTTP {error.response.status_code} "
                                     f"{_api_message(error.response)}") from None
