@@ -40,29 +40,31 @@ class _SupervisorWaiting(_SupervisorStarting):
         pending = {self._tasks[a] for a in actor_ids if a in self._tasks}
         if len(pending) < len(actor_ids):
             return  # one has no task: it is finished
-        while True:
-            fatal = self._fatal_future()
-            done, _ = await asyncio.wait(pending | {fatal}, return_when=asyncio.FIRST_COMPLETED)
-            if fatal.done():
-                raise fatal.exception()
-            if done:
-                return
+        while not await self._first_done(pending):
+            pass
+
+    async def _first_done(self, pending: set[asyncio.Task]) -> bool:
+        """Wait for the first of `pending` to end, or raise a fatal error. True if one ended."""
+        fatal = self._fatal_future()
+        done, _ = await asyncio.wait(pending | {fatal}, return_when=asyncio.FIRST_COMPLETED)
+        if fatal.done():
+            raise fatal.exception()
+        return bool(done)
 
     def finished(self, actor_ids: list[str]) -> list[BaseState]:
         """
         The stored final states of those of the actors that have finished, in the given order. An actor counts only
         once its task has ended, and its leases are released by then, so its ship can be given to a new actor at once.
         """
-        states = []
-        for actor_id in actor_ids:
-            task = self._tasks.get(actor_id)
-            if task is not None and not task.done():
-                continue
-            state = self._store.get(actor_id)
-            if state is None:
-                raise KeyError(actor_id)
-            if state.finished:
-                if task is not None:
-                    self.leases.release(actor_id)  # the task's done callback (`_forget`) may not have run yet
-                states.append(state)
-        return states
+        return [state for state in map(self._finished_state, actor_ids) if state is not None]
+
+    def _finished_state(self, actor_id: str) -> BaseState | None:
+        task = self._tasks.get(actor_id)
+        if task is not None and not task.done():
+            return None
+        state = self._stored(actor_id)
+        if not state.finished:
+            return None
+        if task is not None:
+            self.leases.release(actor_id)  # the task's done callback (`_forget`) may not have run yet
+        return state

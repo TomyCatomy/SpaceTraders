@@ -20,8 +20,7 @@ class _SupervisorBase:
                  events: EventBus | None = None):
         self._ctx = dataclasses.replace(ctx, supervisor=self)
         self._store = store
-        self._max_restarts = max_restarts
-        self._restart_delay = restart_delay
+        self._max_restarts, self._restart_delay = max_restarts, restart_delay
         self._runners: dict[str, ActorRunner] = {}
         self._tasks: dict[str, asyncio.Task] = {}
         self._fatal: asyncio.Future | None = None
@@ -72,3 +71,10 @@ class _SupervisorBase:
         if self._fatal is None:
             self._fatal = asyncio.get_running_loop().create_future()
         return self._fatal
+
+    def _stored(self, actor_id: str) -> BaseState:
+        """The stored state of an actor; KeyError for an unknown one."""
+        state = self._store.get(actor_id)
+        if state is None:
+            raise KeyError(actor_id)
+        return state

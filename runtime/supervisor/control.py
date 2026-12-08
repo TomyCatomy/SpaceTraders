@@ -64,18 +64,20 @@ class Supervisor(_SupervisorWaiting):
         task = self._tasks.get(actor_id)
         if runner is not None and task is not None and not task.done():
             return await runner.submit(change)
-        state = self._store.get(actor_id)
-        if state is None:
-            raise KeyError(actor_id)
+        state = self._stored(actor_id)
         if not state.finished:
-            previous = state.model_copy()
-            change(state)
-            self._store.save(state)
-            self.committed(state, previous)
-            if state.finished:
-                self.leases.release(actor_id)
-                self.emit(EventType.FINISHED, state)
+            self._change_stored(state, change)
         return state
+
+    def _change_stored(self, state: BaseState, change: Change) -> None:
+        """Change an actor that has no task, in the store."""
+        previous = state.model_copy()
+        change(state)
+        self._store.save(state)
+        self.committed(state, previous)
+        if state.finished:
+            self.leases.release(state.actor_id)
+            self.emit(EventType.FINISHED, state)
 
     async def pause(self, actor_id: str) -> list[BaseState]:
         """

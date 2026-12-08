@@ -1,4 +1,6 @@
 """Starting actors: new, spawned and resumed ones."""
+from typing import Callable
+
 from runtime.leases import LeaseConflict
 from runtime.state import BaseState, Status
 from runtime.supervisor.base import log
@@ -38,27 +40,19 @@ class _SupervisorStarting(_SupervisorTasks):
         an actor that does conflict is marked FAILED instead of being started.
         """
         states = [s for s in self._store.load(Status.RUNNING) if s.actor_id not in self._tasks]
-        parents = {s.actor_id: s.parent_id for s in states}
+        states.sort(key=_ancestors_first({s.actor_id: s.parent_id for s in states}))
+        return sum(self._resume(state) for state in states)
 
-        def depth(state: BaseState) -> int:  # ancestors first: a lease lent to a descendant needs its lineage known
-            n, parent = 0, state.parent_id
-            while parent in parents and n < len(parents):
-                n, parent = n + 1, parents[parent]
-            return n
-        states.sort(key=depth)
-        started = 0
-        for state in states:
-            try:
-                self.leases.lease(state.actor_id, state.parent_id, state.tree_claims())
-            except LeaseConflict as error:
-                log.error("not resuming actor %s: %s", state.actor_id, error)
-                state.status = Status.FAILED
-                state.last_error = f"LeaseConflict on resume: {error}"
-                self._store.save(state)
-                continue
-            self._start(state, resumed=True)
-            started += 1
-        return started
+    def _resume(self, state: BaseState) -> bool:
+        try:
+            self.leases.lease(state.actor_id, state.parent_id, state.tree_claims())
+        except LeaseConflict as error:
+            log.error("not resuming actor %s: %s", state.actor_id, error)
+            state.status, state.last_error = Status.FAILED, f"LeaseConflict on resume: {error}"
+            self._store.save(state)
+            return False
+        self._start(state, resumed=True)
+        return True
 
     def _ensure_running(self, actor_ids: list[str]) -> None:
         """Start each stored, unfinished actor among `actor_ids` that has no task (e.g. a child of a resumed parent).
@@ -67,9 +61,17 @@ class _SupervisorStarting(_SupervisorTasks):
             return
         for actor_id in actor_ids:
             if actor_id not in self._tasks:
-                state = self._store.get(actor_id)
-                if state is None:
-                    raise KeyError(actor_id)
+                state = self._stored(actor_id)
                 if not state.finished:
                     self.leases.lease(state.actor_id, state.parent_id, state.tree_claims())
                     self._start(state, resumed=True)
+
+
+def _ancestors_first(parents: dict[str, str | None]) -> Callable[[BaseState], int]:
+    """A sort key: an actor's depth among `parents`. A lease lent to a descendant needs its lineage known."""
+    def depth(state: BaseState) -> int:
+        n, parent = 0, state.parent_id
+        while parent in parents and n < len(parents):
+            n, parent = n + 1, parents[parent]
+        return n
+    return depth
