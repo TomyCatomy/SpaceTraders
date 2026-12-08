@@ -295,6 +295,7 @@ indexed columns for queries; timestamps are the clock time of the API read, stor
 | `shipyards` | `symbol` (waypoint) | `system`, `data` + `fetched_at` (latest read), `ships` + `prices_at` (latest read with `ships`) |
 | `shipyard_ships` | `shipyard`, `ship_type` | `system`, `listed_at`, `purchase_price`, `supply`, `activity`, `prices_at` |
 | `ledger` | `id` (`key` unique) | `at`, `kind` (PURCHASE / SELL / SHIP_PURCHASE / CONTRACT), `amount` (+ earned, - spent), `ship`, `good`, `units`, `waypoint`, `actor_id` / `actor_kind` (the top-level actor holding the ship) |
+| `price_history` | (`market`, `good`, `at`) | `system`, `purchase_price`, `sell_price`, `trade_volume`, `supply`, `activity`: one point per good of every priced market read (history, like the ledger: not rebuildable); `CacheReader.price_history`, HQ `/price-history` |
 
 `CacheReader`: `ship(symbol)`, `ships(system=, waypoint=)`, `agent(symbol=None)`, `contract(id)`, `contracts()`
 (each a `Cached(value, fetched_at)`), `fleet()` (all ships, from the complete ships snapshot); `waypoints(system, traits=None)` (from a

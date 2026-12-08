@@ -12,7 +12,7 @@ from hq.schemas import (
     GoodPriceView,
     MarketView,
 )
-from runtime.cache import Earnings, LedgerEntry
+from runtime.cache import Earnings, LedgerEntry, PricePoint
 
 router = APIRouter()
 
@@ -71,6 +71,14 @@ def get_ledger(hq: Services, cache: Cache, hours: Hours = None,
                limit: Annotated[int, Query(gt=0, le=5000)] = 200) -> list[LedgerEntry]:
     """Credit movements, newest first."""
     return cache.ledger(_since(hq, hours), limit)
+
+
+@router.get("/price-history", response_model=list[PricePoint], tags=["cache"])
+def price_history(hq: Services, cache: Cache, market: str | None = None, good: str | None = None,
+                  system: str | None = None, hours: Hours = None,
+                  limit: Annotated[int, Query(gt=0, le=20000)] = 1000) -> list[PricePoint]:
+    """Every priced market read kept (one point per good and read), oldest first: how prices move and recover."""
+    return cache.price_history(market, good, system, _since(hq, hours), limit)
 
 
 def _since(hq: Services, hours: float | None):
