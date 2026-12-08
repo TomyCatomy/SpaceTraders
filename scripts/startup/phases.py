@@ -1,4 +1,6 @@
 """The phases' decisions: for each phase, what to do now (pure functions of the Observation and the Progress)."""
+from dataclasses import replace
+
 from actors.build_gate import BuildGateState
 from actors.fetch import FetchAgentState, FetchShipyardState, FetchWaypointsState
 from runtime.control import AssignJob, CancelActor
@@ -28,7 +30,8 @@ def refresh_agent(obs: Observation, progress: Progress, cfg: StartupConfig) -> l
     age = None if obs.agent_at is None else (obs.now - obs.agent_at).total_seconds()
     if age is not None and age < cfg.agent_refresh:
         return []
-    return [fetch(obs, progress, cfg, "fetch:agent", "re-read the agent (credits)", FetchAgentState())]
+    action = fetch(obs, progress, cfg, "fetch:agent", "re-read the agent (credits)", FetchAgentState())
+    return [replace(action, quiet=True)]
 
 
 def boot(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Action]:

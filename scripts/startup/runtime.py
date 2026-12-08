@@ -54,8 +54,11 @@ async def startup_runtime(token: str, store: StateStore, policy: DispatcherPolic
         cache.store(FetchAgentState(result=agent, fetched_at=clock.now()))
         async with Supervisor(StepContext(api, clock, cache=cache), store) as supervisor:
             dispatcher = Dispatcher(supervisor, policy)
-            await dispatcher.start()
-            yield StartupRuntime(supervisor, dispatcher, cache, clock, agent.symbol, scheduler)
+            try:
+                await dispatcher.start()
+                yield StartupRuntime(supervisor, dispatcher, cache, clock, agent.symbol, scheduler)
+            finally:
+                supervisor.events.close()  # ends the dispatcher's lending task (and any other subscriber)
 
 
 @asynccontextmanager

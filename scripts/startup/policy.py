@@ -14,8 +14,9 @@ def desired_policy(phase: Phase, obs: Observation, progress: Progress, cfg: Star
     Rules, in the order the dispatcher tries them:
     1. `contract` for the command frigate, from the start to the end (the income).
     2. From PROBES: one `stay` rule per parked shipyard (`unique`: one probe each), then `scout` for other probes.
-    3. From FLEET until the extraction starts: `survey_sites` for the surveyor, while fewer than `min_surveys` are
-       cached (the mining site is chosen from surveys).
+    3. From FLEET until the extraction starts: `survey_sites` for the surveyor (the mining site is chosen from
+       surveys; the job declines once every candidate has a valid survey). In EXTRACTION only while fewer than
+       `min_surveys` are cached, so the tour can be ended and the surveyor join the operation.
     4. In EARN (with `earn_trade`): `trade` for the haulers the extraction does not hold (the gate's buyers).
     """
     rules = [JobRule(job="contract", roles=["COMMAND"])]
@@ -24,8 +25,8 @@ def desired_policy(phase: Phase, obs: Observation, progress: Progress, cfg: Star
                   for yard in park_yards(obs, cfg)]
         rules.append(JobRule(job="scout", frames=["FRAME_PROBE"]))
     surveyors = obs.classes().get(SURVEYORS, [])
-    if (phase.at_least(Phase.FLEET) and EXTRACTION_STARTED not in progress.milestones and surveyors
-            and obs.surveys < cfg.min_surveys):
+    short = phase is Phase.FLEET or obs.surveys < cfg.min_surveys
+    if phase.at_least(Phase.FLEET) and EXTRACTION_STARTED not in progress.milestones and surveyors and short:
         rules.append(JobRule(job="survey_sites", ships=surveyors[:1]))
     extracting = {ship for state in obs.of_kind("extraction") for ship in state.all_ships()}
     traders = [ship for ship in obs.classes().get(HAULERS, []) if ship not in extracting]

@@ -14,6 +14,7 @@ class Action:
     command: Any = None  # a runtime.control command for `Dispatcher.execute` (HQ's POST /commands)
     advance: Phase | None = None  # go on to this phase (after the command, if it succeeded)
     milestone: str | None = None  # record this milestone (after the command, if it succeeded)
+    quiet: bool = False  # routine (e.g. re-reading the credits): not a Decision in the report unless it fails
 
     @property
     def waiting(self) -> bool:

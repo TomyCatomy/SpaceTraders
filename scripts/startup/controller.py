@@ -55,7 +55,7 @@ class StartupController:
 
     async def apply(self, action: Action, now: datetime) -> None:
         if action.waiting:
-            if self.progress.waits.get(action.key) != action.text:
+            if self.progress.waits.get(action.key) != action.text and not action.quiet:
                 self.progress.waits[action.key] = action.text
                 self._log(now, action.key, f"wait: {action.text}")
             return
@@ -65,7 +65,8 @@ class StartupController:
             result = await self.rt.dispatcher.execute(action.command)
         ok = None if result is None else (result.ok or _ended_meanwhile(action, result))
         self.progress.waits.pop(action.key, None)
-        self._log(now, action.key, action.text, ok, None if result is None else result.error)
+        if ok is False or not action.quiet:
+            self._log(now, action.key, action.text, ok, None if result is None else result.error)
         if ok is False:
             return
         if action.milestone:
