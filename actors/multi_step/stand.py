@@ -21,6 +21,11 @@ def _stand_next(s: StandByState, ctx: StepContext) -> Outcome:
     if s.nav_status != "IN_ORBIT":
         s.ready = False
         return StandPhase.ORBIT
+    return _stand_by(s, ctx)
+
+
+def _stand_by(s: StandByState, ctx: StepContext) -> Outcome:
+    """Wait at the meeting point; on getting there, tell the supplier."""
     if not s.ready:
         s.ready = True
         if s.supplier is not None and ctx.supervisor is not None:

@@ -36,20 +36,22 @@ class MultiStepSupplierState(SupplierState):
 
     @model_validator(mode="after")
     def _check(self) -> "MultiStepSupplierState":
+        self._check_legs()
+        for i in range(len(self.meet), len(self.steps) - 1):
+            if i > 0:
+                raise ValueError(f"no meeting point between steps {i} and {i + 1}")
+            self.meet.append(_acquisition(self.steps[0][0]).at)
+        return self
+
+    def _check_legs(self) -> None:
         if not self.steps or any(not step for step in self.steps):
             raise ValueError("a multi-step supplier needs at least one step, each with at least one leg")
         if any(_acquisition(leg) is None for leg in self.steps[0]):
             raise ValueError("every first-step leg's task needs an acquisition (an AcquireState)")
         if any(_acquisition(leg) is not None for step in self.steps[1:] for leg in step):
             raise ValueError("only first-step legs acquire")
-        ships = self.ships()
-        if len(set(ships)) != len(ships):
-            raise ValueError(f"a ship is in two legs: {ships}")
-        for i in range(len(self.meet), len(self.steps) - 1):
-            if i > 0:
-                raise ValueError(f"no meeting point between steps {i} and {i + 1}")
-            self.meet.append(_acquisition(self.steps[0][0]).at)
-        return self
+        if len(set(self.ships())) != len(self.ships()):
+            raise ValueError(f"a ship is in two legs: {self.ships()}")
 
     def claims(self) -> set[str]:
         return {ship_lease(ship) for ship in self.ships()}  # lent to the legs; the supplier transfers between them

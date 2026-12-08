@@ -1,9 +1,9 @@
 """The MultiStepSupplier actor: collect finished legs, transfer between ready ones."""
 import asyncio
-from typing import Any
+from typing import Any, Callable
 
 from actors.cyclical import Prepare
-from actors.multi_step.adjust import _absorb, _cuts, _pick_transfer, _releases, _restarts
+from actors.multi_step.adjust import _absorb, _changes, _pick_transfer, _restarts
 from actors.multi_step.spawn import _report, multi_spawn
 from actors.multi_step.stand_state import StandByState
 from actors.multi_step.state import MultiPhase, MultiStepSupplierState
@@ -13,7 +13,7 @@ from client.errors import TRANSFER_TARGET_CODES, error_code, is_permanent_error
 from client.scheduler import Priority
 from runtime.actor import Actor, Outcome, Spawn, StepContext
 from runtime.parts import apply_to_parts
-from runtime.state import running_children
+from runtime.state import BaseState, running_children
 from runtime.writeback import note_cargo, note_response
 
 
@@ -21,16 +21,17 @@ async def multi_collect(s: MultiStepSupplierState, ctx: StepContext) -> Outcome:
     _absorb(s)
     restarts = _restarts(s)
     _report(s)
-    changes = _releases(s)
-    if s.cut_pending:
-        s.cut_pending = False
-        changes += _cuts(s, ctx)
+    changes = _changes(s, ctx)
     if changes:
         await asyncio.gather(*(ctx.supervisor.update(leg, change) for leg, change in changes))
     if restarts:
         s.busy_until = WAKE  # then look for a transfer
         s.awaiting_nudge = True
         return Spawn(restarts, then=MultiPhase.COLLECT, wait="any")
+    return _transfer_or_wait(s, ctx)
+
+
+def _transfer_or_wait(s: MultiStepSupplierState, ctx: StepContext) -> Outcome:
     s.transfer = _pick_transfer(s, ctx)
     if s.transfer is not None:
         s.busy_until = WAKE
@@ -55,13 +56,18 @@ async def multi_transfer(s: MultiStepSupplierState, ctx: StepContext) -> Outcome
             raise
         await _reread_both(ctx, t)  # a ship left, or has less room than it showed
         return MultiPhase.COLLECT
+    await asyncio.gather(*(ctx.supervisor.update(leg, change) for leg, change in _transferred(ctx, t, result)))
+    return MultiPhase.COLLECT
+
+
+def _transferred(ctx: StepContext, t: dict[str, Any], result) -> list[tuple[str, Callable[[BaseState], None]]]:
+    """Write both holds back to the cache; the changes that tell both legs their new holds."""
     note_response(ctx, t["giver"], result)
     note_cargo(ctx, t["receiver"], result.targetCargo)
     giver_hold = {item.symbol: item.units for item in result.cargo.inventory}
     receiver_hold = {item.symbol: item.units for item in result.targetCargo.inventory}
-    await asyncio.gather(ctx.supervisor.update(t["giver_leg"], _set_hold(t["giver"], giver_hold)),
-                         ctx.supervisor.update(t["receiver_leg"], _set_hold(t["receiver"], receiver_hold)))
-    return MultiPhase.COLLECT
+    return [(t["giver_leg"], _set_hold(t["giver"], giver_hold)),
+            (t["receiver_leg"], _set_hold(t["receiver"], receiver_hold))]
 
 
 async def _reread_both(ctx: StepContext, t: dict[str, Any]) -> None:
