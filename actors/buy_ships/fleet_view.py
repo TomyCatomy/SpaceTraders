@@ -1,7 +1,7 @@
 """What BuyShips makes of a fleet listing and of a purchase."""
 from actors.buy_ships.plan import count_types
 from actors.buy_ships.signatures import ship_signature
-from actors.buy_ships.state import Bought, BuyShipsError, BuyShipsState, Spot
+from actors.buy_ships.state import Bought, BuyShipsError, BuyShipsState, Spot, system_of
 
 
 def _see_fleet(s: BuyShipsState, ships: list) -> None:
@@ -33,9 +33,9 @@ def _place_presence(s: BuyShipsState) -> None:
     if spot is None:
         raise BuyShipsError(f"{s.ship} is not one of our ships")
     s.location = spot.here()  # None in transit: TravelTo waits for the arrival (and docks) before the shipyard is read
-    s.system = s.system or spot.system
-    if spot.system != s.system:
-        raise BuyShipsError(f"{s.ship} is in {spot.system}, not in {s.system}")
+    s.system = s.system or (system_of(s.shipyard) if s.shipyard else spot.system)
+    if spot.system != s.system and not s.allow_jump:
+        raise BuyShipsError(f"{s.ship} is in {spot.system}, not in {s.system} (allow_jump lets it jump there)")
 
 
 def _see_purchase(s: BuyShipsState, result) -> None:

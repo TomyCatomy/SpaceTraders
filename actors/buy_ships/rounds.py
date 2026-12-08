@@ -41,7 +41,7 @@ def _at_yard(s: BuyShipsState, yard: str, ship_type: str) -> Outcome | object:
     """Go to `yard`, read its price of `ship_type` and the credits, then buy, unless the price is out of reach."""
     if s.location != yard:
         s.price = s.credits = None
-        return Call(TravelState(ship=s.ship, dest=yard, dock=s.dock), then=BuyPhase.ARRIVED)
+        return Call(TravelState(ship=s.ship, dest=yard, dock=s.dock, allow_jump=s.allow_jump), then=BuyPhase.ARRIVED)
     if s.price is None or s.target_type != ship_type:
         s.target_type, s.price = ship_type, None
         return BuyPhase.YARD

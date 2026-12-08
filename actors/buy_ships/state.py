@@ -84,6 +84,7 @@ class BuyShipsState(BaseState):
     shipyard: str | None = None  # buy every type here only; None: choose a shipyard per type
     ship: str | None = None  # the presence ship; None: pick an unleased ship of the system
     dock: bool = True  # dock the presence ship at the shipyard
+    allow_jump: bool = False  # the presence ship may jump to a shipyard in another system (TravelTo allow_jump)
     max_total_price: int | None = None  # spend at most this much on ships (this run)
     credit_reserve: int = 0  # never buy a ship that leaves fewer credits than this
     price_max_age: timedelta = PRICE_MAX_AGE

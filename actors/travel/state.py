@@ -32,6 +32,7 @@ class TravelPhase(StrEnum):
     NEXT = "NEXT"  # the sequence's DONE: take in the hop flown
     REPLAN = "REPLAN"  # fetch the ship again
     REPLANNED = "REPLANNED"  # read it, plan again
+    JOURNEYED = "JOURNEYED"  # a Journey to another system (allow_jump) is done
 
 
 class TravelState(SequenceBase):
@@ -52,6 +53,7 @@ class TravelState(SequenceBase):
     use_cargo_fuel: bool = True  # carry FUEL in the hold to refuel from where no fuel is sold
     time_value: float | None = None  # credits per second of the ship's time: rank routes by credits (None: by time)
     fuel_price: float | None = None  # credits per FUEL unit for that; None: the cheapest cached, set when planning
+    allow_jump: bool = False  # a `dest` in another system: go through the gates (a Journey) instead of failing
 
     # The ship, as last seen. `location` is where it is, or where it is going while `arrival` is in the future.
     system: str | None = None

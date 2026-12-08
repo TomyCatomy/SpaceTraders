@@ -11,6 +11,10 @@ will still buy and sell, so ships do not herd onto one route or return to one th
 pair with the best profit per hour wins (`modes`); the trips are then valued at the plan's profit per second
 (`TravelState.time_value`, with the plan's fuel price), so the router burns where the round's time is worth the fuel and
 cruises where it is not. With `burn` off: CRUISE only.
+With `cross_system` (default off) the plan also spans the systems our gate links (`systems.py`: the links of the
+home system's gate from the cache, every linked system's cached prices and coordinates): a leg between two systems
+flies to the gate, jumps (`TradePlan.jump_costs`: the ANTIMATTER; its cooldown counted as time) and flies on, and the
+trips pass `allow_jump` to TravelTo (actors/jump/, actors/travel/journey.py).
 
 1. Ship and credits: read the ship (position, fuel, engine, cargo) and the system's waypoints (STATIC_MAX_AGE), then
    the agent's credits (fresh).

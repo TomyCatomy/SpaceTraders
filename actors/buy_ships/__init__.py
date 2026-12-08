@@ -32,6 +32,10 @@ Ships bought meanwhile by someone else (another process, a human) count too if t
 After each purchase the cache's ship list snapshot is invalidated (`SqlFetchCache.invalidate_list(SHIPS_LIST_KEY)`)
 and a running dispatcher actor is nudged, so it lists the fleet again and can put the new ships to work at once.
 
+Another system: with `allow_jump` the presence ship's trip to a shipyard in another system goes through the gates
+(TravelTo `allow_jump`: our gate, one jump, on to the shipyard), e.g. `ship` = one ship sent ahead and `shipyard` in
+the neighbour system; once ships of ours are there, a later order with `system` set picks one of them instead.
+
 The `buy_ships` job (bottom) runs this with `fleet_target=True` on an idle ship of the dispatcher as presence ship.
 """
 from actors.buy_ships.actor import BuyShips, buy_ships_job, missing_ships

@@ -3,7 +3,8 @@ The ledger entries an action response carries (pure): what was earned or spent, 
 
     entries = ledger_entries(ship, response, holder)    # [] for responses that move no credits
 
-- a market `Transaction` (purchase, sale, refuel): `totalPrice`, spent on PURCHASE and earned on SELL;
+- a market `Transaction` (purchase, sale, refuel): `totalPrice`, spent on PURCHASE and earned on SELL; a jump's
+  ANTIMATTER (`JumpResponse`) is kind JUMP, so trade impact (actors/trade/impact.py) never counts it as a trade;
 - a `ShipyardTransaction` (buying a ship): `price`, spent;
 - a contract with the agent beside it (accept and fulfill responses; a delivery has no agent): the payment the
   contract's state says was just made, `onFulfilled` once fulfilled, else `onAccepted`.
@@ -13,6 +14,7 @@ Write-back (runtime/writeback.py) stores them with `SqlFetchCache.note_ledger`; 
 from typing import Any
 
 from models.contracts.contract import Contract
+from models.fleet.actions import JumpResponse
 from models.systems.market import Transaction
 from models.systems.shipyard import ShipyardTransaction
 
@@ -33,8 +35,9 @@ def _market(response: Any, credits: int | None) -> dict[str, Any] | None:
     t = getattr(response, "transaction", None)
     if not isinstance(t, Transaction) or t.type not in ("PURCHASE", "SELL"):
         return None
-    return {"key": f"market:{t.timestamp.isoformat()}:{t.shipSymbol}:{t.type}:{t.tradeSymbol}:{t.units}:{credits}",
-            "at": t.timestamp, "kind": t.type, "amount": t.totalPrice if t.type == "SELL" else -t.totalPrice,
+    kind = "JUMP" if isinstance(response, JumpResponse) else t.type
+    return {"key": f"market:{t.timestamp.isoformat()}:{t.shipSymbol}:{kind}:{t.tradeSymbol}:{t.units}:{credits}",
+            "at": t.timestamp, "kind": kind, "amount": t.totalPrice if t.type == "SELL" else -t.totalPrice,
             "ship": t.shipSymbol, "good": t.tradeSymbol, "units": t.units, "waypoint": t.waypointSymbol}
 
 

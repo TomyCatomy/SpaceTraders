@@ -5,11 +5,11 @@ from typing import Callable
 
 import httpx
 
-from harness.fake_server.gates import _Gates
+from harness.fake_server.jumps import _Jumps
 from harness.fake_server.responses import _error, _ok, _page
 
 
-class FakeServer(_Gates):
+class FakeServer(_Jumps):
     """In-memory SpaceTraders (see the package docstring): serves the routes as an httpx transport."""
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -68,6 +68,7 @@ class FakeServer(_Gates):
             ("POST", ship + "/orbit", self._orbit),
             ("POST", ship + "/dock", self._dock),
             ("POST", ship + "/navigate", self._navigate),
+            ("POST", ship + "/jump", self._jump),
             ("PATCH", ship + "/nav", self._set_flight_mode),
             ("POST", ship + "/refuel", self._refuel),
             ("GET", ship + "/cargo", lambda s, b: _ok(self._cargo_json(s))),
