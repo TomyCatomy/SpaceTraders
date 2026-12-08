@@ -798,11 +798,13 @@ parked at markets and re-read them; the fetch actor hands each read to the cache
 go nowhere.
 - **`ScoutProbeState(ship, system, markets, refresh=15 min, max_rounds=None)`**, one ship (claims its lease): for each
   market of its rotation in turn, `Call(TravelState(dock=False))` (probes orbit; seeing prices does not need docking),
-  then `Call(FetchMarketState(max_age=None))`. A pass over the rotation is a round; a round starts at most once per
+  then `Call(FetchMarketState(max_age=None))`, and at the markets in `shipyards` (also shipyards: filled from the
+  waypoint traits by the scout job and ScoutMarkets) `Call(FetchShipyardState(max_age=None))`, so ship prices (shown
+  only while a ship is there) reach the cache too; a failed shipyard read counts like a failed market read. A pass over the rotation is a round; a round starts at most once per
   `refresh` (`round_started`, waited out with `busy_until`), so a parked probe makes **one request per refresh** and
   stops travelling after its first arrival, and a rotating probe never re-reads a market sooner than `refresh`.
   Runs until cancelled, or for `max_rounds` rounds (tests, one-off reads). The state keeps only the latest read
-  (`last_market`, `last_read_at`, `last_goods_priced`, `last_problem`) and counters, never a history.
+  (`last_market`, `last_read_at`, `last_goods_priced`, `last_ships_priced`, `last_problem`) and counters, never a history.
 - **`ScoutMarketsState(system, ships, markets=None, refresh, max_rounds)`**: `FetchShips` (positions; in transit:
   the destination), `FetchWaypoints` (`STATIC_MAX_AGE`; traits name the marketplaces; `markets=None` watches all of
   them), `assign_markets`, then one `Spawn(..., wait="any")` of a `ScoutProbe` per probe that got markets, and `COLLECT`

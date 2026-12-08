@@ -1,5 +1,5 @@
 """ScoutProbe: one probe parks at or rotates through its markets and re-reads them once per refresh."""
-from actors.fetch import FetchMarketState, FetchWaypointsState
+from actors.fetch import FetchMarketState, FetchShipyardState, FetchWaypointsState
 from actors.scout.assign import MAX_FAILURES_IN_ROW, ScoutError, _is_marketplace
 from actors.scout.probe_state import ProbePhase, ScoutProbeState
 from actors.travel import STATIC_MAX_AGE, TravelState
@@ -81,6 +81,20 @@ async def read_done(s: ScoutProbeState, ctx: StepContext) -> Outcome:
     s.failures_in_row = 0
     s.last_market, s.last_read_at = fetched.waypoint, fetched.fetched_at
     s.last_goods_priced = len(fetched.result.tradeGoods or [])
+    return ProbePhase.SHIPYARD if _market(s) in s.shipyards else _move_on(s, ctx)
+
+
+async def read_shipyard(s: ScoutProbeState, ctx: StepContext) -> Outcome:
+    return Call(FetchShipyardState(system=s.system, waypoint=_market(s), max_age=None),
+                then=ProbePhase.SHIPYARD_DONE)
+
+
+async def shipyard_done(s: ScoutProbeState, ctx: StepContext) -> Outcome:
+    fetched = finished_sub(s, FetchShipyardState, allow_failed=True)
+    if fetched.status is Status.FAILED:
+        return _failed(s, ctx, "shipyard read of", fetched)
+    s.shipyard_reads += 1
+    s.last_ships_priced = len(fetched.result.ships or [])
     return _move_on(s, ctx)
 
 
@@ -93,6 +107,8 @@ class ScoutProbe(Actor[ScoutProbeState]):
         ProbePhase.ARRIVED: arrived,
         ProbePhase.READ: read,
         ProbePhase.READ_DONE: read_done,
+        ProbePhase.SHIPYARD: read_shipyard,
+        ProbePhase.SHIPYARD_DONE: shipyard_done,
     }
     priority = Priority.BACKGROUND
 

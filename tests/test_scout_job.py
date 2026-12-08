@@ -2,7 +2,7 @@
 import asyncio
 from datetime import timedelta
 
-from support.scout import WAYPOINTS, world
+from support.scout import WAYPOINTS, world, world_with_shipyard
 
 from actors.dispatcher import Dispatcher, DispatcherPolicy, JobRule
 from actors.fetch import FetchWaypointsState
@@ -50,6 +50,7 @@ async def test_scout_job_splits_uncovered_markets_between_idle_probes():
     context = JobContext(now=server.clock.now(), cache=cache, idle_ships=idle)
     job = scout_job(p1, {"refresh": 600}, context)
     assert job.ship == "P1" and job.markets == ["X1-TEST-M1", "X1-TEST-M2", "X1-TEST-M3"]
+    assert job.shipyards == []  # no shipyard in this world (see the next test)
     assert job.refresh == timedelta(minutes=10) and job.max_rounds is None and ship_lease("P1") in job.claims()
     # Once P1's probe runs, P2 (the only idle probe left) takes what is not covered.
     context = JobContext(now=server.clock.now(), cache=cache, idle_ships={"P2": p2}, running_states=lambda: [job])
@@ -65,6 +66,16 @@ async def test_scout_job_splits_uncovered_markets_between_idle_probes():
     context = JobContext(now=server.clock.now(), cache=cache, idle_ships={"P2": p2},
                          running_states=lambda: [job, order])
     assert scout_job(p2, {}, context) is None
+
+
+async def test_scout_job_has_its_probe_read_the_shipyards_among_its_markets():
+    server = world_with_shipyard()
+    store = StateStore.in_memory()
+    cache = SqlFetchCache(store.engine)
+    await run_actor(server, store, FetchWaypointsState(system="X1-TEST", max_age=None), cache=lambda _store: cache)
+    p1 = probe_info("P1", "X1-TEST-M1")
+    job = scout_job(p1, {}, JobContext(now=server.clock.now(), cache=cache, idle_ships={"P1": p1}))
+    assert "X1-TEST-M2" in job.markets and job.shipyards == ["X1-TEST-M2"]
 
 
 async def test_scout_job_params_and_declines():
