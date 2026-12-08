@@ -3,7 +3,7 @@ import logging
 from datetime import datetime
 from pathlib import Path
 
-from runtime.control import SetPolicy
+from runtime.control import CancelActor, CommandResult, ErrorKind, SetPolicy
 from scripts.startup.actions import Action
 from scripts.startup.config import StartupConfig
 from scripts.startup.observe import Observation, observe
@@ -63,7 +63,7 @@ class StartupController:
         if action.command is not None:
             self.progress.attempts[action.key] = now
             result = await self.rt.dispatcher.execute(action.command)
-        ok = None if result is None else result.ok
+        ok = None if result is None else (result.ok or _ended_meanwhile(action, result))
         self.progress.waits.pop(action.key, None)
         self._log(now, action.key, action.text, ok, None if result is None else result.error)
         if ok is False:
@@ -73,6 +73,7 @@ class StartupController:
         if action.advance is not None and action.advance is not self.progress.phase:
             self.progress.phase = action.advance
             self.progress.reach(action.advance, now)
+            self.progress.waits.clear()  # the last phase's reasons to wait are over
 
     async def _policy(self, obs: Observation) -> None:
         policy = desired_policy(self.progress.phase, obs, self.progress, self.cfg)
@@ -96,3 +97,8 @@ class StartupController:
         if self.report is not None:
             save_progress(self.progress, self.report)
             write_summary(self.progress, self.report.with_suffix(".md"))
+
+
+def _ended_meanwhile(action: Action, result: CommandResult) -> bool:
+    """A cancel of an actor that finished between the look and the command did what it was for."""
+    return isinstance(action.command, CancelActor) and result.error_kind is ErrorKind.CONFLICT
