@@ -1,10 +1,10 @@
 """Stay: keep a ship at a waypoint until cancelled; BuyShips buys where one of our ships is docked, without moving."""
 import asyncio
 
-from support.buy_ships import A1, MINER, SYSTEM, Y1, new_ships, sql_cache, world
+from support.buy_ships import A1, MINER, SYSTEM, T0, Y1, new_ships, sql_cache, world
 
 from actors.buy_ships import BuyShipsState
-from actors.jobs import ShipInfo
+from actors.jobs import JobContext, ShipInfo
 from actors.stay import StayPhase, StayState, stay_job
 from harness.crash import Crash, CrashingTransport, assert_crash_safe, make_api
 from runtime.actor import StepContext
@@ -78,6 +78,17 @@ def test_stay_job_keeps_ships_of_its_system():
     state = stay_job(probe, {"waypoint": Y1})
     assert (state.ship, state.at, state.dock) == (PROBE, Y1, True)
     assert stay_job(probe, {"waypoint": "X1-ELSE-Y1"}) is None
+
+
+def test_a_unique_stay_declines_a_waypoint_another_ship_keeps():
+    probe = ShipInfo(symbol=PROBE, system=SYSTEM, waypoint=A1, role="SATELLITE", frame="FRAME_PROBE",
+                     nav_status="DOCKED")
+    other = StayState(ship="SHIP-9", at=Y1)
+    context = JobContext(now=T0, running_states=lambda: [other])
+    assert stay_job(probe, {"waypoint": Y1, "unique": True}, context) is None
+    assert stay_job(probe, {"waypoint": Y1}, context) is not None  # without `unique` any number may stay
+    mine = JobContext(now=T0, running_states=lambda: [StayState(ship=PROBE, at=Y1)])
+    assert stay_job(probe, {"waypoint": Y1, "unique": True}, mine).at == Y1
 
 
 async def test_buy_ships_buys_where_a_stationed_probe_is_docked_without_moving_anything():

@@ -62,17 +62,17 @@ class _Markets(_Json):
         self.credits -= spec.price
         ship = self._new_ship(symbol, spec)
         transaction = {"waypointSymbol": symbol, "shipSymbol": ship_type, "shipType": ship_type, "price": spec.price,
-                       "agentSymbol": "TESTER", "timestamp": self.clock.now().isoformat()}
+                       "agentSymbol": self.agent_symbol, "timestamp": self.clock.now().isoformat()}
         spec.price += spec.price_step
         return _ok({"agent": self._agent_json(), "ship": self._ship_json(ship), "transaction": transaction},
                    status=201)
 
     def _new_ship(self, waypoint: str, spec: FakeShipType) -> FakeShip:
-        """A docked ship of `spec` at `waypoint`, under the first free TESTER-n symbol."""
+        """A docked ship of `spec` at `waypoint`, under the first free <agent>-n symbol (TESTER-n by default)."""
         n = len(self.ships) + 1
-        while f"TESTER-{n}" in self.ships:
+        while f"{self.agent_symbol}-{n}" in self.ships:
             n += 1
-        return self.add_ship(f"TESTER-{n}", waypoint, status="DOCKED", fuel=spec.fuel_capacity,
+        return self.add_ship(f"{self.agent_symbol}-{n}", waypoint, status="DOCKED", fuel=spec.fuel_capacity,
                              fuel_capacity=spec.fuel_capacity, speed=spec.speed, role=spec.role, frame=spec.frame,
                              cargo_capacity=spec.cargo_capacity, reactor=spec.reactor, engine=spec.engine,
                              mounts=list(spec.mounts), modules=list(spec.modules))

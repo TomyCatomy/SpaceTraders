@@ -47,6 +47,10 @@ in `snapshot()` (the fleet and `ship_prices`).
 Jump gates (`add_gate`, gates.py): connections and, with `materials`, a construction site. Supplying it (`POST
 .../construction/supply`) needs the ship at the site (4802) and docked (4244), a required material (4800), no more
 than still required (4801) and the units aboard (4219); `snapshot()["construction"]` shows each site's materials.
+
+Registering (`POST /register`, register.py): needs a Bearer (account) token (401 without), refuses a symbol already
+registered (409 / 4111), and needs a contract offer, which becomes the starting contract. The new agent's symbol
+(`agent_symbol`, default TESTER) names its bought ships; the world's ships are its starting fleet.
 """
 from harness.fake_server.server import FakeServer
 
