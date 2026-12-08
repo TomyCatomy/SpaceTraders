@@ -44,6 +44,11 @@ class SupplierState(BaseState):
         """Lower the cap to `units` (never below what is acquired already): acquire no more than that."""
         raise NotImplementedError
 
+    def price_limit(self) -> tuple[str, int] | None:
+        """(market, unit price) when a batch buys the good there and stops above that price; None otherwise (no
+        limit, or not bought). The consumer sends no more of them than can buy under it (actors/supply/impact.py)."""
+        return None
+
 
 def cut_supply(units: int) -> Callable[[BaseState], None]:
     """A `Supervisor.update` change: lower a running supplier's cap to `units`. No-op on other or finished states."""

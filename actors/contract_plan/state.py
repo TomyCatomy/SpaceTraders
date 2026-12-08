@@ -80,6 +80,7 @@ class ContractPlanState(BaseState):
     fulfilled: bool = False
     deliveries: list[ContractOrder] = []
     on_accepted: int = 0
+    on_fulfilled: int = 0  # 0 (a plan stored before it was kept): its buyers get no price limit (limits.py)
 
     # The system: coordinates, markets (good -> EXPORT / EXCHANGE), asteroids (their traits), known prices.
     coords: dict[str, tuple[int, int]] | None = None

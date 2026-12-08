@@ -1,6 +1,5 @@
 """Planning a round: where each material is bought, at what unit budget, and how much each idle ship buys."""
 import math
-from datetime import timedelta
 from uuid import uuid4
 
 from actors.build_gate.state import PRICE_MARGIN, BuildGateState, GateBatch
@@ -8,11 +7,9 @@ from actors.construction import SupplyConstructionState
 from actors.cyclical import Prepare
 from actors.routing import distance
 from actors.sell import SellCargoState
-from actors.supply import DirectTradeSupplierState, observed_step, units_under
+from actors.supply import IMPACT_MEMORY, DirectTradeSupplierState, observed_step, units_under
 from actors.travel import TravelState
 from runtime.actor import StepContext
-
-IMPACT_MEMORY = timedelta(hours=6)  # purchases this recent measure how fast a price climbs
 
 
 def choose_seller(s: BuildGateState, ctx: StepContext, good: str) -> tuple[str, int | None, int | None] | None:

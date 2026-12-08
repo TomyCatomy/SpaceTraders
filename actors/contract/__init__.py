@@ -13,7 +13,9 @@ lends them to its batches; a ship may serve several suppliers (one batch at a ti
    of the good (none of their ships in a running batch), each batch capped by what it can carry, and the batches are
    spawned (`Spawn(wait="any")`), each a copy of its template with `units` (its cap), `holds`, and `dropoff`: a
    `DeliverContractState` for the good. If negative, running batches of the good are cut (`cut_supply`): the good
-   stops flowing at once (what is aboard still goes on).
+   stops flowing at once (what is aboard still goes on). Limited buyers (`SupplierState.price_limit`) get per market
+   only what it sells under their limit, less what running batches there will still buy (impact.py); the rest waits
+   (`waiting`), planned again every `poll`, and never fails the contract.
 3. Plan again whenever a batch finishes, or after `poll`. When nothing is needed any more and no batch runs, fulfill.
 4. Wind down: one batch per supplier that ran, with `prepare` TERMINATE (each ship once), so every supplier ship runs
    its `terminate` part (e.g. sells what is left aboard); then DONE. `stop_contract` (a `Supervisor.update` change)

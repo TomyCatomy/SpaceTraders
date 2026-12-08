@@ -15,7 +15,8 @@ None: by time, the fastest route) is worth the fuel; contracts are time-bound an
    A market sells a good it lists as an export or exchange. Each good still needed gets:
    - a seller (`choose_seller`): the cheapest market with a known recent price (from the reads and the cache's
      `CacheReader.cheapest`, at most `price_max_age` old), else the shortest trip ship -> market -> destination,
-     exports first. The ship and every ship in `buyers` buy it there: one `DirectTradeSupplier` each;
+     exports first. The ship and every ship in `buyers` buy it there: one `DirectTradeSupplier` each, which stops
+     above the contract's payment per unit (`unit_limits`, limits.py; no limit without known prices);
    - or, if no market sells it (or `prefer_mining`) and `miners` are given, an asteroid (`choose_mine`): the best
      valid cached survey yield (`CacheReader.waypoint_yield`), else the nearest asteroid whose deposit traits suggest
      the good, not stripped first. One `MultiStepSupplier`: the miners extract it (`MineGood`), and the `haulers`, if

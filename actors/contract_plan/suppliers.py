@@ -1,5 +1,6 @@
 """Building one supplier per source, and the phase that comes next."""
 from actors.contract import ContractState
+from actors.contract_plan.limits import unit_limits
 from actors.contract_plan.loans import _ask_to_borrow
 from actors.contract_plan.sources import _open_goods, _plan_sources
 from actors.contract_plan.state import ContractPlanState, PlanPhase
@@ -26,9 +27,10 @@ def _sell(s: ContractPlanState) -> SellCargoState:
 def build_suppliers(s: ContractPlanState) -> list[SupplierState]:
     """
     The suppliers for the goods still needed. A bought good: one DirectTradeSupplier per buying ship (the ship, then
-    `buyers`) at its seller. A mined good: one MultiStepSupplier with every miner (each `MineGood` at the good's
-    asteroid) and, with `haulers`, a second step of haulers that take it over at the asteroid. Ships are shared by
-    the suppliers; FulfillContract runs one batch per ship at a time.
+    `buyers`) at its seller, stopping above the contract's payment per unit (`unit_limits`, limits.py). A mined
+    good: one MultiStepSupplier with every miner (each `MineGood` at the good's asteroid) and, with `haulers`, a
+    second step of haulers that take it over at the asteroid. Ships are shared by the suppliers; FulfillContract runs
+    one batch per ship at a time, and no more limited buyers per market than can buy under the limit.
 
     Every ship's cyclical actor gets its parts here: a cycle is a trip from where it starts (the market, the asteroid)
     to the contract, so `init` takes the ship to that beginning point and `reset` brings it back there (the trip the
@@ -38,9 +40,9 @@ def build_suppliers(s: ContractPlanState) -> list[SupplierState]:
     MineGood) and into the suppliers, which pass them to the parts they build (BuyGood, the stand-by states);
     FulfillContract passes them to the drop-offs.
     """
-    goods = list(dict.fromkeys(t.tradeSymbol for t in _open_goods(s)))
-    return [supplier for good in goods
-            for supplier in ([_mining_supplier(s, good)] if good in s.mines else _trade_suppliers(s, good))]
+    goods, limits = list(dict.fromkeys(t.tradeSymbol for t in _open_goods(s))), unit_limits(s)
+    return [supplier for good in goods for supplier in
+            ([_mining_supplier(s, good)] if good in s.mines else _trade_suppliers(s, good, limits.get(good)))]
 
 
 def _mining_supplier(s: ContractPlanState, good: str) -> SupplierState:
@@ -53,9 +55,10 @@ def _mining_supplier(s: ContractPlanState, good: str) -> SupplierState:
     return MultiStepSupplierState(good=good, steps=steps, burn=s.burn, time_value=s.time_value)
 
 
-def _trade_suppliers(s: ContractPlanState, good: str) -> list[SupplierState]:
+def _trade_suppliers(s: ContractPlanState, good: str, stop_above: int | None) -> list[SupplierState]:
     market = s.sellers[good]
     return [DirectTradeSupplierState(good=good, ship=ship, market=market, max_unit_price=s.max_unit_price,
+                                     stop_above=stop_above,
                                      init=_go(s, market), reset=_go(s, market), burn=s.burn, time_value=s.time_value,
                                      terminate=_sell(s))
             for ship in [s.ship, *s.buyers]]

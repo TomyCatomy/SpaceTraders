@@ -58,12 +58,16 @@ may import each other's `_private` names; code outside a package imports from it
   credits/s, a documented constant) are passed into every supplier part and drop-off, so all of the contract's trips
   may BURN where it pays; with `borrow` (default 3) it asks the Dispatcher, before building suppliers, for up to that
   many pool ships as extra buyers when the bought goods need more holds (`BaseState.ship_request`/`offer_ships`,
-  phase BORROW, waits `BORROW_WAIT`); the ships go back to their pools when the plan ends), `contract/` (`FulfillContract`: receives an accepted contract and supplier templates; spawns
+  phase BORROW, waits `BORROW_WAIT`); the ships go back to their pools when the plan ends; buyers stop above the
+  contract's payment per unit, `limits.py`), `contract/` (`FulfillContract`: receives an accepted contract and supplier templates; spawns
   capped batches of them so that the batches' reported `pipeline` covers what is still needed, cuts them
   (`cut_supply`) when too much flows, fulfills, then winds the suppliers down with a TERMINATE batch each;
-  `stop_contract` gets there early), `supply/` (the interfaces: `SupplierState` (a good, a cap `units`,
-  a `dropoff`, the reported `pipeline`, the `prepare` flag for its cyclical actors), `DropOffState` ("do Y with the
-  good on this ship") and `AcquireState`; `BuyGood`; `DirectTradeSupplier`: one cyclical actor whose task is
+  `stop_contract` gets there early; `impact.py`: limited buyers get per market only the units that market sells
+  under their limit, less running batches there; the rest `waiting`, never a failure), `supply/` (the interfaces: `SupplierState` (a good, a cap `units`,
+  a `dropoff`, the reported `pipeline`, the `prepare` flag for its cyclical actors, `price_limit()`), `DropOffState` ("do Y with the
+  good on this ship") and `AcquireState`; `BuyGood` (with a price limit: re-reads the price every lot and takes
+  turns at a market, `trade_lease`, `turns.py`); `impact.py`: `observed_step` (price step per lot from our ledger),
+  `price_now`, `units_under` (units bought before the price passes a limit); `DirectTradeSupplier`: one cyclical actor whose task is
   `SequenceActor([BuyGood, drop-off])`), `multi_step/` (`MultiStepSupplier`: a list of steps of `CyclicalState`
   templates, one per ship; first-step tasks acquire then `OfferState` (stand by at the meeting point), later steps
   wait on a `ReceiveState` condition there; the last step's task ends with the drop-off; the supplier itself does
@@ -89,7 +93,8 @@ may import each other's `_private` names; code outside a package imports from it
   dock, supply what is aboard, capped at what is still required), `build_gate/` (`BuildGate` + `gate` job: reads the
   site each round and buys each missing material at the cheapest known seller with DirectTradeSuppliers whose BuyGood
   re-reads the market every lot and stops above the round's unit price (`stop_above`: `max_unit_price`, else the known
-  price x 1.25), within `credit_reserve`; borrows pool ships like contracts; no ship of its own needed via `POST
+  price x 1.25), within `credit_reserve`, at most `units_under(...)` per material less running batches (the rest
+  waits); borrows pool ships like contracts; no ship of its own needed via `POST
   /actors`), `stay.py` (`Stay`: hold a ship at a waypoint until cancelled, e.g. a probe at a shipyard; the `stay`
   job), `multi_ship/` (`MultiShipState` pools: an actor template run once on each ship of a changing set
   that meets `ShipPrerequisites`, DONE when every copy has ended; `CyclicalMultiShipState` takes only cyclical
@@ -115,7 +120,7 @@ across restarts; `/health`'s `scheduler.recorded`), construction (`/systems/{s}/
   cache)), `deps.py` (dependencies; `CommandResult.error_kind` maps to 404/409/422/503/501), `sse.py` (the `/events` stream), `services.py` (`HQServices`: dispatcher, `CacheReader`, scheduler, clock; `live_services(settings)` wires the real process), `settings.py` (env vars), `schemas.py` (response models), `__main__.py` (uvicorn; `HQServer` ends event streams on the shutdown signal). `GET /events` streams the event bus as Server-Sent Events (snapshot first, `Last-Event-ID` replay from a 1000-event history, heartbeat comments). HQ calls the `Dispatcher`; nothing in `runtime/` or `actors/` imports `hq`. Tests (`tests/test_hq_*.py`, helpers in `tests/support/hq.py`) pass their own services factory (FakeServer, in-memory store) and call the app over `httpx.ASGITransport` (which buffers whole responses, so the `/events` tests drive the ASGI app directly with `EventStream`).
 
 Tests share a harness in `tests/harness/` (`FakeServer`, a package of one mixin per area under `fake_server/`; waypoints
-of several systems (a waypoint's system comes from its symbol), jump gates with construction (`add_gate`); crash injection, `assert_crash_safe`), imported as `harness.*`. Helpers shared by test files live in `tests/support/<topic>.py` (imported as `support.<topic>`); test files never import each other (except `test_writeback`, which still uses `test_contract`). Every actor gets a crash-replay test, and `tests/test_step_lint.py` checks its steps.
+of several systems (a waypoint's system comes from its symbol), jump gates with construction (`add_gate`); crash injection, `assert_crash_safe`), imported as `harness.*`. Helpers shared by test files live in `tests/support/<topic>.py` (imported as `support.<topic>`); test files never import each other. Every actor gets a crash-replay test, and `tests/test_step_lint.py` checks its steps.
 
 ### Request flow (spans several files)
 

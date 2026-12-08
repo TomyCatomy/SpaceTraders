@@ -56,6 +56,10 @@ class DirectTradeSupplierState(SupplierState):
     def capacity(self, holds: dict[str, int]) -> int:
         return holds.get(self.ship, 0)
 
+    def price_limit(self) -> tuple[str, int] | None:
+        limits = [limit for limit in (self.max_unit_price, self.stop_above) if limit is not None]
+        return (self.market, min(limits)) if limits else None
+
     def cut(self, units: int) -> None:
         self.units = units
         buying = [n for n in for_each_part(self) if isinstance(n, BuyGoodState)]  # running, or not started yet

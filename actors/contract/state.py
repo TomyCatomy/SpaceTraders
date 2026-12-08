@@ -57,6 +57,8 @@ class ContractState(BaseState):
     remaining: dict[str, int] = {}  # good -> units still to deliver
     on_fulfilled: int = 0
     sampled: dict[str, int] = {}  # good -> pipelines of its running batches, taken before the last read
+    sampled_at: dict[str, int] = {}  # market and good (`trade_lease`) -> pipelines of its limited buyers there
+    waiting: dict[str, str] = {}  # good -> why some of it was not sent in the last round (impact.py)
 
     batches: dict[str, Batch] = {}  # running batches by actor id
     batch_failures: dict[int, int] = {}  # supplier index -> failed batches in a row

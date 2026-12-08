@@ -679,7 +679,9 @@ much flows from each source, and **suppliers** move a good from its source to th
   (docked) and delivers `min(held, still needed, cap)`; it claims only the ship (the consumer holds the contract, and
   several drop-offs deliver side by side). The `deliver` job runs it for an idle ship. Storage and sales are future Ys.
 - **Acquisitions** (`AcquireState`: `ship`, `good`, `at`, `units` more to get; report `held`, `gained`, the ship):
-  `BuyGood` (kind `acquire_buy`: travel, read the market fresh, buy in `tradeVolume` lots) and `MineGood` (kind
+  `BuyGood` (kind `acquire_buy`: travel, read the market fresh, buy in `tradeVolume` lots; with a price limit it
+  re-reads the price before every lot and takes turns at the market, holding its `trade_lease` while it buys, so
+  ships arriving together never buy on one stale price: `actors/supply/turns.py`) and `MineGood` (kind
   `acquire_mine`, `actors/mining/`: travel, orbit, jettison other yields, survey when it can and no cached survey
   has the good, extract with the best cached survey; DONE at `units` gained or a full hold). Both fix `start_held` at
   their first read and decide from the hold, so lowering `units` while they run stops them.
@@ -696,6 +698,17 @@ much flows from each source, and **suppliers** move a good from its source to th
   supplier that ran (each ship once) with `prepare` TERMINATE, so every supplier ship runs its `terminate` part.
   `stop_contract` (a `Supervisor.update` change, also for a tree holding the contract) gets there early: nothing new
   is sent, running batches are cut to what they have, then the wind-down; DONE, fulfilled only if all was delivered.
+  **Price impact** (`actors/contract/impact.py`): a supplier with a `price_limit()` (a DirectTradeSupplier whose
+  BuyGood has `max_unit_price` or `stop_above`) buys at one market and stops above that price, and every lot we buy
+  lifts it. So per market and good a round sends at most `units_under(price, limit, step, volume)` units
+  (`actors/supply/impact.py`): the price is the cache's last one there (at most 1 h old), lifted by our own last lot
+  if that is what it shows (`price_now`: a purchase records the price it paid, not the one it left); the step is the
+  largest our own purchases there showed in the last 6 h (`observed_step`), at least 5 %; less the pipelines of the
+  running batches there (`sampled_at`). Limited buyers get those units over as few of them as can carry them (they
+  buy in turns there anyway, `trade_lease`). Without a recent price one batch goes first and reads it. Units held
+  back wait (`waiting` says why) and are planned again every `poll` while the price recovers; a round with nothing
+  running and something waiting polls instead of failing. Checked live (before this cap): three shuttles sent
+  together after FAB_MATS (28 a lot, about +10 % a lot) under a price limit; the third arrived to a price above it.
 - **The planner** (`PlanContract`, kind `contract_plan`): `ContractPlanState(ship, contract_id=None, negotiate=True,
   max_unit_price=None, price_max_age=1h, buyers=[], miners=[], haulers=[], prefer_mining=False, burn=True,
   time_value=20.0)` picks
@@ -704,7 +717,12 @@ much flows from each source, and **suppliers** move a good from its source to th
   waypoints and every market (`STATIC_MAX_AGE`), finds a source per good *before accepting*, accepts, and `Call`s
   FulfillContract. A sold good gets a seller (the cheapest known recent price, from the reads and
   `CacheReader.cheapest`, else the shortest trip, exports first) and one DirectTradeSupplier per buying ship (the ship
-  and `buyers`). A good no market sells (or any, with `prefer_mining`) gets an asteroid (best cached survey yield,
+  and `buyers`). Its buyers stop above the contract's payment per unit (`limits.py`, `unit_limits`: `stop_above` =
+  the good's known price at its seller x (onAccepted + onFulfilled) / the known cost of every bought unit the
+  contract requires, the factor at least 1), so buying never costs more than the contract pays (were every bought
+  good to climb alike), and a contract that pays less than its goods cost buys at the known prices but not above.
+  Without a known price for every bought good there is no limit (as before); `max_unit_price` stays a hard limit
+  (a buyer that bought nothing under it fails). A good no market sells (or any, with `prefer_mining`) gets an asteroid (best cached survey yield,
   else deposit traits) and one MultiStepSupplier: the miners, then the haulers if any (else the miners deliver).
   `burn` and `time_value` are the contract's travel settings: `build_suppliers` puts them into every part it builds
   (init/reset trips, MineGood, SellCargo) and into the suppliers (`SupplierState.burn`/`time_value`: BuyGood, the
@@ -836,7 +854,9 @@ the gate); the **unit price** is `max_unit_price` (one for all, or per good), ca
 `PRICE_MARGIN` (1.25), or that alone without a limit. A known price above the limit, or no price and no limit: the
 material waits (`waiting` says why) until the cache shows a lower one or the old price ages out. Each idle ship gets
 a batch of at most its hold and the budget at that unit price, whose BuyGood has `stop_above` = the unit price: it
-re-reads the market before every lot and ends DONE with what it has once the price is above it. So a scarce good
+re-reads the market before every lot and ends DONE with what it has once the price is above it. A material is
+planned only up to `units_under(...)` (`actors/supply/impact.py`, the measured step, as for contracts above) less the
+running batches' pipelines, so no ship is sent that would arrive to a price above its limit; the rest waits. So a scarce good
 (ADVANCED_CIRCUITRY live: small trade volume, the price climbs as we buy) is bought in rounds, each only while it is
 cheap enough, and never beyond the budget. When material is uncovered and affordable but no idle ship is left, it
 asks to borrow up to `borrow` (default 3) ships, kept while it runs (`ship_request` / `offer_ships`, Dispatcher

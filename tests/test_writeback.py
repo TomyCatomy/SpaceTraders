@@ -3,12 +3,12 @@ from datetime import timedelta
 
 import pytest
 from support.cache import T0, fetch, market, new_cache, store_market
+from support.contract import order as contract_order
+from support.contract import world as contract_world
 from support.trade import order as trade_order
 from support.trade import seeded_cache
 from support.trade import world as trade_world
 from support.travel import line_world, travel
-from test_contract import order as contract_order
-from test_contract import world as contract_world
 
 from actors.fetch import FetchAgentState, FetchContractState, FetchShipState
 from actors.navigate import NavigateState
