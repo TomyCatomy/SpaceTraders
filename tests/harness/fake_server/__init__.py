@@ -47,6 +47,10 @@ in `snapshot()` (the fleet and `ship_prices`).
 Jump gates (`add_gate`, gates.py): connections and, with `materials`, a construction site. Supplying it (`POST
 .../construction/supply`) needs the ship at the site (4802) and docked (4244), a required material (4800), no more
 than still required (4801) and the units aboard (4219); `snapshot()["construction"]` shows each site's materials.
+Jumps (`POST .../jump`, jumps.py): from a built gate the ship orbits (4214 in transit, 4236 not in orbit, 4254 not at
+a gate, 4256 origin under construction) to a connected (4255), built (4262) gate, outside a cooldown (409 / 4000),
+with the credits (4600) for one ANTIMATTER at the origin gate (its listing's price, else `antimatter_price`); the
+ship is in orbit there at once with a `jump_cooldown`; `jumps` logs them. Navigating to another system answers 4202.
 """
 from harness.fake_server.server import FakeServer
 

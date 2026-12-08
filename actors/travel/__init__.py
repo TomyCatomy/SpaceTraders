@@ -42,12 +42,23 @@ At most MAX_HOP_FAILURES such replans per trip; any other failed hop fails the t
 Reconcile (after a restart or a failed step, once a route exists): re-read the ship and replan from where it really
 is (or will be, if in transit) with the fuel it really has. By optimality the replanned route is the rest of the old
 one when the ship is on it, so this both resynchronises the cursor and recovers from the ship being off-route.
+
+Other systems (`journey.py`): a `dest` outside the ship's system fails (NoRouteError) unless `allow_jump`; with it
+TravelTo `Call`s a **Journey** (`JourneyState`, kind `journey`, also startable on its own) and ends when it does.
+A Journey reads the ship's system's waypoints (its JUMP_GATE) and the gate's connections (STATIC_MAX_AGE), takes the
+connection into the destination's system (one jump: no routes through a third system; none -> NoRouteError), and
+runs three legs as a sequence: TravelTo our gate (in orbit), JumpTo the far gate (actors/jump/: waits out a cooldown,
+orbits, jumps, buys one ANTIMATTER), TravelTo `dest` (docked if `dock`). Both TravelTo legs take this trip's fuel
+options (`keep_escape_fuel`, `allow_burn`, `time_value`, ...), so the fuel and escape rules hold in each system, and
+the second reads the new system's waypoints and markets through the fetch actors. Each leg is crash-safe on its own
+(TravelTo replans from the ship's real position; JumpTo never jumps twice).
 """
 from actors.travel.actor import TravelTo
 from actors.travel.escape import CARGO, CRUISE, DRIFT, NONE, escapes
+from actors.travel.journey import Journey, JourneyPhase, JourneyState
 from actors.travel.state import MAX_HOP_FAILURES, STATIC_MAX_AGE, TravelPhase, TravelState
 
 __all__ = [
-    "CARGO", "CRUISE", "DRIFT", "MAX_HOP_FAILURES", "NONE", "STATIC_MAX_AGE", "TravelPhase", "TravelState",
-    "TravelTo", "escapes",
+    "CARGO", "CRUISE", "DRIFT", "Journey", "JourneyPhase", "JourneyState", "MAX_HOP_FAILURES", "NONE",
+    "STATIC_MAX_AGE", "TravelPhase", "TravelState", "TravelTo", "escapes",
 ]

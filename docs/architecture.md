@@ -822,7 +822,8 @@ sells it where it pays more, inside the ship's system, from known prices. It cla
   `bought`/`spent`/`sold`/`earned`/`profit` are bookkeeping only (they miss a transaction whose response was lost and
   exclude fuel).
 - **The `trade` job** (params `min_profit`, `credit_reserve`, `price_max_age` in seconds, `rounds`, `burn` (default
-  true: time-valued, so it only burns where it pays); `wants_context`):
+  true: time-valued, so it only burns where it pays), `cross_system` (default false: also the systems our gate links,
+  see Jumping between systems), `jump_cooldown`; `wants_context`):
   declines ships without a hold or with a full one, without a cache, when the cache knows no route that clears
   `min_profit` (cached prices within `price_max_age`, cached waypoint coordinates, the cached agent's credits; the
   cached ship's speed or 30), and during the ship's no-trade cooldown.
@@ -842,8 +843,55 @@ do. Static reads accept cached answers up to STATIC_MAX_AGE, so a rerun costs on
 at the median price we know for each good under that listing (`typical_prices`), run through `plan_trades` for a
 ship of the given speed, hold and tank. It ranks systems against each other and against the home system priced the
 same way; it is not a rate (real prices vary by market, supply and our own trading). HQ: `GET
-/systems/{system}/prospects`. Jumping is not built: a jump needs both gates complete, orbit at the gate, and buys one
-ANTIMATTER from the gate's market (about 5,000 credits live), with a reactor cooldown.
+/systems/{system}/prospects`. A jump needs both gates complete, orbit at the gate, and buys one ANTIMATTER from the
+gate's market (about 5,000 credits live), with a reactor cooldown: see Jumping between systems below.
+
+### Jumping between systems (`actors/jump/`, `actors/travel/journey.py`)
+Our gate (X1-AN9-I59) is built, so ships can leave the home system. The client call is `Fleet.jump(ship,
+waypoint)`: `POST /my/ships/{ship}/jump {waypointSymbol}`, response `nav`, `cooldown`, `transaction` (a
+MarketTransaction: one ANTIMATTER bought at the origin gate) and `agent` (`JumpResponse`, checked against the spec).
+The ship must orbit a built gate, the destination must be a built gate it connects to, and the jump starts a reactor
+cooldown (no second jump or extraction before it ends). Write-back: `note_response` stores nav (the cached ship's
+system changes), cooldown and credits; the ledger records the ANTIMATTER as kind **JUMP** (`runtime/ledger.py`), so
+earnings show it and trade impact ignores it.
+- **JumpTo** (`JumpState(ship, gate)`, kind `jump`): read the ship fresh; at `gate` already -> DONE (a jump whose
+  response was lost is never repeated); in transit -> wait for the landing; a cooldown -> `busy_until` its expiration;
+  docked -> ORBIT; then JUMP. Reconcile after ORBIT or JUMP goes back to SHIP. `antimatter` and `cooldown_until`
+  record the jump.
+- **Journey** (`JourneyState(ship, dest, dock, trip)`, kind `journey`): reads the ship's system's waypoints (its
+  JUMP_GATE) and the gate's connections (STATIC_MAX_AGE), picks the connection into `dest`'s system and runs three
+  legs as a `SequenceBase`: TravelTo our gate (left in orbit), JumpTo, TravelTo `dest`. Both TravelTo legs take the
+  `trip` options (escape reserve, BURN, time value, cargo fuel), so each system's fuel rules hold, and the last leg
+  reads the new system's waypoints and markets through the fetch actors. **TravelTo** starts a Journey when `dest` is
+  in another system and `allow_jump` is set (default False: NoRouteError, as before), so every actor that travels with
+  TravelTo can cross by passing it: TradeRoute (`cross_system`), BuyShips (`allow_jump`), the `station` job (`jump`).
+  One jump only: routes through a third system are not planned (NoRouteError).
+- **Costs** (`links.py`, `view.py`): `JumpLink(origin, dest, antimatter, cooldown)`; `gate_view(reader, system)` is
+  the cached gate, whether it is built (a cached complete construction read wins over an older waypoint list that still
+  says under construction) and each connection with its jump price both ways: the cached ANTIMATTER price at the
+  origin gate, else `DEFAULT_ANTIMATTER_PRICE` (5,000; 5,057 seen live at I59). `DEFAULT_JUMP_COOLDOWN` (600 s) is a
+  guess: replace it with a live jump's `cooldown.totalSeconds`. `cached_links` gives both directions of each link
+  whose gates are both known to be built. HQ: `GET /systems/{system}/jump-gate?cooldown=`.
+- **Cross-system trade:** `plan_trades(..., jumps=links)` prices a leg between two systems as the flight to the
+  link's gate, the jump (ANTIMATTER credits in `TradePlan.jump_costs`, subtracted from the profit and the budget; the
+  cooldown added to `seconds`, so it is valued at the plan's profit per second) and the flight on from the far gate;
+  systems without a direct link are not traded between. Without `jumps` (the default) nothing changes. TradeRoute
+  with `cross_system` (job param `cross_system`, also `jump_cooldown`) plans over its home system's links (`home`:
+  the system first seen) with every linked system's cached prices and coordinates, and its trips pass `allow_jump`.
+  A one-off arbitrage run is the same with `rounds: 1`. Prices of the other systems come from the cache only
+  (`prospect` reads listings; prices need a ship or a probe there).
+- **Buying ships over there:** BuyShips with `allow_jump` (job param `jump`) lets the presence ship jump to a shipyard
+  in another system (`shipyard` there; `system` defaults to the shipyard's). Once ships are there, an order with that
+  `system` picks one of them and needs no jump.
+- **FakeServer** (`jumps.py`): 4214 in transit, 4236 not in orbit, 4254 not at a gate, 4256 origin under
+  construction, 4255 not connected, 4262 destination under construction, 409/4000 cooldown, 4600 credits; the price is
+  the origin gate's ANTIMATTER listing, else `antimatter_price`; `jump_cooldown` (600); `jumps` logs them. Navigating
+  into another system answers 4202 and nav shows the ship's own system. Crash-replay tested: JumpTo, TravelTo through
+  the gate (with and without the cache), a cross-system TradeRoute, BuyShips at a far shipyard.
+- **Open (unchecked live):** the cooldown's length (and whether it depends on distance); whether a jump needs the
+  ship in orbit only or also refuses docked ships with 4236 as the fake does; the error codes for a gate under
+  construction at either end (4256 / 4262 assumed from the error list) and for too few credits; whether the antimatter
+  price rises per jump; whether jumps need fuel (the fake uses none).
 
 ### Building the gate: `BuildGate` (`actors/build_gate/`, `actors/construction/`)
 Our gate must be finished before any jump. **`SupplyConstruction`** (kind `construction_supply`, a `DropOffState`)
@@ -915,10 +963,10 @@ one order runs at a time (two would count each other's ships).
   every running dispatcher actor is nudged (found in `supervisor.snapshot()` by kind), so it rescans and can give the
   new ships jobs at once rather than when the order finishes.
 - **The `buy_ships` job** (params `order` = fleet size wanted per type, `system`, `max_total_price` (per run),
-  `credit_reserve`; `wants_context`) uses the idle ship it is offered as the presence ship and builds
+  `credit_reserve`, `jump` (a ship of another system jumps to the shipyard); `wants_context`) uses the idle ship it is offered as the presence ship and builds
   `BuyShipsState(fleet_target=True)`. Restrict the rule to suitable ships (e.g. `frames: ["FRAME_PROBE"]`). It declines
   while any actor holds `BUY_SHIPS_LEASE` (`JobContext.leases`), without a cache or a complete cached ship list (the
-  dispatcher's scan writes it), for a ship in another system, when the cached fleet already has the order (counted
+  dispatcher's scan writes it), for a ship in another system (unless `jump`), when the cached fleet already has the order (counted
   with the specs of cached priced shipyard reads; a type never seen priced counts as 0, and the actor then recounts at
   the shipyard and ends without buying if satisfied), when no cached shipyard sells a missing type (if the cache knows
   the system's shipyards), and when the cached credits minus the reserve pay for no missing type at its known price.
@@ -1295,7 +1343,7 @@ Then add a crash-replay test with `assert_crash_safe`.
   `max(2, 2*round(d))`, time multiplier 12.5) matched the first live BURN flight exactly; probes are not planned in
   BURN (unknown whether a tankless ship may). Open: a contract time value derived from its reward and an estimated
   duration; the ship's other work after the trip (its opportunity cost) is not in the value; the trade planner does
-  not price refuel stops (a leg too long for one BURN hop is priced in CRUISE only). Trips between systems (jump gates, warp) are not planned. The escape
+  not price refuel stops (a leg too long for one BURN hop is priced in CRUISE only). Trips between systems go through one jump (Journey; no multi-jump routes, no warp). The escape
   reserve is the direct CRUISE fuel to the nearest fuel station; a multi-hop escape could need slightly less.
 - **Contracts:** sellers are chosen by distance unless the cache has recent prices (scouting fills them); a scouting
   job that keeps the candidate markets' prices fresh would make cheapest-first buying the rule, and allow an estimate of the total cost (price rises per purchase) before accepting. Not built: mining or

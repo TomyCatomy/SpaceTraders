@@ -24,6 +24,7 @@ async def fetch_ship(s: TradeState, ctx: StepContext) -> Outcome:
 
 async def saw_ship(s: TradeState, ctx: StepContext) -> Outcome:
     _see_ship(s, finished_sub(s, FetchShipState).result)
+    s.home = s.home or s.system
     if s.coords is None:
         return Call(FetchWaypointsState(system=s.system, max_age=STATIC_MAX_AGE), then=TradePhase.SAW_WAYPOINTS)
     return _next(s)
@@ -58,7 +59,7 @@ async def plan(s: TradeState, ctx: StepContext) -> Outcome:
 
 async def arrived(s: TradeState, ctx: StepContext) -> Outcome:
     trip = finished_sub(s, TravelState)
-    s.location, s.nav_status = trip.dest, "DOCKED"
+    s.location, s.nav_status, s.system = trip.dest, "DOCKED", trip.system or s.system
     if trip.fuel is not None:
         s.fuel = trip.fuel
     return _next(s)

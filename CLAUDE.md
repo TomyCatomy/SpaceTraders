@@ -44,7 +44,11 @@ may import each other's `_private` names; code outside a package imports from it
   stops, FUEL carried in the hold, an escape fuel reserve on arrival and DRIFT when CRUISE cannot get there; with
   `allow_burn` (off by default) BURN hops too, the fastest route with more refuel stops; with a `time_value`
   (credits/s) routes are ranked by time at that value plus fuel burned, so BURN only where it pays; a
-  `SequenceBase` whose steps are its hops, one `NavigateTo` each), `sequence.py` (`SequenceBase`: steps run one after
+  `SequenceBase` whose steps are its hops, one `NavigateTo` each; a `dest` in another system needs `allow_jump`
+  (default off: NoRouteError) and then runs a `Journey` (`journey.py`: TravelTo our gate, `JumpTo`, TravelTo on; one
+  jump only)), `jump/` (`JumpTo`, kind `jump`: one jump from the gate the ship is at, waiting out a cooldown, never
+  repeated after a lost response; `JumpLink` / `cached_links` / `gate_view`: links and jump costs from the cache,
+  `DEFAULT_ANTIMATTER_PRICE`, `DEFAULT_JUMP_COOLDOWN` (a guess); HQ `/systems/{s}/jump-gate`), `sequence.py` (`SequenceBase`: steps run one after
   the other as sub-actors, with hooks `build_step` / `step_done` / `step_failed` / `before_step`; `SequenceActor`
   (`SequenceState`, kind `sequence`): the plain one over a list of actor templates), `cyclical/` (`CyclicalActor`:
   one cycle of a ship's work, then it ends and its parent starts the next; parts `init` / `reset` / `terminate` /
@@ -76,7 +80,8 @@ may import each other's `_private` names; code outside a package imports from it
   good/buy/sell route from cached prices (moved by our ledger trades since each read and by the other trade actors'
   pending plans: `impact.py`, against herding), each leg priced in CRUISE and (with `burn`, default true) BURN, then buys,
   travels (valued at the plan's profit per second) and sells in rounds; DONE with a `reason` when no route
-  pays; `history`: each round's plan next to its outcome; the `trade` job), `dispatcher/` (`DispatcherActor`, a persistent actor assigning jobs to idle
+  pays; `history`: each round's plan next to its outcome; the `trade` job; `cross_system` (off by default): also the
+  systems our gate links, each jump priced at its ANTIMATTER and its cooldown as time (`plan_trades(jumps=)`)), `dispatcher/` (`DispatcherActor`, a persistent actor assigning jobs to idle
   ships per policy, and `Dispatcher`, the long-running object implementing `DispatcherControl`, with the manual
   allocation commands over `MultiShipControl` and the pool views; ships taken out of pools are `held` from it; `lending.py`: lends idle pool ships and `lendable()` copies (a trade round with an empty
   hold), never a pool's last running copy, to actors that ask (`ship_request`), recorded in `DispatcherState.loans`
@@ -90,7 +95,8 @@ may import each other's `_private` names; code outside a package imports from it
   `buy_ships/` (`BuyShips`: buys an order of
   ship types with a "presence" ship at the shipyard (the cheapest known per type, or one given as `shipyard`), or with none
   where a ship of ours is already docked there (a `stay` probe), one purchase per step; counts what is still needed from the
-  fleet listing, never from counters; the `buy_ships` job grows the fleet to a target), `prospect/` (`ProspectSystems`: reads our jump gate, its construction and connections, and every connected system's waypoints and markets into the cache, no ship needed; `system_prospects` guesses each system's best trade routes from listings at typical known prices, for ranking; HQ `/systems/{s}/prospects`), `construction/` (`SupplyConstruction`, the construction drop-off: travel to the site,
+  fleet listing, never from counters; the `buy_ships` job grows the fleet to a target; `allow_jump` / job param `jump`:
+  the presence ship jumps to a shipyard in another system), `prospect/` (`ProspectSystems`: reads our jump gate, its construction and connections, and every connected system's waypoints and markets into the cache, no ship needed; `system_prospects` guesses each system's best trade routes from listings at typical known prices, for ranking; HQ `/systems/{s}/prospects`), `construction/` (`SupplyConstruction`, the construction drop-off: travel to the site,
   dock, supply what is aboard, capped at what is still required), `build_gate/` (`BuildGate` + `gate` job: reads the
   site each round and buys each missing material at the cheapest known seller with DirectTradeSuppliers whose BuyGood
   re-reads the market every lot and stops above the round's unit price (`stop_above`: `max_unit_price`, else the known
@@ -118,12 +124,13 @@ may import each other's `_private` names; code outside a package imports from it
   `extraction` and `survey_sites` jobs; store and transports from params or pool loans; far sites: trips carry FUEL,
   a site's `drift` / `SurveyState.one_way` fly there keeping only the fuel to drift out; `access.py`: how each ship
   reaches a site, for the ranking and HQ `extraction-sites?ships=&drift=`). FakeServer: `add_gas_giant`.
-- `hq/` – the headquarters HTTP API (FastAPI): `app.py` (`create_app(services=None, settings=None)`: lifespan and routers), `routes/` (the endpoints, one module per area: health, actors, events, dispatcher, pools (manual allocation: `/pools`, `/ships/hold`, `/ships/release`, `/ships/{ship}/assign`), cache (with `/earnings`, `/ledger` and `/price-history`), shipyards (`/shipyards/{waypoint}`, `/ship-types/{type}/prices`), prospects (`/systems/{system}/prospects`), extraction (`/systems/{s}/waypoints?type=`, `/surveys`, `/systems/{s}/extraction-sites`, `/systems/{s}/survey-candidates`, `/earnings/rates`: net credits per hour per ship), requests (`/requests`, `/requests/endpoints`, `/requests/summary`: API usage
+- `hq/` – the headquarters HTTP API (FastAPI): `app.py` (`create_app(services=None, settings=None)`: lifespan and routers), `routes/` (the endpoints, one module per area: health, actors, events, dispatcher, pools (manual allocation: `/pools`, `/ships/hold`, `/ships/release`, `/ships/{ship}/assign`), cache (with `/earnings`, `/ledger` and `/price-history`), shipyards (`/shipyards/{waypoint}`, `/ship-types/{type}/prices`), prospects (`/systems/{system}/prospects`, `/systems/{system}/jump-gate`), extraction (`/systems/{s}/waypoints?type=`, `/surveys`, `/systems/{s}/extraction-sites`, `/systems/{s}/survey-candidates`, `/earnings/rates`: net credits per hour per ship), requests (`/requests`, `/requests/endpoints`, `/requests/summary`: API usage
 across restarts; `/health`'s `scheduler.recorded`), construction (`/systems/{s}/waypoints/{w}/construction`, from the
   cache)), `deps.py` (dependencies; `CommandResult.error_kind` maps to 404/409/422/503/501), `sse.py` (the `/events` stream), `services.py` (`HQServices`: dispatcher, `CacheReader`, scheduler, clock; `live_services(settings)` wires the real process), `settings.py` (env vars), `schemas.py` (response models), `__main__.py` (uvicorn; `HQServer` ends event streams on the shutdown signal). `GET /events` streams the event bus as Server-Sent Events (snapshot first, `Last-Event-ID` replay from a 1000-event history, heartbeat comments). HQ calls the `Dispatcher`; nothing in `runtime/` or `actors/` imports `hq`. Tests (`tests/test_hq_*.py`, helpers in `tests/support/hq.py`) pass their own services factory (FakeServer, in-memory store) and call the app over `httpx.ASGITransport` (which buffers whole responses, so the `/events` tests drive the ASGI app directly with `EventStream`).
 
 Tests share a harness in `tests/harness/` (`FakeServer`, a package of one mixin per area under `fake_server/`; waypoints
-of several systems (a waypoint's system comes from its symbol), jump gates with construction (`add_gate`); crash injection, `assert_crash_safe`), imported as `harness.*`. Helpers shared by test files live in `tests/support/<topic>.py` (imported as `support.<topic>`); test files never import each other. Every actor gets a crash-replay test, and `tests/test_step_lint.py` checks its steps.
+of several systems (a waypoint's system comes from its symbol), jump gates with construction (`add_gate`), jumps
+(`jumps.py`: one ANTIMATTER and a cooldown each; `jumps` logs them); crash injection, `assert_crash_safe`), imported as `harness.*`. Helpers shared by test files live in `tests/support/<topic>.py` (imported as `support.<topic>`); test files never import each other. Every actor gets a crash-replay test, and `tests/test_step_lint.py` checks its steps.
 
 ### Request flow (spans several files)
 
@@ -190,4 +197,7 @@ Rate limiting: `client/scheduler/` defines `ApiScheduler`, a process-wide priori
   step rather than in real time order; an outcome that depends on timing between parallel actors is not stable under
   crash replay (see `MiningWorld` in `tests/test_mining_lines.py`).
 - Transfers need both ships at the same waypoint and both docked or both in orbit (4271); extract and survey share the
-  reactor cooldown.
+  reactor cooldown, and so does a jump.
+- Leaving the system: `navigate` never does (4202); a jump (`fleet.jump`) needs orbit at a built gate and a built,
+  connected destination gate, buys one ANTIMATTER at the origin gate (ledger kind JUMP, about 5,000) and starts a
+  cooldown. Only actors given `allow_jump` / `cross_system` / `jump` ever jump.

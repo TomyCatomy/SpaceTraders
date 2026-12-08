@@ -6,6 +6,7 @@ from models.fleet.actions import (
     FlightModeReq,
     JettisonReq,
     JettisonResponse,
+    JumpResponse,
     NavigateReq,
     NavigateResponse,
     NavResponse,
@@ -51,6 +52,15 @@ class Fleet:
 
     async def navigate(self, ship_symbol: str, waypoint_symbol: str) -> NavigateResponse:
         return await self._client.post(NavigateResponse, url=f"/my/ships/{ship_symbol}/navigate",
+                                       req_data=NavigateReq(waypointSymbol=waypoint_symbol))
+
+    async def jump(self, ship_symbol: str, waypoint_symbol: str) -> JumpResponse:
+        """
+        Jump to a gate connected to the gate the ship orbits (both gates built). Not idempotent: each call buys one
+        ANTIMATTER at the origin gate's market (`response.transaction`) and starts the reactor cooldown
+        (`response.cooldown`; a jump during it answers 409 / 4000).
+        """
+        return await self._client.post(JumpResponse, url=f"/my/ships/{ship_symbol}/jump",
                                        req_data=NavigateReq(waypointSymbol=waypoint_symbol))
 
     async def refuel(self, ship_symbol: str, units: int | None = None,

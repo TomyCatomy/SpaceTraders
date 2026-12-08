@@ -12,7 +12,7 @@ from runtime.cache_tables import LedgerRow
 
 class LedgerEntry(BaseModel):
     at: datetime
-    kind: str  # PURCHASE, SELL, SHIP_PURCHASE, CONTRACT
+    kind: str  # PURCHASE, SELL, SHIP_PURCHASE, CONTRACT, JUMP
     amount: int  # + earned, - spent
     ship: str | None
     good: str | None  # trade good, ship type or contract id

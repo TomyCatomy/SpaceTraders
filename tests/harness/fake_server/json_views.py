@@ -27,7 +27,7 @@ class _Json(_World):
     def _nav_json(self, ship: FakeShip) -> dict:
         now = self.clock.now().isoformat()
         return {
-            "systemSymbol": self.system,
+            "systemSymbol": _system_of(ship.location),
             "waypointSymbol": ship.location,
             "route": {"origin": self._route_waypoint(ship.origin),
                       "destination": self._route_waypoint(ship.destination),
