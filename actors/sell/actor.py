@@ -39,9 +39,7 @@ async def saw_market(s: SellCargoState, ctx: StepContext) -> Outcome:
     market = finished_sub(s, FetchMarketState).result
     volumes = {g.symbol: g.tradeVolume for g in market.tradeGoods or []}
     s.trade_volume = {}
-    for good, at in list(s.plan.items()):
-        if at != s.location:
-            continue
+    for good in [g for g, at in s.plan.items() if at == s.location]:
         if good in volumes:
             s.trade_volume[good] = volumes[good]
         else:  # not traded here after all: keep it

@@ -18,6 +18,10 @@ def _plan(s: TravelState) -> Outcome:
         route = _within_fuel(s, common, route)
         if not isinstance(route, Route):
             return route  # read (more) markets first
+    return _take(s, route)
+
+
+def _take(s: TravelState, route: Route) -> Outcome:
     # An empty route still runs one hop to the ship's own position, so that it docks if asked.
     s.origin, s.hops, s.cursor = s.location, route.hops or [Hop(waypoint=s.dest)], 0
     s.planned_seconds = route.seconds

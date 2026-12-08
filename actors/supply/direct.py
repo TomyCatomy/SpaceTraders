@@ -74,10 +74,14 @@ async def trade_start(s: DirectTradeSupplierState, ctx: StepContext) -> Outcome:
         return None
     if s.dropoff is None:
         raise SupplyError("no drop-off: the consumer sets one on every batch")
+    return Call(CyclicalState(ship=s.ship, prepare=s.prepare, task=_buy_and_drop(s), **parts),
+                then=TradePhase.DONE_CYCLE)
+
+
+def _buy_and_drop(s: DirectTradeSupplierState) -> SequenceState:
     buy = BuyGoodState(ship=s.ship, good=s.good, at=s.market, units=s.units, max_unit_price=s.max_unit_price)
     drop = s.dropoff.model_copy(deep=True, update={"ship": s.ship, "good": s.good})
-    task = SequenceState(ship=s.ship, steps=[buy, drop])
-    return Call(CyclicalState(ship=s.ship, prepare=s.prepare, task=task, **parts), then=TradePhase.DONE_CYCLE)
+    return SequenceState(ship=s.ship, steps=[buy, drop])
 
 
 async def trade_done_cycle(s: DirectTradeSupplierState, ctx: StepContext) -> Outcome:

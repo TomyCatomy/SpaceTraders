@@ -45,23 +45,22 @@ class SellCargoState(BaseState):
 
 def _plan(s: SellCargoState, ctx: StepContext) -> None:
     reader = getattr(ctx.cache, "reader", None)
-    for good in sorted(s.cargo):
-        if good in s.keep or s.cargo[good] <= 0:
-            continue
-        market = None
-        if reader is not None:
-            best = reader.best_sale(good, system=s.system)
-            if best:
-                market = best[0].market
-            else:
-                known = reader.markets_trading(good, system=s.system, listing="IMPORT") or \
-                    reader.markets_trading(good, system=s.system)
-                market = known[0] if known else None
+    for good in sorted(g for g, units in s.cargo.items() if g not in s.keep and units > 0):
+        market = None if reader is None else _buyer(reader, good, s.system)
         if market is None:
             s.kept[good] = s.cargo[good]
         else:
             s.plan[good] = market
     s.planned = True
+
+
+def _buyer(reader, good: str, system: str | None) -> str | None:
+    """The market with the best known sell price, else one that imports the good, else any that trades it."""
+    best = reader.best_sale(good, system=system)
+    if best:
+        return best[0].market
+    known = reader.markets_trading(good, system=system, listing="IMPORT") or reader.markets_trading(good, system=system)
+    return known[0] if known else None
 
 
 def _next(s: SellCargoState) -> Outcome:

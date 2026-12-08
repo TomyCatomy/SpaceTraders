@@ -40,25 +40,26 @@ def scout_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> Sc
     idle probe then sees this one's markets covered and takes the rest. Declines without a cache, in another system,
     when every market is covered, and when this ship's share is empty (more probes than uncovered markets).
     """
-    if not is_probe(ship):
-        return None
     system = params.get("system") or ship.system
-    reader = context.reader
-    if system != ship.system or reader is None or not hasattr(reader, "waypoints"):
+    if not is_probe(ship) or system != ship.system or not hasattr(context.reader, "waypoints"):
         return None
     refresh = timedelta(seconds=params["refresh"]) if params.get("refresh") else DEFAULT_REFRESH
     covered, discovering = covered_markets(context.running(), system)
-    known = reader.waypoints(system)
+    known = context.reader.waypoints(system)
     if known is None:  # no complete waypoint list cached: find the markets first, with one probe
         return None if discovering else ScoutProbeState(ship=ship.symbol, system=system, markets=[], refresh=refresh)
     coords = {w.symbol: (w.x, w.y) for w in known.value}
-    allowed = set(params.get("markets") or [])
-    uncovered = [w.symbol for w in known.value
-                 if _is_marketplace(w) and w.symbol not in covered and (not allowed or w.symbol in allowed)]
+    uncovered = _uncovered(known.value, covered, set(params.get("markets") or []))
     if not uncovered or ship.waypoint not in coords:
         return None
     rotation = _rotation(ship, uncovered, coords, context)
     return ScoutProbeState(ship=ship.symbol, system=system, markets=rotation, refresh=refresh) if rotation else None
+
+
+def _uncovered(waypoints: list, covered: set[str], allowed: set[str]) -> list[str]:
+    """Marketplaces no running probe covers, within `allowed` (all if empty)."""
+    return [w.symbol for w in waypoints
+            if _is_marketplace(w) and w.symbol not in covered and (not allowed or w.symbol in allowed)]
 
 
 def _rotation(ship: ShipInfo, uncovered: list[str], coords: dict[str, tuple[int, int]],
