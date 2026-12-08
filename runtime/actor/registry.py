@@ -48,13 +48,17 @@ class Actor(Generic[S]):
         kind = state_type.model_fields["kind"].default
         if not kind:
             raise TypeError(f"{cls.__name__}.State must declare a `kind` default")
-        phases = set(state_type.phase_type())
-        missing = phases - set(cls.steps)
-        extra = set(cls.steps) - phases
-        if missing or extra:
-            raise TypeError(f"{cls.__name__}.steps must cover exactly the phases of {state_type.__name__}; "
-                            f"missing {sorted(missing)}, unknown {sorted(extra)}")
+        _check_steps(cls, state_type)
         _ACTORS[kind] = cls
+
+
+def _check_steps(cls: type, state_type: type[BaseState]) -> None:
+    phases = set(state_type.phase_type())
+    missing = phases - set(cls.steps)
+    extra = set(cls.steps) - phases
+    if missing or extra:
+        raise TypeError(f"{cls.__name__}.steps must cover exactly the phases of {state_type.__name__}; "
+                        f"missing {sorted(missing)}, unknown {sorted(extra)}")
 
 
 def actor_for(state: BaseState) -> type[Actor]:

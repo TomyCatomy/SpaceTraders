@@ -2,12 +2,12 @@
 import asyncio
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
+from runtime.actor.context import StepContext
 from runtime.clock import sleep_until
 from runtime.state import BaseState
 
 if TYPE_CHECKING:
     from runtime.store import StateStore
-from runtime.actor.context import StepContext
 
 
 class _WaitingListener:
@@ -30,7 +30,7 @@ Change = Callable[[BaseState], None]
 
 class _RunnerBase:
     """
-The runner's state, the changes queued from outside, and the waits between steps that a change or a
+    The runner's state, the changes queued from outside, and the waits between steps that a change or a
     nudge interrupts.
     """
 
@@ -67,42 +67,29 @@ The runner's state, the changes queued from outside, and the waits between steps
         if not self._changes:
             return
         changes, self._changes = self._changes, []
-        was_paused = self.state.paused
-        work = self.state.model_copy(deep=True)
-        applied = []
-        for change, future in changes:
-            try:
-                change(work)
-            except Exception as error:  # noqa: BLE001 - reported to whoever submitted the change
-                if not future.done():
-                    future.set_exception(error)
-                continue
-            applied.append(future)
-        previous, self.state = self.state, work
-        if was_paused and not work.paused:
-            self._needs_reconcile = True  # the world may have changed while paused
-        self._store.save(work)
-        if work.finished:
-            self.state.waiting_for = None
-        self._committed(previous)
+        previous, work = self.state, self.state.model_copy(deep=True)
+        applied = _apply_each(changes, work)
+        self._commit_change(previous, work)
         for future in applied:
             if not future.done():
                 future.set_result(work)
 
+    def _commit_change(self, previous: BaseState, work: BaseState) -> None:
+        """Make the changed state the committed one, save it and report it."""
+        self.state = work
+        if previous.paused and not work.paused:
+            self._needs_reconcile = True  # the world may have changed while paused
+        self._store.save(work)
+        if work.finished:
+            work.waiting_for = None
+        self._committed(previous)
+
     async def _watch(self, leaf: BaseState) -> None:
         """Until any of the leaf's children has finished, or its `busy_until` (plus the margin) has passed."""
-        waits = [asyncio.ensure_future(self._ctx.supervisor.wait_any(leaf.children))]
+        waits = [self._ctx.supervisor.wait_any(leaf.children)]
         if leaf.busy_until is not None:
-            waits.append(asyncio.ensure_future(
-                sleep_until(self._ctx.clock, leaf.busy_until + self._ctx.wait_margin)))
-        try:
-            done, _ = await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
-        finally:
-            for task in waits:
-                if not task.done():
-                    task.cancel()
-            await asyncio.gather(*waits, return_exceptions=True)
-        for task in done:
+            waits.append(sleep_until(self._ctx.clock, leaf.busy_until + self._ctx.wait_margin))
+        for task in await first_completed(*waits):
             task.result()  # re-raise what it raised (e.g. a fatal error seen by wait_any)
 
     def _committed(self, previous: BaseState | None = None) -> None:
@@ -123,15 +110,35 @@ The runner's state, the changes queued from outside, and the waits between steps
                 awaitable.close()
             return False
         work = asyncio.ensure_future(awaitable)
-        wake = asyncio.ensure_future(self._wake.wait())
-        try:
-            await asyncio.wait({work, wake}, return_when=asyncio.FIRST_COMPLETED)
-        finally:
-            for task in (work, wake):
-                if not task.done():
-                    task.cancel()
-            await asyncio.gather(work, wake, return_exceptions=True)
+        await first_completed(work, self._wake.wait())
         if work.cancelled():
             return False
         work.result()  # re-raise what it raised (e.g. a fatal error seen by wait_all)
         return True
+
+
+def _apply_each(changes: list[tuple[Change, asyncio.Future]], work: BaseState) -> list[asyncio.Future]:
+    """Apply each change to `work`. A change that raises fails its own future only; returns the others'."""
+    applied = []
+    for change, future in changes:
+        try:
+            change(work)
+        except Exception as error:  # noqa: BLE001 - reported to whoever submitted the change
+            if not future.done():
+                future.set_exception(error)
+            continue
+        applied.append(future)
+    return applied
+
+
+async def first_completed(*awaitables: Awaitable[Any]) -> set[asyncio.Future]:
+    """Run the awaitables until one completes, then cancel the others and wait for them. Returns the done ones."""
+    tasks = [asyncio.ensure_future(a) for a in awaitables]
+    try:
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+    return done

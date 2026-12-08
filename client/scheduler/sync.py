@@ -12,7 +12,7 @@ from runtime.clock import Clock, RealClock
 
 class _SchedulerBase:
     """
-The scheduler's state and statistics, and what the server's rate-limit headers teach it: the
+    The scheduler's state and statistics, and what the server's rate-limit headers teach it: the
     per-second estimate, the server's clock offset and when a 429 ends.
     """
 

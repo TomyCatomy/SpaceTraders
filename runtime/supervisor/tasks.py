@@ -10,7 +10,7 @@ from runtime.supervisor.base import _SupervisorBase, log
 
 class _SupervisorTasks(_SupervisorBase):
     """
-One asyncio task per running actor: started, restarted when its runner breaks, forgotten when
+    One asyncio task per running actor: started, restarted when its runner breaks, forgotten when
     it ends; and stopping or removing them.
     """
 
