@@ -14,6 +14,7 @@ from models.fleet.actions import (
     PurchaseShipResponse,
     RefuelReq,
     RefuelResponse,
+    SiphonResponse,
     TradeCargoReq,
     TradeCargoResponse,
     TransferCargoReq,
@@ -108,6 +109,13 @@ class Fleet:
         """
         return await self._client.post(ExtractResponse, url=f"/my/ships/{ship_symbol}/extract/survey",
                                        req_data=survey.to_api())
+
+    async def siphon(self, ship_symbol: str) -> SiphonResponse:
+        """
+        Siphon the gas giant the ship orbits (needs gas siphon mounts and a gas processor). Like `extract`: not
+        idempotent, a yield per call (capped at the free room) and a reactor cooldown; no surveys.
+        """
+        return await self._client.post(SiphonResponse, url=f"/my/ships/{ship_symbol}/siphon")
 
     async def transfer(self, ship_symbol: str, trade_symbol: str, units: int, to_ship: str) -> TransferCargoResponse:
         """

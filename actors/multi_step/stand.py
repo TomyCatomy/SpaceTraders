@@ -13,7 +13,7 @@ from runtime.writeback import note_response
 def _stand_next(s: StandByState, ctx: StepContext) -> Outcome:
     if s.over():
         s.ready = False
-        s.fulfilled = isinstance(s, ReceiveState) and not s.stop_requested and s.held > 0
+        s.fulfilled = s.is_fulfilled()
         return None
     if s.location != s.at or s.nav_status == "IN_TRANSIT":
         s.ready = False
@@ -62,7 +62,8 @@ async def stand_wait(s: StandByState, ctx: StepContext) -> Outcome:
     return _stand_next(s, ctx)  # woken by the supplier: a new hold, a release, or a stop
 
 
-class _StandBy:
+class StandByActor:
+    """The stand-by steps, for any `StandByState` subclass: `class X(StandByActor, Actor[XState])`."""
     steps = {
         StandPhase.SHIP: stand_fetch_ship,
         StandPhase.SAW_SHIP: stand_saw_ship,
@@ -84,9 +85,9 @@ class _StandBy:
         return is_permanent_error(error)
 
 
-class Offer(_StandBy, Actor[OfferState]):
+class Offer(StandByActor, Actor[OfferState]):
     State = OfferState
 
 
-class Receive(_StandBy, Actor[ReceiveState]):
+class Receive(StandByActor, Actor[ReceiveState]):
     State = ReceiveState

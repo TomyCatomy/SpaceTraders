@@ -32,6 +32,8 @@ cooldown of the longest `LASER_COOLDOWN` of its lasers. The good is deterministi
 (`extracted` counts extractions there). Extracting with a survey (`POST .../extract/survey`, the survey verbatim)
 draws from the survey's deposits in turn instead; a survey not handed out by this server or changed answers 4220,
 an expired one 4221, one used `SURVEY_USES[size]` times 4224 (exhausted), one of another waypoint 4270.
+Siphoning (`add_gas_giant`, `POST .../siphon`): a ship with `MOUNT_GAS_SIPHON_I/II/III` in orbit at a GAS_GIANT gets
+`SIPHON_YIELD` units per siphon of the giant's gases in turn, and a `SIPHON_COOLDOWN`; no surveys.
 Transfers (`POST .../transfer`) need both ships at the same waypoint (4234) and both docked or both in orbit (4271),
 the units in the sender's hold (4218 / 4219) and room in the receiver's (4217); the response shows both holds, as the
 real API's `cargo` and `targetCargo`. Jettison removes units anywhere.

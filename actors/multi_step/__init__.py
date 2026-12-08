@@ -44,10 +44,13 @@ legs' saved states, sent again after a restart (idempotent). Nudges are in memor
 ship and nudges again, and a reloaded supplier looks at once.
 """
 from actors.multi_step.actor import MultiStepSupplier
-from actors.multi_step.stand import Offer, Receive
-from actors.multi_step.stand_state import OfferState, ReceiveState, StandByState
+from actors.multi_step.stand import Offer, Receive, StandByActor
+from actors.multi_step.stand_state import OfferState, ReceiveState, StandByState, StandPhase
 from actors.multi_step.state import MultiStepSupplierState
+from actors.multi_step.templates import _release as release_stand_by
+from actors.multi_step.templates import _reread as reread_stand_by
 
 __all__ = [
-    "MultiStepSupplier", "MultiStepSupplierState", "Offer", "OfferState", "Receive", "ReceiveState", "StandByState",
+    "MultiStepSupplier", "MultiStepSupplierState", "Offer", "OfferState", "Receive", "ReceiveState", "StandByActor",
+    "StandByState", "StandPhase", "release_stand_by", "reread_stand_by",
 ]

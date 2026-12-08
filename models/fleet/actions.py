@@ -97,6 +97,18 @@ class ExtractResponse(BaseModel):
     events: List[dict] = []
 
 
+class SiphonResponse(BaseModel):
+    """Body of `POST .../siphon` (gas giants; no surveys). Same shape as an extraction, under `siphon`."""
+    siphon: Extraction
+    cooldown: ShipCooldown
+    cargo: ShipCargo
+    events: List[dict] = []
+
+    @property
+    def extraction(self) -> Extraction:
+        return self.siphon
+
+
 class TransferCargoReq(BaseModel):
     tradeSymbol: str
     units: int  # >= 1

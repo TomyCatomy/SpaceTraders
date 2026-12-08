@@ -1092,6 +1092,28 @@ asteroid, and the supplier moves the good from them into Y haulers in orbit ther
   jettisoned (the one survey used was copper-heavy), 2 trips, 41 sold for 2,296 credits (56 per unit), no errors and
   no rate limiting (161 requests). The hauler's first trip went on the `max_wait` timeout with 24 units.
 
+### Extraction sites (`actors/extract/`, `actors/extraction/`)
+The game has no buildable storage, so a parked "store" ship in orbit buffers each site. One `Extraction` actor
+(kind `extraction`) holds every ship of every site plus the shared transports and runs one cyclical leg per ship
+(details in `actors/extraction/__init__.py`): extractors run `ExtractCargo` (MINE with the best survey by value, or
+SIPHON at a gas giant) until free room is under one yield, then wait to be emptied; the actor transfers
+extractor -> store, and store -> transport once the store holds enough to fill the transport's free hold (or is
+nearly full). Transports then sell on a sale route planned per trip (`SellCargo(route=True)`: price, distance, time
+and our own price impact) and jettison only what no market buys. A surveyor keeps `surveys` valid surveys cached.
+- **Site choice:** `rank_sites` values each site's goods at the best known sell price minus a round trip's time (at
+  `HAUL_TIME_VALUE`, 2 credits/s) and fuel per hold unit; MINE sites by their surveys (deposit shares x value, size
+  weighted), SIPHON sites by equal shares of HYDROCARBON / LIQUID_HYDROGEN / LIQUID_NITROGEN (a guess).
+  `survey_candidates` lists unsurveyed, non-STRIPPED asteroids near markets, as a nearest-neighbour tour.
+- **Jobs:** `survey_sites` (a surveyor surveys the candidates, or given `waypoints`), `extraction` (`sites`: extractor,
+  mode inferred from mounts, waypoint or "auto", store, surveyor; `transports` or `transports_wanted` borrowed from
+  pools; `max_trips`; `time_value`). `stop_extraction` winds it down.
+- **HQ:** `/systems/{s}/waypoints?type=`, `/surveys`, `/systems/{s}/extraction-sites`, `/systems/{s}/survey-candidates`,
+  `/earnings/rates` (net per hour per ship).
+- **FakeServer:** `siphon` (MOUNT_GAS_SIPHON_I/II/III: 4/7/10 per mount, 60/70/80 s cooldown, at a GAS_GIANT added
+  with `add_gas_giant`).
+- **Not yet:** live checks of siphon yields and mount rules; re-picking a site when it is exhausted or destabilized
+  (only backoff); a sale route re-planned during a trip.
+
 ### Resource leases (`runtime/leases.py`)
 At most one actor commands a ship at a time. A state declares what it needs with `claims()`; `NavigateState` claims
 `ship_lease(self.ship)`. A top-level actor leases the union of its whole tree's claims (itself plus the sub-actors it
@@ -1233,7 +1255,8 @@ Then add a crash-replay test with `assert_crash_safe`.
   waypoint is exhausted or destabilized (4253 is retried with the runner's backoff today); siphoning gas (HYDROCARBON
   contracts) with `MOUNT_GAS_SIPHON`; refining; picking the miner/hauler split from yields and trip times; a separate
   surveyor actor feeding the miners (today a miner with a surveyor surveys only when no valid survey has the good);
-  the `mine_contract` job backs off only the offered ship after a failure.
+  the `mine_contract` job backs off only the offered ship after a failure. (Extraction sites now sell jettison-worthy ores, siphon gas and run
+  a separate surveyor: see Extraction sites.)
 - **FakeClock:** `sleep` jumps the shared time for every sleeper, so parallel actors interleave step by step rather
   than in time order. A discrete-event clock (advance to the earliest pending deadline once every task is waiting)
   would make timing between actors realistic and would let crash replay compare the miners' cargo too.

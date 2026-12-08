@@ -49,6 +49,12 @@ class _World:
         wp.type, wp.traits, wp.deposits = type, list(traits), list(deposits)
         return wp
 
+    def add_gas_giant(self, symbol: str, x: int, y: int, gases: list[str]) -> FakeWaypoint:
+        """A GAS_GIANT without a market whose siphon yields are `gases` in turn."""
+        wp = self.add_waypoint(symbol, x, y, sells_fuel=False, marketplace=False)
+        wp.type, wp.deposits = "GAS_GIANT", list(gases)
+        return wp
+
     def add_ship(self, symbol: str, location: str, **kwargs) -> FakeShip:
         self.ships[symbol] = FakeShip(symbol, location, origin=location, destination=location, **kwargs)
         return self.ships[symbol]

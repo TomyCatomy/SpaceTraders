@@ -40,6 +40,10 @@ class StandByState(ConditionState):
     def over(self) -> bool:
         raise NotImplementedError
 
+    def is_fulfilled(self) -> bool:
+        """Its `fulfilled` once over (a start condition's answer)."""
+        return False
+
 
 class OfferState(StandByState):
     """A giver: done once it holds none of the good, or once released (what is left stays aboard)."""
@@ -56,3 +60,6 @@ class ReceiveState(StandByState):
 
     def over(self) -> bool:
         return self.stop_requested or self.released or (self.held > 0 and free_room(self) <= 0)
+
+    def is_fulfilled(self) -> bool:
+        return not self.stop_requested and self.held > 0
