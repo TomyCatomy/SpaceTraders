@@ -8,6 +8,7 @@ from actors.navigate.state import (
     cargo_fuel,
 )
 from actors.routing import FUEL_UNIT
+from models.fleet.ship import Ship
 from runtime.actor import Actor, Outcome, StepContext
 from runtime.state import Status
 from runtime.writeback import note_market, note_response, note_ship
@@ -112,21 +113,28 @@ class NavigateTo(Actor[NavigateState]):
         """Re-derive the phase from the ship's real state (one GET)."""
         ship = await ctx.api.fleet.get_ship(s.ship)
         note_ship(ctx, ship)
-        nav = ship.nav
-        s.nav_status, s.location, s.ship_mode = nav.status, nav.waypointSymbol, nav.flightMode
-        s.fuel, s.fuel_capacity = ship.fuel.current, ship.fuel.capacity
-        s.cargo_fuel = cargo_fuel(ship.cargo)
-        if nav.status == "IN_TRANSIT":
-            s.arrival = nav.route.arrival
-            s.busy_until = nav.route.arrival
-            # Heading to dest: just wait. Heading elsewhere: wait, then route from there.
-            s.phase = NavigatePhase.ARRIVE if nav.route.destination.symbol == s.dest else NavigatePhase.ORBIT
-            return
-        if s.location != s.dest:
-            s.phase = _before_navigate(s) if nav.status == "IN_ORBIT" else NavigatePhase.ORBIT
-            return
-        nxt = _after_arrival(s)
+        _see_read(s, ship)
+        nxt = _resumed_phase(s, ship.nav)
         if nxt is None:
             s.status = Status.DONE
         else:
             s.phase = nxt
+
+
+def _see_read(s: NavigateState, ship: Ship) -> None:
+    nav = ship.nav
+    s.nav_status, s.location, s.ship_mode = nav.status, nav.waypointSymbol, nav.flightMode
+    s.fuel, s.fuel_capacity = ship.fuel.current, ship.fuel.capacity
+    s.cargo_fuel = cargo_fuel(ship.cargo)
+    if nav.status == "IN_TRANSIT":
+        s.arrival = s.busy_until = nav.route.arrival
+
+
+def _resumed_phase(s: NavigateState, nav) -> NavigatePhase | None:
+    """The phase to resume in, from the ship as read; None when the trip is complete."""
+    if nav.status == "IN_TRANSIT":
+        # Heading to dest: just wait. Heading elsewhere: wait, then route from there.
+        return NavigatePhase.ARRIVE if nav.route.destination.symbol == s.dest else NavigatePhase.ORBIT
+    if s.location != s.dest:
+        return _before_navigate(s) if nav.status == "IN_ORBIT" else NavigatePhase.ORBIT
+    return _after_arrival(s)

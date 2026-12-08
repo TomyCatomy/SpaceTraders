@@ -15,20 +15,27 @@ def _plan(s: TravelState) -> Outcome:
     if route is None:
         raise NoRouteError(f"{s.location} or {s.dest} is not a waypoint of {s.system}")
     if s.fuel_capacity > 0 and s.location != s.dest:
-        fits = route.fuel <= s.fuel
-        if fits and s.keep_escape_fuel:
-            fits = _keeps_reserve(s, s.fuel - route.fuel)
-            if fits is None:
-                return TravelPhase.MARKET  # the next market may settle it
-        if not fits:
-            if not s.markets_read:
-                return TravelPhase.MARKET
-            route = _plan_with_fuel(s, common)
+        route = _within_fuel(s, common, route)
+        if not isinstance(route, Route):
+            return route  # read (more) markets first
     # An empty route still runs one hop to the ship's own position, so that it docks if asked.
     s.origin, s.hops, s.cursor = s.location, route.hops or [Hop(waypoint=s.dest)], 0
     s.planned_seconds = route.seconds
     s.arrival_fuel = route.arrival_fuel(s.fuel, s.fuel_capacity)
     return TravelPhase.HOP
+
+
+def _within_fuel(s: TravelState, common: dict, route: Route) -> Route | TravelPhase:
+    """`route` (planned ignoring fuel) if the tank covers it and keeps the reserve, else the plan with fuel stops,
+    or MARKET while markets that may settle it are unread."""
+    fits = route.fuel <= s.fuel
+    if fits and s.keep_escape_fuel:
+        fits = _keeps_reserve(s, s.fuel - route.fuel)
+        if fits is None:
+            return TravelPhase.MARKET  # the next market may settle it
+    if fits:
+        return route
+    return _plan_with_fuel(s, common) if s.markets_read else TravelPhase.MARKET
 
 
 def _keeps_reserve(s: TravelState, arrival: int) -> bool | None:
@@ -52,11 +59,7 @@ def _cruise_fuel(s: TravelState, waypoint: str) -> int:
 
 def _plan_with_fuel(s: TravelState, common: dict) -> Route:
     """The full plan, knowing every fuel station: fuel stops, the escape reserve and, if allowed, DRIFT."""
-    reserve = escape_fuel(s.coords, s.dest, s.fuel_stations, s.fuel_capacity) if s.keep_escape_fuel else 0
-    if reserve > s.fuel_capacity:
-        raise NoRouteError(f"{s.dest} is {reserve} fuel from the nearest fuel station, more than the tank "
-                           f"({s.fuel_capacity}): the ship could not leave it in CRUISE. Pass keep_escape_fuel=False "
-                           f"to go anyway")
+    reserve = _escape_reserve(s)
     modes = PLANNED_MODES if s.allow_drift else ("CRUISE",)
     cargo = dict(cargo_fuel=s.cargo_fuel, cargo_room=s.cargo_room) if s.use_cargo_fuel else {}
     route = plan_route(**common, fuel_stations=s.fuel_stations, arrival_fuel=reserve, modes=modes, **cargo)
@@ -65,6 +68,16 @@ def _plan_with_fuel(s: TravelState, common: dict) -> Route:
         raise NoRouteError(f"{s.dest} is out of reach from {s.location} with {s.fuel}/{s.fuel_capacity} fuel "
                            f"in {' or '.join(modes)}{kept}; fuel is sold at {s.fuel_stations}")
     return route
+
+
+def _escape_reserve(s: TravelState) -> int:
+    """Fuel to keep on arrival to reach a fuel station again in CRUISE (0 unless `keep_escape_fuel`)."""
+    reserve = escape_fuel(s.coords, s.dest, s.fuel_stations, s.fuel_capacity) if s.keep_escape_fuel else 0
+    if reserve > s.fuel_capacity:
+        raise NoRouteError(f"{s.dest} is {reserve} fuel from the nearest fuel station, more than the tank "
+                           f"({s.fuel_capacity}): the ship could not leave it in CRUISE. Pass keep_escape_fuel=False "
+                           f"to go anyway")
+    return reserve
 
 
 def _see_ship(s: TravelState, ship) -> None:
