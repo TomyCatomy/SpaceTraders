@@ -30,5 +30,12 @@ class DispatcherControl(Protocol):
     def jobs(self) -> list[dict[str, str]]:
         """The job kinds a policy may use: name and description ([] without a dispatcher)."""
 
+    def pools(self) -> list[dict[str, Any]]:
+        """Every running multi-ship actor (pool), as `pool()` gives it ([] without a dispatcher)."""
+
+    def pool(self, actor_id: str) -> dict[str, Any] | None:
+        """One pool, running or finished: its ships with what each is doing, its prerequisites, and every other ship
+        of the fleet as a candidate (free or not, held, why it does not qualify). None if no such pool."""
+
     def rescan(self) -> None:
         """Ask the dispatcher to scan the ships now (no-op without a dispatcher)."""

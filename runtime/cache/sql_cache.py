@@ -1,7 +1,8 @@
 """SqlFetchCache: the persistent FetchCache, with write-back (`note_*`) and surveys."""
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from models.agents.agent import Agent
@@ -14,6 +15,7 @@ from runtime.cache.store_fleet import _older, _store_agent, _store_contract, _st
 from runtime.cache.store_markets import _store_market
 from runtime.cache.store_systems import _store_survey
 from runtime.cache_tables import (
+    LedgerRow,
     MarketGoodRow,
     SurveyDepositRow,
     SurveyRow,
@@ -25,6 +27,15 @@ class SqlFetchCache(_SqlCacheBase):
     The `FetchCache` the fetch actors use (runtime/fetch_cache.py), on the `cache` schema of a runtime/db.py engine:
     `SqlFetchCache(store.engine)`. Requests of kinds it does not know are never answered and never stored.
     """
+
+    def note_ledger(self, entries: list[dict[str, Any]], at: datetime) -> int:
+        """Record credit movements (runtime/ledger.py); an entry whose `key` is already there is skipped, and one
+        without a time gets `at`. Returns how many were new."""
+        with Session(self.engine) as session, session.begin():
+            known = set(session.scalars(select(LedgerRow.key).where(LedgerRow.key.in_([e["key"] for e in entries]))))
+            new = [LedgerRow(**{**e, "at": e["at"] or at}) for e in entries if e["key"] not in known]
+            session.add_all(new)
+        return len(new)
 
     def note_ship(self, ship: Ship, at: datetime) -> None:
         """A full ship read made outside a fetch actor (e.g. a reconcile GET)."""

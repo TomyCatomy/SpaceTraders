@@ -1,4 +1,4 @@
-"""Read-only views of the cache: our agent, markets and the prices of a good."""
+"""Read-only views of the cache: our agent, markets, the prices of a good, and the ledger of credits."""
 from dataclasses import asdict
 from datetime import timedelta
 from typing import Annotated
@@ -12,6 +12,7 @@ from hq.schemas import (
     GoodPriceView,
     MarketView,
 )
+from runtime.cache import Earnings, LedgerEntry
 
 router = APIRouter()
 
@@ -53,3 +54,24 @@ def good_prices(hq: Services, cache: Cache, good: str, system: str | None = None
     return GoodPrices(good=good,
                       buy=[GoodPriceView(**asdict(p)) for p in cache.cheapest(good, system, since)],
                       sell=[GoodPriceView(**asdict(p)) for p in cache.best_sale(good, system, since)])
+
+
+Hours = Annotated[float | None, Query(gt=0, description="only the last this many hours (default: all time)")]
+
+
+@router.get("/earnings", response_model=Earnings, tags=["cache"])
+def get_earnings(hq: Services, cache: Cache, hours: Hours = None) -> Earnings:
+    """Credits earned and spent, in total and per ship, per actor (the job or pool its ship worked for) and per kind
+    of movement, from the ledger that write-back keeps."""
+    return cache.earnings(_since(hq, hours))
+
+
+@router.get("/ledger", response_model=list[LedgerEntry], tags=["cache"])
+def get_ledger(hq: Services, cache: Cache, hours: Hours = None,
+               limit: Annotated[int, Query(gt=0, le=5000)] = 200) -> list[LedgerEntry]:
+    """Credit movements, newest first."""
+    return cache.ledger(_since(hq, hours), limit)
+
+
+def _since(hq: Services, hours: float | None):
+    return None if hours is None else hq.clock.now() - timedelta(hours=hours)

@@ -283,6 +283,7 @@ indexed columns for queries; timestamps are the clock time of the API read, stor
 | `survey_deposits` | `signature`, `good` | `waypoint`, `system`, `count` (deposits of the good), `total` (all deposits), `expiration` |
 | `shipyards` | `symbol` (waypoint) | `system`, `data` + `fetched_at` (latest read), `ships` + `prices_at` (latest read with `ships`) |
 | `shipyard_ships` | `shipyard`, `ship_type` | `system`, `listed_at`, `purchase_price`, `supply`, `activity`, `prices_at` |
+| `ledger` | `id` (`key` unique) | `at`, `kind` (PURCHASE / SELL / SHIP_PURCHASE / CONTRACT), `amount` (+ earned, - spent), `ship`, `good`, `units`, `waypoint`, `actor_id` / `actor_kind` (the top-level actor holding the ship) |
 
 `CacheReader`: `ship(symbol)`, `ships(system=, waypoint=)`, `agent(symbol=None)`, `contract(id)`, `contracts()`
 (each a `Cached(value, fetched_at)`), `fleet()` (all ships, from the complete ships snapshot); `waypoints(system, traits=None)` (from a
@@ -298,6 +299,17 @@ not by a fetch actor): `surveys(waypoint=None, system=None, good=None, valid_at=
 `best_survey(waypoint, good, now=None)`, `waypoint_yield(system, good, now=None)`, `survey_count(waypoint=None,
 system=None, goods=None, valid_at=None)`; writes: `SqlFetchCache.store_surveys(surveys, at)`, `drop_survey(signature)`,
 `prune_surveys(now)`. See Surveys.
+
+**The ledger** (`runtime/ledger.py`, `ledger` table): write-back turns every action response that moves credits into
+entries (`ledger_entries(ship, response, holder)`, pure): a market transaction (purchase, refuel or sale:
+`totalPrice`), a ship purchase (`price`), and a contract payment (accept and fulfill responses, which carry the agent:
+`onAccepted`, or `onFulfilled` once fulfilled). Each records the ship and the top-level actor that held it then (the
+root of its lease holders, so a pool's copy counts for the pool and a supplier's ship for its contract plan).
+`SqlFetchCache.note_ledger` skips an entry whose `key` is known (the transaction's time, ship, type, good, units and
+the agent's credits after it), so a replayed write-back records nothing twice; a crash after a request and before its
+write-back can lose an entry, never duplicate one. `CacheReader.ledger(since, limit)` lists entries newest first;
+`earnings(since)` sums them (`Earnings`: `total` and `by_ship` / `by_actor` / `by_kind` `Bucket`s of earned, spent,
+net). Unlike the rest of the cache it is history, not rebuildable from the API: deleting `state.cache.db` loses it.
 Shipyards, like markets: `shipyard(waypoint)`
 (a `ShipyardView` with the last known `ships` merged in, `fetched_at`, `prices_at`), `shipyards(system)`,
 `shipyards_selling(ship_type, system=)` (static), `ship_prices(ship_type, system=, since=)` (`ShipPrice` rows,
@@ -442,8 +454,37 @@ duplicate `actor_id`, LeaseConflict, already finished, unknown job kind in a pol
 raise `control.Conflict` for a clash with what exists (vs. ValueError for an invalid request). Reads: `actors()` (live states of
 running and paused top-level actors), `actor(id)` (live or stored, finished included), `leases()` (persisted leases
 joined with the cache's ship: `resource, ship, actor_id, actor_kind, actor_paused, ship_data, ship_fetched_at`),
-`ships()`, `policy()`, `jobs()`; and `rescan()`. `SupervisorControl` implements the actor commands over a bare Supervisor
-(`SetPolicy` answers ok=False); `Dispatcher` extends it.
+`ships()`, `policy()`, `jobs()`, `pools()`, `pool(id)`; and `rescan()`. `SupervisorControl` implements the actor
+commands over a bare Supervisor (`SetPolicy` and the allocation commands answer ok=False, `unsupported`);
+`Dispatcher` extends it.
+
+**Manual allocation commands** (`runtime/control/allocation.py`, implemented by the `Dispatcher` in
+`actors/dispatcher/{allocation,holds,manual,pool_views}.py` over `MultiShipControl`, with the dispatcher's last scan
+as the fleet): `StartPool(template, ships, prerequisites, cyclical, inits)` (`start_pool`), `AddShips(actor_id,
+ships, inits)` (`add_ships`), `RemoveShips(actor_id, ships | count, allow_finish_task, hold=True)`
+(`remove_ships`), `MoveShips(from_actor_id, to_actor_id, ships | count, allow_finish_task, inits)` (`move_ships`),
+`HoldShips(ships)` / `ReleaseShips(ships)` (`hold_ships` / `release_ships`), and `AssignJob(ship, job, params)`
+(`assign_job`: a registered job kind started on a free ship now, recorded as a dispatcher assignment, whatever the
+policy says). `CommandResult.ships` lists the ships acted on, `finishing` the removed ships whose copy is still
+finishing its task. Errors map to kinds: an unknown ship or pool is `not_found`; a ship leased elsewhere, already in
+the pool or not in it, too many to remove, or a pool not running is `conflict`; unmet prerequisites, a bad template,
+init or job kind, or a job that declines the ship is `invalid`.
+
+- **Holds keep the dispatcher out of manual moves.** Ships a command takes out of a pool are put on the dispatcher's
+  `held` list (unless `hold=false`), so it never assigns them while they move or wait for a decision; joining a pool
+  (`start_pool`, `add_ships`, `move_ships`) and `assign_job` lift the hold, `release_ships` gives them back, and the
+  next `SetPolicy` clears every hold. `move_ships` holds before removing and checks the target first (a running pool
+  the ships qualify for), so a refused move changes nothing.
+- **Waiting.** A removal returns once cancelled copies have stopped (one step); with `allow_finish_task`, copies in
+  their task keep the ship until it ends (`finishing`), held. A move whose ships are still finishing completes in the
+  background: the ships are out of the source at once, and join the target when their copies end; the
+  `dispatcher.ships_moved` or `dispatcher.allocation_failed` event reports how it went. Such a pending move is not
+  persisted: after a restart the ships are simply held, out of both pools.
+- **Views for deciding** (`pools()`, `pool(id)`): each pool with its template and prerequisites, every ship with
+  its copy (`summary` of the active path, `in_task`, `busy_until`, failures, last error) or its `outcome`, its location
+  from the last scan, the copies of removed ships still `releasing`, and every other ship of the fleet as a
+  `candidate` (`free`, `held_by`, `held`, `reserved`, the dispatcher `job` on it, `problems` with the prerequisites).
+  Earnings per ship and per job or pool come from the ledger (Persistent cache, "The ledger").
 
 ### Dispatcher (`actors/dispatcher/`, `actors/jobs/`)
 Two parts. **`DispatcherActor`** (`DispatcherState`, kind `dispatcher`) is a persistent top-level actor, so its
@@ -463,7 +504,8 @@ initial policy; it nudges the actor whenever an actor that held a lease finishes
   empty filters match all; the first rule whose factory returns a state wins), `reserved`, `rescan_seconds`
   (default 600; None: events only).
 - **Outcomes**: DONE clears a ship's failure count; FAILED backs it off (1, 2, 4 ... 60 min); CANCELLED puts the ship on
-  `held` (not reassigned) until the next SetPolicy, so cancelling a dispatcher job really stops the ship.
+  `held` (not reassigned) until the next SetPolicy or a `release_ships`, so cancelling a dispatcher job really stops
+  the ship. `held` also takes ships out of pools by command and `hold_ships` (Control seam, manual allocation).
 - **Job registry**: `JOBS.register(name, factory, description)` at import time of the module defining the actor;
   `factory(ShipInfo, params) -> BaseState | None` is pure and quick, returns a new top-level state that claims the
   ship (else it is not started), or None to decline. Decline when there is nothing to do rather than return a job that
@@ -528,8 +570,9 @@ waits in `dropped` (with its `allow_finish_task`) until the pool sees it end; a 
 what is still there again in `reconcile`, and starts copies for ships added just before the crash (crash-replay
 tested, plain and cyclical with a personal init).
 
-This is the mechanism for moving ships between actors at run time; nothing decides the moves yet (see Roadmap, Ship
-allocation). There are no HQ endpoints or commands for pools yet.
+This is the mechanism for moving ships between actors at run time. A person decides the moves today, through the
+dispatcher's allocation commands and HQ's `/pools` routes (Control seam, "Manual allocation commands"); no allocator
+decides them yet (see Roadmap, Ship allocation).
 
 ### Contracts and suppliers (`actors/contract_plan/`, `contract/`, `supply/`, `multi_step/`, `deliver/`, `mining/`)
 A contract is worked in three layers: a **planner** decides where each good comes from, a **consumer** decides how
@@ -760,6 +803,15 @@ Shutdown unwinds in reverse (actors cancelled between steps, nothing extra saved
 | `POST /dispatcher/rescan` | scan the ships now; 202 |
 | `GET /ships` | union of the dispatcher's last scan (`dispatcher`: ShipInfo + held_by, assignment, reserved, held, failures) and the cache (`cached`: Ship, `cached_at`) |
 | `GET /leases` | persisted leases joined with the cached ship |
+| `GET /pools`, `GET /pools/{id}` | running pools (one: running or finished): ships with their copy or outcome and location, `releasing` copies, and `candidates` (every other ship: free, holder, held, job, unmet prerequisites); 404 if no such pool |
+| `POST /pools` | body: StartPool (`template`, `ships`, `prerequisites`, `cyclical`, `inits`); 201 |
+| `POST /pools/{id}/ships` | add ships (`ships`, `inits`) |
+| `POST /pools/{id}/ships/remove` | remove `ships` or a `count` (`allow_finish_task`, `hold`, default true); `finishing` lists ships still in their task |
+| `POST /pools/{id}/ships/move` | move `ships` or a `count` to `to_actor_id`; with `allow_finish_task` it may complete in the background (events) |
+| `POST /ships/hold`, `POST /ships/release` | keep ships from the dispatcher, or give them back |
+| `POST /ships/{ship}/assign` | start a job kind on a free ship now (`job`, `params`): AssignJob; 201 |
+| `GET /earnings?hours=` | the ledger summed: total, `by_ship`, `by_actor` (the job or pool), `by_kind` |
+| `GET /ledger?hours=&limit=` | credit movements, newest first |
 | `GET /agent` | the cached agent (seeded at startup) |
 | `GET /systems/{system}/markets`, `GET /markets/{waypoint}` | cached markets, with the last known trade goods and `prices_at` |
 | `GET /goods/{good}/prices?system=&max_age_seconds=` | `buy` (`CacheReader.cheapest`) and `sell` (`best_sale`) |
@@ -1008,11 +1060,18 @@ Then add a crash-replay test with `assert_crash_safe`.
   and an allocator moves ships between them (`remove_ships` / `remove_ship_count` from one, `add_ships` to another)
   whenever a move raises the total utility by more than the cost of moving (travel, an interrupted cycle, hysteresis
   against flapping). Built so far: pools and their add/remove interface, cyclical pools with per-ship init actors,
-  and removal that lets a running task finish. Next steps, little by little: cyclical pools in place of single
-  cyclical actors (the pool, not the cyclical actor, decides whether and how a ship runs another cycle); utility
-  reporting on pools and jobs; HQ endpoints and commands for pools; the allocator itself (in or beside the
-  dispatcher), first only for idle ships, then moving busy ones; making existing multi-ship work (ScoutMarkets,
-  suppliers) pools.
+  removal that lets a running task finish, manual allocation (dispatcher commands and HQ routes: start pools, add,
+  remove and move ships, hold and release them, assign a job by hand), the pool views, and the earnings ledger per
+  ship and per job or pool (the first measured input for utility). Next steps, little by little: cyclical pools in
+  place of single cyclical actors (the pool, not the cyclical actor, decides whether and how a ship runs another
+  cycle); utility reporting on pools and jobs; the allocator itself (in or beside the dispatcher), first only for
+  idle ships, then moving busy ones; making existing multi-ship work (ScoutMarkets, suppliers) pools.
+- **Automatic ranking vs manual override:** once an allocator ranks moves by utility, manual allocation and the
+  allocator will disagree (a person moves a ship the allocator would move back; a hold the allocator cannot see the
+  reason for). How the two settle (e.g. whether a manual move pins a ship for a while, overrides only until the next
+  ranking, or feeds the ranking as a constraint) is deliberately left open: a mechanism for it will be decided when
+  the allocator is built. Until then the only rule is today's: held and reserved ships are never assigned
+  automatically, and manual commands act at once.
 - **Waiting for a lease:** a conflicting `Call`, `Spawn` or `add()` fails today. Queueing it until the ship is free
   would let work for one ship be submitted ahead of time (watch out for deadlocks between actors waiting on each
   other).

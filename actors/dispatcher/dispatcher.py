@@ -4,15 +4,24 @@ from typing import Any, Callable
 from pydantic import ValidationError
 
 from actors.dispatcher.assign import log
+from actors.dispatcher.manual import _Manual
 from actors.dispatcher.policy import DispatcherPolicy, DispatcherState
 from actors.jobs import JOBS, JobRegistry, ShipInfo
-from runtime.control import CommandResult, Conflict, ErrorKind, SetPolicy, StartActor, SupervisorControl
+from runtime.control import (
+    ALLOCATION_COMMANDS,
+    CommandResult,
+    Conflict,
+    ErrorKind,
+    SetPolicy,
+    StartActor,
+    SupervisorControl,
+)
 from runtime.leases import ship_lease
 from runtime.state import BaseState, Status
 from runtime.supervisor import Supervisor
 
 
-class Dispatcher(SupervisorControl):
+class Dispatcher(_Manual, SupervisorControl):
     """
     The long-running dispatcher a front end holds and calls (`DispatcherControl`):
 
@@ -31,6 +40,7 @@ class Dispatcher(SupervisorControl):
         self._initial_policy = policy or DispatcherPolicy()
         self._jobs = jobs
         self.actor_id: str | None = None
+        self._init_manual()
 
     async def start(self) -> str:
         """Resume the stored actors and start (or find) the dispatcher actor. Returns its actor_id."""
@@ -69,6 +79,8 @@ class Dispatcher(SupervisorControl):
                                  error_kind=ErrorKind.UNAVAILABLE)
         if isinstance(command, SetPolicy):
             return await self._set_policy(command)
+        if isinstance(command, ALLOCATION_COMMANDS):
+            return await self._allocate(command)
         if getattr(command, "actor_id", None) == self.actor_id and command.type == "cancel":
             return CommandResult(ok=False, actor_id=self.actor_id,
                                  error="the dispatcher cannot be cancelled; pause it or disable its policy",

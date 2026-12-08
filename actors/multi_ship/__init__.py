@@ -40,7 +40,8 @@ a pool reloaded after a crash releases what is left there again (`reconcile`), s
 for a pool that let it go.
 
 The vision (docs/architecture.md, "Ship allocation by utility"): an allocator moves ships between pools and jobs by
-a utility score. This module is the mechanism it will use; there is no allocator yet.
+a utility score. This module is the mechanism it will use; there is no allocator yet. Meanwhile a person moves ships
+with the dispatcher's allocation commands (runtime/control/allocation.py, HQ's /pools routes), which call this.
 """
 from actors.multi_ship.actor import CyclicalMultiShipActor, MultiShipActor
 from actors.multi_ship.checks import removal_order

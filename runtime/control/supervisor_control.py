@@ -100,6 +100,12 @@ class SupervisorControl:
     def jobs(self) -> list[dict[str, str]]:
         return []
 
+    def pools(self) -> list[dict[str, Any]]:
+        return []
+
+    def pool(self, actor_id: str) -> dict[str, Any] | None:
+        return None
+
     def rescan(self) -> None:
         pass
 

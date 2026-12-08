@@ -69,7 +69,9 @@ class DispatcherState(BaseState):
     assignments: dict[str, Assignment] = {}  # ship -> the job the dispatcher started for it, until it finishes
     job_failures: dict[str, int] = {}  # ship -> consecutive failed jobs
     retry_after: dict[str, datetime] = {}  # ship -> no new job before then (after a failed job)
-    held: list[str] = []  # ships whose dispatcher job was cancelled: not reassigned until the next SetPolicy
+    # Ships kept for manual commands, not assigned until released (release_ships, assign_job) or the next SetPolicy:
+    # their dispatcher job was cancelled, they were taken out of a pool by a command, or held with hold_ships.
+    held: list[str] = []
     last_outcome: dict[str, str] = {}  # ship -> "<job> <status>: <error>" of its last finished dispatcher job
 
     pending: SerializeAsAny[BaseState] | None = None  # the job chosen by PLAN, started by START

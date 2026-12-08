@@ -4,6 +4,16 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, TypeAdapter
 
+from runtime.control.allocation import (
+    AddShips,
+    AssignJob,
+    HoldShips,
+    MoveShips,
+    ReleaseShips,
+    RemoveShips,
+    StartPool,
+)
+
 
 class StartActor(BaseModel):
     type: Literal["start"] = "start"
@@ -30,7 +40,8 @@ class SetPolicy(BaseModel):
     policy: dict[str, Any]
 
 
-Command = Annotated[StartActor | PauseActor | ResumeActor | CancelActor | SetPolicy, Field(discriminator="type")]
+Command = Annotated[StartActor | PauseActor | ResumeActor | CancelActor | SetPolicy | StartPool | AddShips | RemoveShips
+                    | MoveShips | HoldShips | ReleaseShips | AssignJob, Field(discriminator="type")]
 
 
 _COMMAND = TypeAdapter(Command)
@@ -45,7 +56,7 @@ def parse_command(data: str | bytes | dict[str, Any]) -> Command:
 
 class ErrorKind(StrEnum):
     """Why a command failed, for front ends to act on (e.g. HTTP 404 / 409 / 422 / 503 / 501)."""
-    NOT_FOUND = "not_found"  # no such actor
+    NOT_FOUND = "not_found"  # no such actor (or ship)
     CONFLICT = "conflict"  # the actor or a resource is not in a state that allows it (lease held, finished, exists)
     INVALID = "invalid"  # the request itself is wrong (unknown kind or job, state or policy does not validate)
     UNAVAILABLE = "unavailable"  # the dispatcher has not been started
@@ -63,3 +74,5 @@ class CommandResult(BaseModel):
     error_kind: ErrorKind | None = None  # set when ok=False
     actor_ids: list[str] = []  # every actor it changed: the actor and, for pause/resume/cancel, its spawned ones
     state: dict[str, Any] | None = None  # the actor's state after the command, JSON-ready
+    ships: list[str] = []  # allocation commands: the ships moved, held, released or assigned
+    finishing: list[str] = []  # removed ships whose copy is still finishing its task (held until it ends)
