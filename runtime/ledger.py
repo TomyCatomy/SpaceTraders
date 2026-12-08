@@ -18,7 +18,7 @@ from models.systems.shipyard import ShipyardTransaction
 
 
 def ledger_entries(ship: str | None, response: Any, holder: tuple[str, str] | None = None) -> list[dict[str, Any]]:
-    """`holder`: (actor id, kind) of the top-level actor commanding `ship`, if known."""
+    """`holder`: (actor id, kind) of the top-level actor the movement counts for, if known (runtime/writeback.py)."""
     actor = {"actor_id": holder[0], "actor_kind": holder[1]} if holder else {"actor_id": None, "actor_kind": None}
     entries = [_market(response, _credits(response)), _shipyard(response), _contract(response)]
     return [{**entry, "ship": entry.get("ship", ship), **actor} for entry in entries if entry is not None]

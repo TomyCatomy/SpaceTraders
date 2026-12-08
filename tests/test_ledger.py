@@ -71,8 +71,8 @@ async def test_a_contract_run_leaves_a_ledger_that_matches_the_credits():
     earnings = SqlFetchCache(store.engine).reader.earnings()
     assert earnings.total.net == server.snapshot()["credits"] - 100_000 == 1_000 - 30 * 40 + 5_000
     assert {b.key: b.net for b in earnings.by_kind} == {"CONTRACT": 6_000, "PURCHASE": -1_200}
-    actors = {b.key: b.kind for b in earnings.by_actor if b.key is not None}
-    assert actors == {final.actor_id: "contract_plan"}  # the hauler worked for the plan, at the top
+    # the hauler's purchases (it worked for the plan) and the payments (the plan's own steps) all count for the plan
+    assert [(b.key, b.kind, b.net) for b in earnings.by_actor] == [(final.actor_id, "contract_plan", 4_800)]
 
 
 async def test_write_back_attributes_a_pool_ships_movement_to_the_pool():

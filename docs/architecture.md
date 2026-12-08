@@ -303,8 +303,10 @@ system=None, goods=None, valid_at=None)`; writes: `SqlFetchCache.store_surveys(s
 **The ledger** (`runtime/ledger.py`, `ledger` table): write-back turns every action response that moves credits into
 entries (`ledger_entries(ship, response, holder)`, pure): a market transaction (purchase, refuel or sale:
 `totalPrice`), a ship purchase (`price`), and a contract payment (accept and fulfill responses, which carry the agent:
-`onAccepted`, or `onFulfilled` once fulfilled). Each records the ship and the top-level actor that held it then (the
-root of its lease holders, so a pool's copy counts for the pool and a supplier's ship for its contract plan).
+`onAccepted`, or `onFulfilled` once fulfilled). Each records the ship and the top-level actor it counts for: the root
+of the ship's lease holders (so a pool's copy counts for the pool and a supplier's ship for its contract plan), or,
+for a movement without a ship (contract payments, ship purchases), the root of the actor whose step made it
+(`runtime.actor.current_actor`, a ContextVar each runner sets).
 `SqlFetchCache.note_ledger` skips an entry whose `key` is known (the transaction's time, ship, type, good, units and
 the agent's credits after it), so a replayed write-back records nothing twice; a crash after a request and before its
 write-back can lose an entry, never duplicate one. `CacheReader.ledger(since, limit)` lists entries newest first;

@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Any
 
 from models.systems.market import Transaction
-from runtime.actor import StepContext
+from runtime.actor import StepContext, current_actor
 from runtime.leases import ship_lease
 from runtime.ledger import ledger_entries
 
@@ -44,10 +44,13 @@ def note_response(ctx: StepContext, ship: str | None, response: Any) -> None:
 
 
 def _holder(ctx: StepContext, ship: str | None) -> tuple[str, str] | None:
-    """The top-level actor commanding `ship` (the root of its lease holders' tree): the job or pool it works for."""
+    """The top-level actor the movement counts for: the root of the ship's lease holders (the job or pool it works
+    for), else the root of the actor whose step is running (a contract payment, a ship purchase)."""
     supervisor = ctx.supervisor
-    holders = supervisor.leases.holders(ship_lease(ship)) if supervisor is not None and ship else []
-    state = supervisor.get(holders[0]) if holders else None
+    if supervisor is None:
+        return None
+    holders = supervisor.leases.holders(ship_lease(ship)) if ship else []
+    state = supervisor.get(holders[0] if holders else current_actor.get() or "")
     while state is not None and state.parent_id and (parent := supervisor.get(state.parent_id)) is not None:
         state = parent
     return (state.actor_id, state.kind) if state is not None else None
