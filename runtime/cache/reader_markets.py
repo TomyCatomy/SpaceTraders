@@ -69,6 +69,12 @@ class _MarketReader(_FleetReader):
                 market.tradeGoods = _TRADE_GOODS.validate_json(row.trade_goods)
             return MarketView(market, row.fetched_at, row.prices_at)
 
+    def known_systems(self) -> list[str]:
+        """Every system the cache holds a waypoint or a market of, sorted."""
+        with Session(self.engine) as session:
+            found = set(session.scalars(select(WaypointRow.system).distinct()))
+            return sorted(found | set(session.scalars(select(MarketRow.system).distinct())))
+
     def markets(self, system: str) -> list[str]:
         """Symbols of the cached markets of a system."""
         with Session(self.engine) as session:

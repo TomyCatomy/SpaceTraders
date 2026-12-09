@@ -79,16 +79,18 @@ from actors.extraction.candidates import DEFAULT_MAX_DISTANCE, survey_candidates
 from actors.extraction.control import ExtractionControl
 from actors.extraction.earnings import with_earnings
 from actors.extraction.job import extraction_job, survey_sites_job
-from actors.extraction.nearby import SELL_HERE_DISTANCE, nearby_markets
+from actors.extraction.nearby import SELL_HERE_DISTANCE, market_here, nearby_markets
 from actors.extraction.rank import HAUL_TIME_VALUE, SIPHON_GOODS, Hauler, SiteRank, good_values, rank_sites
-from actors.extraction.sell_here import NoSaleMarket, resolve_sell_at
+from actors.extraction.rates import DEFAULT_RATE, rate_of
+from actors.extraction.sell_here import NoSaleMarket, resolve_sell_at, sale_values, site_goods
 from actors.extraction.site import SiteSpec
 from actors.extraction.stand import SiteRole, SiteStand, SiteStandState
 from actors.extraction.state import DEFAULT_MIN_VALUE_SHARE, ExtractionError, ExtractionState, stop_extraction
 from actors.extraction.view import extraction_view
 
 __all__ = [
-    "DEFAULT_MIN_VALUE_SHARE", "with_earnings",
+    "DEFAULT_MIN_VALUE_SHARE", "DEFAULT_RATE", "market_here", "rate_of", "sale_values", "site_goods",
+    "with_earnings",
     "Craft", "DEFAULT_MAX_DISTANCE", "Extraction", "ExtractionControl", "ExtractionError", "ExtractionState",
     "HAUL_TIME_VALUE", "Hauler", "NoSaleMarket", "SELL_HERE_DISTANCE", "SIPHON_GOODS", "SiteAccess", "SiteRank",
     "SiteRole", "SiteSpec", "SiteStand", "SiteStandState", "craft_of", "extraction_job", "extraction_view",

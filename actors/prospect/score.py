@@ -13,6 +13,7 @@ from datetime import datetime
 
 from pydantic import BaseModel
 
+from actors.jump import JumpLink
 from actors.trade import Quote, TradePlan, plan_trades
 from runtime.cache import GoodPrice
 
@@ -47,14 +48,21 @@ def typical_prices(prices: list[GoodPrice]) -> Typical:
                   round(statistics.median(p.trade_volume for p in ps))) for key, ps in groups.items()}
 
 
+def plan_routes(quotes: list[Quote], coords: dict[str, tuple[int, int]], ship: ShipSpec,
+                jumps: list[JumpLink] | None = None) -> list[TradePlan]:
+    """`plan_trades` as a prospect sees routes: for a ship of `ship`'s spec starting at the buy market (the trip
+    there is not counted), credits unlimited, BURN priced where it pays; with `jumps` also between systems."""
+    return plan_trades(quotes, coords, "", free_cargo=ship.cargo, credits=None, speed=ship.speed,
+                       fuel_capacity=ship.fuel_capacity, burn=True, jumps=jumps)
+
+
 def prospect(system: str, listings: dict[str, list[tuple[str, str]]], coords: dict[str, tuple[int, int]],
              typical: Typical, now: datetime, ship: ShipSpec = ShipSpec(), top: int = 5) -> SystemProspect:
     """`listings`: market -> [(good, listing)] as the markets list them."""
     quotes = [Quote(market=m, good=good, listing=listing, purchase_price=typical[(good, listing)][0],
                     sell_price=typical[(good, listing)][1], trade_volume=typical[(good, listing)][2], at=now)
               for m, goods in listings.items() for good, listing in goods if (good, listing) in typical]
-    plans = plan_trades(quotes, coords, "", free_cargo=ship.cargo, credits=None, speed=ship.speed,
-                        fuel_capacity=ship.fuel_capacity, burn=True)
+    plans = plan_routes(quotes, coords, ship)
     return SystemProspect(system=system, markets=len(listings), listings=sum(map(len, listings.values())),
                           priced=len(quotes), best_profit_per_hour=plans[0].profit_per_hour if plans else 0.0,
                           routes=plans[:top])

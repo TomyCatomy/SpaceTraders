@@ -10,14 +10,16 @@ from actors.trade import cached_coords
 SELL_HERE_DISTANCE = 10.0
 
 
-def nearby_markets(reader: Any, system: str, site: str, goods: Iterable[str],
+def nearby_markets(reader: Any, system: str, site: str, goods: Iterable[str] | None,
                    max_distance: float = SELL_HERE_DISTANCE) -> list[tuple[str, float]]:
     """(market, distance) of the cached markets within `max_distance` of `site` listing any of `goods` (import,
-    export or exchange), nearest first. Needs the system's waypoints in the cache; no goods known: none."""
+    export or exchange; None: any cached market), nearest first. Needs the system's waypoints in the cache; no goods
+    known: none."""
     coords = cached_coords(reader, system)
     if site not in coords:
         return []
-    trading = {m for good in goods for m in reader.markets_trading(good, system=system)}
+    trading = set(reader.markets(system)) if goods is None else {
+        m for good in goods for m in reader.markets_trading(good, system=system)}
     near = [(round(distance(coords[site], coords[m]), 2), m) for m in trading if m in coords]
     return [(m, d) for d, m in sorted(near) if d <= max_distance]
 

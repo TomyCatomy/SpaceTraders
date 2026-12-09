@@ -1,5 +1,5 @@
 """A system's gate and its connections as the cache knows them, with the jump costs (HQ view, planners)."""
-from typing import Any
+from typing import Any, Iterable
 
 from pydantic import BaseModel
 
@@ -42,6 +42,12 @@ def cached_links(reader: Any, system: str, cooldown: int = DEFAULT_JUMP_COOLDOWN
     return [link for c in view.connections if c.under_construction is False
             for link in (JumpLink(origin=view.gate, dest=c.gate, antimatter=c.jump_price, cooldown=cooldown),
                          JumpLink(origin=c.gate, dest=view.gate, antimatter=c.return_price, cooldown=cooldown))]
+
+
+def known_links(reader: Any, systems: Iterable[str], cooldown: int = DEFAULT_JUMP_COOLDOWN) -> list[JumpLink]:
+    """`cached_links` of every one of `systems`, each direction once (the gates of both ends known to be built)."""
+    found = {(link.origin, link.dest): link for system in systems for link in cached_links(reader, system, cooldown)}
+    return list(found.values())
 
 
 def antimatter_price(reader: Any, gate: str) -> int | None:
