@@ -3,7 +3,8 @@ from uuid import uuid4
 
 from actors.cyclical import CyclicalState, Prepare
 from actors.extract import ExtractCargoState
-from actors.extraction.site import SURVEY_VALIDITY, SiteSpec
+from actors.extraction.sale import SaleChoice
+from actors.extraction.site import BEST, HERE, SURVEY_VALIDITY, TRANSPORT, SiteSpec
 from actors.extraction.stand import SiteRole, SiteStandState
 from actors.extraction.state import ExtractionState
 from actors.sell import SellCargoState
@@ -29,15 +30,19 @@ def _trip(s: ExtractionState, ship: str, site: SiteSpec) -> TravelState:
                        drift_escape=site.drift)
 
 
-def extractor_leg(s: ExtractionState, ship: str, site: SiteSpec, values: dict[str, float],
-                  min_value: float = 0.0) -> CyclicalState:
-    """Extract until one more yield could overflow the hold (jettisoning goods worth less than `min_value`), then
-    stand by (GIVE) until emptied."""
-    extract = ExtractCargoState(ship=ship, at=site.waypoint, mode=site.mode, values=values, min_value=min_value,
-                                min_room=s.max_yield.get(ship) or None, burn=s.burn, time_value=s.time_value,
-                                drift_escape=site.drift)
-    task = SequenceState(ship=ship, steps=[extract, _stand(s, ship, site, SiteRole.GIVE)])
-    return _cycle(s, ship, init=_trip(s, ship, site), task=task)
+def extractor_leg(s: ExtractionState, ship: str, site: SiteSpec, choice: SaleChoice) -> CyclicalState:
+    """Extract until one more yield could overflow the hold (jettisoning goods worth less than the choice's
+    `keep_above`), then by `choice.sale` (sale.py): stand by (GIVE) until emptied (TRANSPORT), or sell it all at the
+    site's markets (HERE) or on a sale route (BEST). The next cycle's extraction waits out the cooldown the last one
+    started, so a sale at the site costs no extraction time."""
+    extract = ExtractCargoState(ship=ship, at=site.waypoint, mode=site.mode, values=choice.values,
+                                min_value=choice.keep_above, min_room=s.max_yield.get(ship) or None, burn=s.burn,
+                                time_value=s.time_value, drift_escape=site.drift)
+    then = {TRANSPORT: lambda: _stand(s, ship, site, SiteRole.GIVE),
+            HERE: lambda: SellCargoState(ship=ship, markets=list(site.sell_at), jettison_unsold=True),
+            BEST: lambda: SellCargoState(ship=ship, route=True, jettison_unsold=True, burn=s.burn,
+                                         time_value=choice.time_value)}[choice.sale]()
+    return _cycle(s, ship, init=_trip(s, ship, site), task=SequenceState(ship=ship, steps=[extract, then]))
 
 
 def store_leg(s: ExtractionState, ship: str, site: SiteSpec) -> CyclicalState:

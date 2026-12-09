@@ -32,7 +32,8 @@ class _Manual(_Allocation, _ExtractionOps, _PoolViews):
                    "release_ships": self._release_ships, "assign_job": self._assign_job,
                    "add_extraction_ships": self._add_extraction_ships,
                    "remove_extraction_ships": self._remove_extraction_ships,
-                   "move_extractors": self._move_extractors}[command.type]
+                   "move_extractors": self._move_extractors,
+                   "set_extraction_sale": self._set_extraction_sale}[command.type]
         try:
             return await handler(command)
         except (AllocationError, ValidationError, LookupError, ValueError) as error:

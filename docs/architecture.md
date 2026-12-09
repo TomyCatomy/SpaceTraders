@@ -1268,6 +1268,26 @@ A surveyor keeps `surveys` valid surveys cached.
   `add_extraction_ships`, `remove_extraction_ships` (holds the ships, like pools), `move_extractors`; HQ
   `/extractions...`. The store is optional (`want_store: false`): with many extractors and transports always
   present, extractors give straight to the waiting transports.
+- **Sale modes** (`site.sale`, `sale.py`, `sell_here.py`, `nearby.py`; live: X1-DH7-B15E has market X1-DH7-B16F at
+  its coordinates, X1-NX75-X10E has X1-NX75-Z11B): who sells a site's yield, chosen when each extractor's cycle is
+  built, so a switch (`SetExtractionSale`, HQ `POST /extractions/{id}/sites/{waypoint} {sale}`) applies from each
+  extractor's next cycle, never mid-sale, and is crash-safe (a `Supervisor.update` of the site). `transport` (the
+  default, everything above). `here`: no store, no transport; the extractor's task is `ExtractCargo` then
+  `SellCargo(markets=sell_at)` (the markets within `SELL_HERE_DISTANCE`, 10 units, listing a good the site yields,
+  nearest first; co-located at 0): it fills its hold, docks at the market, sells (jettisoning what those markets do
+  not buy) and the next cycle flies back and extracts, so the sale runs inside the cooldown the last extraction
+  started; goods kept by those markets' prices. `auto`: here, unless transports net at least 25% more per unit
+  after their haul (mean over the site's goods; e.g. once our own sales pushed the local price down): then
+  `transport`. Owner's rule: when a site does not sell on the spot, dedicated transports should carry it, so a site
+  switched to transports with none in the actor keeps selling here (`no_transport` in the view) and the actor asks
+  for one (`transports_wanted` >= 1); extractors waiting for a transport at a site now selling itself are released
+  and sell in their next cycle. `best` (extractors sell on a sale route, leaving the site) is only ever an explicit
+  manual choice. here / auto are checked when set (job `sale`, `add_extraction_ships` / `move_extractors` `sale` for
+  a new site, `set_extraction_sale`): `NoSaleMarket` (an `AllocationError`, 422 in HQ) if the cache knows no such
+  market (an asteroid needs surveys first: its yield is unknown). Extractors' sales are their own ledger entries
+  (and the extraction actor's) and count in `earned`, `trips` (with `at`) and `max_trips`; `sizing` shows 0
+  transports for a site not sold by transports. One actor may mix modes. The view shows `sale`, `using`, and per
+  good the `here` and `transport` net values; HQ `extraction-sites` shows `market_here` and `sell_here_markets`.
 - **Transports needed** (`sizing.py`, state `sizing`, HQ `GET /extractions/{id}`): per site, its rate x a
   transport's cycle (to where its last load was sold and back, plus 120 s of selling) / the hold, for the actor's
   largest transport and for 40 and 80 unit holds; the sum over sites. The operator buys: the largest holds (light
@@ -1292,13 +1312,13 @@ A surveyor keeps `surveys` valid surveys cached.
   (strength + 1 per mount, or given) x 3600 / cooldown (the ship's cached one, else 70 s)); HQ sorts by it.
 - **Jobs:** `survey_sites` (a surveyor surveys the candidates, or given `waypoints`; `one_way`), `extraction`
   (`sites`: extractor, mode inferred from mounts, waypoint or "auto", store, `want_store`, surveyor, `drift`,
-  `min_value`; `transports` or `transports_wanted` borrowed from pools; `max_trips`; `time_value`;
+  `min_value`, `sale`; `transports` or `transports_wanted` borrowed from pools; `max_trips`; `time_value`;
   `min_value_share`). `stop_extraction` winds it down.
 - **HQ:** `/systems/{s}/waypoints?type=`, `/surveys`, `/systems/{s}/extraction-sites` (with `extractor=`,
   `cooldown=`, `min_value_share=`: `credits_per_hour`), `/systems/{s}/survey-candidates`, `/earnings/rates` (net per
   hour per ship); `GET /extractions`, `GET /extractions/{id}` (sites, ships by role, rates, `transports_needed`),
-  `POST /extractions/{id}/ships` ({role, ships, site, mode}), `.../ships/remove` ({ships, hold}), `.../ships/move`
-  ({ships, waypoint, mode}).
+  `POST /extractions/{id}/ships` ({role, ships, site, mode, sale}), `.../ships/remove` ({ships, hold}),
+  `.../ships/move` ({ships, waypoint, mode, sale}), `POST /extractions/{id}/sites/{waypoint}` ({sale}).
 - **FakeServer:** `siphon` (MOUNT_GAS_SIPHON_I/II/III: 4/7/10 per mount, 60/70/80 s cooldown, at a GAS_GIANT added
   with `add_gas_giant`).
 - **Not yet:** live checks of siphon yields and mount rules, and of the strength + 1 yield estimate for siphons;

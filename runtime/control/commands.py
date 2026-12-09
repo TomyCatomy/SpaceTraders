@@ -14,7 +14,7 @@ from runtime.control.allocation import (
     StartPool,
 )
 from runtime.control.buying import BuyShipsOrder
-from runtime.control.extraction import AddExtractionShips, MoveExtractors, RemoveExtractionShips
+from runtime.control.extraction import AddExtractionShips, MoveExtractors, RemoveExtractionShips, SetExtractionSale
 
 
 class StartActor(BaseModel):
@@ -44,7 +44,7 @@ class SetPolicy(BaseModel):
 
 Command = Annotated[StartActor | PauseActor | ResumeActor | CancelActor | SetPolicy | StartPool | AddShips | RemoveShips
                     | MoveShips | HoldShips | ReleaseShips | AssignJob | AddExtractionShips | RemoveExtractionShips
-                    | MoveExtractors | BuyShipsOrder, Field(discriminator="type")]
+                    | MoveExtractors | SetExtractionSale | BuyShipsOrder, Field(discriminator="type")]
 
 
 _COMMAND = TypeAdapter(Command)

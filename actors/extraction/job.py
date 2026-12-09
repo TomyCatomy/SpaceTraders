@@ -5,7 +5,8 @@ from actors.extract import MINE, SIPHON, extractor_mounts
 from actors.extraction.access import Craft, craft_of
 from actors.extraction.candidates import DEFAULT_MAX_DISTANCE, survey_candidates
 from actors.extraction.rank import HAUL_TIME_VALUE, Hauler, rank_sites
-from actors.extraction.site import DEFAULT_SURVEYS, SiteSpec
+from actors.extraction.sell_here import resolve_sell_at
+from actors.extraction.site import AUTO, DEFAULT_SURVEYS, HERE, TRANSPORT, SiteSpec
 from actors.extraction.state import DEFAULT_MIN_VALUE_SHARE, ExtractionState
 from actors.jobs import JOBS, JobContext, ShipInfo
 from actors.sequence import SequenceState
@@ -21,7 +22,11 @@ def extraction_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) 
     `surveys` (valid surveys to keep, default DEFAULT_SURVEYS), `drift` (a far site: its extractors, store and
     surveyor fly there keeping only the fuel to DRIFT out where no CRUISE escape fits, in the tank or as FUEL in
     the hold; default false), `want_store` (default true: without `store`, borrow one; false: no store), `min_value`
-    (keep goods worth at least this per unit; default `min_value_share` x the site's best good)}; `transports`
+    (keep goods worth at least this per unit; default `min_value_share` x the site's best good), `sale`
+    (who sells the yield, actors/extraction/sale.py: "transport", the default, a store and transports; "here": no
+    store, the extractors sell their own cargo at the markets within SELL_HERE_DISTANCE that buy what the site
+    yields, ValueError if the cache knows none; "auto": here, or transports once they net 25% more; "best": the
+    extractors carry their cargo on a sale route, discouraged; `sell_here: true` means "here")}; `transports`
     (ship list), `transports_wanted` (borrow pool ships until this many
     transports; a site without `store` borrows one too), `burn` (default true), `time_value` (credits/s, default
     HAUL_TIME_VALUE), `max_trips` (stop after this many sale trips; default: run until cancelled), `hauler_speed`
@@ -61,10 +66,12 @@ def _site(spec: dict[str, Any], ship: ShipInfo, context: JobContext, hauler: Hau
         waypoint = _best_site(context, ship.system, mode, hauler, time_value, crafts)
     if waypoint is None:
         return None
+    sale = str(spec.get("sale") or (HERE if spec.get("sell_here") else TRANSPORT)).lower()
+    sell_at = resolve_sell_at(context.reader, ship.system, waypoint, mode, context.now) if sale in (HERE, AUTO) else []
     return SiteSpec(waypoint=waypoint, mode=mode, extractors=extractors, store=spec.get("store"),
                     surveyor=spec.get("surveyor"), surveys=int(spec.get("surveys", DEFAULT_SURVEYS)),
                     drift=bool(spec.get("drift", False)), want_store=bool(spec.get("want_store", True)),
-                    min_value=spec.get("min_value"))
+                    min_value=spec.get("min_value"), sale=sale, sell_at=sell_at)
 
 
 def _mode_of(extractor: ShipInfo | None) -> str:
@@ -91,8 +98,8 @@ def _best_site(context: JobContext, system: str, mode: str, hauler: Hauler, time
 JOBS.register("extraction", extraction_job,
               "extraction sites: extractors mine or siphon, a parked store buffers, transports sell on the best "
               "sale route (params: sites [{extractor, mode, waypoint|auto, store, want_store, surveyor, surveys, "
-              "drift, min_value}], transports, transports_wanted, burn, time_value, max_trips, hauler_speed, "
-              "hauler_capacity, min_value_share)",
+              "drift, min_value, sale}], transports, transports_wanted, burn, time_value, max_trips, "
+              "hauler_speed, hauler_capacity, min_value_share)",
               wants_context=True)
 
 

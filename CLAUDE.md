@@ -145,7 +145,13 @@ starts the job in one command, refusing pool / extraction / multi-ship holders; 
   it on arrival (`departure.py`, from each extractor's measured `rates.py`); goods worth less than `min_value_share`
   x the site's best are jettisoned; `ExtractionControl` adds, removes (after their cycle) and moves ships of a
   running extraction by role, like MultiShipControl; `sizing.py`: `transports_needed`; `earnings.py`: credits per
-  hour per extractor per site). FakeServer: `add_gas_giant`.
+  hour per extractor per site; `sale.py`: a site's `sale` mode, chosen per extractor cycle:
+  `transport` (default), `here` (no store or transports: the extractors sell their own cargo at the markets within
+  `SELL_HERE_DISTANCE` (10, `nearby.py`) that buy its goods, `SellCargo(markets=sell_at)`, checked when set:
+  `NoSaleMarket`), `auto` (here, or transports once they net 25% more; never extractors travelling), `best` (manual
+  only: extractors carry their cargo away; discouraged); job param / `add_extraction_ships` / `move_extractors` `sale`,
+  switched live by `set_extraction_sale` (HQ `POST /extractions/{id}/sites/{w}`); HQ `extraction-sites`
+  `market_here`). FakeServer: `add_gas_giant`.
 - `hq/` – the headquarters HTTP API (FastAPI): `app.py` (`create_app(services=None, settings=None)`: lifespan and routers), `routes/` (the endpoints, one module per area: health, actors, events, dispatcher, pools (manual allocation: `/pools`, `/ships/hold`, `/ships/release`, `/ships/{ship}/assign`), cache (with `/earnings`, `/ledger` and `/price-history`), shipyards (`/shipyards/{waypoint}`, `/ship-types/{type}/prices`), prospects (`/systems/{system}/prospects`, `/systems/{system}/jump-gate`), scouting (`/systems/{s}/scouting`), extraction (`/systems/{s}/waypoints?type=`, `/surveys`, `/systems/{s}/extraction-sites`, `/systems/{s}/survey-candidates`, `/earnings/rates`: net credits per hour per ship), extractions (`/extractions`, `/extractions/{id}`, `POST
 /extractions/{id}/ships` by role, `.../ships/remove`, `.../ships/move`), orders (`POST /ships/buy`, `GET /ships/orders`), requests (`/requests`, `/requests/endpoints`, `/requests/summary`: API usage
 across restarts; `/health`'s `scheduler.recorded`), construction (`/systems/{s}/waypoints/{w}/construction`, from the

@@ -57,6 +57,7 @@ class ExtractionState(BaseState):
     site_goods: dict[str, list[str]] = {}  # site -> the goods its extractors have yielded there
     location: dict[str, str] = {}  # transport -> its waypoint as last seen (between cycles)
     sale_point: dict[str, str] = {}  # site -> where its latest load was sold last
+    sale_view: dict[str, Any] = {}  # self-selling site -> its latest leg's sale choice and values (sale.py)
     sizing: dict[str, Any] = {}  # transports needed per site and in all (sizing.py), as of the latest RUN step
     cycles: dict[str, int] = {}  # ship -> cycles finished
     ship_failures: dict[str, int] = {}  # ship -> failed cycles in a row

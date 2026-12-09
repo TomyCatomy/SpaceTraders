@@ -3,10 +3,15 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+# Who sells a site's yield (actors/extraction/sale.py): transports, the extractors at a market next to the site
+# (here), here or transports by price (auto), or the extractors on a sale route (best: manual only, discouraged).
+Sale = Literal["transport", "here", "auto", "best"]
+
 
 class AddExtractionShips(BaseModel):
     """Give free ships a role in a running extraction: `extractor` (at `site`; a new site is made with `mode`, without
-    a store), `transport`, `store` or `surveyor` (one ship, at `site`; it replaces the site's one, which gives its
+    a store, selling by `sale`: here and auto only where the cache knows a market nearby buying its goods),
+    `transport`, `store` or `surveyor` (one ship, at `site`; it replaces the site's one, which gives its
     cargo away and leaves). A hold on the ships is lifted."""
     type: Literal["add_extraction_ships"] = "add_extraction_ships"
     actor_id: str  # the extraction
@@ -14,6 +19,7 @@ class AddExtractionShips(BaseModel):
     ships: list[str] = Field(min_length=1)
     site: str | None = None  # the site's waypoint (every role but transport)
     mode: Literal["MINE", "SIPHON"] | None = None  # a new site's mode (default MINE)
+    sale: Sale | None = None  # a new site's sale mode (default transport); an existing site's must match
 
 
 class RemoveExtractionShips(BaseModel):
@@ -33,6 +39,16 @@ class MoveExtractors(BaseModel):
     ships: list[str] = Field(min_length=1)
     waypoint: str
     mode: Literal["MINE", "SIPHON"] | None = None
+    sale: Sale | None = None  # as for AddExtractionShips
 
 
-EXTRACTION_COMMANDS = (AddExtractionShips, RemoveExtractionShips, MoveExtractors)
+class SetExtractionSale(BaseModel):
+    """Switch who sells a site's yield in a running extraction, from each extractor's next cycle (never mid-sale).
+    here / auto need a market nearby in the cache; a site with a store cannot sell here (remove the store first)."""
+    type: Literal["set_extraction_sale"] = "set_extraction_sale"
+    actor_id: str
+    site: str
+    sale: Sale
+
+
+EXTRACTION_COMMANDS = (AddExtractionShips, RemoveExtractionShips, MoveExtractors, SetExtractionSale)

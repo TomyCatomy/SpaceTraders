@@ -2,11 +2,12 @@
 from actors.dispatcher.holds import _Holds
 from actors.extraction import ExtractionControl
 from actors.multi_ship import AllocationError
-from runtime.control import AddExtractionShips, MoveExtractors, RemoveExtractionShips
+from runtime.control import AddExtractionShips, MoveExtractors, RemoveExtractionShips, SetExtractionSale
 
 
 class _ExtractionOps(_Holds):
-    """Dispatcher layer: AddExtractionShips, RemoveExtractionShips, MoveExtractors, with the last scan as the fleet.
+    """Dispatcher layer: AddExtractionShips, RemoveExtractionShips, MoveExtractors (with the last scan as the fleet)
+    and SetExtractionSale.
     Removed ships are held first (unless `hold` is false), so the dispatcher never assigns them once they leave."""
 
     def _extraction_control(self, fleet=None) -> ExtractionControl:
@@ -15,7 +16,8 @@ class _ExtractionOps(_Holds):
 
     async def _add_extraction_ships(self, command: AddExtractionShips):
         control = self._extraction_control()
-        await control.add_ships(command.actor_id, command.role, command.ships, command.site, command.mode)
+        await control.add_ships(command.actor_id, command.role, command.ships, command.site, command.mode,
+                                command.sale)
         await self._release(command.ships)
         return self._done(command.ships, command.actor_id, self._supervisor.get(command.actor_id))
 
@@ -31,5 +33,10 @@ class _ExtractionOps(_Holds):
 
     async def _move_extractors(self, command: MoveExtractors):
         control = self._extraction_control()
-        await control.move_extractors(command.actor_id, command.ships, command.waypoint, command.mode)
+        await control.move_extractors(command.actor_id, command.ships, command.waypoint, command.mode,
+                                      command.sale)
         return self._done(command.ships, command.actor_id, self._supervisor.get(command.actor_id))
+
+    async def _set_extraction_sale(self, command: SetExtractionSale):
+        await self._extraction_control().set_sale(command.actor_id, command.site, command.sale)
+        return self._done([], command.actor_id, self._supervisor.get(command.actor_id))

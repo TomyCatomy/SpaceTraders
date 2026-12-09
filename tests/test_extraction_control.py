@@ -5,8 +5,9 @@ import pytest
 from support.extraction import A1, AST, GAS, extraction, gas_site, mine_site, seed, world
 
 from actors.extraction import ExtractionControl, ExtractionState
-from actors.extraction.changes import AddRole, MoveExtractors, NotAnExtraction, Remove
+from actors.extraction.changes import AddRole, NotAnExtraction, Remove
 from actors.extraction.leaving import settle_leaving
+from actors.extraction.moves import MoveExtractors
 from actors.jobs import ShipInfo
 from actors.multi_ship import AllocationError, ShipAlreadyHeld, ShipLeased, ShipNotHeld, UnknownShip
 from harness.crash import assert_crash_safe, make_api

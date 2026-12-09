@@ -6,7 +6,8 @@ A site yields `rate` kept units per second (rates.py: its active extractors' mea
 sold (until one is sold: the nearest market), the trip back and SELL_SECONDS of selling. So the site needs
 `rate x cycle / hold` transports; the total is the sum over the sites (a transport serves any site). Shown for the
 reference transport (the actor's transport with the largest hold, else a 40-unit shuttle at speed 15) and for each
-hold in REFERENCE_HOLDS at the same speed.
+hold in REFERENCE_HOLDS at the same speed. A site whose extractors sell their own cargo (`sale` here, best or
+auto) needs none.
 
 Buying (done by the operator, not here): the owner's rule is to buy the largest cargo ships available (light
 haulers, 80 units) while the shortfall is at least one of them (`needed_by_hold["80"]` minus what the fleet
@@ -18,7 +19,8 @@ from typing import Any
 
 from actors.extraction.departure import active_extractors, coords_of, trip_seconds
 from actors.extraction.rates import site_rate
-from actors.extraction.site import SiteSpec
+from actors.extraction.sale import using
+from actors.extraction.site import TRANSPORT, SiteSpec
 from actors.extraction.state import ExtractionState
 from actors.routing import distance
 from runtime.actor import StepContext
@@ -41,10 +43,14 @@ def transport_sizing(s: ExtractionState, ctx: StepContext) -> dict[str, Any]:
 def site_need(s: ExtractionState, coords: dict, markets: list[str], site: SiteSpec, speed: int,
               hold: int) -> dict[str, Any]:
     rate = site_rate(s.rates, site, active_extractors(s, site))
+    if using(s, site) != TRANSPORT:  # its extractors sell themselves: no transport
+        return {"rate_per_hour": round(rate * 3600, 1), "sale_point": next(iter(site.sell_at), None),
+                "sale": site.sale, "cycle_seconds": 0, "hold": hold, "needed": 0.0,
+                "needed_by_hold": {str(h): 0.0 for h in REFERENCE_HOLDS}}
     sale = s.sale_point.get(site.waypoint) or _nearest(coords, markets, site.waypoint)
     cycle = 2 * trip_seconds(s, coords, speed, site.waypoint, sale) + SELL_SECONDS
-    return {"rate_per_hour": round(rate * 3600, 1), "sale_point": sale, "cycle_seconds": cycle, "hold": hold,
-            "needed": round(rate * cycle / max(1, hold), 2),
+    return {"rate_per_hour": round(rate * 3600, 1), "sale_point": sale, "sale": site.sale, "cycle_seconds": cycle,
+            "hold": hold, "needed": round(rate * cycle / max(1, hold), 2),
             "needed_by_hold": {str(h): round(rate * cycle / h, 2) for h in REFERENCE_HOLDS}}
 
 

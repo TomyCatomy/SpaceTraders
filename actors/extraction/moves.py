@@ -1,0 +1,55 @@
+"""The `Supervisor.update` changes that move extractors of a running Extraction and switch a site's sale mode."""
+from dataclasses import dataclass, field
+
+from actors.extraction.changes import AddRole, _look_now, running_extraction
+from actors.extraction.site import SiteSpec
+from actors.multi_ship import AllocationError, ShipNotHeld
+from runtime.state import BaseState
+
+
+@dataclass
+class MoveExtractors:
+    """Extractors go to the site at `waypoint` (made with `mode` and `sale`, without a store, if new; here and auto
+    sell at `sell_at`) once their cycle ends."""
+    ships: list[str]
+    waypoint: str
+    mode: str | None = None
+    sale: str | None = None
+    sell_at: list[str] = field(default_factory=list)
+
+    def __call__(self, state: BaseState) -> None:
+        s = running_extraction(state)
+        wrong = sorted(set(self.ships) - set(s.extractors()) | set(self.ships) & set(s.leaving))
+        if wrong:
+            raise ShipNotHeld(f"not extractors staying in extraction {s.actor_id}: {wrong}")
+        target = AddRole(lambda *_: None, "extractor", [], self.waypoint, self.mode, self.sale, self.sell_at)._site(s)
+        if any(ship in target.extractors for ship in self.ships):
+            raise AllocationError(f"already extracting at {self.waypoint}")
+        if target not in s.sites:
+            s.sites = [*s.sites, target]
+        s.leaving.update({ship: self.waypoint for ship in self.ships})
+        _look_now(s)
+
+
+@dataclass
+class SetSale:
+    """The site's `sale` from each extractor's next cycle (a running leg ends as it was built, a sale included).
+    Here and auto need `sell_at` (found by the caller where the site has none); a site with a store cannot sell
+    itself (remove the store first). Extractors waiting for a transport at a site that now sells itself are released
+    (the actor's next step) and sell what they hold in their next cycle."""
+    waypoint: str
+    sale: str
+    sell_at: list[str] = field(default_factory=list)
+
+    def __call__(self, state: BaseState) -> None:
+        s = running_extraction(state)
+        site = s.site_of(self.waypoint)
+        if site is None:
+            raise AllocationError(f"no site {self.waypoint} in extraction {s.actor_id}")
+        try:
+            new = SiteSpec.model_validate(site.model_dump() | {"sale": self.sale.lower(),
+                                                                "sell_at": site.sell_at or list(self.sell_at)})
+        except ValueError as error:
+            raise AllocationError(str(error)) from error
+        site.sale, site.sell_at, site.want_store = new.sale, new.sell_at, new.want_store
+        _look_now(s)

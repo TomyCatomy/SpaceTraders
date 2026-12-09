@@ -83,7 +83,9 @@ def extraction_sites(hq: Services, cache: Cache, system: str, mode: str = "MINE"
     Sorted by `credits_per_hour`: one extractor's expected net credits per hour there (actors/extraction/earnings.py),
     with goods worth less than `min_value_share` x the site's best jettisoned; units per extraction from `yield_units`,
     else the cached `extractor`'s mounts (strength + 1 each), else 4; `cooldown` seconds, else the extractor's last
-    cached cooldown, else 70. `value_per_extraction` uses `yield_units` (default 10)."""
+    cached cooldown, else 70. `value_per_extraction` uses `yield_units` (default 10). `market_here`: a market at the
+    site's coordinates listing a good it yields; `sell_here_markets`: those within SELL_HERE_DISTANCE (10), where a
+    site selling `here` would sell at."""
     cached = [cache.ship(symbol) for symbol in ships or []]
     crafts = [craft_of(c.value, c.value.symbol in (drift or [])) for c in cached if c is not None]
     now, picked = hq.clock.now(), cache.ship(extractor) if extractor else None
