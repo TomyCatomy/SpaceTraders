@@ -1,0 +1,83 @@
+"""Business opportunities across every known system, from the cache (actors/prospect/opportunities/): trade routes
+within and between systems, extraction sites, ship prices per yard, and all of them in one ranked list."""
+from datetime import timedelta
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, Query
+
+from actors.jump import DEFAULT_JUMP_COOLDOWN
+from actors.prospect.opportunities import (
+    DEFAULT_MAX_JUMPS,
+    OUTLIER_FACTOR,
+    ExtractionList,
+    Prospecting,
+    ProspectList,
+    ShipList,
+    TradeList,
+    fleet_spec,
+)
+from hq.deps import Cache, Services
+
+router = APIRouter(tags=["prospects"])
+
+Limit = Annotated[int, Query(ge=1, le=1000)]
+Factor = Annotated[float, Query(gt=1)]
+
+
+def prospecting(hq: Services, cache: Cache,
+                max_age: Annotated[float | None, Query(gt=0, description="seconds; older prices are left out")] = None,
+                speed: Annotated[int | None, Query(gt=0)] = None, cargo: Annotated[int | None, Query(gt=0)] = None,
+                fuel_capacity: Annotated[int | None, Query(ge=0)] = None,
+                cooldown: Annotated[int, Query(ge=0, description="seconds per jump")] = DEFAULT_JUMP_COOLDOWN,
+                max_jumps: Annotated[int, Query(ge=1, le=4)] = DEFAULT_MAX_JUMPS) -> Prospecting:
+    """The views' shared assumptions: the trade ship is our fleet's most common trader (else a light shuttle), with
+    `speed`, `cargo`, `fuel_capacity` given here over it."""
+    ship, ship_from = fleet_spec(cache)
+    overrides = {k: v for k, v in (("speed", speed), ("cargo", cargo), ("fuel_capacity", fuel_capacity))
+                 if v is not None}
+    return Prospecting(cache, hq.clock.now(), ship.model_copy(update=overrides), ship_from=ship_from,
+                       max_age=None if max_age is None else timedelta(seconds=max_age), cooldown=cooldown,
+                       max_jumps=max_jumps, actors=hq.dispatcher.actors())
+
+
+View = Annotated[Prospecting, Depends(prospecting)]
+
+
+@router.get("/prospects", response_model=ProspectList)
+def all_prospects(view: View, system: str | None = None,
+                  kind: Literal["trade", "extraction", "ships"] | None = None, limit: Limit = 20,
+                  factor: Factor = OUTLIER_FACTOR) -> ProspectList:
+    """The top `limit` opportunities of every kind in one list: trade routes and extraction sites (per drone) by
+    estimated credits per hour, then ship types whose dearest yard asks more than `factor` x the cheapest, by the
+    saving at the cheapest yard (`credits_per_trip`). Each with its systems, a one-line description and the age of
+    the oldest price used; `assumptions` says what the estimates assume."""
+    return view.all(system, kind, limit, factor)
+
+
+@router.get("/prospects/trade", response_model=TradeList)
+def trade_prospects(view: View, system: str | None = None, kind: Literal["intra", "inter"] | None = None,
+                    limit: Limit = 50) -> TradeList:
+    """Trade routes within each known system and between systems linked by built gates (paths of up to `max_jumps`
+    jumps), net of ANTIMATTER at the cached jump prices and with each jump's `cooldown` counted as time, sized by the
+    markets' trade volumes and moved by our own price impact as the trade planner models it. Best per hour first;
+    `system`: routes buying or selling there."""
+    return view.trade(system, kind, limit)
+
+
+@router.get("/prospects/extraction", response_model=ExtractionList)
+def extraction_prospects(view: View, system: str | None = None, kind: Literal["MINE", "SIPHON"] | None = None,
+                         limit: Limit = 50) -> ExtractionList:
+    """Asteroids (MINE) and gas giants (SIPHON) of every known system: net value per unit (asteroids from valid
+    surveys, else `value_known` false), the markets at or near the spot with their prices and trade volumes, one
+    drone's credits per hour hauled and sold on the spot (its rate measured by our extraction there where one runs),
+    and the nearest seller of a mining / siphon drone with the payback time. Best per drone first."""
+    return view.extraction(system, kind, limit)
+
+
+@router.get("/prospects/ships", response_model=ShipList)
+def ship_prospects(view: View, system: str | None = None, kind: str | None = None,
+                   factor: Factor = OUTLIER_FACTOR) -> ShipList:
+    """Per ship type (`kind`: one type): its last known price at every yard, the cheapest, the median, and the
+    outliers (over `factor` x the median, or under the median / `factor`); widest spread first. `system`: the types
+    sold there."""
+    return view.ships(system, kind, factor)

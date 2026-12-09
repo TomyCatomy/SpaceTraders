@@ -42,10 +42,13 @@ class CacheReader(_HistoryReader):
         with Session(self.engine) as session:
             return list(session.scalars(query))
 
-    def ship_prices(self, ship_type: str, system: str | None = None, since: datetime | None = None) -> list[ShipPrice]:
-        """Known prices of `ship_type` (optionally in `system`, seen at or after `since`): cheapest first."""
-        query = select(ShipyardShipRow).where(ShipyardShipRow.ship_type == ship_type,
-                                              ShipyardShipRow.prices_at.is_not(None))
+    def ship_prices(self, ship_type: str | None, system: str | None = None,
+                    since: datetime | None = None) -> list[ShipPrice]:
+        """Known prices of `ship_type` (None: every type; optionally in `system`, seen at or after `since`): cheapest
+        first."""
+        query = select(ShipyardShipRow).where(ShipyardShipRow.prices_at.is_not(None))
+        if ship_type is not None:
+            query = query.where(ShipyardShipRow.ship_type == ship_type)
         if system is not None:
             query = query.where(ShipyardShipRow.system == system)
         if since is not None:

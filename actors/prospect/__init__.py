@@ -10,14 +10,20 @@ is nearly free. A gate under construction can be read but not jumped through (42
 
 `system_prospects(reader, home, now, ship)` (view.py, from the cache) and `prospect` (score.py, pure) guess what
 trading there might earn from the listings alone, priced at the typical prices we know (score.py explains the
-model and its limits); HQ serves it at `GET /systems/{system}/prospects`.
+model and its limits); HQ serves it at `GET /systems/{system}/prospects`. `plan_routes` (score.py) is how every
+prospect prices routes with `plan_trades`.
+
+`opportunities/` (read the package's docstring): the same planners over every known system with real cached prices,
+as ranked trade routes (within and between systems, net of jumps), extraction sites and ship prices (HQ `GET
+/prospects*`).
 """
 from actors.prospect.actor import ProspectSystems
-from actors.prospect.score import ShipSpec, SystemProspect, prospect, typical_prices
+from actors.prospect.opportunities import Prospecting
+from actors.prospect.score import ShipSpec, SystemProspect, plan_routes, prospect, typical_prices
 from actors.prospect.state import ProspectPhase, ProspectState
 from actors.prospect.view import system_prospects
 
 __all__ = [
-    "ProspectPhase", "ProspectState", "ProspectSystems", "ShipSpec", "SystemProspect", "prospect", "system_prospects",
-    "typical_prices",
+    "ProspectPhase", "ProspectState", "ProspectSystems", "Prospecting", "ShipSpec", "SystemProspect", "plan_routes",
+    "prospect", "system_prospects", "typical_prices",
 ]

@@ -23,6 +23,7 @@ class JumpLink(BaseModel):
     dest: str
     antimatter: int = DEFAULT_ANTIMATTER_PRICE  # credits per jump (the origin gate's ANTIMATTER price)
     cooldown: int = DEFAULT_JUMP_COOLDOWN  # seconds before the ship can jump again
+    jumps: int = 1  # more: a path through other systems' gates (`multi_jump_links`), its costs summed
 
     @property
     def systems(self) -> tuple[str, str]:
@@ -37,3 +38,33 @@ def link_between(links: Iterable[JumpLink], a: str, b: str) -> JumpLink | None:
 def jump_systems(links: Iterable[JumpLink]) -> list[str]:
     """Every system the links touch, sorted."""
     return sorted({system for link in links for system in link.systems})
+
+
+def multi_jump_links(links: Iterable[JumpLink], max_jumps: int = 2) -> list[JumpLink]:
+    """`links` plus, for each pair of systems no shorter path joins, the cheapest (in ANTIMATTER) path of up to
+    `max_jumps` jumps as one link: a system has one gate, so a path's jumps follow one another at its middle gates
+    with no flight in between; its ANTIMATTER and cooldowns are summed."""
+    direct = list(links)
+    best = {link.systems: link for link in direct}
+    frontier = direct
+    for _ in range(max_jumps - 1):
+        frontier = _longer(frontier, direct, best)
+        best.update({path.systems: path for path in frontier})
+    return list(best.values())
+
+
+def _longer(frontier: list[JumpLink], direct: list[JumpLink],
+            best: dict[tuple[str, str], JumpLink]) -> list[JumpLink]:
+    """The cheapest path one jump longer than `frontier`'s to each pair of systems `best` has none for."""
+    found: dict[tuple[str, str], JumpLink] = {}
+    for path in (_joined(a, b) for a in frontier for b in direct if a.systems[1] == b.systems[0]):
+        pair = path.systems
+        fresh = pair[0] != pair[1] and pair not in best
+        if fresh and (pair not in found or path.antimatter < found[pair].antimatter):
+            found[pair] = path
+    return list(found.values())
+
+
+def _joined(a: JumpLink, b: JumpLink) -> JumpLink:
+    return JumpLink(origin=a.origin, dest=b.dest, antimatter=a.antimatter + b.antimatter,
+                    cooldown=a.cooldown + b.cooldown, jumps=a.jumps + b.jumps)

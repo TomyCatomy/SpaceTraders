@@ -868,6 +868,24 @@ same way; it is not a rate (real prices vary by market, supply and our own tradi
 /systems/{system}/prospects`. A jump needs both gates complete, orbit at the gate, and buys one ANTIMATTER from the
 gate's market (about 5,000 credits live), with a reactor cooldown: see Jumping between systems below.
 
+### Opportunities across known systems (`actors/prospect/opportunities/`)
+The live operator kept answering "any business opportunities?" with SQL over the cache; these read-only views do it
+with the planners the actors use, from real cached prices (no API call). `Prospecting(reader, now, ...)` shares the
+assumptions: the trade ship is our fleet's most common trader (hold >= 20, a tank, no extractor mounts), else a
+light shuttle; prices within `max_age`; `cooldown` per jump. Trade (`trade_prospects`): one `plan_routes` (score.py,
+the same `plan_trades` call `prospect` makes) over every known system's quotes, moved by our ledger trades and the
+running trade actors' plans (trade/impact.py), with every built link of every cached gate (`known_links`) plus paths
+of up to `max_jumps` jumps (`multi_jump_links`: a system has one gate, so the jumps follow one another; ANTIMATTER
+and cooldowns summed): intra and inter routes in one ranking, net of the jumps. The trade job itself still jumps
+once (`cross_system`). Extraction (`extraction_prospects`): `rank_sites` and `with_earnings` per system and mode,
+with the spot markets within SELL_HERE_DISTANCE (`nearby_markets`), their prices and trade volumes, a drone's
+credits per hour hauled and sold on the spot (`sale_values`), its rate measured by our running extraction there
+(`measured_rates`) else from our drone's mounts else the defaults, and the nearest seller of a mining or siphon
+drone (payback hours). Ships (`ship_prospects`): each type's price per yard against the median, outliers beyond
+OUTLIER_FACTOR (3). `all()` ranks rates first, then ship price spreads by saving. HQ: `GET /prospects`,
+`/prospects/trade`, `/prospects/extraction`, `/prospects/ships`; each estimate carries the age of its oldest price.
+Not modelled: our price impact on a spot market, and the trip to a route's buy market.
+
 ### Jumping between systems (`actors/jump/`, `actors/travel/journey.py`)
 Our gate (X1-AN9-I59) is built, so ships can leave the home system. The client call is `Fleet.jump(ship,
 waypoint)`: `POST /my/ships/{ship}/jump {waypointSymbol}`, response `nav`, `cooldown`, `transaction` (a

@@ -57,9 +57,10 @@ from actors.trade.quotes import (
     market_quotes,
 )
 from actors.trade.state import TradeState, recently_idle
+from actors.trade.systems import trade_coords
 
 __all__ = [
     "adjusted", "cached_coords", "cached_quotes", "DEFAULT_FUEL_PRICE", "Flow", "fuel_price_of", "ledger_flows",
     "market_quotes", "NO_TRADE_COOLDOWN", "pending_flows", "plan_trades", "PRICE_STEP", "Quote", "recently_idle",
-    "trade_job", "trade_units", "TradePlan", "TradeRoute", "TradeState",
+    "trade_coords", "trade_job", "trade_units", "TradePlan", "TradeRoute", "TradeState",
 ]

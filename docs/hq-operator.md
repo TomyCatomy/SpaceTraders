@@ -40,6 +40,23 @@ routes over reading the cache database by hand.
   {"kind": "fetch_jump_gate", "system", "waypoint", "max_age": null}` or `{"kind": "prospect", "system"}`.
 - Scouting progress: `GET /systems/{s}/scouting` (`first_read.complete`, unread markets and shipyards, probe shares).
 
+## Finding opportunities
+- `GET /prospects` (`?system=&kind=trade|extraction|ships&limit=20&max_age=<seconds>`): the best of every kind in one
+  list, by estimated credits per hour (trade routes, extraction sites per drone), then ship types whose dearest yard
+  asks over 3x the cheapest (`credits_per_trip` = the saving at the cheapest yard over the median). Each entry has
+  its systems, a description and `data_age_seconds` (its oldest price); `assumptions` names the ship and models.
+  Answer "any business opportunities?" from this, not from SQL.
+- Trade routes: `GET /prospects/trade?kind=intra|inter&system=` (inter: net of ANTIMATTER at cached jump prices,
+  `cooldown` seconds per jump as time, paths of up to `max_jumps` (2) jumps; the trade job's `cross_system` jumps
+  once only). The ship is our most common trader; override with `speed`, `cargo`, `fuel_capacity`.
+- Extraction: `GET /prospects/extraction?kind=MINE|SIPHON&system=`: per site `markets_here` (distance 0 =
+  co-located; their sell prices and trade volumes), `credits_per_hour` (hauled) and `here_credits_per_hour` (sold
+  on the spot) per drone, `rate_source` (measured by our running extraction there, else our drone, else defaults),
+  `drone` (nearest yard selling a mining / siphon drone, price) and `payback_hours`. `value_known: false`: survey
+  the asteroid first.
+- Ship prices: `GET /prospects/ships?kind=SHIP_PROBE&factor=3`: every yard's price, the cheapest, the median and
+  the outliers (`high` / `low`). Stale prices: scout the yards again (`GET /systems/{s}/scouting`).
+
 ## Money and load
 - Credits: `GET /agent`. Ledger: `GET /ledger`; per ship or job: `GET /earnings`, `GET /earnings/rates`.
 - API usage: `GET /requests/summary`; health and scheduler: `GET /health`.
