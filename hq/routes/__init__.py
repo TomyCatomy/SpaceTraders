@@ -12,9 +12,10 @@ from hq.routes import (
     pools,
     prospects,
     requests,
+    scouting,
     shipyards,
 )
 
 ROUTERS = [health.router, actors.router, events.router, dispatcher.router, orders.router, pools.router, cache.router,
-           shipyards.router, prospects.router, requests.router, construction.router, extraction.router,
+           shipyards.router, prospects.router, scouting.router, requests.router, construction.router, extraction.router,
            extractions.router]

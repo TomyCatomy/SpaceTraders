@@ -51,10 +51,15 @@ from actors.scout.assign import MAX_FAILURES_IN_ROW, assign_markets
 from actors.scout.job import scout_job
 from actors.scout.markets import ScoutMarkets
 from actors.scout.markets_state import ScoutMarketsState, ScoutPhase, restart_backoff
+from actors.scout.peers import covered_markets, system_shares
 from actors.scout.probe import ScoutProbe
 from actors.scout.probe_state import ScoutProbeState
+from actors.scout.shares import Seat, balanced_shares
+from actors.scout.split import rotation_cost, split_tour, tour
+from actors.scout.view import ProbeView, ScoutingView, scouting_view
 
 __all__ = [
-    "MAX_FAILURES_IN_ROW", "ScoutMarkets", "ScoutMarketsState", "ScoutPhase", "ScoutProbe", "ScoutProbeState",
-    "assign_markets", "restart_backoff", "scout_job",
+    "MAX_FAILURES_IN_ROW", "ProbeView", "ScoutMarkets", "ScoutMarketsState", "ScoutPhase", "ScoutProbe",
+    "ScoutProbeState", "ScoutingView", "Seat", "assign_markets", "balanced_shares", "covered_markets",
+    "restart_backoff", "rotation_cost", "scout_job", "scouting_view", "split_tour", "system_shares", "tour",
 ]
