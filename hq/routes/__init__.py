@@ -8,12 +8,13 @@ from hq.routes import (
     extraction,
     extractions,
     health,
+    orders,
     pools,
     prospects,
     requests,
     shipyards,
 )
 
-ROUTERS = [health.router, actors.router, events.router, dispatcher.router, pools.router, cache.router,
+ROUTERS = [health.router, actors.router, events.router, dispatcher.router, orders.router, pools.router, cache.router,
            shipyards.router, prospects.router, requests.router, construction.router, extraction.router,
            extractions.router]
