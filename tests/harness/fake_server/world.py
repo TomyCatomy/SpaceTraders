@@ -14,6 +14,10 @@ class _World:
 
     clock: FakeClock = field(default_factory=FakeClock)
     credits: int = 100_000
+    agent_symbol: str = "TESTER"  # set by POST /register (register.py)
+    faction: str = "COSMIC"
+    registered: list[str] = field(default_factory=list)  # agent symbols registered so far
+    account_tokens: list[str] = field(default_factory=list)  # the Bearer tokens /register was called with
     fuel_price: int = 72  # per 100 fuel units, i.e. one market unit
     fuel_volume: int = 180  # FUEL's tradeVolume: most units per purchase as cargo
     system: str = "X1-TEST"

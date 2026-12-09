@@ -5,11 +5,11 @@ from typing import Callable
 
 import httpx
 
-from harness.fake_server.jumps import _Jumps
+from harness.fake_server.register import _Register
 from harness.fake_server.responses import _error, _ok, _page
 
 
-class FakeServer(_Jumps):
+class FakeServer(_Register):
     """In-memory SpaceTraders (see the package docstring): serves the routes as an httpx transport."""
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -27,11 +27,13 @@ class FakeServer(_Jumps):
         return _error(404, 0, f"fake server has no route for {request.method} {path}")
 
     def _fleet_route(self, request: httpx.Request, path: str, body: dict) -> httpx.Response | None:
-        """The agent, the ship list, buying a ship, the contract list."""
+        """The agent (and registering one), the ship list, buying a ship, the contract list."""
         lists = {"/my/ships": lambda: [self._ship_json(ship) for ship in self.ships.values()],
                  "/my/contracts": lambda: [self._contract_json(c) for c in self.contracts.values()]}
         if request.method == "GET" and path == "/my/agent":
             return _ok(self._agent_json())
+        if request.method == "POST" and path == "/register":
+            return self._register(request, body)
         if request.method == "GET" and path in lists:
             return _page(request.url.params, lists[path]())
         return self._purchase_ship(body) if request.method == "POST" and path == "/my/ships" else None

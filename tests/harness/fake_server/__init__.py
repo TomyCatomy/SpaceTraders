@@ -51,6 +51,10 @@ Jumps (`POST .../jump`, jumps.py): from a built gate the ship orbits (4214 in tr
 a gate, 4256 origin under construction) to a connected (4255), built (4262) gate, outside a cooldown (409 / 4000),
 with the credits (4600) for one ANTIMATTER at the origin gate (its listing's price, else `antimatter_price`); the
 ship is in orbit there at once with a `jump_cooldown`; `jumps` logs them. Navigating to another system answers 4202.
+
+Registering (`POST /register`, register.py): needs a Bearer (account) token (401 without), refuses a symbol already
+registered (409 / 4111), and needs a contract offer, which becomes the starting contract. The new agent's symbol
+(`agent_symbol`, default TESTER) names its bought ships; the world's ships are its starting fleet.
 """
 from harness.fake_server.server import FakeServer
 
