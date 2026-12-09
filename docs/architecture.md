@@ -1417,6 +1417,11 @@ Then add a crash-replay test with `assert_crash_safe`.
 - **Waiting for a lease:** a conflicting `Call`, `Spawn` or `add()` fails today. Queueing it until the ship is free
   would let work for one ship be submitted ahead of time (watch out for deadlocks between actors waiting on each
   other).
+- **MCP interface on top of HQ:** an MCP server that exposes HQ's routes as typed tools (ships, jobs, buying, pools,
+  extractions, market and shipyard views, the ledger, scouting), so an operating agent calls them directly instead
+  of composing HTTP requests by hand. It is a front end like HQ's HTTP API: it calls HQ (or the same `Dispatcher`
+  and `CacheReader`), and nothing in `runtime/` or `actors/` imports it. Inherits HQ's lack of authentication: local
+  only until auth exists.
 - **Pruning finished actors:** finished rows (including spawned children) are kept as history; prune old ones.
 - **Schema migrations** for the `actors` table (e.g. Alembic) once there is a `state.db` worth keeping.
 - **HQ authentication (required before exposing HQ beyond localhost):** e.g. a bearer token from the environment
