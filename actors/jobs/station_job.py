@@ -14,15 +14,17 @@ _THEN = TypeAdapter(Then)
 
 def station(ship: ShipInfo, params: dict[str, Any]) -> BaseState | None:
     """Keep a ship at `params["waypoint"]`: travel there unless it is there or on its way. A waypoint in another
-    system needs `params["jump"]` (TravelTo `allow_jump`: through our gate, one jump). With `params["then"]`
+    system needs `params["jump"]` (TravelTo `allow_jump`: through our gate, one jump; with `params["via"]`, the
+    gates of a path of several jumps, in turn). With `params["then"]`
     (`{job, params}` or `{hold: true}`, as for bought ships) the ship is handed over there when the trip ends."""
     waypoint, dock, jump = params["waypoint"], params.get("dock", True), bool(params.get("jump", False))
+    via = [str(gate) for gate in params.get("via") or []]
     if params.get("then") is not None:
-        return StationState(ship=ship.symbol, dest=waypoint, dock=dock, allow_jump=jump, then=_then(params["then"]),
-                            info=ship.model_dump(mode="json", exclude={"can_survey"}))
+        return StationState(ship=ship.symbol, dest=waypoint, dock=dock, allow_jump=jump, via=via,
+                            then=_then(params["then"]), info=ship.model_dump(mode="json", exclude={"can_survey"}))
     if ship.waypoint == waypoint:
         return None
-    return TravelState(ship=ship.symbol, dest=waypoint, dock=dock, allow_jump=jump)
+    return TravelState(ship=ship.symbol, dest=waypoint, dock=dock, allow_jump=jump, via=via)
 
 
 def _then(raw: Any) -> Then:

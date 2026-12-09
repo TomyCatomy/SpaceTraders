@@ -7,6 +7,7 @@ reaches the first shipyard soonest, satellites first on a tie) and claims it fro
 `BUY_SHIPS_LEASE`, so only one BuyShips runs at a time (two would count each other's ships).
 
 1. SHIPS: list every ship, fresh. The first listing records which ships existed before the order (`before`).
+   With neither `shipyard` nor `system` (`anywhere`, the default), the cheapest known source first (below).
 2. The system (default: the presence ship's, else the agent's headquarters'), its shipyards
    (`FetchWaypoints(traits=SHIPYARD)`) and what each sells (`FetchShipyard`, one per step), with STATIC_MAX_AGE.
    Known prices (`prices_seen`: those reads, and with a SqlFetchCache `CacheReader.ship_prices`, at most
@@ -36,6 +37,25 @@ Another system: with `allow_jump` the presence ship's trip to a shipyard in anot
 (TravelTo `allow_jump`: our gate, one jump, on to the shipyard), e.g. `ship` = one ship sent ahead and `shipyard` in
 the neighbour system; once ships of ours are there, a later order with `system` set picks one of them instead.
 
+Cheapest source (`anywhere`: no `shipyard`, no `system`; choose.py, sources.py, costs.py; from the cache, no API call),
+at the first listing: for each type, every yard with a cached price at most `source_max_age` (SOURCE_MAX_AGE, a day)
+old in any known system (prospects' `ship_prospects`) that a presence ship can get to: one of ours docked there, else
+the named `ship`, else the unleased ship whose trip costs least, within `max_jumps` (MAX_SOURCE_JUMPS, 3) over the
+cache's built links (`known_links`, `jump_path`). The cheapest wins (ties: the shorter presence trip); it is fixed in
+`yards`, the best three with their breakdown in `sources` (HQ `GET /ships/orders`), and its presence ship becomes
+`ship`. With `delivery` (off by default) a yard's `total` adds the presence ship's trip there and the bought ship's
+trip to its target (`TripMap.trip`: CRUISE fuel at the cheapest cached FUEL price, each jump's ANTIMATTER at the
+gate's cached price else DEFAULT_ANTIMATTER_PRICE, and flight plus jump cooldowns at `time_value` credits/s,
+DELIVERY_TIME_VALUE 20), so a dearer yard nearer the target can win. A type with no priced reachable yard falls back
+to the system's shipyards as below (unknown prices: the nearest). The presence trip jumps as needed: one jump through
+the Journey, several through TravelTo `via` (the path's gates in turn).
+
+Targets (deliver.py): where each `then` entry's ship is first needed: `deliver_to`, else a job's `waypoint` param (a
+station) or first site, an extraction role's `site`, a pool's system (where most of its ships are); none for a hold.
+A ship bought in another system than its target is handed over as a `station` job through the gates to the target
+(`via`), which hands it on to `then` there (a station `then` only gets `jump` and `via`); receivers in the yard's own
+system travel themselves. With `deliver_to` the station trip is made within the system too.
+
 Handing over (`then`, handover.py; HQ `POST /ships/buy`): what each ship bought is for (a job, a hold, a running
 pool or extraction; one entry for all or one per ship in purchase order). The purchase step records the ship and
 claims its lease in the same commit, so the dispatcher never sees it idle; `known_fleet` keeps the dispatcher off
@@ -46,13 +66,19 @@ the order waits in HAND until every one has a receiver (`handed`). Without a run
 The `buy_ships` job (bottom) runs this with `fleet_target=True` on an idle ship of the dispatcher as presence ship.
 """
 from actors.buy_ships.actor import BuyShips, buy_ships_job, missing_ships
+from actors.buy_ships.costs import TripMap
+from actors.buy_ships.deliver import delivered, order_targets, then_target
 from actors.buy_ships.handover import Bought, then_for
+from actors.buy_ships.models import DELIVERY_TIME_VALUE, MAX_SOURCE_JUMPS, Leg, Target, YardCost
 from actors.buy_ships.plan import count_types, pick_presence, remaining
 from actors.buy_ships.signatures import offer_signature, ship_signature
-from actors.buy_ships.state import BUY_SHIPS_LEASE, BuyShipsState, Spot
+from actors.buy_ships.sources import Sourcing, rank_yards
+from actors.buy_ships.state import BUY_SHIPS_LEASE, SOURCE_MAX_AGE, BuyShipsState, Spot
 from actors.buy_ships.view import order_view
 
 __all__ = [
-    "BUY_SHIPS_LEASE", "Bought", "BuyShips", "BuyShipsState", "Spot", "buy_ships_job", "count_types", "missing_ships",
-    "offer_signature", "order_view", "pick_presence", "remaining", "ship_signature", "then_for",
+    "BUY_SHIPS_LEASE", "Bought", "BuyShips", "BuyShipsState", "DELIVERY_TIME_VALUE", "Leg", "MAX_SOURCE_JUMPS",
+    "SOURCE_MAX_AGE", "Sourcing", "Spot", "Target", "TripMap", "YardCost", "buy_ships_job", "count_types", "delivered",
+    "missing_ships", "offer_signature", "order_targets", "order_view", "pick_presence", "rank_yards", "remaining",
+    "ship_signature", "then_for", "then_target",
 ]

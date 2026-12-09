@@ -32,6 +32,7 @@ class StationState(BaseState):
     dest: str
     dock: bool = True
     allow_jump: bool = False
+    via: list[str] = []  # with allow_jump: the gates to jump to in turn (TravelTo `via`); []: one jump
     then: Then
     info: dict[str, Any]  # the ship as the dispatcher saw it (ShipInfo JSON); its waypoint becomes `dest` on arrival
 
@@ -57,7 +58,8 @@ class StationState(BaseState):
 
 
 async def travel(s: StationState, ctx: StepContext) -> Outcome:
-    return Call(TravelState(ship=s.ship, dest=s.dest, dock=s.dock, allow_jump=s.allow_jump), then=StationPhase.HAND)
+    return Call(TravelState(ship=s.ship, dest=s.dest, dock=s.dock, allow_jump=s.allow_jump,
+                            via=s.via), then=StationPhase.HAND)
 
 
 async def hand(s: StationState, ctx: StepContext) -> Outcome:

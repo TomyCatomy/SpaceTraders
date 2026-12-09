@@ -74,31 +74,34 @@ def buy_ships_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -
     """
     Use this ship as the presence ship to grow the fleet to `params["order"]` (ship type -> how many the fleet should
     have, counting ships already owned). Other params (optional): `shipyard` (buy everything there), `system`
-    (default: the shipyard's, else the ship's), `max_total_price` (per run), `credit_reserve`, `jump` (false; true:
-    a ship in another system jumps there through our gate), `then` (what each ship bought is for, see
-    BuyShipsOrder: handed over by the dispatcher, never idle in between). Restrict the rule to suitable ships (e.g.
-    `frames: ["FRAME_PROBE"]`).
+    (default: the shipyard's, else none: the cheapest known yard anywhere this ship can reach, jumping as needed),
+    `max_total_price` (per run), `credit_reserve`, `jump` (false; true: a ship in another system than `system` jumps
+    there through our gate), `then` (what each ship bought is for, see BuyShipsOrder: handed over by the dispatcher,
+    never idle in between), `delivery` / `deliver_to` / `time_value` (as BuyShipsOrder's). Restrict the rule to
+    suitable ships (e.g. `frames: ["FRAME_PROBE"]`).
 
     Declines when another BuyShips runs (its lease), without a cache, when the cache has no complete ship list (the
-    dispatcher's scan fills it), when the ship is in another system (unless `jump`), when the cached fleet already has
+    dispatcher's scan fills it), when the ship is in another system than a given one (unless `jump`), when the cached
+    fleet already has
     the order (types recognised by the specs of cached shipyard reads), when no shipyard the cache knows sells a
     missing type, or when the cached credits minus the reserve pay for none of the missing types at their known
     price.
     """
     order = {t: int(n) for t, n in (params.get("order") or {}).items()}
     shipyard = params.get("shipyard")
-    system = params.get("system") or (system_of(shipyard) if shipyard else ship.system)
+    system = params.get("system") or (system_of(shipyard) if shipyard else None)  # None: anywhere
     reader = context.reader
     jump = bool(params.get("jump", False))
     if not order or BUY_SHIPS_LEASE in context.leases or not hasattr(reader, "ship_specs") or \
-            (ship.system != system and not jump):
+            (system is not None and ship.system != system and not jump):
         return None
     reserve = int(params.get("credit_reserve", 0))
     if not _affords_any(reader, _cached_missing(reader, order, system, shipyard), system, shipyard, reserve):
         return None
+    delivery = {k: params[k] for k in ("delivery", "deliver_to", "time_value") if params.get(k) is not None}
     return BuyShipsState(ship=ship.symbol, order=order, fleet_target=True, system=system, shipyard=shipyard,
                          max_total_price=params.get("max_total_price"), credit_reserve=reserve, allow_jump=jump,
-                         then=params.get("then"))
+                         then=params.get("then"), **delivery)
 
 
 def _cached_missing(reader, order: dict[str, int], system: str, shipyard: str | None) -> dict[str, int]:
@@ -108,7 +111,8 @@ def _cached_missing(reader, order: dict[str, int], system: str, shipyard: str | 
         return {}
     signatures = {t: offer_signature(o) for t, o in reader.ship_specs(system).items()}
     missing = missing_ships(order, fleet.value, signatures)
-    if reader.shipyards(system):  # the cache knows the system's shipyards: only types sold there
+    known = reader.shipyards(system) if system else any(reader.shipyards(s) for s in reader.known_systems())
+    if known:  # the cache knows the system's (or any) shipyards: only types sold there
         missing = {t: n for t, n in missing.items() if _sold(reader.shipyards_selling(t, system), shipyard)}
     return missing
 
@@ -128,5 +132,6 @@ def _affords_any(reader, missing: dict[str, int], system: str, shipyard: str | N
 
 
 JOBS.register("buy_ships", buy_ships_job,
-              "grow the fleet to params.order (ship type -> count), using this ship at the shipyard "
-              "(params: order, shipyard, system, max_total_price, credit_reserve, jump, then)", wants_context=True)
+              "grow the fleet to params.order (ship type -> count), using this ship at the shipyard, by default the "
+              "cheapest known anywhere (params: order, shipyard, system, max_total_price, credit_reserve, jump, then, "
+              "delivery, deliver_to, time_value)", wants_context=True)

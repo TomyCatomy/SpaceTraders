@@ -15,7 +15,9 @@ router = APIRouter(tags=["orders"])
              responses=COMMAND_ERRORS)
 async def buy_ships(hq: Services, body: BuyShipsOrder) -> JSONResponse:
     """
-    Order `count` ships of `ship_type` (a BuyShips actor; its id is `actor_id`). `then` says what each is for, and
+    Order `count` ships of `ship_type` (a BuyShips actor; its id is `actor_id`). Without `shipyard` and `system` they
+    are bought at the cheapest known yard in any system (jumping there); `delivery: true` adds the trips (fuel,
+    jumps, ship time at `time_value`) to `deliver_to` or `then`'s place to the price. `then` says what each is for, and
     the ship goes there the moment it is bought, never idle for the dispatcher in between: `{"job": kind, "params":
     {...}}` starts a job on it, `{"hold": true}` holds it, `{"actor": id}` adds it to a running pool and `{"actor": id,
     "role": "transport"}` (or extractor / store / surveyor with `site`) to a running extraction. One entry for every

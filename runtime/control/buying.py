@@ -16,8 +16,11 @@ class BuyShipsOrder(BaseModel):
     type: Literal["buy_ships"] = "buy_ships"
     ship_type: str
     count: int = Field(default=1, ge=1)
-    shipyard: str | None = None  # buy there; None: the cheapest known shipyard of `system`
-    system: str | None = None  # default: the shipyard's, else the presence ship's
+    shipyard: str | None = None  # buy there; None: the cheapest known shipyard (of `system` if given, else anywhere)
+    system: str | None = None  # only this system's shipyards; None: the shipyard's, else every known system
+    delivery: bool = False  # rank yards by price plus fuel, jumps and ship time to where the ships are first needed
+    deliver_to: str | None = None  # that place (a waypoint); None: from `then`
+    time_value: float | None = Field(default=None, ge=0)  # credits per second of ship time; None: the default (20)
     ship: str | None = None  # the presence ship; None: a ship of ours docked at the yard, else an unleased one
     credit_reserve: int = Field(default=0, ge=0)
     max_price: int | None = Field(default=None, ge=0)  # pay at most this for one ship

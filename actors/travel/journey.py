@@ -1,4 +1,5 @@
-"""Journey: a trip to another system: TravelTo our gate, JumpTo the destination system's gate, TravelTo on."""
+"""Journey: a trip to another system: TravelTo our gate, JumpTo the destination system's gate (or each gate of `via`
+in turn: several jumps), TravelTo on."""
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, ClassVar, Literal
@@ -35,6 +36,7 @@ class JourneyState(SequenceBase):
     dock: bool = True
     trip: dict[str, Any] = {}  # TravelState options of both in-system legs (allow_burn, time_value, ...)
     system: str | None = None  # where the ship starts; None: read the ship
+    via: list[str] = []  # the gates to jump to, in order (the last in dest's system); []: one jump, found here
 
     gate: str | None = None  # our gate
     dest_gate: str | None = None  # the connected gate in the destination's system
@@ -89,6 +91,9 @@ async def saw_waypoints(s: JourneyState, ctx: StepContext) -> Outcome:
     if gate is None:
         raise NoRouteError(f"{s.system} has no jump gate")
     s.gate = gate.symbol
+    if s.via:  # a path of several jumps, planned by the caller (actors/jump `jump_path`)
+        s.legs = [("travel", s.gate), *(("jump", g) for g in s.via), ("travel", s.dest)]
+        return JourneyPhase.LEG
     return Call(FetchJumpGateState(system=s.system, waypoint=s.gate, max_age=STATIC_MAX_AGE),
                 then=JourneyPhase.SAW_GATE)
 

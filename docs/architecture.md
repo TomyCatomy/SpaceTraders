@@ -922,7 +922,9 @@ earnings show it and trade impact ignores it.
   (`prospect` reads listings; prices need a ship or a probe there).
 - **Buying ships over there:** BuyShips with `allow_jump` (job param `jump`) lets the presence ship jump to a shipyard
   in another system (`shipyard` there; `system` defaults to the shipyard's). Once ships are there, an order with that
-  `system` picks one of them and needs no jump.
+  `system` picks one of them and needs no jump. Without `shipyard` and `system` an order goes to the cheapest known
+  yard anywhere, jumping as needed (several jumps: TravelTo / Journey / Station `via`, the gates in turn; see
+  "Buying ships").
 - **FakeServer** (`jumps.py`): 4214 in transit, 4236 not in orbit, 4254 not at a gate, 4256 origin under
   construction, 4255 not connected, 4262 destination under construction, 409/4000 cooldown, 4600 credits; the price is
   the origin gate's ANTIMATTER listing, else `antimatter_price`; `jump_cooldown` (600); `jumps` logs them. Navigating
@@ -981,6 +983,22 @@ one order runs at a time (two would count each other's ships).
   from those reads and `CacheReader.ship_prices` within `price_max_age`, else the nearest; fixed per type), PICK the
   presence ship if needed, `Call(TravelState(dock=True))`, read the shipyard fresh (price, and every type's spec),
   read the credits fresh once per visit, BUY one ship per step, read the shipyard again (the price rises), repeat.
+- **Cheapest source (the default, user decision 2026-12-09):** with neither `shipyard` nor `system` (`anywhere`), at
+  the first listing each type gets the yard with the cheapest cached price (within `source_max_age`, a day) in any
+  known system (prospects' `ship_prospects`) that a presence ship can reach: one of ours docked there, else `ship`,
+  else the unleased ship with the cheapest trip, within `max_jumps` (3) over the cache's built links (`jump_path`).
+  Live, probes cost 21-34k in most systems and 216-237k in X1-DG43, so where one buys matters more than the trip.
+  Unpriced yards are never chosen; a type with no priced reachable yard falls back to the system's shipyards (below).
+  With `delivery` (off by default) the ranking adds the presence ship's trip and the bought ship's trip to its target
+  (`TripMap`: straight CRUISE fuel at the cheapest cached FUEL price, ANTIMATTER per jump, flight and jump cooldowns
+  at `time_value`, default 20 credits/s), so a dearer yard next to the target can win. The chosen yard (`yards`) and
+  the best three with their breakdown (`sources`) are on the state and in `GET /ships/orders`. A presence trip of
+  several jumps is one TravelTo with `via` (the path's gates; the Journey jumps each in turn). A given `shipyard` or
+  `system` keeps the old behaviour.
+- **Delivery to the target:** each `then` entry's target is `deliver_to`, else a job's `waypoint` / first site, an
+  extraction role's `site`, or a pool's system. A ship bought in another system than its target is handed over as a
+  `station` job (with `jump` and `via`) to the target, which hands it on to `then` on arrival (a station `then` just
+  gets `jump` / `via`); receivers in the yard's system travel themselves, as before.
 - **Stationed ships:** where another ship of ours is docked at the chosen shipyard (as last listed; e.g. a probe held
   there by a `Stay` actor, `actors/stay.py`), the actor buys there without travelling and without a presence ship of
   its own (with `ship=None` it then claims only `BUY_SHIPS_LEASE`, never the stationed ship: a purchase sends no
@@ -1003,7 +1021,7 @@ one order runs at a time (two would count each other's ships).
 - **After each purchase** the cache's ship list is invalidated (`SqlFetchCache.invalidate_list(SHIPS_LIST_KEY)`) and
   every running dispatcher actor is nudged (found in `supervisor.snapshot()` by kind), so it rescans and can give the
   new ships jobs at once rather than when the order finishes.
-- **The `buy_ships` job** (params `order` = fleet size wanted per type, `system`, `max_total_price` (per run),
+- **The `buy_ships` job** (params `order` = fleet size wanted per type, `system` (none: anywhere), `max_total_price` (per run),
   `credit_reserve`, `jump` (a ship of another system jumps to the shipyard); `wants_context`) uses the idle ship it is offered as the presence ship and builds
   `BuyShipsState(fleet_target=True)`. Restrict the rule to suitable ships (e.g. `frames: ["FRAME_PROBE"]`). It declines
   while any actor holds `BUY_SHIPS_LEASE` (`JobContext.leases`), without a cache or a complete cached ship list (the
@@ -1071,8 +1089,8 @@ Shutdown unwinds in reverse (actors cancelled between steps, nothing extra saved
 | `POST /pools/{id}/ships/move` | move `ships` or a `count` to `to_actor_id`; with `allow_finish_task` it may complete in the background (events) |
 | `POST /ships/hold`, `POST /ships/release` | keep ships from the dispatcher, or give them back |
 | `POST /ships/{ship}/assign` | start a job kind on a free ship now (`job`, `params`): AssignJob; 201; with `replace: true` the single-ship actor holding it is cancelled first (`cancelled`), pool or extraction ships 409 |
-| `POST /ships/buy` | BuyShipsOrder: `ship_type`, `count` (1), `shipyard`, `system`, `ship` (presence), `credit_reserve`, `max_price` (per ship), `then`; 201 with the order's `actor_id`; 404/409/422 for a bad `then` before anything is bought, 409 while another order runs |
-| `GET /ships/orders?finished=` | running ship orders (with `finished`, all), each bought ship with its `then` and `handed` (where it went) |
+| `POST /ships/buy` | BuyShipsOrder: `ship_type`, `count` (1), `shipyard`, `system` (neither: the cheapest known yard anywhere), `ship` (presence), `credit_reserve`, `max_price` (per ship), `then`, `delivery` (rank by price + trips), `deliver_to`, `time_value`; 201 with the order's `actor_id`; 404/409/422 for a bad `then` before anything is bought, 409 while another order runs |
+| `GET /ships/orders?finished=` | running ship orders (with `finished`, all), each bought ship with its `then` and `handed` (where it went); `yards` (chosen per type), `sources` (top 3 with their cost breakdown), `targets` |
 | `GET /earnings?hours=` | the ledger summed: total, `by_ship`, `by_actor` (the job or pool), `by_kind` |
 | `GET /ledger?hours=&limit=` | credit movements, newest first |
 | `GET /agent` | the cached agent (seeded at startup) |

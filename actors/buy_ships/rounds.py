@@ -1,7 +1,8 @@
 """What the steps learn and which phase comes next."""
 from actors.buy_ships.plan import _choose_yard, _skip, remaining
 from actors.buy_ships.signatures import offer_signature
-from actors.buy_ships.state import BuyPhase, BuyShipsState
+from actors.buy_ships.state import BuyPhase, BuyShipsState, system_of
+from actors.jump import jump_path
 from actors.travel import TravelState
 from models.systems.shipyard import ShipyardShip
 from runtime.actor import Call, Outcome, StepContext
@@ -13,9 +14,10 @@ _SKIPPED = object()  # `_next_for` skipped the type: look at the next one
 def _next(s: BuyShipsState) -> Outcome:
     """What to do next, from the fleet as last seen and this visit's reads."""
     while rest := remaining(s):
-        if s.shipyards is None or not s.yards_read:
+        ship_type = next(iter(rest))
+        if ship_type not in s.yards and (s.shipyards is None or not s.yards_read):  # a chosen source needs no reads
             return BuyPhase.SHIPYARDS if s.shipyards is None else BuyPhase.YARDS
-        outcome = _next_for(s, next(iter(rest)))
+        outcome = _next_for(s, ship_type)
         if outcome is not _SKIPPED:
             return outcome
     return BuyPhase.HAND if s.handing() else None
@@ -41,7 +43,8 @@ def _at_yard(s: BuyShipsState, yard: str, ship_type: str) -> Outcome | object:
     """Go to `yard`, read its price of `ship_type` and the credits, then buy, unless the price is out of reach."""
     if s.location != yard:
         s.price = s.credits = None
-        return Call(TravelState(ship=s.ship, dest=yard, dock=s.dock, allow_jump=s.allow_jump), then=BuyPhase.ARRIVED)
+        trip = TravelState(ship=s.ship, dest=yard, dock=s.dock, allow_jump=s.allow_jump, via=_via(s, yard))
+        return Call(trip, then=BuyPhase.ARRIVED)
     if s.price is None or s.target_type != ship_type:
         s.target_type, s.price = ship_type, None
         return BuyPhase.YARD
@@ -49,6 +52,13 @@ def _at_yard(s: BuyShipsState, yard: str, ship_type: str) -> Outcome | object:
         return BuyPhase.CREDITS
     why = _unaffordable(s)
     return BuyPhase.BUY if why is None else _skipped(s, ship_type, why)
+
+
+def _via(s: BuyShipsState, yard: str) -> list[str]:
+    """The gates of the presence ship's trip when it takes several jumps (one jump: the Journey finds its gate)."""
+    start = system_of(s.location) if s.location else s.fleet[s.ship].system if s.ship in s.fleet else None
+    path = None if start is None else jump_path(s.links, start, system_of(yard), s.max_jumps)
+    return [link.dest for link in path] if path and len(path) > 1 else []
 
 
 def _unaffordable(s: BuyShipsState) -> str | None:

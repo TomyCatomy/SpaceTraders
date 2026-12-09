@@ -35,9 +35,10 @@ class _Orders(_HandoverRecovery):
 
 
 def _order_state(command: BuyShipsOrder) -> BuyShipsState:
+    extra = {} if command.time_value is None else {"time_value": command.time_value}
     return BuyShipsState(order={command.ship_type: command.count}, shipyard=command.shipyard, system=command.system,
                          ship=command.ship, credit_reserve=command.credit_reserve, max_unit_price=command.max_price,
-                         then=command.then)
+                         then=command.then, delivery=command.delivery, deliver_to=command.deliver_to, **extra)
 
 
 def _kind(error: Exception) -> ErrorKind:

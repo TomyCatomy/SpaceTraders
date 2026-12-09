@@ -6,7 +6,9 @@ from typing import Literal
 from pydantic import BaseModel
 
 from actors.buy_ships.handover import Bought, _Handing
+from actors.buy_ships.models import DELIVERY_TIME_VALUE, MAX_SOURCE_JUMPS, Target, YardCost
 from actors.buy_ships.signatures import ship_signature
+from actors.jump import JumpLink
 from models.fleet.ship import Ship
 from runtime.leases import ship_lease
 from runtime.state import BaseState, Then
@@ -15,6 +17,7 @@ BUY_SHIPS_LEASE = "buy_ships"  # held by every BuyShips actor: one order at a ti
 
 
 PRICE_MAX_AGE = timedelta(hours=1)  # cached ship prices younger than this count as known when choosing a shipyard
+SOURCE_MAX_AGE = timedelta(days=1)  # the same across systems, where few yards are read often (ship prices move slowly)
 
 
 def system_of(waypoint: str) -> str:
@@ -55,13 +58,15 @@ class Spot(BaseModel):
     signature: str
     docked: bool = False  # docked at `waypoint` when listed
     in_transit: bool = False  # flying to `waypoint` when listed (the API names the destination as its waypoint)
+    fuel_capacity: int | None = None
 
     @classmethod
     def of(cls, ship: Ship) -> "Spot":
         dest = ship.nav.route.destination  # where it is, or where it is going while in transit
         return cls(system=ship.nav.systemSymbol, waypoint=ship.nav.waypointSymbol, x=dest.x, y=dest.y,
                    speed=ship.engine.speed, role=ship.registration.role, signature=ship_signature(ship),
-                   docked=ship.nav.status == "DOCKED", in_transit=ship.nav.status == "IN_TRANSIT")
+                   docked=ship.nav.status == "DOCKED", in_transit=ship.nav.status == "IN_TRANSIT",
+                   fuel_capacity=ship.fuel.capacity)
 
     def here(self) -> str | None:
         """Where the ship is now: None while it is still flying."""
@@ -86,6 +91,16 @@ class BuyShipsState(_Handing, BaseState):
     # What each ship bought is for (handover.py): one entry for all, or one per ship in purchase order; None: nothing
     # (the dispatcher may give it a job like any new ship).
     then: Then | list[Then] | None = None
+    # Cheapest source (sources.py; neither `shipyard` nor `system` given): the yard per type across every known system.
+    delivery: bool = False  # rank yards by price plus the presence ship's and the bought ship's trips
+    deliver_to: str | None = None  # where the ships are first needed; None: from `then`
+    time_value: float = DELIVERY_TIME_VALUE  # credits per second of a ship's time on those trips
+    source_max_age: timedelta | None = SOURCE_MAX_AGE  # cached prices older than this are not used to choose
+    max_jumps: int = MAX_SOURCE_JUMPS
+    anywhere: bool | None = None  # decided at the first listing: no `shipyard` and no `system` were given
+    sources: dict[str, list[YardCost]] = {}  # type -> the best yards as ranked (at most 3), the first chosen
+    links: list[JumpLink] = []  # the cache's built jump links, for the trips' gate paths
+    targets: list[Target | None] | None = None  # where each `then` entry's ship goes first (deliver.py)
 
     # The fleet, as last listed (plus ships returned by purchases). `before`: the ships that existed at the start.
     before: list[str] | None = None

@@ -1,4 +1,5 @@
 """What BuyShips makes of a fleet listing and of a purchase."""
+from actors.buy_ships.deliver import delivered
 from actors.buy_ships.handover import then_for
 from actors.buy_ships.plan import count_types
 from actors.buy_ships.signatures import ship_signature
@@ -55,5 +56,9 @@ def _see_purchase(s: BuyShipsState, result) -> None:
 
 def _handover(s: BuyShipsState, ship: Ship) -> dict:
     """What a newly bought ship is for (`then`, by purchase order), and what its receiver needs to know of it."""
-    then = then_for(s.then, len(s.bought))
+    index = len(s.bought)
+    then = then_for(s.then, index)
+    if s.targets:  # needed elsewhere: a station trip there first (deliver.py)
+        target = s.targets[0] if not isinstance(s.then, list) else s.targets[index] if index < len(s.targets) else None
+        then = delivered(then, target, ship.nav.waypointSymbol, s.links, s.max_jumps, s.deliver_to is not None)
     return {"then": then, "info": ShipInfo.from_ship(ship).model_dump(mode="json")} if then is not None else {}

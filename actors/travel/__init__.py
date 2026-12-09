@@ -47,10 +47,11 @@ Other systems (`journey.py`): a `dest` outside the ship's system fails (NoRouteE
 TravelTo `Call`s a **Journey** (`JourneyState`, kind `journey`, also startable on its own) and ends when it does.
 A Journey reads the ship's system's waypoints (its JUMP_GATE) and the gate's connections (STATIC_MAX_AGE), takes the
 connection into the destination's system (one jump: no routes through a third system; none -> NoRouteError), and
-runs three legs as a sequence: TravelTo our gate (in orbit), JumpTo the far gate (actors/jump/: waits out a cooldown,
-orbits, jumps, buys one ANTIMATTER), TravelTo `dest` (docked if `dock`). Both TravelTo legs take this trip's fuel
-options (`keep_escape_fuel`, `allow_burn`, `time_value`, ...), so the fuel and escape rules hold in each system, and
-the second reads the new system's waypoints and markets through the fetch actors. Each leg is crash-safe on its own
+runs three legs as a sequence (with `via`, the gates of a path of several jumps from `jump_path`: no connection
+lookup, one JumpTo per gate in turn): TravelTo our gate (in orbit), JumpTo the far gate (actors/jump/: waits out a
+cooldown, orbits, jumps, buys one ANTIMATTER), TravelTo `dest` (docked if `dock`). Both TravelTo legs take this trip's
+fuel options (`keep_escape_fuel`, `allow_burn`, `time_value`, ...), so the fuel and escape rules hold in each system,
+and the second reads the new system's waypoints and markets through the fetch actors. Each leg is crash-safe on its own
 (TravelTo replans from the ship's real position; JumpTo never jumps twice).
 """
 from actors.travel.actor import TravelTo

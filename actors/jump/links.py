@@ -68,3 +68,32 @@ def _longer(frontier: list[JumpLink], direct: list[JumpLink],
 def _joined(a: JumpLink, b: JumpLink) -> JumpLink:
     return JumpLink(origin=a.origin, dest=b.dest, antimatter=a.antimatter + b.antimatter,
                     cooldown=a.cooldown + b.cooldown, jumps=a.jumps + b.jumps)
+
+
+def jump_path(links: Iterable[JumpLink], a: str, b: str, max_jumps: int = 3) -> list[JumpLink] | None:
+    """The direct jumps from system `a` to system `b`, fewest first (then cheapest in ANTIMATTER), at most
+    `max_jumps`: [] within one system, None when the links join no such path. For a trip of several jumps, one at a
+    time (TravelTo `via`)."""
+    if a == b:
+        return []
+    direct = [link for link in links if link.jumps == 1]
+    paths: dict[str, list[JumpLink]] = {a: []}
+    for _ in range(max_jumps):
+        paths = {**{s: p for s, p in _extended(paths, direct).items() if s not in paths}, **paths}
+        if b in paths:
+            return paths[b]
+    return None
+
+
+def _extended(paths: dict[str, list[JumpLink]], direct: list[JumpLink]) -> dict[str, list[JumpLink]]:
+    """Each path (keyed by the system it ends in) one jump longer, the cheapest per system reached."""
+    found: dict[str, list[JumpLink]] = {}
+    for path in ([*p, link] for end, p in paths.items() for link in direct if link.systems[0] == end):
+        end = path[-1].systems[1]
+        if end not in found or _cost(path) < _cost(found[end]):
+            found[end] = path
+    return found
+
+
+def _cost(path: list[JumpLink]) -> int:
+    return sum(link.antimatter for link in path)

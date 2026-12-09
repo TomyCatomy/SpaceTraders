@@ -25,11 +25,30 @@ routes over reading the cache database by hand.
   "params": {"waypoint": W}}}, "replace": true}`.
 
 ## Buying ships
-- `POST /ships/buy {ship_type, count, shipyard, credit_reserve, max_price, then}`; `then` = `{job, params}`,
+- `POST /ships/buy {ship_type, count, shipyard, system, credit_reserve, max_price, then, delivery, deliver_to,
+  time_value}`; `then` = `{job, params}`,
   `{hold: true}`, or a running pool / extraction role. The bought ships never sit idle in between.
 - Leave `ship` (the presence ship) out when one of our ships is already docked at the shipyard (e.g. a `stay` probe):
   naming a ship another actor holds fails with a lease conflict.
-- Progress: `GET /ships/orders` (`?finished=true` for done ones): phase, spent, each bought ship and where it went.
+- Where: without `shipyard` and `system` the order buys at the **cheapest known yard in any system** (cached prices
+  under a day old; unpriced yards only if nothing is priced, then in the presence ship's / HQ system), jumping there
+  as needed (up to 3 jumps). `shipyard` buys exactly there; `system` keeps the choice within that system. Check
+  prices first: `GET /prospects/ships?ship_type=SHIP_PROBE`.
+- `delivery: true` ranks yards by price plus the trips: the presence ship's to the yard and the bought ship's to where
+  it is first needed (`deliver_to`, else `then`'s station waypoint / extraction site / pool system), with CRUISE fuel,
+  ANTIMATTER per jump and ship time at `time_value` credits/s (default 20; 0 counts only fuel and jumps). A ship bought
+  in another system than its target is sent there by a `station` job first, which then hands it to `then`.
+- Examples:
+  - Cheapest probe anywhere, kept for the operator: `POST /ships/buy {"ship_type": "SHIP_PROBE", "then": {"hold":
+    true}}`
+  - A drone for a siphon site, counting the trip there: `POST /ships/buy {"ship_type": "SHIP_SIPHON_DRONE",
+    "delivery": true, "then": {"actor": "<extraction id>", "role": "extractor", "site": "X1-DH7-B15E"}}`
+  - A hauler wanted at X1-AN9-A2, time valued low: `POST /ships/buy {"ship_type": "SHIP_LIGHT_HAULER",
+    "delivery": true, "deliver_to": "X1-AN9-A2", "time_value": 5}`
+  - Exactly as before (that yard only): `POST /ships/buy {"ship_type": "SHIP_PROBE", "shipyard": "X1-AN9-C3"}`
+- Progress: `GET /ships/orders` (`?finished=true` for done ones): phase, spent, each bought ship and where it went;
+  `yards` (the yard chosen per type) and `sources` (the best three: `price`, `presence` ship and `presence_trip`,
+  `delivery_trip` with `jumps`, `via`, `antimatter`, `fuel`, `seconds`, `time_credits`, and the ranked `total`).
 
 ## Market and shipyard data
 - A good everywhere: `GET /goods/{good}/prices`. One market: `GET /markets/{waypoint}`; a system's:

@@ -54,6 +54,7 @@ class TravelState(SequenceBase):
     time_value: float | None = None  # credits per second of the ship's time: rank routes by credits (None: by time)
     fuel_price: float | None = None  # credits per FUEL unit for that; None: the cheapest cached, set when planning
     allow_jump: bool = False  # a `dest` in another system: go through the gates (a Journey) instead of failing
+    via: list[str] = []  # with allow_jump: the gates to jump to in turn (several jumps); []: one jump
 
     # The ship, as last seen. `location` is where it is, or where it is going while `arrival` is in the future.
     system: str | None = None

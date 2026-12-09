@@ -30,7 +30,7 @@ def _journey(s: TravelState) -> Outcome:
     if not s.allow_jump:
         raise NoRouteError(f"{s.dest} is not in the ship's system {s.system}; pass allow_jump=True to jump there")
     trip = {name: getattr(s, name) for name in _TRIP_OPTIONS}
-    journey = JourneyState(ship=s.ship, dest=s.dest, dock=s.dock, system=s.system, trip=trip)
+    journey = JourneyState(ship=s.ship, dest=s.dest, dock=s.dock, system=s.system, trip=trip, via=s.via)
     return Call(journey, then=TravelPhase.JOURNEYED)
 
 

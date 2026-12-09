@@ -112,7 +112,11 @@ starts the job in one command, refusing pool / extraction / multi-ship holders; 
   computed alike by every probe and by the job for newcomers, so shares follow probes as they come and go, with no
   handoff; `CacheReader.first_read(system)` and HQ `/systems/{s}/scouting` show first-read progress and shares),
   `buy_ships/` (`BuyShips`: buys an order of
-  ship types with a "presence" ship at the shipyard (the cheapest known per type, or one given as `shipyard`), or with none
+  ship types with a "presence" ship at the shipyard (by default the cheapest known yard per type in ANY known system
+  the presence ship can reach, jumping there, several jumps via TravelTo `via`; `delivery` (off by default) ranks by
+  price + fuel, jumps and ship time at `time_value` to where the ship is first needed (`deliver_to` / `then`), top 3
+  in `sources`; a ship bought away from its target goes there by a `station` job first (`deliver.py`); a given
+  `shipyard` or `system` keeps the old in-system choice), or with none
   where a ship of ours is already docked there (a `stay` probe), one purchase per step; counts what is still needed from the
   fleet listing, never from counters; the `buy_ships` job grows the fleet to a target; `allow_jump` / job param `jump`:
   the presence ship jumps to a shipyard in another system; `then` (also the `BuyShipsOrder` command and HQ `POST

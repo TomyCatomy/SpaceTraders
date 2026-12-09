@@ -1,4 +1,5 @@
 """BuyShips' steps: one API call or sub-actor each."""
+from actors.buy_ships.choose import _see_cache
 from actors.buy_ships.fleet_view import _see_fleet, _see_purchase
 from actors.buy_ships.plan import _skip, pick_presence, remaining
 from actors.buy_ships.rounds import _after_purchase, _learn_cached, _learn_offers, _next
@@ -15,7 +16,11 @@ async def fetch_ships(s: BuyShipsState, ctx: StepContext) -> Outcome:
 
 
 async def saw_ships(s: BuyShipsState, ctx: StepContext) -> Outcome:
+    if s.anywhere is None:  # neither a shipyard nor a system given: the cheapest known source, wherever it is
+        s.anywhere = s.shipyard is None and s.system is None
+        s.allow_jump = s.allow_jump or s.anywhere
     _see_fleet(s, finished_sub(s, FetchShipsState).result)
+    _see_cache(s, ctx)
     if s.system is None and s.shipyard is not None:
         s.system = system_of(s.shipyard)
     if s.system is None:
@@ -77,7 +82,7 @@ async def arrived(s: BuyShipsState, ctx: StepContext) -> Outcome:
 
 async def fetch_yard(s: BuyShipsState, ctx: StepContext) -> Outcome:
     # Fresh: prices and specs, now that the presence ship is there.
-    return Call(FetchShipyardState(system=s.system, waypoint=s.location), then=BuyPhase.SAW_YARD)
+    return Call(FetchShipyardState(system=system_of(s.location), waypoint=s.location), then=BuyPhase.SAW_YARD)
 
 
 async def saw_yard(s: BuyShipsState, ctx: StepContext) -> Outcome:
