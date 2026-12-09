@@ -734,8 +734,8 @@ much flows from each source, and **suppliers** move a good from its source to th
   back wait (`waiting` says why) and are planned again every `poll` while the price recovers; a round with nothing
   running and something waiting polls instead of failing. A soft limit (`soft_limit()`: a DirectTradeSupplier with
   only `pace_above`, the contract plan's default; its BuyGood is `paced`: it takes turns and re-reads per lot but never
-  stops on price) never leaves a good waiting with nothing on its way: while no batch runs at its market, one batch
-  there goes whole each round whatever the price. Live, a 2 % margin IRON contract under a hard limit sat docked 3+
+  stops on price) holds no units back: the good gets every batch it needs in each round, at full speed whatever the
+  price, spread over as few ships as can carry it (hold-sized batches). Live, a 2 % margin IRON contract under a hard limit sat docked 3+
   hours once the price climbed past it; the contract pipeline (about 300k/h) is worth far more than one contract's
   loss, so accepted contracts now never stall on price. Checked live (before this cap): three shuttles sent
   together after FAB_MATS (28 a lot, about +10 % a lot) under a price limit; the third arrived to a price above it.

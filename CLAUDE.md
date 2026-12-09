@@ -78,8 +78,7 @@ starts the job in one command, refusing pool / extraction / multi-ship holders; 
   (`cut_supply`) when too much flows, fulfills, then winds the suppliers down with a TERMINATE batch each;
   `stop_contract` gets there early; `impact.py`: limited buyers get per market only the units that market sells
   under their limit, less running batches there; the rest `waiting`, never a failure; a soft limit
-  (`SupplierState.soft_limit()`) never waits with nothing on its way: one whole batch per market goes whatever the
-  price), `supply/` (the interfaces: `SupplierState` (a good, a cap `units`,
+  (`SupplierState.soft_limit()`) holds nothing back: every batch the good needs goes, whatever the price), `supply/` (the interfaces: `SupplierState` (a good, a cap `units`,
   a `dropoff`, the reported `pipeline`, the `prepare` flag for its cyclical actors, `price_limit()`), `DropOffState` ("do Y with the
   good on this ship") and `AcquireState`; `BuyGood` (with a price limit: re-reads the price every lot and takes
   turns at a market, `trade_lease`, `turns.py`); `impact.py`: `observed_step` (price step per lot from our ledger),

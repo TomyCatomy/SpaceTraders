@@ -50,8 +50,8 @@ class SupplierState(BaseState):
         return None
 
     def soft_limit(self) -> bool:
-        """True when `price_limit` only paces: the batch buys whatever the price, and the consumer never lets the good
-        wait while no batch of it is on its way to that market (actors/contract/impact.py)."""
+        """True when `price_limit` only paces: the batch buys whatever the price, and the consumer holds no units
+        back for it (actors/contract/impact.py)."""
         return False
 
 

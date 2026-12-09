@@ -4,10 +4,11 @@ The limit is the good's known price (at its seller, when the plan was made) time
 the contract's onAccepted + onFulfilled and cost is every bought unit it requires at those known prices; the factor
 is at least 1. Without a known price for every bought good, or the payment, there is no limit.
 
-By default it is soft (`DirectTradeSupplierState.pace_above`): FulfillContract sends no more buyers than can buy
-under it (actors/contract/impact.py), but the buyers never stop on price, and while none is on its way one batch
-goes whole whatever the price. An accepted contract never stalls on price: the contract pipeline is worth far more
-than one contract's loss (live, a 2 % margin IRON contract sat 3 hours when its price climbed past a hard limit).
+By default it is soft (`DirectTradeSupplierState.pace_above`): the buyers never stop on price and FulfillContract holds
+no units back for it (actors/contract/impact.py): the good gets every batch it needs, at full speed, whatever the price;
+the buyers still take turns at the market and re-read the price per lot. An accepted contract never stalls on price: the
+contract pipeline is worth far more than one contract's loss (live, a 2 % margin IRON contract sat 3 hours when its
+price climbed past a hard limit).
 An explicit `max_unit_price` replaces it: the one, hard, limit, by which batches are sized and above which buyers
 stop (live, a min of both kept a 330 limit stuck at the 276 known price, `after 0 more units`).
 """

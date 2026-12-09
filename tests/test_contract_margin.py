@@ -87,15 +87,17 @@ def sizes(state, ctx) -> list[int]:
     return [batch.units for _, batch in contract_batches._plan(state, ctx)[0]]
 
 
-def test_a_soft_limit_sends_one_whole_batch_whatever_the_price():
+def test_a_soft_limit_sends_every_batch_needed_whatever_the_price():
     server, store = contract_world(ships=3), StateStore.in_memory()
     ctx = SimpleNamespace(cache=seed(SqlFetchCache(store.engine), contract_world()), clock=server.clock)
     ships = ["SHIP-1", "SHIP-2", "SHIP-3"]
     soft = order(*(trader(ship, pace_above=30) for ship in ships))  # IRON_ORE costs 40 at S1, above the limit
     soft.holds, soft.remaining = {ship: 40 for ship in ships}, {"IRON_ORE": 120}
-    assert sizes(soft, ctx) == [40] and "IRON_ORE" in soft.waiting  # one goes whole, the others wait for it
-    soft.sampled_at = {trade_lease(S1, "IRON_ORE"): 40}  # it is on its way
-    assert sizes(soft, ctx) == []
+    assert sizes(soft, ctx) == [40, 40, 40] and soft.waiting == {}  # full speed: nothing held back
+    soft.sampled_at = {trade_lease(S1, "IRON_ORE"): 40}  # a batch is on its way there: the others still go
+    assert sizes(soft, ctx) == [40, 40, 40] and soft.waiting == {}
+    soft.remaining = {"IRON_ORE": 60}
+    assert sizes(soft, ctx) == [30, 30]  # over as few ships as can carry it
     hard = order(*(trader(ship, stop_above=30) for ship in ships), holds=soft.holds, remaining={"IRON_ORE": 120})
     assert sizes(hard, ctx) == [] and "IRON_ORE" in hard.waiting  # a hard limit waits, as before
 
@@ -117,7 +119,7 @@ def test_at_the_known_price_with_our_own_lot_on_top_a_contract_still_buys():
         return state
     pinned = contract(max_unit_price=40)  # the hard limit at the known price: 0 units, as live
     assert sizes(pinned, ctx) == [] and "after 0 more units" in pinned.waiting["IRON_ORE"]
-    assert sizes(contract(pace_above=40), ctx) == [40]  # the default soft limit: one whole batch goes anyway
+    assert sizes(contract(pace_above=40), ctx) == [40, 40]  # the default soft limit: every batch needed goes
     assert sum(sizes(contract(max_unit_price=60), ctx)) > 0  # an explicit higher limit is the one used
 
 

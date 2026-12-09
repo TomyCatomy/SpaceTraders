@@ -32,8 +32,8 @@ class DirectTradeSupplierState(SupplierState):
     market: str
     max_unit_price: int | None = None
     stop_above: int | None = None  # BuyGoodState.stop_above: stop buying once the fresh price is above it
-    # A soft limit: the consumer sizes batches as if the buyer stopped above it (`price_limit`), but the buyer never
-    # stops on price (BuyGoodState.paced), and with nothing on its way the good is sent anyway (`soft_limit`).
+    # A soft limit (`soft_limit`): the buyer takes turns and re-reads the price per lot (BuyGoodState.paced) but never
+    # stops on price, and the consumer holds no units back for it.
     pace_above: int | None = None
     init: SerializeAsAny[BaseState] | None = None
     reset: SerializeAsAny[BaseState] | None = None
