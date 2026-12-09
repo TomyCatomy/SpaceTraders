@@ -1086,12 +1086,19 @@ go nowhere.
   the destination), `FetchWaypoints` (`STATIC_MAX_AGE`; traits name the marketplaces; `markets=None` watches all of
   them), `assign_markets`, then one `Spawn(..., wait="any")` of a `ScoutProbe` per probe that got markets, and `COLLECT`
   (woken by any probe finishing or a restart falling due).
-- **Assignment** (`assign_markets`, pure, deterministic): enough probes: one market each, closest (probe, market)
-  pairs first; spare probes stay idle (`idle`) and unleased. Fewer probes: each takes the closest free market as its
-  seed, every other market joins the nearest seed, and each cluster is a nearest-neighbour tour from its seed.
-  Trade-off: short flights (probes are slow; the live one has speed 9) against balance: clusters can be uneven, and a
-  market in a cluster of n is read about once per round (n reads plus the tour's flights, at least `refresh`).
-  Ranking markets by goods traded would need every market read first; pass `markets` to watch only those that matter.
+- **Split** (pure, deterministic): `split_tour` builds a closed tour over the markets (nearest neighbour from the one
+  farthest from the centre, then 2-opt) and cuts it into k arcs, over every offset, so the costliest arc's rotation
+  (per market a read and a 15 s + distance CRUISE flight at probe speed 9, back to the start) is least, then the sum of
+  squares (memoized: probes ask after every market). `balanced_shares` matches arcs to probes: the largest overlap
+  (Jaccard) of a probe's current rotation with an arc first, then the nearest; each share starts at its market nearest
+  the probe, in the shorter direction. Running probes thus keep what they scout, a newcomer gets what is left, and
+  spare probes (more probes than markets) get nothing. `assign_markets` (ScoutMarkets, allow-list jobs) is the same
+  with no rotations: on a 4x3 grid, 3 probes in one corner get 4 markets each (the old nearest-seed clusters gave
+  18/2 and 14/3/1/1/1 live).
+- **First-read order:** within a round a probe visits never-read markets (no prices cached; at a shipyard no ship
+  prices) first, in rotation order. `CacheReader.first_read(system)` (`FirstRead`: counts, unread lists, `complete`)
+  says whether every marketplace is priced and every shipyard read with ship prices; HQ `GET /systems/{s}/scouting`
+  shows it with each probe's `markets`, its re-cut `target`, `visited`, `recuts`, and the `unscouted` marketplaces.
 - **Failures and restarts:** a failed trip or read (the sub-actor already retried) skips that market for the round;
   `MAX_FAILURES_IN_ROW` (5) without a successful read fails the probe (`ScoutError`, permanent). ScoutMarkets spawns
   its probes with `wait="any"`, so it wakes whenever one finishes and restarts a failed one, a fresh
@@ -1104,26 +1111,34 @@ go nowhere.
   with `max_rounds` until no probe is left running or waiting: DONE, or FAILED if every probe was given up.
 - **`scout` job** (`scout_job`, dispatcher, `wants_context`): takes probes only (`is_probe`: `fuel_capacity == 0` or
   role `SATELLITE`) and returns one `ScoutProbeState` per ship, running until cancelled (no parent; a failed probe
-  is retried through the dispatcher's job backoff, and its markets go to whichever idle probe is planned next).
-  Params: `system` (default and only allowed value: the ship's own), `markets` (allow-list), `refresh` (seconds,
-  default 900). Markets come from the cached complete waypoint list of the system. **Coverage without a shared
-  parent:** markets in the rotation of a running `scout_probe` of the system (or of a probe a ScoutMarkets is about
-  to restart) are covered; the uncovered ones are split with `assign_markets` between this ship and the other idle
-  probes of the system (`JobContext.idle_ships`), and this ship takes its share. The dispatcher plans one ship per
-  step and sees the job just started, so the next idle probe finds those markets covered and takes from the rest: no
-  market is scouted twice, and all are covered while there are idle probes. It declines when every market is
-  covered, when its share is empty (more probes than uncovered markets), without a cache, or for another system.
+  is retried through the dispatcher's job backoff). Params: `system` (default and only allowed value: the ship's
+  own), `markets` (allow-list), `refresh` (seconds, default 900). Markets come from the cached complete waypoint list.
+  Without an allow-list the probe is **balanced** (below) and its share is `system_shares` with this ship and the
+  other idle probes of the system (`JobContext.idle_ships`) as newcomers, so it gets a share even when every market
+  is covered. With one, the allowed markets no running probe covers are split between the idle probes
+  (`assign_markets`) and kept as given. Declines when its share is empty, without a cache, or for another system.
   With no complete waypoint list cached, the first probe gets a **discovery** job (`markets=[]`: one `FetchWaypoints`
   into the cache, then DONE; the dispatcher is nudged and plans again) and the others decline while it runs;
-  discovery FAILS if the list still is not in the cache, so the dispatcher's backoff stops a loop. Caveat: an idle
-  probe that an earlier policy rule gives another job still counts in the split, so its share waits for the next
-  idle probe to be planned.
+  discovery FAILS if the list still is not in the cache, so the dispatcher's backoff stops a loop.
+- **Re-cuts without a coordinator** (`peers.py`, `rotation.recut`): nobody hands markets over. After every market a
+  balanced probe computes `system_shares`: the system's marketplaces less those that unbalanced probes (ScoutMarkets'
+  children, allow-lists) or ScoutMarkets restarts cover, split between the live balanced probes of the system
+  (`Supervisor.running()`; each seated at its `current` market with its rotation), and takes its own share (markets
+  visited this round stay visited; `recuts` counts changes); none left: DONE. The job computes the same function, so
+  the others give up a newcomer's share at their next market, and a probe that ends (cancelled, failed, moved) leaves
+  its markets to the others at theirs. Converges because shares only move toward the matching (each adopted share
+  is then its probe's full overlap). Costs: until every probe has re-cut a market may be read twice or wait (a parked
+  probe re-cuts after its `refresh` wait); an idle probe that an earlier policy rule gives another job counts as a
+  newcomer until the running probes re-cut without it. Crash safe: a re-cut is part of the step that commits it, and
+  derived only from states and the cache. Stored probes from before (a `cursor`) load at the same market
+  (`current`, `visited`); the top-level ones (the scout job's, also allow-list ones) become balanced.
 - **Rate budget:** both actors run at `Priority.BACKGROUND` (inherited by their trips and fetches), so a refresh
   waits behind income and movement requests. N parked probes at a 15 min refresh cost N/900 requests per second.
 - **Crash safety:** the steps only `Call` (TravelTo reconciles itself) or `Spawn`; ScoutMarkets' reconcile only
   restores its restart timer. Crash-replay tests cover the parent (with and without the SQL cache), restarts (a probe
   that fails, is restarted and given up), and a rotating probe, bounded by `max_rounds`. The dispatcher end-to-end
-  test runs the `scout` job with two probes (discovery, split, prices in the cache, no overlap).
+  test runs the `scout` job with two probes (discovery, split, prices in the cache, no overlap); `test_scout_balance`
+  runs it with 3 probes idle together, arriving one by one, and one cancelled, and replays a re-cutting probe.
   The FakeServer can drift prices (`add_good(..., drift=)`, per `drift_period`) so the tests see new prices land.
 - **Live** (one round, parked probe at X1-DG43-H55, SQL cache): 8 requests (ships; 5 waypoint pages; the probe's
   trip read the waypoints from the cache and found it already there, 1 ship GET; 1 market read with 3 priced goods).
@@ -1448,12 +1463,11 @@ Then add a crash-replay test with `assert_crash_safe`.
   actor that takes `best_survey`, drops a survey on `SURVEY_UNUSABLE_CODES` and counts extractions against its size;
   `pick_waypoint` could weigh `waypoint_yield` of already cached surveys and fuel/trip time, not only traits and
   distance; several surveyors per waypoint (`Spawn`); `prune_surveys` on a timer.
-- **Scouting:** re-assign when probes are bought, given up or markets appear (ScoutMarkets keeps its first
-  assignment; the `scout` job only hands uncovered markets to new probes and never rebalances running ones, so a probe
-  added later may get nothing while another rotates through many markets); weight markets by trade volume or by what
-  trading actors ask for; vary `refresh` per market (busy markets more often); scouting other systems (jumps; the
-  listings are read by `ProspectSystems`). The
-  `scout` job has no crash-replay test of its own (the dispatcher never finishes; its probes are covered).
+- **Scouting:** ScoutMarkets keeps its first assignment (the `scout` job's balanced probes re-cut); a parked probe
+  re-cuts only after its `refresh` wait (a nudge would make it give up a newcomer's share at once); weight markets by
+  trade volume or by what trading actors ask for; vary `refresh` per market (busy markets more often); scouting other
+  systems (jumps; the listings are read by `ProspectSystems`). The `scout` job has no crash-replay test of its own
+  (the dispatcher never finishes; its probes are covered).
 - **Wait-any parents that fail** leave their running children running (reachable with `cancel(parent)`); cancelling
   them automatically would need the runner to call the supervisor from `_fail`.
 - **Measured clock offset:** the fixed 1 s `wait_margin` covers the skew seen so far. The `Date` header is a poor
