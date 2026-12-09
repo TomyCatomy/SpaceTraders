@@ -5,6 +5,11 @@ raises that price. So a round sends at most `units_under(...)` units per market 
 purchases there showed, less what the running batches there will still buy (their pipelines). Without a recent price
 (at most PRICE_MAX_AGE old) one batch at a time goes there first: its buyer reads the price, and the next round caps
 the rest. The units held back wait (`ContractState.waiting`) for a later round: the price recovers slowly.
+
+A soft limit (`SupplierState.soft_limit`, a contract's default `pace_above`) only paces: its buyers never stop on
+price, so the good never waits with nothing on its way. While no batch of it runs at its market, one batch there goes
+whole (a full hold) in each round even when the price is above the limit: the contract makes progress at one batch
+at a time, never stalls on price.
 """
 import math
 from datetime import timedelta
@@ -46,6 +51,7 @@ class BuyingRoom:
         self.room: dict[str, float] = {}  # market and good (`trade_lease`) -> units at the start of the round
         self.left: dict[str, float] = {}
         self.unpriced: set[str] = set()  # no recent price: one batch goes first
+        self.forced: set[str] = set()  # soft limits whose one batch with nothing on its way went this round
 
     def cap(self, supplier: SupplierState, wanted: int) -> int:
         """At most `wanted` units for a batch of `supplier`; if fewer, the rest of the good waits (`waiting`)."""
@@ -54,16 +60,33 @@ class BuyingRoom:
             return wanted
         key = self._key(supplier)
         units = int(min(wanted, self.left[key]))
+        if units < wanted and self._may_force(key, [supplier]):
+            self.forced.add(key)
+            units = wanted
         if units < wanted:
             self.s.waiting[supplier.good] = self._why(key, supplier.good, *limit)
-        self.left[key] = 0 if key in self.unpriced else self.left[key] - units
+        self.left[key] = 0 if key in self.unpriced else max(0, self.left[key] - units)
         return units
 
     def available(self, suppliers: list[SupplierState]) -> float:
         """The units these suppliers may buy in all, in this round (without a limit: no bound)."""
         if any(supplier.price_limit() is None for supplier in suppliers):
             return math.inf
-        return sum(self.left[key] for key in {self._key(supplier) for supplier in suppliers})
+        groups: dict[str, list[SupplierState]] = {}
+        for supplier in suppliers:
+            groups.setdefault(self._key(supplier), []).append(supplier)
+        return sum(max(self.left[key], self._grant(key, group)) for key, group in groups.items())
+
+    def _may_force(self, key: str, suppliers: list[SupplierState]) -> bool:
+        """Soft limits only: no batch is on its way to the market, and none was forced there this round."""
+        return (all(supplier.soft_limit() for supplier in suppliers) and key not in self.forced
+                and self.s.sampled_at.get(key, 0) <= 0)
+
+    def _grant(self, key: str, suppliers: list[SupplierState]) -> int:
+        """What a forced batch there may carry: the largest hold of `suppliers` (0 if none may be forced)."""
+        if not self._may_force(key, suppliers):
+            return 0
+        return max(supplier.capacity(self.s.holds) for supplier in suppliers)
 
     def _key(self, supplier: SupplierState) -> str:
         market, unit = supplier.price_limit()

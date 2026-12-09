@@ -32,6 +32,9 @@ class DirectTradeSupplierState(SupplierState):
     market: str
     max_unit_price: int | None = None
     stop_above: int | None = None  # BuyGoodState.stop_above: stop buying once the fresh price is above it
+    # A soft limit: the consumer sizes batches as if the buyer stopped above it (`price_limit`), but the buyer never
+    # stops on price (BuyGoodState.paced), and with nothing on its way the good is sent anyway (`soft_limit`).
+    pace_above: int | None = None
     init: SerializeAsAny[BaseState] | None = None
     reset: SerializeAsAny[BaseState] | None = None
     terminate: SerializeAsAny[BaseState] | None = None
@@ -58,7 +61,12 @@ class DirectTradeSupplierState(SupplierState):
 
     def price_limit(self) -> tuple[str, int] | None:
         limits = [limit for limit in (self.max_unit_price, self.stop_above) if limit is not None]
+        if not limits and self.pace_above is not None:
+            limits = [self.pace_above]
         return (self.market, min(limits)) if limits else None
+
+    def soft_limit(self) -> bool:
+        return self.max_unit_price is None and self.stop_above is None and self.pace_above is not None
 
     def cut(self, units: int) -> None:
         self.units = units
@@ -85,7 +93,7 @@ async def trade_start(s: DirectTradeSupplierState, ctx: StepContext) -> Outcome:
 
 def _buy_and_drop(s: DirectTradeSupplierState) -> SequenceState:
     buy = BuyGoodState(ship=s.ship, good=s.good, at=s.market, units=s.units, max_unit_price=s.max_unit_price,
-                       stop_above=s.stop_above, burn=s.burn, time_value=s.time_value)
+                       stop_above=s.stop_above, paced=s.pace_above is not None, burn=s.burn, time_value=s.time_value)
     drop = s.dropoff.model_copy(deep=True, update={"ship": s.ship, "good": s.good})
     return SequenceState(ship=s.ship, steps=[buy, drop])
 

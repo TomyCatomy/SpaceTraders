@@ -15,7 +15,8 @@ lends them to its batches; a ship may serve several suppliers (one batch at a ti
    `DeliverContractState` for the good. If negative, running batches of the good are cut (`cut_supply`): the good
    stops flowing at once (what is aboard still goes on). Limited buyers (`SupplierState.price_limit`) get per market
    only what it sells under their limit, less what running batches there will still buy (impact.py); the rest waits
-   (`waiting`), planned again every `poll`, and never fails the contract.
+   (`waiting`), planned again every `poll`, and never fails the contract. A soft limit (`soft_limit`, the contract
+   plan's default) never waits with nothing on its way: one batch per market goes whole whatever the price.
 3. Plan again whenever a batch finishes, or after `poll`. When nothing is needed any more and no batch runs, fulfill.
 4. Wind down: one batch per supplier that ran, with `prepare` TERMINATE (each ship once), so every supplier ship runs
    its `terminate` part (e.g. sells what is left aboard); then DONE. `stop_contract` (a `Supervisor.update` change)
