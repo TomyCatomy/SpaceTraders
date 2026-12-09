@@ -106,6 +106,9 @@ class SupervisorControl:
     def pool(self, actor_id: str) -> dict[str, Any] | None:
         return None
 
+    def orders(self, finished: bool = False) -> list[dict[str, Any]]:
+        return []
+
     def rescan(self) -> None:
         pass
 

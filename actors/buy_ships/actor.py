@@ -12,6 +12,7 @@ from actors.buy_ships.steps import (
     fetch_shipyards,
     fetch_yard,
     fetch_yards,
+    hand,
     pick,
     saw_credits,
     saw_hq,
@@ -44,6 +45,7 @@ class BuyShips(Actor[BuyShipsState]):
         BuyPhase.CREDITS: fetch_credits,
         BuyPhase.SAW_CREDITS: saw_credits,
         BuyPhase.BUY: buy,
+        BuyPhase.HAND: hand,
     }
     priority = Priority.INCOME
 
@@ -73,8 +75,9 @@ def buy_ships_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -
     Use this ship as the presence ship to grow the fleet to `params["order"]` (ship type -> how many the fleet should
     have, counting ships already owned). Other params (optional): `shipyard` (buy everything there), `system`
     (default: the shipyard's, else the ship's), `max_total_price` (per run), `credit_reserve`, `jump` (false; true:
-    a ship in another system jumps there through our gate). Restrict the rule to suitable ships (e.g. `frames:
-    ["FRAME_PROBE"]`).
+    a ship in another system jumps there through our gate), `then` (what each ship bought is for, see
+    BuyShipsOrder: handed over by the dispatcher, never idle in between). Restrict the rule to suitable ships (e.g.
+    `frames: ["FRAME_PROBE"]`).
 
     Declines when another BuyShips runs (its lease), without a cache, when the cache has no complete ship list (the
     dispatcher's scan fills it), when the ship is in another system (unless `jump`), when the cached fleet already has
@@ -94,7 +97,8 @@ def buy_ships_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -
     if not _affords_any(reader, _cached_missing(reader, order, system, shipyard), system, shipyard, reserve):
         return None
     return BuyShipsState(ship=ship.symbol, order=order, fleet_target=True, system=system, shipyard=shipyard,
-                         max_total_price=params.get("max_total_price"), credit_reserve=reserve, allow_jump=jump)
+                         max_total_price=params.get("max_total_price"), credit_reserve=reserve, allow_jump=jump,
+                         then=params.get("then"))
 
 
 def _cached_missing(reader, order: dict[str, int], system: str, shipyard: str | None) -> dict[str, int]:
@@ -125,4 +129,4 @@ def _affords_any(reader, missing: dict[str, int], system: str, shipyard: str | N
 
 JOBS.register("buy_ships", buy_ships_job,
               "grow the fleet to params.order (ship type -> count), using this ship at the shipyard "
-              "(params: order, shipyard, system, max_total_price, credit_reserve, jump)", wants_context=True)
+              "(params: order, shipyard, system, max_total_price, credit_reserve, jump, then)", wants_context=True)

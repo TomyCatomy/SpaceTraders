@@ -13,16 +13,14 @@ log = logging.getLogger(__name__)
 
 
 class _Lending(_Manual):
-    """
-    Dispatcher layer: whenever a running top-level actor asks for ships after a step, it lends idle pool ships (their
+    """Dispatcher layer: whenever a running top-level actor asks for ships after a step, it lends idle pool ships (their
     copy ended, or waits for its rerun) and ships whose copy is `lendable()` (e.g. a trade round with nothing aboard),
     never a pool's last running copy. A loan is recorded on the dispatcher's state first, then the ship is lent out of
     its pool (held, its copy cancelled, kept in the pool's `lent`, so the pool does not end while it is away) and
     offered (`offer_ships`); the borrower leases it in its next step. When the borrower ends, the ship rejoins its
     pool, which starts a copy on it as on any added ship; if it cannot rejoin, the pool stops waiting for it
-    (`unlend`) and it is released to the dispatcher. At start, loans whose borrower ended meanwhile are given back,
-    pools stop waiting for ships no loan holds, and waiting requests are served.
-    """
+    (`unlend`) and it is released. At start, loans whose borrower ended are given back, pools stop waiting for ships
+    no loan holds, and waiting requests are served."""
 
     def _init_lending(self) -> None:
         self._lend_lock = asyncio.Lock()
@@ -39,15 +37,20 @@ class _Lending(_Manual):
                 state = self._supervisor.get(event.actor_id) if event.actor_id else None
                 if event.type is EventType.LAGGED:
                     await self._serve_waiting()
-                elif state is not None and state.ship_request() is not None:
-                    await self._lend(state.actor_id)
+                elif state is not None and state.parent_id is None:
+                    await self._serve(state)
             except Exception:  # noqa: BLE001 - a failed loan must not stop lending
                 log.exception("lending after %s failed", event.type)
 
     async def _serve_waiting(self) -> None:
         for state in self._supervisor.running():
-            if state.parent_id is None and state.ship_request() is not None:
-                await self._lend(state.actor_id)
+            if state.parent_id is None:
+                await self._serve(state)
+
+    async def _serve(self, state: BaseState) -> None:
+        """What a top-level actor asks of the dispatcher after a step (later layers add to it)."""
+        if state.ship_request() is not None:
+            await self._lend(state.actor_id)
 
     async def _lend(self, borrower: str) -> None:
         async with self._lend_lock:

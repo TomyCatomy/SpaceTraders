@@ -109,3 +109,11 @@ async def buy(s: BuyShipsState, ctx: StepContext) -> Outcome:
     _see_purchase(s, result)
     _after_purchase(ctx)
     return _next(s)
+
+
+async def hand(s: BuyShipsState, ctx: StepContext) -> Outcome:
+    """Everything bought: wait (for a nudge) until the dispatcher has handed over every ship bought for someone."""
+    if s.handing():
+        s.awaiting_nudge = True
+        return BuyPhase.HAND
+    return _next(s)

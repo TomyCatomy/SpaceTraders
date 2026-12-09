@@ -18,7 +18,7 @@ def _next(s: BuyShipsState) -> Outcome:
         outcome = _next_for(s, next(iter(rest)))
         if outcome is not _SKIPPED:
             return outcome
-    return None
+    return BuyPhase.HAND if s.handing() else None
 
 
 def _next_for(s: BuyShipsState, ship_type: str) -> Outcome | object:
@@ -54,6 +54,8 @@ def _at_yard(s: BuyShipsState, yard: str, ship_type: str) -> Outcome | object:
 def _unaffordable(s: BuyShipsState) -> str | None:
     if s.credits - s.price < s.credit_reserve:
         return f"costs {s.price}; the agent has {s.credits}, the reserve is {s.credit_reserve}"
+    if s.max_unit_price is not None and s.price > s.max_unit_price:
+        return f"costs {s.price}, above max_unit_price {s.max_unit_price}"
     if s.max_total_price is not None and s.spent + s.price > s.max_total_price:
         return f"costs {s.price}; {s.spent} spent of max_total_price {s.max_total_price}"
     return None

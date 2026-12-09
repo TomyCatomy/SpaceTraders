@@ -36,14 +36,23 @@ Another system: with `allow_jump` the presence ship's trip to a shipyard in anot
 (TravelTo `allow_jump`: our gate, one jump, on to the shipyard), e.g. `ship` = one ship sent ahead and `shipyard` in
 the neighbour system; once ships of ours are there, a later order with `system` set picks one of them instead.
 
+Handing over (`then`, handover.py; HQ `POST /ships/buy`): what each ship bought is for (a job, a hold, a running
+pool or extraction; one entry for all or one per ship in purchase order). The purchase step records the ship and
+claims its lease in the same commit, so the dispatcher never sees it idle; `known_fleet` keeps the dispatcher off
+ships not listed yet (a lost purchase response). The dispatcher hands each over (actors/dispatcher/handover.py) and
+the order waits in HAND until every one has a receiver (`handed`). Without a running Dispatcher nothing hands them.
+`max_unit_price` caps the price of one ship.
+
 The `buy_ships` job (bottom) runs this with `fleet_target=True` on an idle ship of the dispatcher as presence ship.
 """
 from actors.buy_ships.actor import BuyShips, buy_ships_job, missing_ships
+from actors.buy_ships.handover import Bought, then_for
 from actors.buy_ships.plan import count_types, pick_presence, remaining
 from actors.buy_ships.signatures import offer_signature, ship_signature
 from actors.buy_ships.state import BUY_SHIPS_LEASE, BuyShipsState, Spot
+from actors.buy_ships.view import order_view
 
 __all__ = [
-    "BUY_SHIPS_LEASE", "BuyShips", "BuyShipsState", "Spot", "buy_ships_job", "count_types", "missing_ships",
-    "offer_signature", "pick_presence", "remaining", "ship_signature",
+    "BUY_SHIPS_LEASE", "Bought", "BuyShips", "BuyShipsState", "Spot", "buy_ships_job", "count_types", "missing_ships",
+    "offer_signature", "order_view", "pick_presence", "remaining", "ship_signature", "then_for",
 ]
