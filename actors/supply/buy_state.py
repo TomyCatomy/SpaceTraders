@@ -27,7 +27,8 @@ class BuyGoodState(AcquireState):
     (fresh: prices are only shown while a ship is there), buy in transactions of at most `tradeVolume`. Ends docked
     at the market. With a price limit it reads the market before every lot (a purchase moves the price): above
     `max_unit_price` it ends DONE with what it has, or fails (SupplyError) if it has bought nothing; above
-    `stop_above` it ends DONE (maybe with nothing bought). With a limit it also waits for its turn at the market
+    `stop_above` it ends DONE (maybe with nothing bought); `paced` reads and takes turns the same way, without a stop.
+    With a limit it also waits for its turn at the market
     (`trade_lease`), so ships arriving together never buy on the same stale price. Also fails when the good is not
     for sale there, or the hold is full of other goods before anything was bought.
     """
@@ -38,6 +39,9 @@ class BuyGoodState(AcquireState):
     # Re-read the market before every lot, and once the price is above this, stop (DONE) with what it has. For goods
     # whose price climbs as we buy (scarce goods, small trade volumes).
     stop_above: int | None = None
+    # Take turns at the market and re-read the price before every lot, but never stop on price (a contract's buyers:
+    # their supplier's `pace_above` only paces how many are sent).
+    paced: bool = False
     # This visit to the market: cleared on every read of the ship.
     price: int | None = None
     trade_volume: int | None = None
@@ -47,7 +51,7 @@ class BuyGoodState(AcquireState):
     spent: int = 0
 
     def limited(self) -> bool:
-        return self.stop_above is not None or self.max_unit_price is not None
+        return self.paced or self.stop_above is not None or self.max_unit_price is not None
 
     def claims(self) -> set[str]:
         claims = super().claims()

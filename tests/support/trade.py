@@ -37,12 +37,15 @@ def world(price_step: int = 0, sell_step: int = 0, credits: int = 100_000, cargo
 
 
 def markets_as_seen(server: FakeServer) -> list[Market]:
-    """Every market of `server` read as if a probe were there (prices included); `server` is left unchanged."""
+    """Every market of `server` read as if a probe were there (prices included); `server` is left unchanged.
+    Waypoints without a market (asteroids) are left out."""
     out = []
     for symbol in server.waypoints:
         probe = server.add_ship("PROBE-X", symbol, fuel=0, fuel_capacity=0)
-        out.append(Market.model_validate(server._market({}, symbol).json()["data"]))
+        response = server._market({}, symbol)
         del server.ships[probe.symbol]
+        if response.status_code == 200:
+            out.append(Market.model_validate(response.json()["data"]))
     return out
 
 

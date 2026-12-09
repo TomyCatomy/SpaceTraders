@@ -732,7 +732,12 @@ much flows from each source, and **suppliers** move a good from its source to th
   running batches there (`sampled_at`). Limited buyers get those units over as few of them as can carry them (they
   buy in turns there anyway, `trade_lease`). Without a recent price one batch goes first and reads it. Units held
   back wait (`waiting` says why) and are planned again every `poll` while the price recovers; a round with nothing
-  running and something waiting polls instead of failing. Checked live (before this cap): three shuttles sent
+  running and something waiting polls instead of failing. A soft limit (`soft_limit()`: a DirectTradeSupplier with
+  only `pace_above`, the contract plan's default; its BuyGood is `paced`: it takes turns and re-reads per lot but never
+  stops on price) never leaves a good waiting with nothing on its way: while no batch runs at its market, one batch
+  there goes whole each round whatever the price. Live, a 2 % margin IRON contract under a hard limit sat docked 3+
+  hours once the price climbed past it; the contract pipeline (about 300k/h) is worth far more than one contract's
+  loss, so accepted contracts now never stall on price. Checked live (before this cap): three shuttles sent
   together after FAB_MATS (28 a lot, about +10 % a lot) under a price limit; the third arrived to a price above it.
 - **The planner** (`PlanContract`, kind `contract_plan`): `ContractPlanState(ship, contract_id=None, negotiate=True,
   max_unit_price=None, price_max_age=1h, buyers=[], miners=[], haulers=[], prefer_mining=False, burn=True,
@@ -742,12 +747,17 @@ much flows from each source, and **suppliers** move a good from its source to th
   waypoints and every market (`STATIC_MAX_AGE`), finds a source per good *before accepting*, accepts, and `Call`s
   FulfillContract. A sold good gets a seller (the cheapest known recent price, from the reads and
   `CacheReader.cheapest`, else the shortest trip, exports first) and one DirectTradeSupplier per buying ship (the ship
-  and `buyers`). Its buyers stop above the contract's payment per unit (`limits.py`, `unit_limits`: `stop_above` =
-  the good's known price at its seller x (onAccepted + onFulfilled) / the known cost of every bought unit the
-  contract requires, the factor at least 1), so buying never costs more than the contract pays (were every bought
-  good to climb alike), and a contract that pays less than its goods cost buys at the known prices but not above.
-  Without a known price for every bought good there is no limit (as before); `max_unit_price` stays a hard limit
-  (a buyer that bought nothing under it fails). A good no market sells (or any, with `prefer_mining`) gets an asteroid (best cached survey yield,
+  and `buyers`). Its buyers are paced by the contract's payment per unit (`limits.py`, `unit_limits`: the good's
+  known price at its seller x (onAccepted + onFulfilled) / the known cost of every bought unit the contract
+  requires, the factor at least 1) as a soft `pace_above`: FulfillContract sizes batches by it, but buyers never stop
+  on price (above). Without a known price for every bought good there is no limit; an explicit `max_unit_price`
+  replaces it as the one, hard, limit: batches are sized by it, and a buyer that bought nothing under it fails (live,
+  the minimum of both had kept a 330 limit stuck at the 276 known price). Before accepting
+  the plan records `expected_margin` (`margin.py`: the payment less every unit still needed at its seller's known
+  price, mined goods free, and one CRUISE round trip of fuel per hold at DEFAULT_FUEL_PRICE; None when a price is
+  unknown) and accepts even when it is negative (`accepted_at_loss`): the API has no way to decline an offer, and
+  negotiating is refused (4511) while any contract is unfulfilled, so the plan never waits or polls for a better
+  one. Both show on HQ `/actors/{id}`. A good no market sells (or any, with `prefer_mining`) gets an asteroid (best cached survey yield,
   else deposit traits) and one MultiStepSupplier: the miners, then the haulers if any (else the miners deliver).
   `burn` and `time_value` are the contract's travel settings: `build_suppliers` puts them into every part it builds
   (init/reset trips, MineGood, SellCargo) and into the suppliers (`SupplierState.burn`/`time_value`: BuyGood, the

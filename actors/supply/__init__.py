@@ -24,7 +24,7 @@ construction site; storage drop-offs and sales can follow.
 (units of the good aboard) and `gained` (units it added). `units` may be lowered while it runs (`cut_supply`).
 - `BuyGood` (`BuyGoodState`, kind `acquire_buy`): buy at the market at `at`; with a price limit, re-read the market
   before every lot: above `max_unit_price` stop (DONE) with what it has, or fail if it bought none; above
-  `stop_above` stop (DONE) even with nothing.
+  `stop_above` stop (DONE) even with nothing; `paced`: re-read and take turns, never stop on price.
 - `MineGood` (`MineGoodState`, kind `acquire_mine`, actors/mining.py): extract at the asteroid at `at`.
 
 **Every actor a supplier runs for a ship is a cyclical actor** (`CyclicalState`, actors/cyclical.py): one cycle per
@@ -35,7 +35,9 @@ acquisition, no drop-off). What the parts are is up to whoever builds the suppli
 
 **DirectTradeSupplier** (`DirectTradeSupplierState`, kind `direct_trade_supply`): one ship, one cyclical actor whose
 task is a `SequenceState` of buying the good at `market` (`BuyGoodState`) and the drop-off; its `init`, `reset` and
-`terminate` parts are the supplier's own fields. MultiStepSupplier (actors/multi_step.py) chains ships.
+`terminate` parts are the supplier's own fields. Its `pace_above` is a soft limit (`soft_limit()`): batches are
+sized by it, but its BuyGood is only `paced` and never stops on price. MultiStepSupplier (actors/multi_step.py)
+chains ships.
 
 Crash safety: an acquisition fixes `start_held` at its first read of the ship, and every decision compares the cargo
 as last read with `start_held + units`, never a counter; reconcile re-reads the ship after a failed or lost request,

@@ -49,6 +49,11 @@ class SupplierState(BaseState):
         limit, or not bought). The consumer sends no more of them than can buy under it (actors/supply/impact.py)."""
         return None
 
+    def soft_limit(self) -> bool:
+        """True when `price_limit` only paces: the batch buys whatever the price, and the consumer never lets the good
+        wait while no batch of it is on its way to that market (actors/contract/impact.py)."""
+        return False
+
 
 def cut_supply(units: int) -> Callable[[BaseState], None]:
     """A `Supervisor.update` change: lower a running supplier's cap to `units`. No-op on other or finished states."""

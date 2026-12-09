@@ -1,11 +1,15 @@
-"""What a contract's buyers pay per unit at most: the contract's payment shared over its bought goods.
+"""The price a contract's buyers are paced by: the contract's payment shared over its bought goods.
 
-Without a `max_unit_price`, a buyer stops above `stop_above` = the good's known price (at its seller, when the plan
-was made) times payment / cost, where payment is the contract's onAccepted + onFulfilled and cost is every bought
-unit it requires at those known prices; the factor is at least 1. So buying never costs more than the contract pays
-(were every bought good to climb by the same factor), and a contract that pays less than its goods cost at the known
-prices still buys at those prices, but not above. FulfillContract then sends no more buyers than can buy under the
-limit (actors/contract/impact.py). Without a known price for every bought good, or the payment, there is no limit.
+The limit is the good's known price (at its seller, when the plan was made) times payment / cost, where payment is
+the contract's onAccepted + onFulfilled and cost is every bought unit it requires at those known prices; the factor
+is at least 1. Without a known price for every bought good, or the payment, there is no limit.
+
+By default it is soft (`DirectTradeSupplierState.pace_above`): FulfillContract sends no more buyers than can buy
+under it (actors/contract/impact.py), but the buyers never stop on price, and while none is on its way one batch
+goes whole whatever the price. An accepted contract never stalls on price: the contract pipeline is worth far more
+than one contract's loss (live, a 2 % margin IRON contract sat 3 hours when its price climbed past a hard limit).
+An explicit `max_unit_price` replaces it: the one, hard, limit, by which batches are sized and above which buyers
+stop (live, a min of both kept a 330 limit stuck at the 276 known price, `after 0 more units`).
 """
 import math
 
@@ -13,7 +17,7 @@ from actors.contract_plan.state import ContractPlanState
 
 
 def unit_limits(s: ContractPlanState) -> dict[str, int]:
-    """good -> its buyers' `stop_above`, for every bought good; empty if a price or the payment is unknown."""
+    """good -> its buyers' pacing limit, for every bought good; empty if a price or the payment is unknown."""
     required: dict[str, int] = {}
     for term in s.deliveries:
         if term.tradeSymbol in s.sellers and term.tradeSymbol not in s.mines:

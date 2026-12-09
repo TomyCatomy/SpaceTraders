@@ -2,6 +2,7 @@
 from actors.contract import ContractState
 from actors.contract_plan.limits import unit_limits
 from actors.contract_plan.loans import _ask_to_borrow
+from actors.contract_plan.margin import note_margin
 from actors.contract_plan.sources import _open_goods, _plan_sources
 from actors.contract_plan.state import ContractPlanState, PlanPhase
 from actors.cyclical import CyclicalState
@@ -27,7 +28,8 @@ def _sell(s: ContractPlanState) -> SellCargoState:
 def build_suppliers(s: ContractPlanState) -> list[SupplierState]:
     """
     The suppliers for the goods still needed. A bought good: one DirectTradeSupplier per buying ship (the ship, then
-    `buyers`) at its seller, stopping above the contract's payment per unit (`unit_limits`, limits.py). A mined
+    `buyers`) at its seller, paced by the contract's payment per unit (`unit_limits`, limits.py: a soft
+    `pace_above`; an explicit `max_unit_price` replaces it as the one, hard, limit). A mined
     good: one MultiStepSupplier with every miner (each `MineGood` at the good's asteroid) and, with `haulers`, a
     second step of haulers that take it over at the asteroid. Ships are shared by the suppliers; FulfillContract runs
     one batch per ship at a time, and no more limited buyers per market than can buy under the limit.
@@ -55,10 +57,10 @@ def _mining_supplier(s: ContractPlanState, good: str) -> SupplierState:
     return MultiStepSupplierState(good=good, steps=steps, burn=s.burn, time_value=s.time_value)
 
 
-def _trade_suppliers(s: ContractPlanState, good: str, stop_above: int | None) -> list[SupplierState]:
-    market = s.sellers[good]
+def _trade_suppliers(s: ContractPlanState, good: str, limit: int | None) -> list[SupplierState]:
+    market, hard = s.sellers[good], s.max_unit_price is not None  # an explicit limit replaces the payment's
     return [DirectTradeSupplierState(good=good, ship=ship, market=market, max_unit_price=s.max_unit_price,
-                                     stop_above=stop_above,
+                                     pace_above=None if hard else limit,
                                      init=_go(s, market), reset=_go(s, market), burn=s.burn, time_value=s.time_value,
                                      terminate=_sell(s))
             for ship in [s.ship, *s.buyers]]
@@ -88,6 +90,7 @@ def _next(s: ContractPlanState, ctx: StepContext) -> Outcome:
     _plan_sources(s, ctx)  # every good must have a source before we commit to the contract
     if _ask_to_borrow(s, ctx):
         return PlanPhase.BORROW
+    note_margin(s)  # the profit check: recorded, never a reason to wait (margin.py)
     if not s.accepted:
         return PlanPhase.ACCEPT
     haul = ContractState(contract_id=s.contract_id, suppliers=build_suppliers(s), burn=s.burn,

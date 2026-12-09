@@ -68,12 +68,18 @@ starts the job in one command, refusing pool / extraction / multi-ship holders; 
   credits/s, a documented constant) are passed into every supplier part and drop-off, so all of the contract's trips
   may BURN where it pays; with `borrow` (default 3) it asks the Dispatcher, before building suppliers, for up to that
   many pool ships as extra buyers when the bought goods need more holds (`BaseState.ship_request`/`offer_ships`,
-  phase BORROW, waits `BORROW_WAIT`); the ships go back to their pools when the plan ends; buyers stop above the
-  contract's payment per unit, `limits.py`), `contract/` (`FulfillContract`: receives an accepted contract and supplier templates; spawns
+  phase BORROW, waits `BORROW_WAIT`); the ships go back to their pools when the plan ends; buyers are paced by the
+  contract's payment per unit (`limits.py`: a soft `pace_above` that sizes batches but never stops a buyer, so an
+  accepted contract never stalls on price; an explicit `max_unit_price` replaces it as the one, hard, limit); before accepting it records
+  `expected_margin` (`margin.py`: payment less goods at known prices and CRUISE fuel) and accepts even at a loss
+  (`accepted_at_loss`: no decline endpoint, negotiating is refused while an offer is open; it never waits for a better
+  one)), `contract/` (`FulfillContract`: receives an accepted contract and supplier templates; spawns
   capped batches of them so that the batches' reported `pipeline` covers what is still needed, cuts them
   (`cut_supply`) when too much flows, fulfills, then winds the suppliers down with a TERMINATE batch each;
   `stop_contract` gets there early; `impact.py`: limited buyers get per market only the units that market sells
-  under their limit, less running batches there; the rest `waiting`, never a failure), `supply/` (the interfaces: `SupplierState` (a good, a cap `units`,
+  under their limit, less running batches there; the rest `waiting`, never a failure; a soft limit
+  (`SupplierState.soft_limit()`) never waits with nothing on its way: one whole batch per market goes whatever the
+  price), `supply/` (the interfaces: `SupplierState` (a good, a cap `units`,
   a `dropoff`, the reported `pipeline`, the `prepare` flag for its cyclical actors, `price_limit()`), `DropOffState` ("do Y with the
   good on this ship") and `AcquireState`; `BuyGood` (with a price limit: re-reads the price every lot and takes
   turns at a market, `trade_lease`, `turns.py`); `impact.py`: `observed_step` (price step per lot from our ledger),

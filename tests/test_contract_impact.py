@@ -88,7 +88,7 @@ async def test_limited_buying_is_crash_safe():
     assert report.scenarios == 2 * report.reference_calls > 40
 
 
-def test_contract_buyers_stop_above_the_payment_per_unit():
+def test_contract_buyers_are_paced_by_the_payment_per_unit():
     state = plan(buyers=["BUY-1"])
     state.deliveries = [ContractOrder(tradeSymbol="IRON_ORE", destinationSymbol=D4, unitsRequired=30, unitsFulfilled=0),
                         ContractOrder(tradeSymbol="COPPER_ORE", destinationSymbol=D4, unitsRequired=10,
@@ -97,11 +97,17 @@ def test_contract_buyers_stop_above_the_payment_per_unit():
     state.prices_seen = {S1: {"IRON_ORE": 40}, S2: {"COPPER_ORE": 100}}
     state.on_accepted, state.on_fulfilled = 1_000, 3_400  # the goods cost 30 x 40 + 10 x 100 = 2,200; it pays twice
     assert unit_limits(state) == {"IRON_ORE": 80, "COPPER_ORE": 200}
-    assert [s.stop_above for s in build_suppliers(state)] == [80, 80, 200, 200]
-    assert build_suppliers(state)[0].price_limit() == (S1, 80)
+    assert [s.pace_above for s in build_suppliers(state)] == [80, 80, 200, 200]  # soft: they never stop on price
+    assert [s.stop_above for s in build_suppliers(state)] == [None] * 4
+    assert build_suppliers(state)[0].price_limit() == (S1, 80) and build_suppliers(state)[0].soft_limit()
+    state.max_unit_price = 300  # explicit: the one hard limit, even above the payment-based one
+    hard = build_suppliers(state)
+    assert [(s.stop_above, s.pace_above, s.max_unit_price) for s in hard] == [(None, None, 300)] * 4
+    assert hard[0].price_limit() == (S1, 300) and not hard[0].soft_limit()
+    state.max_unit_price = None
     state.on_fulfilled = 500  # it pays less than the goods cost: buy at the known prices, never above
     assert unit_limits(state) == {"IRON_ORE": 40, "COPPER_ORE": 100}
     state.on_fulfilled = 0  # a plan stored before the payment was kept
     assert unit_limits(state) == {}
     state.on_fulfilled, state.prices_seen = 3_400, {S1: {"IRON_ORE": 40}}  # COPPER_ORE's price is not known
-    assert unit_limits(state) == {} and build_suppliers(state)[0].stop_above is None
+    assert unit_limits(state) == {} and build_suppliers(state)[0].pace_above is None

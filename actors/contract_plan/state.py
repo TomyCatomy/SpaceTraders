@@ -53,6 +53,7 @@ class ContractPlanState(BaseState):
     contract_id: str | None = None  # None: use the first usable contract, or negotiate one
     negotiate: bool = True  # with no usable contract, negotiate one (else fail)
     max_unit_price: int | None = None  # buyers stop buying above this purchase price (fail if they bought none)
+    # Without it buyers never stop on price: the payment-based limit (limits.py) only paces them.
     price_max_age: timedelta = PRICE_MAX_AGE  # cached prices this young decide the seller
     buyers: list[str] = []  # more ships that buy at the sellers (the ship itself always does)
     miners: list[str] = []  # ships with mining lasers, for goods no market sells
@@ -81,6 +82,10 @@ class ContractPlanState(BaseState):
     deliveries: list[ContractOrder] = []
     on_accepted: int = 0
     on_fulfilled: int = 0  # 0 (a plan stored before it was kept): its buyers get no price limit (limits.py)
+    # The profit check (margin.py): credits it should leave at the known prices (None: unknown), and whether it was
+    # accepted expecting a loss (the game cannot replace an offer at once, and the pipeline is worth more).
+    expected_margin: int | None = None
+    accepted_at_loss: bool = False
 
     # The system: coordinates, markets (good -> EXPORT / EXCHANGE), asteroids (their traits), known prices.
     coords: dict[str, tuple[int, int]] | None = None
