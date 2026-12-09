@@ -1,0 +1,77 @@
+"""A ScoutProbe's way through its markets: the next market (never-read ones first), the end of a round, re-cuts."""
+from typing import Any
+
+from actors.scout.assign import _is_shipyard
+from actors.scout.peers import system_shares
+from actors.scout.probe_state import ProbePhase, ScoutProbeState
+from runtime.actor import Outcome, StepContext
+
+
+def _reader(ctx: StepContext) -> Any:
+    return getattr(ctx.cache, "reader", None)
+
+
+def never_read(reader: Any, market: str, shipyard: bool) -> bool:
+    """No prices of `market` in the cache yet (or, at a shipyard, no ship prices)."""
+    view = reader.market(market)
+    if view is None or view.prices_at is None:
+        return True
+    if not shipyard:
+        return False
+    yard = reader.shipyard(market)
+    return yard is None or yard.prices_at is None
+
+
+def next_market(s: ScoutProbeState, ctx: StepContext) -> str | None:
+    """The first market of the rotation not done this round, never-read ones (no prices cached) first; None when
+    the round is done."""
+    left = [market for market in s.markets if market not in s.visited]
+    reader = _reader(ctx)
+    if reader is not None:
+        left.sort(key=lambda market: not never_read(reader, market, market in s.shipyards))  # stable
+    return left[0] if left else None
+
+
+def recut(s: ScoutProbeState, ctx: StepContext) -> bool:
+    """A balanced probe takes its share of the system's current split (`system_shares`); False if it has none left.
+    Needs a Supervisor (the live probes) and a cache reader (the waypoints); without them the rotation stays."""
+    reader = _reader(ctx)
+    known = reader.waypoints(s.system) if s.balanced and reader is not None and ctx.supervisor is not None else None
+    if known is None:
+        return True
+    live = [state for state in ctx.supervisor.running() if state.actor_id != s.actor_id] + [s]
+    share = system_shares(s.system, known.value, live).get(s.ship, [])
+    if not share or set(share) == set(s.markets):
+        return bool(share)
+    s.markets, s.recuts = share, s.recuts + 1
+    s.shipyards = [w.symbol for w in known.value if _is_shipyard(w) and w.symbol in share]
+    s.visited = [market for market in s.visited if market in share]
+    return True
+
+
+def move_on(s: ScoutProbeState, ctx: StepContext) -> Outcome:
+    """Done with the current market (read or skipped): re-cut, then the next market, or end the round and wait for
+    the next one. Ends (DONE) after `max_rounds`, or when a re-cut leaves the probe nothing."""
+    here = s.current if s.arrived else None
+    s.visited.append(s.current)
+    if not recut(s, ctx):
+        s.last_problem = "no share left: the system's other probes scout every market"
+        return None
+    s.current = next_market(s, ctx)
+    if s.current is None:
+        if not _next_round(s, ctx):
+            return None
+        s.current = next_market(s, ctx)
+    s.arrived = s.current == here
+    return ProbePhase.READ if s.arrived else ProbePhase.TRAVEL
+
+
+def _next_round(s: ScoutProbeState, ctx: StepContext) -> bool:
+    """Count the round; False after the last one. Else the next one starts once `refresh` has passed."""
+    s.visited, s.rounds = [], s.rounds + 1
+    if s.max_rounds is not None and s.rounds >= s.max_rounds:
+        return False
+    s.round_started = max(ctx.clock.now(), s.round_started + s.refresh)
+    if s.round_started > ctx.clock.now():
+        s.busy_until = s.round_started
+    return True

@@ -1,7 +1,9 @@
 """ScoutProbe's state."""
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Literal
+from typing import Any, Literal
+
+from pydantic import model_validator
 
 from actors.scout.assign import DEFAULT_REFRESH
 from runtime.leases import ship_lease
@@ -28,13 +30,18 @@ class ScoutProbeState(BaseState):
     refresh: timedelta = DEFAULT_REFRESH  # a round starts at most this often
     max_rounds: int | None = None  # stop after this many rounds; None: run until cancelled
     shipyards: list[str] = []  # markets of the rotation that are also shipyards: read those too (ship prices)
+    # Re-cut the system's markets with the system's other balanced probes after every market (actors/scout/peers.py;
+    # the scout job's probes). False: scout `markets` as given (ScoutMarkets' probes, an allow-list).
+    balanced: bool = False
 
-    cursor: int = 0  # index of the current market
+    current: str | None = None  # the market being visited (None: not chosen yet)
+    visited: list[str] = []  # markets done (read or skipped) this round
     round_started: datetime | None = None  # when the current round began
     rounds: int = 0  # rounds completed
     reads: int = 0  # successful market reads
-    arrived: bool = False  # at the market (single-market probes skip the trip after that)
+    arrived: bool = False  # at `current` (a probe whose next market is where it is skips the trip)
     failures_in_row: int = 0  # failed trips or reads since the last successful read
+    recuts: int = 0  # times a re-cut changed this probe's markets
     # The latest outcome, overwritten each time (no history on the state; prices go to the cache).
     last_market: str | None = None
     last_read_at: datetime | None = None
@@ -42,6 +49,18 @@ class ScoutProbeState(BaseState):
     shipyard_reads: int = 0  # successful shipyard reads
     last_ships_priced: int | None = None  # ship types with prices in the last shipyard read
     last_problem: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_older_store(cls, data: Any) -> Any:
+        """A state stored before `current` existed (a `cursor` into `markets`): resume at the same market. A scout
+        job's probe stored then (top level) becomes balanced, so it takes part in re-cuts."""
+        if not isinstance(data, dict) or "current" in data or "status" not in data or not data.get("markets"):
+            return data
+        markets = data["markets"]
+        cursor = min(int(data.get("cursor", 0)), len(markets) - 1)
+        return {**data, "current": markets[cursor], "visited": markets[:cursor],
+                "balanced": data.get("parent_id") is None}
 
     def claims(self) -> set[str]:
         return {ship_lease(self.ship)}
