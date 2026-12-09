@@ -21,7 +21,7 @@ async def test_a_mining_site_buffers_in_the_store_and_the_transport_sells_at_the
     final, _ = await run_actor(server, store, extraction(), cache=seeded_cache)
     assert final.status is Status.DONE, final.last_error
     assert final.trip_count == 1 and final.trips[0]["site"] == AST
-    assert final.sold == {"IRON_ORE": 16} and final.earned == 16 * 70  # B1 pays 70, A1 50
+    assert final.sold == {"IRON_ORE": 12, "COPPER_ORE": 4} and final.earned == 12 * 70 + 4 * 120  # B1: best for both
     assert server.ships["T1"].location == B1 and server.ships["ST1"].location == AST
     assert set(transfers(server)) == {"M1", "ST1"}  # extractor -> store, store -> transport: by the site actor
     assert "POST /my/ships/M1/jettison" in server.calls  # ICE_WATER: no market buys it

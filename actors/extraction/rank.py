@@ -50,6 +50,12 @@ class SiteRank:
     access: list[SiteAccess] = field(default_factory=list)  # per craft: how it gets there and away
     reachable: bool | None = None  # every craft gets there (None: no crafts given)
     trip_seconds: int | None = None  # the slowest craft's one-way trip from its nearest fuel station
+    # earnings.py: one extractor's expected credits per hour, and its inputs
+    min_value: float | None = None  # goods worth less per unit are jettisoned
+    kept_value_per_unit: float | None = None  # value per unit extracted, jettisoned goods at 0
+    yield_units: float | None = None  # per extraction
+    cooldown_seconds: float | None = None
+    credits_per_hour: float | None = None
 
 
 def good_values(reader: Any, system: str, site: str, hauler: Hauler = Hauler(),

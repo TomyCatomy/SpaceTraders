@@ -32,7 +32,9 @@ most one API call, which may wait in the rate-limit queue).
 Manual allocation (`allocation.py`; the Dispatcher only): `StartPool`, `AddShips`, `RemoveShips` and `MoveShips`
 (by ids or a count) move ships into, out of and between multi-ship actors (pools); `HoldShips` / `ReleaseShips` keep
 ships from the dispatcher or give them back (ships taken out of a pool are held by default); `AssignJob` starts a job
-kind on a free ship by hand. `CommandResult.ships` / `finishing` report what moved. See docs/architecture.md, "Control
+kind on a free ship by hand. Extraction (`extraction.py`): `AddExtractionShips` (by role), `RemoveExtractionShips` and
+`MoveExtractors` change a running extraction actor's ships (actors/extraction, `ExtractionControl`).
+`CommandResult.ships` / `finishing` report what moved. See docs/architecture.md, "Control
 seam".
 
 `SupervisorControl` implements the actor commands over a bare Supervisor (SetPolicy and allocation: ok=False,
@@ -62,10 +64,12 @@ from runtime.control.commands import (
     parse_command,
 )
 from runtime.control.dispatcher_control import DispatcherControl
+from runtime.control.extraction import EXTRACTION_COMMANDS, AddExtractionShips, MoveExtractors, RemoveExtractionShips
 from runtime.control.supervisor_control import SupervisorControl
 
 __all__ = [
-    "ALLOCATION_COMMANDS", "AddShips", "AssignJob", "CancelActor", "Command", "CommandResult", "Conflict",
+    "ALLOCATION_COMMANDS", "AddExtractionShips", "AddShips", "EXTRACTION_COMMANDS", "MoveExtractors",
+    "RemoveExtractionShips", "AssignJob", "CancelActor", "Command", "CommandResult", "Conflict",
     "DispatcherControl", "ErrorKind", "HoldShips", "MoveShips", "PauseActor", "ReleaseShips", "RemoveShips",
     "ResumeActor", "SetPolicy", "ShipsOrCount", "StartActor", "StartPool", "SupervisorControl", "parse_command",
 ]

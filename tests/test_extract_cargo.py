@@ -32,6 +32,17 @@ async def test_it_mines_until_one_more_yield_could_overflow_and_jettisons_what_n
     assert final.max_yield == 4 and final.extractions == 5 and final.jettisoned == {"ICE_WATER": 4}
 
 
+async def test_goods_worth_less_than_the_minimum_are_jettisoned_right_after_the_extraction():
+    server = world()
+    server.ships["M1"].cargo_capacity = 16
+    final, _ = await run_actor(server, StateStore.in_memory(), order(min_room=4, min_value=60.0))
+    assert final.status is Status.DONE, final.last_error
+    copper = server.ships["M1"].cargo["COPPER_ORE"]
+    assert server.ships["M1"].cargo == {"COPPER_ORE": copper} and copper > 12  # IRON_ORE (50) is below 60 now
+    assert final.jettisoned["IRON_ORE"] > 0 and final.kept_units() == copper and final.first_extract_at is not None
+    assert order(min_value=60.0).kept_values() == {"IRON_ORE": 0.0, "COPPER_ORE": 120.0}
+
+
 async def test_without_values_it_keeps_everything_and_stops_at_its_guessed_yield():
     server = world()
     final, _ = await run_actor(server, StateStore.in_memory(), ExtractCargoState(ship="M1", at=AST))

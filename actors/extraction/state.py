@@ -3,34 +3,24 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, model_validator
+from pydantic import model_validator
 
 from actors.extract import MINE, SIPHON
 from actors.extraction.rank import HAUL_TIME_VALUE
+from actors.extraction.site import SiteSpec
 from runtime.leases import ship_lease
 from runtime.state import BaseState, ShipRequest
 
-DEFAULT_SURVEYS = 3  # valid surveys a site's surveyor keeps in stock
 POLL = timedelta(minutes=2)  # the site actor looks again at least this often (stores fill, surveys expire)
 MAX_FAILURES = 5  # failed cycles in a row before a ship is given up
-SURVEY_VALIDITY = timedelta(minutes=10)  # a survey counts as in stock while valid this much longer
+# Keep a mined good only if it is worth at least this share of the site's best good (net per unit hauled): a unit
+# of hold space carries one unit whatever it is, so low-value goods (ICE_WATER 13, QUARTZ_SAND 18 next to ores of
+# 50+) crowd out what pays. 0.35 drops goods worth less than about a third of the best.
+DEFAULT_MIN_VALUE_SHARE = 0.35
 
 
 class ExtractionError(Exception):
     """Every ship of the extraction was given up. Permanent."""
-
-
-class SiteSpec(BaseModel):
-    waypoint: str
-    mode: str = MINE  # MINE (an asteroid) or SIPHON (a gas giant)
-    extractors: list[str]
-    store: str | None = None  # the ship parked there that buffers the yield (None: borrowed, or none lent yet)
-    surveyor: str | None = None  # keeps `surveys` valid surveys of the site in stock (MINE only)
-    surveys: int = DEFAULT_SURVEYS
-    drift: bool = False  # far site: its ships' trips there keep only the fuel to DRIFT out where no CRUISE escape fits
-
-    def ships(self) -> list[str]:
-        return [*self.extractors, *([self.store] if self.store else []), *([self.surveyor] if self.surveyor else [])]
 
 
 class ExtractionPhase(StrEnum):
@@ -51,6 +41,10 @@ class ExtractionState(BaseState):
     time_value: float = HAUL_TIME_VALUE  # credits/s: the transports' trips and the sale routes value time at this
     max_trips: int | None = None  # stop after this many sale trips (None: run until cancelled or stopped)
     stopping: bool = False  # no new cycles; stand-bys are released; DONE once every leg has ended
+    min_value_share: float = DEFAULT_MIN_VALUE_SHARE  # a site without `min_value`: keep goods worth this x the best
+    leaving: dict[str, str | None] = {}  # ship -> the site it moves to once its leg ends (None: it leaves the actor)
+    released: list[str] = []  # the latest ships that left (removed by a control command)
+    unread: list[str] = []  # ships added while running, read before their first leg
 
     system: str | None = None
     capacity: dict[str, int] = {}  # ship -> cargo capacity (from the fleet read)
@@ -59,6 +53,11 @@ class ExtractionState(BaseState):
     legs: dict[str, str] = {}  # ship -> its running leg's actor id
     heading: dict[str, str] = {}  # transport -> the site its running cycle serves
     max_yield: dict[str, int] = {}  # extractor -> largest yield seen
+    rates: dict[str, list[list[float]]] = {}  # extractor -> its latest cycles' [kept units, extracting seconds]
+    site_goods: dict[str, list[str]] = {}  # site -> the goods its extractors have yielded there
+    location: dict[str, str] = {}  # transport -> its waypoint as last seen (between cycles)
+    sale_point: dict[str, str] = {}  # site -> where its latest load was sold last
+    sizing: dict[str, Any] = {}  # transports needed per site and in all (sizing.py), as of the latest RUN step
     cycles: dict[str, int] = {}  # ship -> cycles finished
     ship_failures: dict[str, int] = {}  # ship -> failed cycles in a row
     retry_at: dict[str, datetime] = {}
@@ -78,12 +77,15 @@ class ExtractionState(BaseState):
         ships = self.all_ships()
         if len(set(ships)) != len(ships):
             raise ValueError(f"a ship has two roles: {ships}")
-        if any(site.mode not in (MINE, SIPHON) or not site.extractors for site in self.sites):
-            raise ValueError("every site needs a mode (MINE or SIPHON) and at least one extractor")
+        if any(site.mode not in (MINE, SIPHON) for site in self.sites):
+            raise ValueError("every site needs a mode: MINE or SIPHON")
         return self
 
     def all_ships(self) -> list[str]:
         return [ship for site in self.sites for ship in site.ships()] + list(self.transports)
+
+    def site_of(self, waypoint: str) -> SiteSpec | None:
+        return next((site for site in self.sites if site.waypoint == waypoint), None)
 
     def extractors(self) -> list[str]:
         return [ship for site in self.sites for ship in site.extractors]
@@ -92,7 +94,7 @@ class ExtractionState(BaseState):
         return {ship_lease(ship) for ship in self.all_ships()}  # lent to the legs; this actor transfers between them
 
     def missing(self) -> int:
-        stores = sum(site.store is None for site in self.sites)
+        stores = sum(site.store is None and site.want_store for site in self.sites)
         return stores + max(0, self.transports_wanted - len(self.transports))
 
     def ship_request(self) -> ShipRequest | None:

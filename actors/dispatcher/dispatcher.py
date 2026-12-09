@@ -9,6 +9,7 @@ from actors.dispatcher.policy import DispatcherPolicy, DispatcherState
 from actors.jobs import JOBS, JobRegistry, ShipInfo
 from runtime.control import (
     ALLOCATION_COMMANDS,
+    EXTRACTION_COMMANDS,
     CommandResult,
     Conflict,
     ErrorKind,
@@ -82,7 +83,7 @@ class Dispatcher(_Lending, SupervisorControl):
                                  error_kind=ErrorKind.UNAVAILABLE)
         if isinstance(command, SetPolicy):
             return await self._set_policy(command)
-        if isinstance(command, ALLOCATION_COMMANDS):
+        if isinstance(command, ALLOCATION_COMMANDS + EXTRACTION_COMMANDS):
             return await self._allocate(command)
         if getattr(command, "actor_id", None) == self.actor_id and command.type == "cancel":
             return CommandResult(ok=False, actor_id=self.actor_id,

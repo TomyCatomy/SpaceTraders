@@ -67,6 +67,7 @@ class ExtractCargoState(BaseState):
     mode: str = MINE
     values: dict[str, float] = {}  # goods worth keeping -> value per unit; others are jettisoned (empty: keep all)
     keep: list[str] = ["FUEL"]  # never jettisoned
+    min_value: float = 0.0  # goods in `values` worth less than this per unit are jettisoned too
     min_room: int | None = None  # stop once the free room is below this (None: the largest yield, seen or guessed)
     burn: bool = False
     time_value: float | None = None
@@ -90,20 +91,30 @@ class ExtractCargoState(BaseState):
     extracted: dict[str, int] = {}
     jettisoned: dict[str, int] = {}
     surveys_used: int = 0
+    first_extract_at: datetime | None = None  # when the first extraction's cooldown began (for the yield rate)
     surveys_dropped: int = 0
 
     def claims(self) -> set[str]:
         return {ship_lease(self.ship)} if self.ship is not None else set()
+
+    def kept_values(self) -> dict[str, float]:
+        """`values` with the goods it jettisons (worth less than `min_value`) at 0."""
+        return {g: (v if v >= self.min_value else 0.0) for g, v in self.values.items()}
+
+    def kept_units(self) -> int:
+        """Units extracted less those jettisoned."""
+        return max(0, sum(self.extracted.values()) - sum(self.jettisoned.values()))
 
     def room_needed(self) -> int:
         return self.min_room if self.min_room is not None else max(1, self.max_yield, self.guess)
 
 
 def _junk(s: ExtractCargoState) -> list[str]:
-    """Goods aboard no market is known to buy (not in `values`), but `keep`."""
+    """Goods aboard no market is known to buy (not in `values`) or worth less than `min_value`, but `keep`."""
     if not s.values:
         return []
-    return sorted(g for g, n in s.cargo.items() if n > 0 and g not in s.keep and s.values.get(g, 0) <= 0)
+    values = s.kept_values()
+    return sorted(g for g, n in s.cargo.items() if n > 0 and g not in s.keep and values.get(g, 0) <= 0)
 
 
 def _next(s: ExtractCargoState, ctx: StepContext) -> Outcome:
