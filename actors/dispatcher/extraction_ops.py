@@ -9,8 +9,9 @@ class _ExtractionOps(_Holds):
     """Dispatcher layer: AddExtractionShips, RemoveExtractionShips, MoveExtractors, with the last scan as the fleet.
     Removed ships are held first (unless `hold` is false), so the dispatcher never assigns them once they leave."""
 
-    def _extraction_control(self) -> ExtractionControl:
-        return ExtractionControl(self._supervisor, lambda: self._dispatcher_state().ships)
+    def _extraction_control(self, fleet=None) -> ExtractionControl:
+        """Over the dispatcher's last scan, or the given `fleet` function."""
+        return ExtractionControl(self._supervisor, fleet or (lambda: self._dispatcher_state().ships))
 
     async def _add_extraction_ships(self, command: AddExtractionShips):
         control = self._extraction_control()

@@ -5,10 +5,11 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from actors.buy_ships.handover import Bought, _Handing
 from actors.buy_ships.signatures import ship_signature
 from models.fleet.ship import Ship
 from runtime.leases import ship_lease
-from runtime.state import BaseState
+from runtime.state import BaseState, Then
 
 BUY_SHIPS_LEASE = "buy_ships"  # held by every BuyShips actor: one order at a time
 
@@ -40,6 +41,7 @@ class BuyPhase(StrEnum):
     CREDITS = "CREDITS"
     SAW_CREDITS = "SAW_CREDITS"
     BUY = "BUY"
+    HAND = "HAND"  # everything bought: wait until the dispatcher has handed every ship over (`then`)
 
 
 class Spot(BaseModel):
@@ -66,15 +68,7 @@ class Spot(BaseModel):
         return None if self.in_transit else self.waypoint
 
 
-class Bought(BaseModel):
-    symbol: str
-    ship_type: str
-    shipyard: str
-    price: int | None = None
-    estimated: bool = False  # the purchase response was lost: `price` is the last quote
-
-
-class BuyShipsState(BaseState):
+class BuyShipsState(_Handing, BaseState):
     kind: Literal["buy_ships"] = "buy_ships"
     phase: BuyPhase = BuyPhase.SHIPS
 
@@ -86,8 +80,12 @@ class BuyShipsState(BaseState):
     dock: bool = True  # dock the presence ship at the shipyard
     allow_jump: bool = False  # the presence ship may jump to a shipyard in another system (TravelTo allow_jump)
     max_total_price: int | None = None  # spend at most this much on ships (this run)
+    max_unit_price: int | None = None  # pay at most this for one ship
     credit_reserve: int = 0  # never buy a ship that leaves fewer credits than this
     price_max_age: timedelta = PRICE_MAX_AGE
+    # What each ship bought is for (handover.py): one entry for all, or one per ship in purchase order; None: nothing
+    # (the dispatcher may give it a job like any new ship).
+    then: Then | list[Then] | None = None
 
     # The fleet, as last listed (plus ships returned by purchases). `before`: the ships that existed at the start.
     before: list[str] | None = None
@@ -117,7 +115,7 @@ class BuyShipsState(BaseState):
     skipped: dict[str, str] = {}  # type -> why no (more) ships of it are bought
 
     def claims(self) -> set[str]:
-        claims = {BUY_SHIPS_LEASE}
+        claims = {BUY_SHIPS_LEASE} | self.handover_claims()
         if self.ship is not None:
             claims.add(ship_lease(self.ship))
         return claims

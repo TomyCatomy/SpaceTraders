@@ -1,0 +1,36 @@
+"""What a top-level node tells whoever allocates ships (the dispatcher): loans, handovers, ships it may own."""
+from runtime.state.handover import Handed, ShipHandover
+from runtime.state.loans import ShipRequest
+
+
+class ShipHooks:
+    """Mixed into BaseState: every hook is a no-op by default."""
+
+    def ship_request(self) -> ShipRequest | None:
+        """Ships this top-level node asks to borrow now (runtime/state/loans.py; lent by `offer_ships`)."""
+        return None
+
+    def offer_ships(self, ships: list[str]) -> list[str]:
+        """A `Supervisor.update` change: ships lent, leased in the node's next step. Returns those it took."""
+        return []
+
+    def lendable(self) -> bool:
+        """Whether its ship may be lent away now, ending this node at no loss (e.g. nothing aboard to sell)."""
+        return False
+
+    def out_of_work(self) -> bool:
+        """Ended DONE only for lack of work now (e.g. no paying trade route): a pool runs it again later."""
+        return False
+
+    def ship_handovers(self) -> list[ShipHandover]:
+        """Ships this node holds (claims) only to have them handed over now (e.g. ships just bought for a job)."""
+        return []
+
+    def hand_over(self, ship: str, handed: Handed | None) -> None:
+        """A `Supervisor.update` change: `ship` is no longer this node's (it stops claiming it); `handed` says where
+        it went once that is settled (None: still on its way)."""
+
+    def known_fleet(self) -> set[str] | None:
+        """For a node that may own ships it has not seen yet (a purchase whose response may be lost): the ships it
+        has seen. The dispatcher leaves every other ship alone while the node runs. None: no such claim."""
+        return None

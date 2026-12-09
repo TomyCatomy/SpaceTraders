@@ -22,6 +22,7 @@ class EventType(StrEnum):
     SHIP_HELD = "dispatcher.ship_held"  # a dispatcher job was cancelled; the ship waits for a new policy
     SHIPS_MOVED = "dispatcher.ships_moved"  # a background move_ships finished; detail: ships, from, to
     ALLOCATION_FAILED = "dispatcher.allocation_failed"  # a background move_ships failed; detail: ships, from, to, error
+    SHIP_HANDED = "dispatcher.ship_handed"  # a bought ship reached its receiver; detail: ship, buyer, to, actor_id
     LAGGED = "lagged"  # this subscriber lost `detail.dropped` events: resync
 
 

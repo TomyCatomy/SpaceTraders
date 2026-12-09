@@ -6,7 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, SerializeAsAny, field_validator
 
 from actors.jobs import JobRegistry, ShipInfo
-from runtime.state import BaseState, state_from_dict
+from runtime.state import BaseState, Handed, Then, state_from_dict
 
 SCAN_RETRY = timedelta(seconds=60)  # after a failed scan
 
@@ -57,6 +57,21 @@ class Loan(BaseModel):
     borrower: str
 
 
+class Handover(BaseModel):
+    """A bought ship on its way from its buyer to its receiver (handover.py); the dispatcher holds it meanwhile."""
+    buyer: str
+    ship: str
+    info: ShipInfo
+    then: Then
+    handed: Handed  # the receiver chosen (`to="held"` with the reason when it cannot take the ship)
+    job: SerializeAsAny[BaseState] | None = None  # the job built for it (`to="job"`), started once the buyer let go
+
+    @field_validator("job", mode="before")
+    @classmethod
+    def _load_job(cls, value: Any) -> Any:
+        return state_from_dict(value) if isinstance(value, dict) else value
+
+
 class DispatcherPhase(StrEnum):
     SCAN = "SCAN"  # fetch every ship (parked here between rounds)
     PLAN = "PLAN"  # read them; settle finished jobs; choose the next job, if any
@@ -79,6 +94,7 @@ class DispatcherState(BaseState):
     # their dispatcher job was cancelled, they were taken out of a pool by a command, or held with hold_ships.
     held: list[str] = []
     loans: dict[str, Loan] = {}  # ship -> where it was lent from and to (kept across policies)
+    handovers: dict[str, Handover] = {}  # ship -> a bought ship being handed to its receiver (held until it is)
     last_outcome: dict[str, str] = {}  # ship -> "<job> <status>: <error>" of its last finished dispatcher job
 
     pending: SerializeAsAny[BaseState] | None = None  # the job chosen by PLAN, started by START

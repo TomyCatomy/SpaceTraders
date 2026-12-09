@@ -73,3 +73,14 @@ def _location(info: ShipInfo | None) -> dict[str, Any] | None:
     return {"system": info.system, "waypoint": info.waypoint, "nav_status": info.nav_status,
             "arrival": info.arrival.isoformat() if info.arrival else None,
             "cargo": f"{info.cargo_units}/{info.cargo_capacity}", "fuel": f"{info.fuel}/{info.fuel_capacity}"}
+
+
+def _ship_entry(state: DispatcherState, holders: dict[str, list[str]], symbol: str, ship: ShipInfo) -> dict[str, Any]:
+    assignment = state.assignments.get(symbol)
+    retry_after = state.retry_after.get(symbol)
+    return {**ship.model_dump(mode="json"), "held_by": holders.get(ship_lease(symbol), []),
+            "assignment": assignment.model_dump(mode="json") if assignment else None,
+            "reserved": symbol in state.policy.reserved, "held": symbol in state.held,
+            "job_failures": state.job_failures.get(symbol, 0),
+            "retry_after": retry_after.isoformat() if retry_after is not None else None,
+            "last_outcome": state.last_outcome.get(symbol)}

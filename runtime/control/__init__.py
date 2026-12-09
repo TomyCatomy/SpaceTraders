@@ -34,8 +34,9 @@ Manual allocation (`allocation.py`; the Dispatcher only): `StartPool`, `AddShips
 ships from the dispatcher or give them back (ships taken out of a pool are held by default); `AssignJob` starts a job
 kind on a free ship by hand. Extraction (`extraction.py`): `AddExtractionShips` (by role), `RemoveExtractionShips` and
 `MoveExtractors` change a running extraction actor's ships (actors/extraction, `ExtractionControl`).
-`CommandResult.ships` / `finishing` report what moved. See docs/architecture.md, "Control
-seam".
+Ship orders (`buying.py`): `BuyShipsOrder` buys ships and hands each one, as it is bought, to a job, a hold, a pool or
+an extraction (`then`; actors/dispatcher/handover.py). `CommandResult.ships` / `finishing` report what moved. See
+docs/architecture.md, "Control seam".
 
 `SupervisorControl` implements the actor commands over a bare Supervisor (SetPolicy and allocation: ok=False,
 unsupported); the `Dispatcher` extends it with policies, the ship view, allocation and the pool views.
@@ -51,6 +52,7 @@ from runtime.control.allocation import (
     ShipsOrCount,
     StartPool,
 )
+from runtime.control.buying import BUY_COMMANDS, BuyShipsOrder
 from runtime.control.commands import (
     CancelActor,
     Command,
@@ -68,7 +70,8 @@ from runtime.control.extraction import EXTRACTION_COMMANDS, AddExtractionShips, 
 from runtime.control.supervisor_control import SupervisorControl
 
 __all__ = [
-    "ALLOCATION_COMMANDS", "AddExtractionShips", "AddShips", "EXTRACTION_COMMANDS", "MoveExtractors",
+    "ALLOCATION_COMMANDS", "BUY_COMMANDS", "BuyShipsOrder", "AddExtractionShips", "AddShips", "EXTRACTION_COMMANDS",
+    "MoveExtractors",
     "RemoveExtractionShips", "AssignJob", "CancelActor", "Command", "CommandResult", "Conflict",
     "DispatcherControl", "ErrorKind", "HoldShips", "MoveShips", "PauseActor", "ReleaseShips", "RemoveShips",
     "ResumeActor", "SetPolicy", "ShipsOrCount", "StartActor", "StartPool", "SupervisorControl", "parse_command",

@@ -27,8 +27,9 @@ class _Allocation(_Holds):
     Ships taken out of a pool are held while they are moved, so the dispatcher never assigns them in between."""
     _moves: set[asyncio.Task]
 
-    def _pool_control(self) -> MultiShipControl:
-        return MultiShipControl(self._supervisor, lambda: self._dispatcher_state().ships)
+    def _pool_control(self, fleet=None) -> MultiShipControl:
+        """Over the dispatcher's last scan, or the given `fleet` function."""
+        return MultiShipControl(self._supervisor, fleet or (lambda: self._dispatcher_state().ships))
 
     async def _start_pool(self, command: StartPool):
         template = load_state(command.template)

@@ -37,5 +37,9 @@ class DispatcherControl(Protocol):
         """One pool, running or finished: its ships with what each is doing, its prerequisites, and every other ship
         of the fleet as a candidate (free or not, held, why it does not qualify). None if no such pool."""
 
+    def orders(self, finished: bool = False) -> list[dict[str, Any]]:
+        """Ship orders (BuyShipsOrder / buy_ships actors): running ones, with `finished` all of them; each with what
+        its bought ships were handed to ([] without a dispatcher)."""
+
     def rescan(self) -> None:
         """Ask the dispatcher to scan the ships now (no-op without a dispatcher)."""
