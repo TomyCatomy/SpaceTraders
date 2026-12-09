@@ -973,6 +973,22 @@ one order runs at a time (two would count each other's ships).
   the system's shipyards), and when the cached credits minus the reserve pay for no missing type at its known price.
   So a satisfied or unaffordable order is not restarted in a loop. One-off orders go through `POST /actors` with
   `{"kind": "buy_ships", "order": {...}, ...}`.
+- **Buy and hand over** (`then`, `actors/buy_ships/handover.py`, `actors/dispatcher/handover.py`; HQ `POST
+  /ships/buy`, command `BuyShipsOrder`, job param `then`). What each ship bought is for: `{"job": kind, "params"}`,
+  `{"hold": true}` or `{"actor": id, "role", "site", "mode"}` (a running pool, or an extraction by role); one entry for
+  all ships, or a list consumed in purchase order. No window for the dispatcher: the purchase step records the ship
+  (with its ShipInfo) and claims its lease in the same commit; while a `then` order runs, `known_fleet()` makes the
+  dispatcher skip every ship the order has not listed yet (a purchase whose response was lost is found by the next
+  listing and claimed). The Dispatcher serves `ship_handovers()` after each step of the buyer: (1) picks the receiver
+  (builds the job, checks the pool or extraction; else held with the reason, e.g. the receiver has ended) and records
+  it in `DispatcherState.handovers` with the ship held; (2) the buyer lets go (`hand_over`, its live lease shrinks in
+  the same change); (3) delivers (starts the job as an assignment, `AddShips`-like add to the pool, `AddRole` to the
+  extraction; held if that fails); (4) tells the buyer (`handed`), then drops the record and emits
+  `dispatcher.ship_handed`. At start every record is settled (still leased by the buyer: served again; with its
+  receiver: settled; with nobody: delivered again). An order that fails or is cancelled with ships it never let go
+  of has them held. The order waits in phase HAND until every ship is handed; without a running Dispatcher nothing
+  hands them over. `then` is checked before anything is bought (unknown job kind, unknown actor, ended or not taking
+  ships, bad role). A new policy keeps ships in `handovers` held.
 - **Checked live** (X1-DG43, agent with 180,137 credits, reserve 20,000): shipyards A2 (LIGHT_SHUTTLE 109,252,
   LIGHT_HAULER 421,672, PROBE 35,183), H55 (MINING_DRONE 42,931, SURVEYOR 26,811), C41 (PROBE, SIPHON_DRONE). Two
   miners and a hauler did not fit, so the satellite bought one LIGHT_SHUTTLE (40 cargo, the best cargo per credit) at
@@ -1012,6 +1028,8 @@ Shutdown unwinds in reverse (actors cancelled between steps, nothing extra saved
 | `POST /pools/{id}/ships/move` | move `ships` or a `count` to `to_actor_id`; with `allow_finish_task` it may complete in the background (events) |
 | `POST /ships/hold`, `POST /ships/release` | keep ships from the dispatcher, or give them back |
 | `POST /ships/{ship}/assign` | start a job kind on a free ship now (`job`, `params`): AssignJob; 201 |
+| `POST /ships/buy` | BuyShipsOrder: `ship_type`, `count` (1), `shipyard`, `system`, `ship` (presence), `credit_reserve`, `max_price` (per ship), `then`; 201 with the order's `actor_id`; 404/409/422 for a bad `then` before anything is bought, 409 while another order runs |
+| `GET /ships/orders?finished=` | running ship orders (with `finished`, all), each bought ship with its `then` and `handed` (where it went) |
 | `GET /earnings?hours=` | the ledger summed: total, `by_ship`, `by_actor` (the job or pool), `by_kind` |
 | `GET /ledger?hours=&limit=` | credit movements, newest first |
 | `GET /agent` | the cached agent (seeded at startup) |
