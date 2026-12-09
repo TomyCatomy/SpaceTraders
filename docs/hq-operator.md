@@ -42,6 +42,23 @@ routes over reading the cache database by hand.
 - `GET /extractions/{id}`: sites, extractors with measured `rate_per_hour`, transports, `transports_needed`.
 - Add ships by role: `POST /extractions/{id}/ships {"role": extractor|store|surveyor|transport, "ships": [...],
   "site"}`; remove (after their cycle): `.../ships/remove {ships, hold}`; move extractors: `.../ships/move`.
+- Sale modes per site (`sale`): `transport` (default: store and transports), `here` (a market at, or within 10
+  units of, the site buys what it yields: no store, no transport, each drone fills its hold, docks there, sells,
+  flies back), `auto` (here, or transports once they net 25% more per unit after their haul, e.g. when our own
+  selling has crashed the local price). Find such sites: `GET /systems/{s}/extraction-sites?mode=SIPHON`
+  (`market_here`, `sell_here_markets`).
+- Start one with N drones (the assigned ship must be one of them): `POST /ships/D1/assign {"job": "extraction",
+  "params": {"sites": [{"extractors": ["D1", "D2"], "mode": "SIPHON", "waypoint": "X1-DH7-B15E", "sale": "here"}]}}`
+  (422 if the cache knows no market there: scout it first).
+- Add a drone: `POST /extractions/{id}/ships {"role": "extractor", "ships": ["D3"], "site": "X1-DH7-B15E"}`. Move
+  drones there from a normal site (after their cycle): `.../ships/move {"ships": ["D4"], "waypoint":
+  "X1-DH7-B15E"}`; for a site the extraction does not have yet add `"mode": "SIPHON", "sale": "here"`.
+- Switch a running site (from each drone's next cycle, never mid-sale): `POST /extractions/{id}/sites/X1-DH7-B15E
+  {"sale": "transport"}` (or `"here"`, `"auto"`). Leaving `here`, use transports: add some (`.../ships` role
+  `transport`) or the extraction borrows one; until one comes the drones keep selling here (`no_transport` in
+  `GET /extractions/{id}`, which also shows per good the `here` and `transport` net values).
+- `"sale": "best"` makes the drones carry their own cargo to the best markets, extracting nothing meanwhile:
+  discouraged, never chosen automatically; only by explicit request, when there is no transport at all.
 
 ## Deploying code (live runs)
 - `bash live/deploy_hq.sh` (holds the watchdog off, stops HQ cleanly, restarts it, prints health). Stored actors

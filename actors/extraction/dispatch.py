@@ -2,11 +2,11 @@
 from datetime import datetime, timedelta
 
 from actors.cyclical import CyclicalState
-from actors.extract import MINE, SIPHON, ExtractCargoState
+from actors.extract import MINE, ExtractCargoState
 from actors.extraction.departure import coords_of, departs_for
 from actors.extraction.legs import extractor_leg, store_leg, surveyor_leg, transport_leg
-from actors.extraction.rank import SIPHON_GOODS, Hauler, good_values, keep_values
 from actors.extraction.rates import add_sample, sample_of
+from actors.extraction.sale import sale_choice
 from actors.extraction.site import SURVEY_VALIDITY, SiteSpec
 from actors.extraction.stand import SiteRole, SiteStandState
 from actors.extraction.state import MAX_FAILURES, ExtractionState
@@ -54,15 +54,21 @@ def _learn(s: ExtractionState, ship: str, node) -> None:
         s.earned += node.earned
         for good, units in node.sold.items():
             s.sold[good] = s.sold.get(good, 0) + units
-        trip = {"ship": ship, "site": s.heading.get(ship), "sold": node.sold, "earned": node.earned,
-                "planned_value": node.planned_value, "jettisoned": node.jettisoned, "kept": node.kept}
+        trip = {"ship": ship, "site": s.heading.get(ship) or _site_of(s, ship), "sold": node.sold,
+                "earned": node.earned, "planned_value": node.planned_value, "jettisoned": node.jettisoned,
+                "kept": node.kept, "at": node.location}
         s.trips = [*s.trips, trip][-KEEP_RECORDS:]
         s.trip_count += 1
         s.stopping = s.stopping or (s.max_trips is not None and s.trip_count >= s.max_trips)
 
 
+def _site_of(s: ExtractionState, ship: str) -> str | None:
+    """The site of an extractor (one selling its own cargo at a sell-here site)."""
+    return next((site.waypoint for site in s.sites if ship in site.extractors), None)
+
+
 def _sold_at(s: ExtractionState, ship: str, location: str | None) -> None:
-    if location is not None:
+    if location is not None and ship in s.transports:
         s.location[ship] = location
         if s.heading.get(ship):
             s.sale_point[s.heading[ship]] = location
@@ -75,8 +81,7 @@ def due_legs(s: ExtractionState, ctx: StepContext) -> list[CyclicalState]:
         s.heading.pop(ship, None)
     now, out = ctx.clock.now(), []
     for site in s.sites:
-        values, keep_above = site_values(s, ctx, site)
-        out += [extractor_leg(s, e, site, values, keep_above) for e in site.extractors if _free(s, e, now)]
+        out += [extractor_leg(s, e, site, sale_choice(s, ctx, site, e)) for e in site.extractors if _free(s, e, now)]
         if site.store and _free(s, site.store, now):
             out.append(store_leg(s, site.store, site))
         if site.surveyor and site.mode == MINE and _free(s, site.surveyor, now) and _surveys_low(ctx, site, now):
@@ -97,22 +102,6 @@ def _surveys_low(ctx: StepContext, site: SiteSpec, now: datetime) -> bool:
     if reader is None or not hasattr(reader, "survey_count") or not hasattr(ctx.cache, "store_surveys"):
         return False
     return reader.survey_count(waypoint=site.waypoint, valid_at=now + SURVEY_VALIDITY) < site.surveys
-
-
-def site_values(s: ExtractionState, ctx: StepContext, site: SiteSpec) -> tuple[dict[str, float], float]:
-    """The goods worth keeping at the site and their net values per unit (empty without a cache: keep all), and the
-    least value per unit kept (`SiteSpec.keep_above`, over the goods the site is known to yield)."""
-    reader = getattr(ctx.cache, "reader", None)
-    if reader is None or not hasattr(reader, "system_prices") or s.system is None:
-        return {}, 0.0
-    first = s.transports[0] if s.transports else None
-    hauler = Hauler(speed=s.speed.get(first, 15), capacity=s.capacity.get(first, 40))
-    values = good_values(reader, s.system, site.waypoint, hauler, s.time_value)
-    found = set(SIPHON_GOODS) if site.mode == SIPHON else {
-        d for v in reader.surveys(waypoint=site.waypoint, valid_at=ctx.clock.now()) for d in v.deposits}
-    found |= set(s.site_goods.get(site.waypoint, []))
-    kept = keep_values(values, reader, s.system, sorted(found))
-    return kept, site.keep_above({g: v for g, v in kept.items() if g in found}, s.min_value_share)
 
 
 def _transport_legs(s: ExtractionState, ctx: StepContext, now: datetime) -> list[CyclicalState]:

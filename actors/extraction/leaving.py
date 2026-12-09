@@ -1,5 +1,6 @@
 """Ships leaving the extraction (or moving to another site): once their leg has ended they go, in the RUN step."""
-from actors.extraction.site import SiteSpec
+from actors.extraction.sale import using
+from actors.extraction.site import TRANSPORT, SiteSpec
 from actors.extraction.stand import SiteRole
 from actors.extraction.state import ExtractionState
 from actors.extraction.transfers import drained_retirees, stand_node
@@ -49,7 +50,10 @@ def _move(s: ExtractionState, ship: str, waypoint: str) -> None:
 
 
 def stand_bys_to_release(s: ExtractionState, ctx: StepContext) -> list[str]:
-    """Leaving transports still waiting to load (they go selling what they hold) and retiring stores emptied."""
+    """Leaving transports still waiting to load (they go selling what they hold), retiring stores emptied, and
+    extractors waiting to be emptied at a site that no longer uses transports (they sell it in their next cycle)."""
     takers = [t for t in s.transports if t in s.leaving and t in s.legs
               and (n := stand_node(s, ctx, t, ready=False)) is not None and n.role is SiteRole.TAKE]
-    return takers + drained_retirees(s, ctx)
+    givers = [e for site in s.sites if using(s, site) != TRANSPORT for e in site.extractors
+              if (n := stand_node(s, ctx, e, ready=False)) is not None and n.role is SiteRole.GIVE]
+    return takers + givers + drained_retirees(s, ctx)

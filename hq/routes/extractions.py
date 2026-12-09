@@ -7,7 +7,14 @@ from pydantic import BaseModel, Field
 
 from actors.extraction import ExtractionState, extraction_view
 from hq.deps import COMMAND_ERRORS, Services, command_response
-from runtime.control import AddExtractionShips, CommandResult, MoveExtractors, RemoveExtractionShips
+from runtime.control import (
+    AddExtractionShips,
+    CommandResult,
+    MoveExtractors,
+    RemoveExtractionShips,
+    SetExtractionSale,
+)
+from runtime.control.extraction import Sale
 
 router = APIRouter(tags=["extraction"])
 RESULT: dict[str, Any] = {"response_model": CommandResult, "responses": COMMAND_ERRORS}
@@ -18,6 +25,11 @@ class AddExtractionShipsBody(BaseModel):
     ships: list[str] = Field(min_length=1)
     site: str | None = None  # the site's waypoint (every role but transport)
     mode: Literal["MINE", "SIPHON"] | None = None  # a new site's mode (extractors only; default MINE)
+    sale: Sale | None = None  # a new site's sale mode (default transport; existing sites keep theirs)
+
+
+class SiteSaleBody(BaseModel):
+    sale: Sale
 
 
 class RemoveExtractionShipsBody(BaseModel):
@@ -29,6 +41,7 @@ class MoveExtractorsBody(BaseModel):
     ships: list[str] = Field(min_length=1)
     waypoint: str
     mode: Literal["MINE", "SIPHON"] | None = None
+    sale: Sale | None = None  # a new site's sale mode
 
 
 @router.get("/extractions")
@@ -65,4 +78,14 @@ async def remove_ships(hq: Services, actor_id: str, body: RemoveExtractionShipsB
 async def move_extractors(hq: Services, actor_id: str, body: MoveExtractorsBody) -> JSONResponse:
     """Send extractors to another site (a new one without a store if needed) after their cycle."""
     command = MoveExtractors(actor_id=actor_id, **body.model_dump())
+    return command_response(await hq.dispatcher.execute(command))
+
+
+@router.post("/extractions/{actor_id}/sites/{site}", **RESULT)
+async def set_site_sale(hq: Services, actor_id: str, site: str, body: SiteSaleBody) -> JSONResponse:
+    """Switch who sells the site's yield (SetExtractionSale), from each extractor's next cycle: `transport`
+    (dedicated transports; with none, it keeps selling here and asks for one), `here` (the extractors sell at the
+    market next to the site), `auto` (here, or transports once they net 25% more), `best` (the extractors carry
+    their cargo to the best markets: manual only, discouraged)."""
+    command = SetExtractionSale(actor_id=actor_id, site=site, sale=body.sale)
     return command_response(await hq.dispatcher.execute(command))

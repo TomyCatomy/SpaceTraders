@@ -3,7 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from actors.extract import MINE, SIPHON
-from actors.extraction.site import SiteSpec
+from actors.extraction.site import TRANSPORT, SiteSpec
 from actors.extraction.state import ExtractionState
 from actors.multi_ship import AllocationError, NotAPool, ShipAlreadyHeld, ShipNotHeld
 from actors.supply import WAKE
@@ -33,12 +33,16 @@ def _look_now(s: ExtractionState) -> None:
 @dataclass
 class AddRole:
     """Lease `ships` for the extraction and give them `role` (at `site`; an extractor's new site is made with
-    `mode`). A new store or surveyor replaces the site's one, which retires: gives its cargo away, then leaves."""
+    `mode` and `sale` (default transport; here and auto sell at `sell_at`, found by the caller). A new store or
+    surveyor replaces the site's one, which retires: gives its cargo away, then leaves. An existing site keeps its
+    `sale` (SetSale changes it)."""
     leases: Callable[[ExtractionState, set[str]], None]
     role: str
     ships: list[str]
     site: str | None = None
     mode: str | None = None
+    sale: str | None = None
+    sell_at: list[str] = field(default_factory=list)
 
     def __call__(self, state: BaseState) -> None:
         s = running_extraction(state)
@@ -69,11 +73,15 @@ class AddRole:
         if site is None and self.role != "extractor":
             raise AllocationError(f"no site {self.site} in extraction {s.actor_id} (add an extractor there first)")
         if site is None:
-            return SiteSpec(waypoint=self.site, mode=_mode(self.mode or MINE), want_store=False)
+            return new_site(self.site, _mode(self.mode or MINE), self.sale or TRANSPORT, self.sell_at)
         if self.mode is not None and _mode(self.mode) != site.mode:
             raise AllocationError(f"site {site.waypoint} is a {site.mode} site")
+        if self.sale is not None and self.sale != site.sale:
+            raise AllocationError(f"site {site.waypoint} sells {site.sale} (change it with the site's sale)")
         if self.role == "surveyor" and site.mode != MINE:
             raise AllocationError("only MINE sites have a surveyor")
+        if self.role == "store" and site.self_selling():
+            raise AllocationError(f"site {site.waypoint} sells {site.sale}: no store (its extractors sell themselves)")
         return site
 
     def apply(self, s: ExtractionState, site: SiteSpec | None) -> None:
@@ -87,6 +95,13 @@ class AddRole:
                 retire(s, site, old)
             setattr(site, self.role, self.ships[0])
             site.want_store = site.want_store or self.role == "store"
+
+
+def new_site(waypoint: str, mode: str, sale: str, sell_at: list[str]) -> SiteSpec:
+    try:
+        return SiteSpec(waypoint=waypoint, mode=mode, want_store=False, sale=sale.lower(), sell_at=list(sell_at))
+    except ValueError as error:
+        raise AllocationError(str(error)) from error
 
 
 def _mode(mode: str) -> str:
@@ -124,25 +139,3 @@ class Remove:
             s.leaving[ship] = None
         self.finishing[:] = [ship for ship in self.ships if ship in s.legs]
         _look_now(s)
-
-
-@dataclass
-class MoveExtractors:
-    """Extractors go to the site at `waypoint` (made with `mode`, without a store, if new) once their cycle ends."""
-    ships: list[str]
-    waypoint: str
-    mode: str | None = None
-
-    def __call__(self, state: BaseState) -> None:
-        s = running_extraction(state)
-        wrong = sorted(set(self.ships) - set(s.extractors()) | set(self.ships) & set(s.leaving))
-        if wrong:
-            raise ShipNotHeld(f"not extractors staying in extraction {s.actor_id}: {wrong}")
-        target = AddRole(lambda *_: None, "extractor", [], self.waypoint, self.mode)._site(s)
-        if any(ship in target.extractors for ship in self.ships):
-            raise AllocationError(f"already extracting at {self.waypoint}")
-        if target not in s.sites:
-            s.sites = [*s.sites, target]
-        s.leaving.update({ship: self.waypoint for ship in self.ships})
-        _look_now(s)
-

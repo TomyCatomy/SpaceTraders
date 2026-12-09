@@ -4,9 +4,10 @@ site, and transports carry it away and sell it on the best sale route. One `Extr
 the transports they share, and does every transfer between its ships (no direct handoffs).
 
 `ExtractionState` (kind `extraction`): `sites` (`SiteSpec`, site.py: `waypoint`, `mode` MINE / SIPHON, `extractors`,
-`store`, `want_store`, `surveyor`, `surveys`, `min_value`, `retiring`), `transports`, `transports_wanted`, `burn`,
-`time_value` (HAUL_TIME_VALUE, 2 credits/s, the transports' trips and sale routes), `min_value_share`. It claims
-every ship and lends each to its legs, one cyclical actor per ship and cycle (`legs.py`), spawned with `wait="any"`:
+`store`, `want_store`, `surveyor`, `surveys`, `min_value`, `retiring`, `sale`, `sell_at`), `transports`,
+`transports_wanted`, `burn`, `time_value` (HAUL_TIME_VALUE, 2 credits/s, the transports' trips and sale routes),
+`min_value_share`. It claims every ship and lends each to its legs, one cyclical actor per ship and cycle
+(`legs.py`), spawned with `wait="any"`:
 - extractor: init = the trip to the site; task = `ExtractCargo` (actors/extract: extract until one more yield could
   overflow the hold, jettisoning what no market is known to buy or is worth too little) then a GIVE stand-by
   (orbit, wait until emptied). A new cycle starts as soon as one ends.
@@ -21,6 +22,16 @@ every ship and lends each to its legs, one cyclical actor per ship and cycle (`l
   may burn, the shorter estimate), capped at what the site's holds can take, less the free room of the transports
   already heading there; or, if the site will be full by then, at once (a site smaller than the transport). Several
   transports may serve one site; the transport with the least room left is filled first.
+- sale mode (`site.sale`, `sale.py`, chosen per extractor cycle, so a switch never interrupts a sale): `transport`
+  (the default: the flow above), `here` (no store, no transport: the extractor's task is `ExtractCargo` then
+  `SellCargo(markets=sell_at, jettison_unsold=True)`, selling its own cargo at the site's markets within
+  SELL_HERE_DISTANCE, `nearby.py`, co-located at distance 0; the next cycle flies back and extracts, so the sale
+  runs inside the last extraction's cooldown; goods valued at those markets' prices, `sale_values`), `auto` (here,
+  or transports once they net AUTO_MARGIN more after their haul) and `best` (manual only: the extractor carries its
+  cargo on a sale route). A site set to transports but with none in the actor keeps selling here and asks for one.
+  `resolve_sell_at` finds the markets for here / auto (job, AddRole, MoveExtractors, SetSale) or raises
+  `NoSaleMarket`. Extractors' sales count as trips (`trips`, `earned`, `max_trips`); departure and sizing skip sites
+  not sold by transports (`using`); GIVE stand-bys at such a site are released.
 - yield rates (`rates.py`): each ExtractCargo cycle reports its kept units over its extracting seconds; an
   extractor's rate is over its RATE_SAMPLES latest cycles, DEFAULT_RATE (0.02/s, conservative) before any.
 - what is kept: goods worth less than the site's `min_value`, else `min_value_share` (DEFAULT_MIN_VALUE_SHARE, 0.35)
@@ -51,8 +62,10 @@ free ships by role (extractor at a site, a new site made with its mode and no st
 replacing the site's one, which retires: a retiring store gives its cargo away, then leaves), removes ships (each
 finishes its cycle: a transport waiting to load is released and sells what it holds; then it leaves the actor and
 its lease) and moves extractors to another site after their cycle. `leaving`: ship -> its new site, or None. Every
-erroneous request raises an `AllocationError` and changes nothing. The Dispatcher's AddExtractionShips /
-RemoveExtractionShips / MoveExtractors and HQ `/extractions/...` call it. `view.py`: `extraction_view`, for HQ.
+erroneous request raises an `AllocationError` and changes nothing (`moves.py`: MoveExtractors, and SetSale:
+`set_sale` switches a site's sale mode). The Dispatcher's
+AddExtractionShips / RemoveExtractionShips / MoveExtractors and HQ `/extractions/...` call it. `view.py`:
+`extraction_view`, for HQ.
 `sizing.py`: `transports_needed` per site and in all (state `sizing`, refreshed every RUN step).
 
 `rank.py`: `good_values` (each good's net value per unit hauled from a site), `rank_sites` (MINE by surveys, SIPHON
@@ -66,7 +79,9 @@ from actors.extraction.candidates import DEFAULT_MAX_DISTANCE, survey_candidates
 from actors.extraction.control import ExtractionControl
 from actors.extraction.earnings import with_earnings
 from actors.extraction.job import extraction_job, survey_sites_job
+from actors.extraction.nearby import SELL_HERE_DISTANCE, nearby_markets
 from actors.extraction.rank import HAUL_TIME_VALUE, SIPHON_GOODS, Hauler, SiteRank, good_values, rank_sites
+from actors.extraction.sell_here import NoSaleMarket, resolve_sell_at
 from actors.extraction.site import SiteSpec
 from actors.extraction.stand import SiteRole, SiteStand, SiteStandState
 from actors.extraction.state import DEFAULT_MIN_VALUE_SHARE, ExtractionError, ExtractionState, stop_extraction
@@ -75,7 +90,8 @@ from actors.extraction.view import extraction_view
 __all__ = [
     "DEFAULT_MIN_VALUE_SHARE", "with_earnings",
     "Craft", "DEFAULT_MAX_DISTANCE", "Extraction", "ExtractionControl", "ExtractionError", "ExtractionState",
-    "HAUL_TIME_VALUE", "Hauler", "SIPHON_GOODS", "SiteAccess", "SiteRank", "SiteRole", "SiteSpec", "SiteStand",
-    "SiteStandState", "craft_of", "extraction_job", "extraction_view", "fuel_stations", "good_values", "rank_sites",
-    "site_access", "stop_extraction", "survey_candidates", "survey_sites_job",
+    "HAUL_TIME_VALUE", "Hauler", "NoSaleMarket", "SELL_HERE_DISTANCE", "SIPHON_GOODS", "SiteAccess", "SiteRank",
+    "SiteRole", "SiteSpec", "SiteStand", "SiteStandState", "craft_of", "extraction_job", "extraction_view",
+    "fuel_stations", "good_values", "nearby_markets", "rank_sites", "resolve_sell_at", "site_access",
+    "stop_extraction", "survey_candidates", "survey_sites_job",
 ]

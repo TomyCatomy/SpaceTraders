@@ -1,12 +1,18 @@
 """SiteSpec: one extraction site, its ships by role, and what the site keeps."""
 from datetime import timedelta
 
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from actors.extract import MINE
 
 DEFAULT_SURVEYS = 3  # valid surveys a site's surveyor keeps in stock
 SURVEY_VALIDITY = timedelta(minutes=10)  # a survey counts as in stock while valid this much longer
+
+# Who sells a site's yield (sale.py): TRANSPORT, the store and the transports; the extractors themselves: HERE at
+# `sell_at` (markets next to the site), BEST at the best known markets (a sale route, may travel), or AUTO (here
+# unless the best route nets AUTO_MARGIN more per unit, sale.py).
+TRANSPORT, HERE, BEST, AUTO = "transport", "here", "best", "auto"
+SALE_MODES = (TRANSPORT, HERE, BEST, AUTO)
 
 
 class SiteSpec(BaseModel):
@@ -20,6 +26,24 @@ class SiteSpec(BaseModel):
     drift: bool = False  # far site: its ships' trips there keep only the fuel to DRIFT out where no CRUISE escape fits
     min_value: float | None = None  # keep mined goods worth at least this per unit (None: from `min_value_share`)
     retiring: list[str] = []  # a replaced or removed store or surveyor: gives its cargo away, then leaves
+    sale: str = TRANSPORT  # SALE_MODES; anything but TRANSPORT: no store, the extractors sell their own cargo
+    sell_at: list[str] = []  # the markets next to the site (sell_here.py), checked when HERE or AUTO was set
+
+    @model_validator(mode="after")
+    def _check(self) -> "SiteSpec":
+        if self.sale not in SALE_MODES:
+            raise ValueError(f"sale must be one of {SALE_MODES}, not {self.sale!r}")
+        if self.self_selling() and self.store is not None:
+            raise ValueError(f"site {self.waypoint} sells {self.sale}: no store (its extractors sell themselves)")
+        if self.sale in (HERE, AUTO) and not self.sell_at:
+            raise ValueError(f"site {self.waypoint} sells {self.sale}: it needs the markets to sell at (sell_at)")
+        if self.self_selling():
+            self.want_store = False
+        return self
+
+    def self_selling(self) -> bool:
+        """The extractors sell their own cargo (no store, no transport for the site)."""
+        return self.sale != TRANSPORT
 
     def ships(self) -> list[str]:
         return [*self.extractors, *([self.store] if self.store else []), *([self.surveyor] if self.surveyor else []),

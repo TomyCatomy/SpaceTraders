@@ -1,4 +1,4 @@
-"""Borrowed ships: lent ships become stores (sites without one first), then transports."""
+"""Borrowed ships: lent ships become stores (sites that want one and have none first), then transports."""
 from actors.extraction.state import ExtractionState
 from runtime.actor import StepContext
 from runtime.leases import ship_lease
@@ -11,7 +11,7 @@ def take_offered(s: ExtractionState, ctx: StepContext) -> bool:
     free = [ship for ship in s.offered
             if leases is None or not leases.conflicts(s.actor_id, s.parent_id, {ship_lease(ship)})]
     for ship in free:
-        site = next((site for site in s.sites if site.store is None), None)
+        site = next((site for site in s.sites if site.store is None and site.want_store), None)
         if site is not None:
             site.store = ship
         else:

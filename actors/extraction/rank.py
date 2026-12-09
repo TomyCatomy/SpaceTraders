@@ -11,7 +11,8 @@ With `crafts` (the ships meant for the site), each site also shows how each ship
 CRUISE, CARGO_FUEL or DRIFT, with the trip's seconds from the nearest fuel station), `reachable` (every craft
 gets there; DRIFT counts only for crafts with `drift`) and `trip_seconds` (the slowest one-way trip, paid once per
 ship); unreachable sites rank last. The value per unit already nets the hauling distance; the setup trips are
-shown, not spread over the yield.
+shown, not spread over the yield. `market_here` / `sell_here_markets`: where a sell-here site's extractors could
+sell (nearby.py).
 """
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -19,6 +20,7 @@ from typing import Any, Sequence
 
 from actors.extract import MINE, SIPHON, best_by_value, survey_value, weighted_value
 from actors.extraction.access import Craft, SiteAccess, fuel_stations, site_access
+from actors.extraction.nearby import market_here, nearby_markets
 from actors.routing import DEFAULT_FUEL_PRICE, FUEL_UNIT, distance, fuel_cost, travel_seconds
 from actors.survey import SURVEYABLE_TYPES
 from actors.trade import cached_coords, cached_quotes, fuel_price_of
@@ -56,6 +58,9 @@ class SiteRank:
     yield_units: float | None = None  # per extraction
     cooldown_seconds: float | None = None
     credits_per_hour: float | None = None
+    # nearby.py: markets within SELL_HERE_DISTANCE listing a good the site yields (a sell-here site sells there)
+    market_here: str | None = None  # one at the site's own coordinates
+    sell_here_markets: list[str] = field(default_factory=list)  # nearest first
 
 
 def good_values(reader: Any, system: str, site: str, hauler: Hauler = Hauler(),
@@ -118,9 +123,11 @@ def _rank(reader: Any, system: str, w: Any, now: datetime, mode: str, hauler: Ha
         unit = weighted_value(views, values) if views else None
         best = None if best_view is None else survey_value(best_view.deposits, values)
     found = set(SIPHON_GOODS) if mode == SIPHON else {d for v in views for d in v.deposits}
+    near = nearby_markets(reader, system, w.symbol, sorted(found))
     return SiteRank(w.symbol, w.type, mode, w.x, w.y, len(views), _round(unit),
                     _round(None if unit is None else unit * yield_units), _round(best),
-                    {g: round(v, 2) for g, v in values.items() if g in found})
+                    {g: round(v, 2) for g, v in values.items() if g in found}, market_here=market_here(near),
+                    sell_here_markets=[m for m, _ in near])
 
 
 def _round(x: float | None) -> float | None:
