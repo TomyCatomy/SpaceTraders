@@ -1095,8 +1095,14 @@ go nowhere.
   spare probes (more probes than markets) get nothing. `assign_markets` (ScoutMarkets, allow-list jobs) is the same
   with no rotations: on a 4x3 grid, 3 probes in one corner get 4 markets each (the old nearest-seed clusters gave
   18/2 and 14/3/1/1/1 live).
-- **First-read order:** within a round a probe visits never-read markets (no prices cached; at a shipyard no ship
-  prices) first, in rotation order. `CacheReader.first_read(system)` (`FirstRead`: counts, unread lists, `complete`)
+- **Never leave a waypoint unread** (`here.py`, a user rule): before any trip the probe reads the market where it
+  is, and its shipyard if it is one, unless the cache shows a read (`prices_at`, by any probe) under `HERE_FRESH`
+  (1 min) old, whether or not that waypoint is in its share (steps HERE / HERE_SHIPYARD, an extra read before
+  TRAVEL). Where it is (`position`) comes from a ship read when not known (a new probe, a failed trip; in transit:
+  it waits for the arrival); `checked` marks a position already read at this stop.
+- **First-read order** (`rotation.next_market`): within a round a probe visits the market it is at first (so each
+  round starts where the last one ended, with no flight), then never-read shipyards (no ship prices cached), then
+  never-read markets (no prices), then the rest in rotation order. `CacheReader.first_read(system)` (`FirstRead`: counts, unread lists, `complete`)
   says whether every marketplace is priced and every shipyard read with ship prices; HQ `GET /systems/{s}/scouting`
   shows it with each probe's `markets`, its re-cut `target`, `visited`, `recuts`, and the `unscouted` marketplaces.
 - **Failures and restarts:** a failed trip or read (the sub-actor already retried) skips that market for the round;

@@ -1,6 +1,7 @@
 """Balanced scouting with the dispatcher: fair shares for probes idle together or arriving one by one, re-cuts when
 one leaves, and crash safety of a re-cutting probe."""
 import asyncio
+from collections import Counter
 from contextlib import asynccontextmanager
 from typing import Callable
 
@@ -68,9 +69,12 @@ async def test_probes_idle_together_get_equal_shares_and_finish_the_first_read_t
         assert sizes(run.shares()) == [4, 4, 4]
         await run.until(lambda: run.cache.reader.first_read(GRID).complete)
         assert all(p.recuts == 0 for p in run.probes())  # the first split was the final one
-        # (FakeClock sums parallel sleeps, so compare work, not time.) Every market was read once, by its probe.
-        reads = [call for call in server.calls if call.endswith("/market")]
-        assert sorted(reads) == sorted(f"GET /systems/{GRID}/waypoints/{m}/market" for m in MARKETS)
+        # (FakeClock sums parallel sleeps, so compare work, not time.) Every market was read, by its probe. Twice
+        # only: P3's start G02 (P2's market), read before P3 flew off, and each share's last market, where the next
+        # round (already begun: FakeClock) starts without a flight.
+        reads = Counter(call.split("/")[-2] for call in server.calls if call.endswith("/market"))
+        assert set(reads) == set(MARKETS)
+        assert {m for m, n in reads.items() if n > 1} <= {f"{GRID}-G02"} | {s[-1] for s in run.shares().values()}
         flights = {ship: [f for f in server.flights if f[0] == ship] for ship in run.shares()}
         assert all(len(f) <= 5 for f in flights.values())  # to its share, then through its 4 markets
 

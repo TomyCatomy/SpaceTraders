@@ -1,4 +1,4 @@
-"""A ScoutProbe's way through its markets: the next market (never-read ones first), the end of a round, re-cuts."""
+"""A ScoutProbe's way through its markets: the next market (here, then never-read ones), the end of a round, re-cuts."""
 from typing import Any
 
 from actors.scout.assign import _is_shipyard
@@ -14,21 +14,28 @@ def _reader(ctx: StepContext) -> Any:
 def never_read(reader: Any, market: str, shipyard: bool) -> bool:
     """No prices of `market` in the cache yet (or, at a shipyard, no ship prices)."""
     view = reader.market(market)
-    if view is None or view.prices_at is None:
-        return True
-    if not shipyard:
-        return False
-    yard = reader.shipyard(market)
+    return view is None or view.prices_at is None or (shipyard and yard_never_read(reader, market))
+
+
+def yard_never_read(reader: Any, shipyard: str) -> bool:
+    """No ship prices of `shipyard` in the cache yet."""
+    yard = reader.shipyard(shipyard)
     return yard is None or yard.prices_at is None
 
 
 def next_market(s: ScoutProbeState, ctx: StepContext) -> str | None:
-    """The first market of the rotation not done this round, never-read ones (no prices cached) first; None when
-    the round is done."""
+    """The first market of the rotation not done this round, in this order: the one the probe is at, never-read
+    shipyards (no ship prices cached), never-read markets (no prices cached), then the rest in rotation order; None
+    when the round is done."""
     left = [market for market in s.markets if market not in s.visited]
     reader = _reader(ctx)
-    if reader is not None:
-        left.sort(key=lambda market: not never_read(reader, market, market in s.shipyards))  # stable
+
+    def key(market: str) -> tuple[bool, bool, bool]:
+        if reader is None:
+            return market != s.position, True, True
+        yard = market in s.shipyards and yard_never_read(reader, market)
+        return market != s.position, not yard, not never_read(reader, market, False)
+    left.sort(key=key)  # stable
     return left[0] if left else None
 
 
@@ -53,6 +60,8 @@ def move_on(s: ScoutProbeState, ctx: StepContext) -> Outcome:
     """Done with the current market (read or skipped): re-cut, then the next market, or end the round and wait for
     the next one. Ends (DONE) after `max_rounds`, or when a re-cut leaves the probe nothing."""
     here = s.current if s.arrived else None
+    if here is not None:
+        s.position = here
     s.visited.append(s.current)
     if not recut(s, ctx):
         s.last_problem = "no share left: the system's other probes scout every market"

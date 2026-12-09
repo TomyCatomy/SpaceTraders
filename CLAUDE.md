@@ -95,7 +95,9 @@ may import each other's `_private` names; code outside a package imports from it
   with `wants_context=True` also gets a `JobContext` with the cache reader, the idle ships and the running actors),
   `scout/` (`ScoutMarkets` spawns one `ScoutProbe` per probe with `wait="any"` and restarts failed ones with
   backoff; each probe parks at or rotates through its markets and re-reads them once per `refresh` at BACKGROUND
-  priority (and the shipyard, where the market is one), never-read markets first, so prices reach the cache; the
+  priority (and the shipyard, where the market is one), so prices reach the cache; a probe never leaves a waypoint
+  without reading its market and shipyard unless the cache shows a read under a minute old (`here.py`, a user rule),
+  and visits where it is first, then never-read shipyards, then never-read markets; the
   `scout` job's probes are `balanced`: after every market each takes its share of `system_shares` (the system's
   closed tour cut into arcs of about equal work, `split.py`, matched to probes keeping what they scout, `shares.py`),
   computed alike by every probe and by the job for newcomers, so shares follow probes as they come and go, with no

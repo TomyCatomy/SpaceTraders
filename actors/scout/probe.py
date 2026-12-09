@@ -1,6 +1,7 @@
 """ScoutProbe: one probe parks at or rotates through its markets and re-reads them once per refresh."""
-from actors.fetch import FetchMarketState, FetchShipyardState, FetchWaypointsState
+from actors.fetch import FetchMarketState, FetchShipState, FetchShipyardState, FetchWaypointsState
 from actors.scout.assign import MAX_FAILURES_IN_ROW, ScoutError, _is_marketplace
+from actors.scout.here import here_done, here_due, here_shipyard_done, located, read_here, read_here_shipyard
 from actors.scout.probe_state import ProbePhase, ScoutProbeState
 from actors.scout.rotation import move_on, next_market
 from actors.travel import STATIC_MAX_AGE, TravelState
@@ -27,9 +28,18 @@ def _failed(s: ScoutProbeState, ctx: StepContext, what: str, child: BaseState) -
 async def travel(s: ScoutProbeState, ctx: StepContext) -> Outcome:
     if not s.markets:  # a discovery job: fill the cache with the system's waypoints, so the scout job can plan
         return Call(FetchWaypointsState(system=s.system, max_age=STATIC_MAX_AGE), then=ProbePhase.DISCOVERED)
+    if s.position is None:  # not known (just started, or after a failed trip): no leaving before reading it
+        return Call(FetchShipState(ship=s.ship), then=ProbePhase.LOCATED)
     if s.current is None:
         s.current = next_market(s, ctx)
     _begin(s, ctx)
+    if s.current == s.position:
+        s.arrived = True
+        return ProbePhase.READ
+    before_leaving = here_due(s, ctx)
+    if before_leaving is not None:
+        return before_leaving
+    s.checked = None
     return Call(TravelState(ship=s.ship, dest=s.current, dock=False), then=ProbePhase.ARRIVED)
 
 
@@ -47,8 +57,9 @@ async def discovered(s: ScoutProbeState, ctx: StepContext) -> Outcome:
 async def arrived(s: ScoutProbeState, ctx: StepContext) -> Outcome:
     trip = finished_sub(s, TravelState, allow_failed=True)
     if trip.status is Status.FAILED:
+        s.position = None  # read the ship again before the next trip
         return _failed(s, ctx, "trip to", trip)
-    s.arrived = True
+    s.arrived, s.position = True, s.current
     return ProbePhase.READ
 
 
@@ -65,7 +76,10 @@ async def read_done(s: ScoutProbeState, ctx: StepContext) -> Outcome:
     s.failures_in_row = 0
     s.last_market, s.last_read_at = fetched.waypoint, fetched.fetched_at
     s.last_goods_priced = len(fetched.result.tradeGoods or [])
-    return ProbePhase.SHIPYARD if s.current in s.shipyards else move_on(s, ctx)
+    if s.current in s.shipyards:
+        return ProbePhase.SHIPYARD
+    s.checked = s.current  # read at this stop: nothing more to read before leaving
+    return move_on(s, ctx)
 
 
 async def read_shipyard(s: ScoutProbeState, ctx: StepContext) -> Outcome:
@@ -79,6 +93,7 @@ async def shipyard_done(s: ScoutProbeState, ctx: StepContext) -> Outcome:
         return _failed(s, ctx, "shipyard read of", fetched)
     s.shipyard_reads += 1
     s.last_ships_priced = len(fetched.result.ships or [])
+    s.checked = s.current
     return move_on(s, ctx)
 
 
@@ -88,6 +103,11 @@ class ScoutProbe(Actor[ScoutProbeState]):
     steps = {
         ProbePhase.TRAVEL: travel,
         ProbePhase.DISCOVERED: discovered,
+        ProbePhase.LOCATED: located,
+        ProbePhase.HERE: read_here,
+        ProbePhase.HERE_DONE: here_done,
+        ProbePhase.HERE_SHIPYARD: read_here_shipyard,
+        ProbePhase.HERE_SHIPYARD_DONE: here_shipyard_done,
         ProbePhase.ARRIVED: arrived,
         ProbePhase.READ: read,
         ProbePhase.READ_DONE: read_done,

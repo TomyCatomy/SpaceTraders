@@ -12,6 +12,11 @@ from runtime.state import BaseState
 
 class ProbePhase(StrEnum):
     TRAVEL = "TRAVEL"  # fly to the current market (with no markets: fetch the system's waypoints instead)
+    LOCATED = "LOCATED"  # where the ship is (or is going), read when not known
+    HERE = "HERE"  # before leaving: read the market where the probe is (not read in the last minute)
+    HERE_DONE = "HERE_DONE"  # take that read; then that waypoint's shipyard, if it is one not read in the last minute
+    HERE_SHIPYARD = "HERE_SHIPYARD"  # before leaving: read the shipyard where the probe is
+    HERE_SHIPYARD_DONE = "HERE_SHIPYARD_DONE"  # take that read, then travel
     DISCOVERED = "DISCOVERED"  # the waypoints are in the cache: done
     ARRIVED = "ARRIVED"  # read the trip's outcome
     READ = "READ"  # read the market
@@ -40,6 +45,8 @@ class ScoutProbeState(BaseState):
     rounds: int = 0  # rounds completed
     reads: int = 0  # successful market reads
     arrived: bool = False  # at `current` (a probe whose next market is where it is skips the trip)
+    position: str | None = None  # where the ship is (None: not known, read it before travelling)
+    checked: str | None = None  # the position whose reads before leaving are done (rule: actors/scout/here.py)
     failures_in_row: int = 0  # failed trips or reads since the last successful read
     recuts: int = 0  # times a re-cut changed this probe's markets
     # The latest outcome, overwritten each time (no history on the state; prices go to the cache).
