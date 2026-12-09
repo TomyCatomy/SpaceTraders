@@ -47,9 +47,15 @@ def _distance_to(position: str | None, piece: list[str], coords: Coords) -> floa
 
 
 def _oriented(piece: list[str], position: str | None, coords: Coords) -> list[str]:
-    """The piece walked from the end nearer `position` (forward on ties or an unknown position)."""
+    """The piece as a rotation from its market nearest `position`, in the direction with the shorter way round
+    (forward on ties; unchanged for an unknown position)."""
     if position not in coords or len(piece) < 2:
         return list(piece)
-    if distance(coords, position, piece[-1]) < distance(coords, position, piece[0]):
-        return piece[::-1]
-    return list(piece)
+    start = min(range(len(piece)), key=lambda i: (distance(coords, position, piece[i]), i))
+    forward = piece[start:] + piece[:start]
+    backward = [forward[0]] + forward[:0:-1]
+    return min([forward, backward], key=lambda order: _path_length(order, coords))
+
+
+def _path_length(order: list[str], coords: Coords) -> float:
+    return sum(distance(coords, a, b) for a, b in zip(order, order[1:]))
