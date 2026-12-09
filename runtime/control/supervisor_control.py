@@ -1,5 +1,6 @@
 """SupervisorControl: commands applied to a Supervisor; and the lease snapshot."""
 import json
+from datetime import timedelta
 from typing import Any
 
 from pydantic import ValidationError
@@ -17,6 +18,7 @@ from runtime.control.commands import (
 )
 from runtime.events import EventBus
 from runtime.leases import SHIP_PREFIX, LeaseConflict
+from runtime.stalled import stalled_actors
 from runtime.state import BaseState, state_from_dict
 from runtime.supervisor import Supervisor
 
@@ -93,6 +95,11 @@ class SupervisorControl:
 
     def ships(self) -> list[dict[str, Any]]:
         return []
+
+    def stalled(self, minutes: float) -> dict[str, Any]:
+        now = self._supervisor.ctx.clock.now()
+        return {"minutes": minutes, "ships": [],
+                "actors": stalled_actors(self._supervisor.running(), now, timedelta(minutes=minutes))}
 
     def policy(self) -> dict[str, Any]:
         return {}

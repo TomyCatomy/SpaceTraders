@@ -6,6 +6,7 @@ from pydantic import BaseModel
 
 from actors.dispatcher import Assignment
 from actors.jobs import ShipInfo
+from hq.stalled_schemas import StalledCounts
 from hq.usage_schemas import SchedulerView
 from models.agents.agent import Agent
 from models.fleet.ship import Ship
@@ -133,6 +134,7 @@ class Health(BaseModel):
     dispatcher_actor_id: str | None
     actors: ActorCounts
     scheduler: SchedulerView | None  # None when HQ runs without a scheduler (tests)
+    stalled: StalledCounts | None = None  # GET /actors/stalled at its default minutes, as counts
 
 
 class Accepted(BaseModel):

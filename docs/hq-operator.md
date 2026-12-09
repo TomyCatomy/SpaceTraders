@@ -3,6 +3,12 @@
 Short recipes for driving a live agent through HQ (`python -m hq`, `localhost:8000`, docs at `/docs`). Prefer these
 routes over reading the cache database by hand.
 
+## Every check-in
+- `GET /actors/stalled` (`?minutes=20` by default; `/health`'s `stalled` has the counts): actors that keep running
+  steps without progress (e.g. a contract re-planning with `waiting` set, its reason in `reason`) and ships no actor
+  holds (held from the dispatcher or not), with where they are. Look at each entry; a long flight is never listed.
+  Idle ships count from HQ's start at most.
+
 ## Ships
 - Where a ship is and what holds it: `GET /ships` (each entry's `dispatcher`: `waypoint`, `nav_status`, `arrival`,
   `held_by` = actor ids holding its lease, `assignment.actor_id` / `assignment.job`). No need to search `/actors`.

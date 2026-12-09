@@ -1034,7 +1034,8 @@ Shutdown unwinds in reverse (actors cancelled between steps, nothing extra saved
 
 | Method and path | What |
 |---|---|
-| `GET /health` | status, dispatcher actor id, running/paused actor counts by kind, `ApiScheduler.stats()` (+ `recorded`: every request in the database, across restarts) |
+| `GET /health` | status, dispatcher actor id, running/paused actor counts by kind, `ApiScheduler.stats()` (+ `recorded`: every request in the database, across restarts), `stalled`: counts of `/actors/stalled` at 20 minutes |
+| `GET /actors/stalled?minutes=20` | read-only: stalled actors and idle ships (below the table); check it at every check-in |
 | `GET /actors?kind=&paused=` | running top-level actors (paused included), live; `ActorView` = common fields + `state` |
 | `POST /actors` | body: a state as JSON (`{"kind": "travel", "ship": ..., "dest": ...}`); StartActor; 201 |
 | `GET /actors/{id}` | live state, else stored (finished history too); 404 if unknown |
@@ -1091,6 +1092,20 @@ Cache views read the database directly and never call the API; to refresh one, s
 
 **There is no authentication.** Anyone who reaches the port commands the fleet, so it binds to 127.0.0.1 and warns
 when bound elsewhere. Add auth (see Roadmap) before exposing it beyond localhost.
+
+Stalled view (`GET /actors/stalled`; `runtime/state/progress.py`, `runtime/stalled.py`,
+`actors/dispatcher/stalled.py`). After every committed step the runner hashes the top-level tree's progress marker
+(`BaseState.progress_marker()`: every node's fields except timers, errors, sub-actor ids, fetch results and the class's
+`progress_ignores`, e.g. a contract's per-round `waiting` and `sampled`). A marker not among the last 8 is progress
+(`progress_at`, persisted on the state); otherwise `idle_steps` counts up (failed steps too; reconciles do not count).
+An actor is stalled when it is running and unpaused, has `idle_steps > 0` and neither it nor a running actor it
+spawned made progress for `minutes`: a loop that re-arms `busy_until`, or cycles through a few phases, shows; a long
+flight or park (one step, then a wait) does not. A stalled family is listed once, at its top (`stalled_children`).
+Each entry: actor id, kind, ships, active path, `since`, `idle_steps`, `reason` (the nodes' `progress_note()`, e.g.
+the contract's `waiting`, then the leaf's queued request, next step and last error). Idle ships: ships of the last
+scan no actor has held for `minutes`, held from the dispatcher or not, with where they are and why (held, reserved,
+backing off, no job in the policy). How long a ship has been free comes from the in-memory `LeaseTable.free_since`,
+so it counts at most from the process start. No API call, no behaviour change.
 
 ### Price scouting: `ScoutMarkets` / `ScoutProbe` (`actors/scout/`)
 Prices (`tradeGoods`) are only visible while one of our ships is at the market, so probes (no fuel tank, cheap) are

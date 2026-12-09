@@ -1,7 +1,7 @@
 """The fetch states: one per read, each with a typed `result` and a `max_age`."""
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 from models.agents.agent import Agent
 from models.contracts.contract import Contract
@@ -25,6 +25,8 @@ class FetchState(BaseState):
     result: Any = None  # set when done; subclasses narrow the type
     fetched_at: datetime | None = None  # when `result` was read from the API (clock time), cached or not
     from_cache: bool = False
+    # A read's answer is no progress of its own (runtime/state/progress.py): its reader's state shows what it learnt.
+    progress_ignores: ClassVar[frozenset[str]] = frozenset({"result", "fetched_at", "from_cache", "total", "complete"})
 
     def _took_cached(self) -> None:
         """Called once `result` was set from a cache hit; list fetches complete their bookkeeping here."""

@@ -8,6 +8,7 @@ from runtime.actor.step import _RunnerSteps
 from runtime.actor.waits import _WaitingListener
 from runtime.clock import sleep_until
 from runtime.state import BaseState
+from runtime.state.progress import start_progress
 
 
 class ActorRunner(_RunnerSteps):
@@ -26,6 +27,7 @@ class ActorRunner(_RunnerSteps):
         request_source.set(self.state.kind)
         self._listener = _WaitingListener()
         request_listener.set(self._listener)
+        start_progress(self.state, self._ctx.clock.now())
         while not await self._turn():
             pass
         return self.state

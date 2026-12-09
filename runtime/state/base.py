@@ -2,11 +2,12 @@
 import json
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, Iterator, TypeVar
+from typing import Any, ClassVar, Iterator, TypeVar
 from uuid import uuid4
 
 from pydantic import BaseModel, Field, SerializeAsAny, field_validator
 
+from runtime.state import progress
 from runtime.state.hooks import ShipHooks
 
 
@@ -60,6 +61,12 @@ class BaseState(ShipHooks, BaseModel):
     # Final states of finished children, present only while the phase consumes them: all of them after a
     # `wait="all"` wait, the ones that finished since the last step after a `wait="any"` wait (maybe none).
     spawned: list[SerializeAsAny["BaseState"]] = []
+    # Top-level only, stamped by the runner (runtime/state/progress.py): when a step last changed the progress
+    # marker, the recent markers, and the steps run since without progress.
+    progress_at: datetime | None = None
+    progress_seen: list[str] = []
+    idle_steps: int = 0
+    progress_ignores: ClassVar[frozenset[str]] = frozenset()  # fields recomputed each round: not progress
 
     @classmethod
     def __pydantic_init_subclass__(cls, **kwargs: Any) -> None:
@@ -113,6 +120,14 @@ class BaseState(ShipHooks, BaseModel):
     def done_parts(self) -> list["BaseState"]:
         """Final states of the sub-actors this node has finished and kept, in order. None by default."""
         return []
+
+    def progress_marker(self) -> str:
+        """A hash of what this tree has got done (runtime/state/progress.py); the same while it makes no progress."""
+        return progress.tree_marker(self)
+
+    def progress_note(self) -> str | None:
+        """Why this node is not getting on, in a few words, for the stalled view (e.g. what a contract waits for)."""
+        return None
 
     def walk(self) -> Iterator["BaseState"]:
         node: BaseState | None = self

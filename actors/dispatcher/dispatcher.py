@@ -7,6 +7,7 @@ from actors.dispatcher.assign import log
 from actors.dispatcher.policy import DispatcherPolicy, DispatcherState
 from actors.dispatcher.pool_views import _ship_entry
 from actors.dispatcher.replace import _Replacing
+from actors.dispatcher.stalled import _StalledViews
 from actors.jobs import JOBS, JobRegistry
 from runtime.control import (
     ALLOCATION_COMMANDS,
@@ -23,7 +24,7 @@ from runtime.state import BaseState, Status
 from runtime.supervisor import Supervisor
 
 
-class Dispatcher(_Replacing, SupervisorControl):
+class Dispatcher(_Replacing, _StalledViews, SupervisorControl):
     """
     The long-running dispatcher a front end holds and calls (`DispatcherControl`):
 

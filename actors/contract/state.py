@@ -3,7 +3,7 @@ import functools
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, SerializeAsAny, field_validator
 
@@ -74,11 +74,16 @@ class ContractState(BaseState):
     delivered: int = 0
     left: int = 0  # units left aboard supplier ships
     earned: int = 0
+    # Recomputed every planning round (runtime/state/progress.py): a round that only re-plans is no progress.
+    progress_ignores: ClassVar[frozenset[str]] = frozenset({"waiting", "sampled", "sampled_at"})
 
     @field_validator("suppliers", mode="before")
     @classmethod
     def _load_suppliers(cls, value: Any) -> Any:
         return [load_state(v) for v in value] if isinstance(value, list) else value
+
+    def progress_note(self) -> str | None:
+        return "; ".join(self.waiting.values()) or None
 
     def claims(self) -> set[str]:
         claims = {contract_lease(self.contract_id)}
