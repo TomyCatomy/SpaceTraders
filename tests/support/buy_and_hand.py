@@ -26,11 +26,12 @@ def order(**fields) -> BuyShipsOrder:
 
 @asynccontextmanager
 async def running(server: FakeServer, store: StateStore | None = None,
-                  transport: httpx.AsyncBaseTransport | None = None, rules: tuple = (TRAP,)):
+                  transport: httpx.AsyncBaseTransport | None = None, rules: tuple = (TRAP,), settled: bool = True):
     async with supervisor_for(server, store or StateStore.in_memory(), transport) as supervisor:
         dispatcher = Dispatcher(supervisor, policy(*rules))
         await dispatcher.start()
-        await settle(supervisor, dispatcher)
+        if settled:
+            await settle(supervisor, dispatcher)
         yield supervisor, dispatcher
 
 
