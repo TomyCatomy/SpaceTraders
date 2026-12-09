@@ -32,7 +32,8 @@ most one API call, which may wait in the rate-limit queue).
 Manual allocation (`allocation.py`; the Dispatcher only): `StartPool`, `AddShips`, `RemoveShips` and `MoveShips`
 (by ids or a count) move ships into, out of and between multi-ship actors (pools); `HoldShips` / `ReleaseShips` keep
 ships from the dispatcher or give them back (ships taken out of a pool are held by default); `AssignJob` starts a job
-kind on a free ship by hand. Extraction (`extraction.py`): `AddExtractionShips` (by role), `RemoveExtractionShips` and
+kind on a free ship by hand (with `replace`, cancelling the single-ship actor holding it first). Extraction
+(`extraction.py`): `AddExtractionShips` (by role), `RemoveExtractionShips` and
 `MoveExtractors` change a running extraction actor's ships (actors/extraction, `ExtractionControl`).
 Ship orders (`buying.py`): `BuyShipsOrder` buys ships and hands each one, as it is bought, to a job, a hold, a pool or
 an extraction (`then`; actors/dispatcher/handover.py). `CommandResult.ships` / `finishing` report what moved. See

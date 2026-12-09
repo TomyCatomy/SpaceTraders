@@ -7,11 +7,16 @@ routes over reading the cache database by hand.
 - Where a ship is and what holds it: `GET /ships` (each entry's `dispatcher`: `waypoint`, `nav_status`, `arrival`,
   `held_by` = actor ids holding its lease, `assignment.actor_id` / `assignment.job`). No need to search `/actors`.
 - Take a ship away from the dispatcher: `POST /ships/hold {"ships": [...]}`; give it back: `POST /ships/release`.
-- Start a job on a ship: `POST /ships/{ship}/assign {"job": ..., "params": {...}}`. The ship must be free: cancel the
-  actor in `assignment.actor_id` first (`POST /actors/{id}/cancel`); ships in a pool or extraction leave through
-  that actor's `.../ships/remove` route instead.
-- Trips: job `station` `{waypoint, dock, jump}` (another system needs `jump: true`). When the trip ends the ship is
-  idle and the dispatcher may give it a job at once; hold it first if it must wait there.
+- Start a job on a ship: `POST /ships/{ship}/assign {"job": ..., "params": {...}}` (the ship must be free).
+- Move a busy ship to another job in one call: add `"replace": true`. The actor holding it (a station, stay, scout
+  probe, contract or trade job of its own) is cancelled and the new job started, the ship held in between;
+  `cancelled` names the old actor. Ships in a pool or extraction are refused (409, the error names the
+  `.../ships/remove` route to use instead), as are ships of a ship order, ScoutMarkets or a multi-ship actor.
+- Trips: job `station` `{waypoint, dock, jump, then}` (another system needs `jump: true`). Without `then` the ship
+  is idle when the trip ends and the dispatcher may give it a job at once. With `then` (as for `/ships/buy`:
+  `{"job": ..., "params": {...}}` or `{"hold": true}`) it is handed to that job, or held, on arrival. E.g. send a
+  probe to a shipyard and keep it there: `{"job": "station", "params": {"waypoint": W, "then": {"job": "stay",
+  "params": {"waypoint": W}}}, "replace": true}`.
 
 ## Buying ships
 - `POST /ships/buy {ship_type, count, shipyard, credit_reserve, max_price, then}`; `then` = `{job, params}`,

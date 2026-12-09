@@ -1,5 +1,5 @@
 """What a top-level node tells whoever allocates ships (the dispatcher): loans, handovers, ships it may own."""
-from runtime.state.handover import Handed, ShipHandover
+from runtime.state.handover import Handed, ShipHandover, Then
 from runtime.state.loans import ShipRequest
 
 
@@ -29,6 +29,10 @@ class ShipHooks:
     def hand_over(self, ship: str, handed: Handed | None) -> None:
         """A `Supervisor.update` change: `ship` is no longer this node's (it stops claiming it); `handed` says where
         it went once that is settled (None: still on its way)."""
+
+    def planned_handovers(self) -> list[Then]:
+        """What this node will hand its ships to (`ship_handovers` later): checked before it is started by hand."""
+        return []
 
     def known_fleet(self) -> set[str] | None:
         """For a node that may own ships it has not seen yet (a purchase whose response may be lost): the ships it

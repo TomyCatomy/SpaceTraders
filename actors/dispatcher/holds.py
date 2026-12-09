@@ -2,6 +2,7 @@
 from collections.abc import Callable
 
 from actors.dispatcher.policy import Assignment, DispatcherState
+from actors.dispatcher.receivers import check_then
 from actors.jobs import JobContext, JobRegistry, ShipInfo
 from actors.multi_ship import AllocationError, ShipLeased, UnknownShip
 from runtime.control import AssignJob, CommandResult
@@ -80,6 +81,8 @@ class _Holds:
             raise AllocationError(f"job {command.job} declined ship {ship.symbol} (nothing to do for it now)")
         if ship_lease(ship.symbol) not in job.tree_claims():
             raise AllocationError(f"job {command.job} built a {job.kind} that does not claim {ship.symbol}")
+        for then in job.planned_handovers():
+            check_then(then, self._supervisor, self._jobs)
         return job
 
     def _job_context(self, ship: ShipInfo) -> JobContext:
@@ -100,4 +103,5 @@ def _assigned(command: AssignJob, job: BaseState, now) -> Callable[[BaseState], 
             state.assignments[command.ship] = Assignment(actor_id=job.actor_id, job=command.job, started_at=now)
             state.held = [ship for ship in state.held if ship != command.ship]
             state.retry_after.pop(command.ship, None)
+            state.replacements.pop(command.ship, None)
     return change

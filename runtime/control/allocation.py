@@ -65,11 +65,15 @@ class ReleaseShips(BaseModel):
 
 class AssignJob(BaseModel):
     """Start a registered job kind on a ship now, as the dispatcher would (an assignment), whatever the policy says.
-    The ship must be free (no actor holds it); a hold on it is lifted."""
+    The ship must be free (no actor holds it); a hold on it is lifted. With `replace`, the one single-ship actor
+    holding it (a station, stay, scout probe, contract or trade job of its own) is cancelled first, in the same
+    command, the ship held from the dispatcher in between; a ship in a pool, an extraction, an order or an actor of
+    several ships is refused (the error names the command to use instead)."""
     type: Literal["assign_job"] = "assign_job"
     ship: str
     job: str
     params: dict[str, Any] = {}
+    replace: bool = False
 
 
 ALLOCATION_COMMANDS = (StartPool, AddShips, RemoveShips, MoveShips, HoldShips, ReleaseShips, AssignJob)

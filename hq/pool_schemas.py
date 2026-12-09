@@ -96,3 +96,4 @@ class ShipsBody(BaseModel):
 class AssignJobBody(BaseModel):
     job: str
     params: dict[str, Any] = {}
+    replace: bool = False  # cancel the single-ship actor holding the ship first (its id in `cancelled`)

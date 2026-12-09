@@ -72,6 +72,20 @@ class Handover(BaseModel):
         return state_from_dict(value) if isinstance(value, dict) else value
 
 
+class Replacement(BaseModel):
+    """`assign_job` with `replace` (replace.py): cancel `cancel` (the actor that held the ship), then start the job,
+    built once the cancel is through (`job_state`); the dispatcher holds the ship meanwhile."""
+    cancel: str
+    job: str
+    params: dict[str, Any] = {}
+    job_state: SerializeAsAny[BaseState] | None = None
+
+    @field_validator("job_state", mode="before")
+    @classmethod
+    def _load_job(cls, value: Any) -> Any:
+        return state_from_dict(value) if isinstance(value, dict) else value
+
+
 class DispatcherPhase(StrEnum):
     SCAN = "SCAN"  # fetch every ship (parked here between rounds)
     PLAN = "PLAN"  # read them; settle finished jobs; choose the next job, if any
@@ -95,6 +109,7 @@ class DispatcherState(BaseState):
     held: list[str] = []
     loans: dict[str, Loan] = {}  # ship -> where it was lent from and to (kept across policies)
     handovers: dict[str, Handover] = {}  # ship -> a bought ship being handed to its receiver (held until it is)
+    replacements: dict[str, Replacement] = {}  # ship -> a job replacing the actor that held it (held until started)
     last_outcome: dict[str, str] = {}  # ship -> "<job> <status>: <error>" of its last finished dispatcher job
 
     pending: SerializeAsAny[BaseState] | None = None  # the job chosen by PLAN, started by START

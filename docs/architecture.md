@@ -508,6 +508,16 @@ finishing its task. Errors map to kinds: an unknown ship or pool is `not_found`;
 the pool or not in it, too many to remove, or a pool not running is `conflict`; unmet prerequisites, a bad template,
 init or job kind, or a job that declines the ship is `invalid`.
 
+- **Replace** (`AssignJob(replace=true)`, `actors/dispatcher/{replace,replaceable}.py`; HQ body field `replace`):
+  moves a busy ship to a new job in one command. Only a top-level actor commanding just this ship (a station, stay,
+  scout probe of the scout job, contract plan or trade run of its own) is cancelled; a ship in a pool, an extraction,
+  ScoutMarkets, an order, on loan, being handed over, or held by an actor of several ships is refused (`conflict`,
+  `NotReplaceable`, naming the command to use instead). The job is built first as a check; then a `Replacement` is
+  recorded in `DispatcherState.replacements` with the ship held, the old actor cancelled (the command waits until it
+  has stopped and its lease is released), the job built again and stored on the record, then started as an
+  assignment, which lifts the hold and drops the record. Every part is idempotent: a restart completes the records it
+  finds; if the job cannot start after the cancel the ship stays held. `CommandResult.cancelled` names the old actor.
+
 - **Holds keep the dispatcher out of manual moves.** Ships a command takes out of a pool are put on the dispatcher's
   `held` list (unless `hold=false`), so it never assigns them while they move or wait for a decision; joining a pool
   (`start_pool`, `add_ships`, `move_ships`) and `assign_job` lift the hold, `release_ships` gives them back, and the
@@ -554,7 +564,9 @@ initial policy; it nudges the actor whenever an actor that held a lease finishes
   resource). Two-argument factories are unchanged; `Job.build(ship, params, context)` calls either kind. The context
   also carries `idle_ships` (every ship the dispatcher considers idle now, this one included) and `running()` (live
   states of the running top-level actors), for jobs that split work among ships without a shared parent. Built in:
-  `station` (TravelTo `params.waypoint` unless there); `contract`, `trade`, `scout`, `survey`, `buy_ships` and
+  `station` (TravelTo `params.waypoint` unless there; with `params.then`, a `Station` actor, kind `station`,
+  `actors/station.py`: the trip as a sub-actor, then the ship handed over as a bought ship's `then` says, by the same
+  handover machinery: a job or a hold, never idle; `then` is checked before it starts); `contract`, `trade`, `scout`, `survey`, `buy_ships` and
   `mine_contract` (a multi-ship job: see Mining) live with their actors.
 - The dispatcher refuses to be cancelled (pause it or set `enabled: false`) and to start a second dispatcher. It does
   not change fleet membership; whatever buys ships should `invalidate_list` the cache's ship list and may call
@@ -988,7 +1000,9 @@ one order runs at a time (two would count each other's ships).
   receiver: settled; with nobody: delivered again). An order that fails or is cancelled with ships it never let go
   of has them held. The order waits in phase HAND until every ship is handed; without a running Dispatcher nothing
   hands them over. `then` is checked before anything is bought (unknown job kind, unknown actor, ended or not taking
-  ships, bad role). A new policy keeps ships in `handovers` held.
+  ships, bad role). A new policy keeps ships in `handovers` (and `replacements`) held. The `station` job's `then` uses
+  the same hooks (`Station`: `ship_handovers()` once it has arrived; `planned_handovers()` lets a manual assign check
+  `then` first).
 - **Checked live** (X1-DG43, agent with 180,137 credits, reserve 20,000): shipyards A2 (LIGHT_SHUTTLE 109,252,
   LIGHT_HAULER 421,672, PROBE 35,183), H55 (MINING_DRONE 42,931, SURVEYOR 26,811), C41 (PROBE, SIPHON_DRONE). Two
   miners and a hauler did not fit, so the satellite bought one LIGHT_SHUTTLE (40 cargo, the best cargo per credit) at
@@ -1027,7 +1041,7 @@ Shutdown unwinds in reverse (actors cancelled between steps, nothing extra saved
 | `POST /pools/{id}/ships/remove` | remove `ships` or a `count` (`allow_finish_task`, `hold`, default true); `finishing` lists ships still in their task |
 | `POST /pools/{id}/ships/move` | move `ships` or a `count` to `to_actor_id`; with `allow_finish_task` it may complete in the background (events) |
 | `POST /ships/hold`, `POST /ships/release` | keep ships from the dispatcher, or give them back |
-| `POST /ships/{ship}/assign` | start a job kind on a free ship now (`job`, `params`): AssignJob; 201 |
+| `POST /ships/{ship}/assign` | start a job kind on a free ship now (`job`, `params`): AssignJob; 201; with `replace: true` the single-ship actor holding it is cancelled first (`cancelled`), pool or extraction ships 409 |
 | `POST /ships/buy` | BuyShipsOrder: `ship_type`, `count` (1), `shipyard`, `system`, `ship` (presence), `credit_reserve`, `max_price` (per ship), `then`; 201 with the order's `actor_id`; 404/409/422 for a bad `then` before anything is bought, 409 while another order runs |
 | `GET /ships/orders?finished=` | running ship orders (with `finished`, all), each bought ship with its `then` and `handed` (where it went) |
 | `GET /earnings?hours=` | the ledger summed: total, `by_ship`, `by_actor` (the job or pool), `by_kind` |

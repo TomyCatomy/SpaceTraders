@@ -79,3 +79,4 @@ class CommandResult(BaseModel):
     state: dict[str, Any] | None = None  # the actor's state after the command, JSON-ready
     ships: list[str] = []  # allocation commands: the ships moved, held, released or assigned
     finishing: list[str] = []  # removed ships whose copy is still finishing its task (held until it ends)
+    cancelled: list[str] = []  # actors the command cancelled to free its ships (assign_job with replace)

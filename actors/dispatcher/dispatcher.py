@@ -4,9 +4,9 @@ from typing import Any, Callable
 from pydantic import ValidationError
 
 from actors.dispatcher.assign import log
-from actors.dispatcher.orders import _Orders
 from actors.dispatcher.policy import DispatcherPolicy, DispatcherState
 from actors.dispatcher.pool_views import _ship_entry
+from actors.dispatcher.replace import _Replacing
 from actors.jobs import JOBS, JobRegistry
 from runtime.control import (
     ALLOCATION_COMMANDS,
@@ -23,7 +23,7 @@ from runtime.state import BaseState, Status
 from runtime.supervisor import Supervisor
 
 
-class Dispatcher(_Orders, SupervisorControl):
+class Dispatcher(_Replacing, SupervisorControl):
     """
     The long-running dispatcher a front end holds and calls (`DispatcherControl`):
 
@@ -45,6 +45,7 @@ class Dispatcher(_Orders, SupervisorControl):
         self._init_manual()
         self._init_lending()
         self._init_handovers()
+        self._init_replacing()
 
     async def start(self) -> str:
         """Resume the stored actors and start (or find) the dispatcher actor. Returns its actor_id."""
@@ -54,6 +55,7 @@ class Dispatcher(_Orders, SupervisorControl):
         self._supervisor.add_finish_listener(self._on_finish)
         self._start_lending()
         self._in_background(self._settle_handovers())
+        self._in_background(self._settle_replacements())
         return self.actor_id
 
     async def _adopt(self, stored: list[DispatcherState]) -> str:
@@ -137,7 +139,8 @@ def _policy_change(policy: DispatcherPolicy) -> Callable[[BaseState], None]:
     def apply(state: BaseState) -> None:
         if isinstance(state, DispatcherState) and not state.finished:
             state.policy = policy
-            # A new policy restates intent: cancelled ships may be assigned again; ships being handed over stay held.
-            state.held = [ship for ship in state.held if ship in state.handovers]
+            # A new policy restates intent: cancelled ships may be assigned again; ships being handed over or
+            # replaced stay held.
+            state.held = [ship for ship in state.held if ship in state.handovers or ship in state.replacements]
     return apply
 

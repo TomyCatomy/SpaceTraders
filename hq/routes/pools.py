@@ -77,6 +77,8 @@ async def release_ships(hq: Services, body: ShipsBody) -> JSONResponse:
 
 @router.post("/ships/{ship}/assign", status_code=status.HTTP_201_CREATED, **RESULT)
 async def assign_job(hq: Services, ship: str, body: AssignJobBody) -> JSONResponse:
-    """Start a job kind on a free ship now, whatever the policy says (AssignJob)."""
-    command = AssignJob(ship=ship, job=body.job, params=body.params)
+    """Start a job kind on a free ship now, whatever the policy says (AssignJob). With `replace`, the single-ship
+    actor holding the ship is cancelled first, in the same call (its id in `cancelled`); a pool or extraction ship is
+    refused (409, naming its remove route)."""
+    command = AssignJob(ship=ship, job=body.job, params=body.params, replace=body.replace)
     return command_response(await hq.dispatcher.execute(command), status.HTTP_201_CREATED)

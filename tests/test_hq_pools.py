@@ -1,9 +1,11 @@
 """The HQ allocation routes: pools and their ships, holds, and assigning a job by hand."""
 import support.multi_ship  # noqa: F401  (registers the test_pool_hold actor)
 from support.allocation import HOLD
-from support.dispatcher import B, wait_for
+from support.dispatcher import B, C, wait_for
 from support.hq import running_hq
 from support.multi_ship import copies
+
+import actors.stay  # noqa: F401  (registers the stay job)
 
 
 async def start(hq, ships: list[str], **body) -> str:
@@ -53,6 +55,7 @@ async def test_errors_map_to_http_statuses():
             ("/pools", {"template": HOLD, "ships": ["SHIP-2"], "prerequisites": {"roles": ["HAULER"]}}, 422),
             ("/ships/SHIP-2/assign", {"job": "no_such_job"}, 422),
             ("/ships/SHIP-1/assign", {"job": "station", "params": {"waypoint": B}}, 409),
+            ("/ships/SHIP-1/assign", {"job": "station", "params": {"waypoint": B}, "replace": True}, 409),  # pool
         ]
         for path, body, code in cases:
             response = await hq.http.post(path, json=body)
@@ -72,6 +75,18 @@ async def test_hold_release_and_assign():
         ships = {s["symbol"]: s["dispatcher"] for s in (await hq.http.get("/ships")).json()}
         assert not ships["SHIP-2"]["held"] and ships["SHIP-2"]["last_outcome"] == "station DONE"
         assert ships["SHIP-2"]["waypoint"] == B
+
+
+async def test_assign_with_replace_cancels_the_ships_single_ship_actor_in_one_call():
+    async with running_hq() as hq:
+        first = await hq.http.post("/ships/SHIP-2/assign", json={"job": "stay", "params": {"waypoint": B}})
+        assert first.status_code == 201, first.text
+        response = await hq.http.post("/ships/SHIP-2/assign", json={
+            "job": "station", "params": {"waypoint": C, "then": {"hold": True}}, "replace": True})
+        assert response.status_code == 201, response.text
+        assert response.json()["cancelled"] == [first.json()["actor_id"]]
+        await wait_for(lambda: hq.dispatcher._dispatcher_state().held == ["SHIP-2"], limit=20_000)
+        assert (hq.server.ships["SHIP-2"].location, hq.server.ships["SHIP-2"].status) == (C, "DOCKED")
 
 
 def test_openapi_documents_the_allocation_routes():
