@@ -6,15 +6,15 @@ from sqlalchemy.orm import Session
 
 from models.systems.shipyard import Shipyard, ShipyardShip
 from runtime.cache.keys import _SHIPYARD_SHIPS
-from runtime.cache.reader_surveys import _SurveyReader
-from runtime.cache.views import ShipPrice, ShipyardView
+from runtime.cache.reader_history import _HistoryReader
+from runtime.cache.views import FirstRead, ShipPrice, ShipyardView
 from runtime.cache_tables import (
     ShipyardRow,
     ShipyardShipRow,
 )
 
 
-class CacheReader(_SurveyReader):
+class CacheReader(_HistoryReader):
     """Read-only queries over the cache tables. Cheap to construct; every call opens its own session."""
 
     def shipyard(self, waypoint: str) -> ShipyardView | None:
@@ -42,10 +42,13 @@ class CacheReader(_SurveyReader):
         with Session(self.engine) as session:
             return list(session.scalars(query))
 
-    def ship_prices(self, ship_type: str, system: str | None = None, since: datetime | None = None) -> list[ShipPrice]:
-        """Known prices of `ship_type` (optionally in `system`, seen at or after `since`): cheapest first."""
-        query = select(ShipyardShipRow).where(ShipyardShipRow.ship_type == ship_type,
-                                              ShipyardShipRow.prices_at.is_not(None))
+    def ship_prices(self, ship_type: str | None, system: str | None = None,
+                    since: datetime | None = None) -> list[ShipPrice]:
+        """Known prices of `ship_type` (None: every type; optionally in `system`, seen at or after `since`): cheapest
+        first."""
+        query = select(ShipyardShipRow).where(ShipyardShipRow.prices_at.is_not(None))
+        if ship_type is not None:
+            query = query.where(ShipyardShipRow.ship_type == ship_type)
         if system is not None:
             query = query.where(ShipyardShipRow.system == system)
         if since is not None:
@@ -66,3 +69,18 @@ class CacheReader(_SurveyReader):
             for row in session.scalars(query):
                 specs.update({ship.type: ship for ship in _SHIPYARD_SHIPS.validate_json(row.ships)})
         return specs
+
+    def first_read(self, system: str) -> FirstRead | None:
+        """Whether every marketplace of `system` has been read with prices and every shipyard with ship prices (the
+        system's first full read, e.g. by scout probes); None while its waypoint list is not cached."""
+        known = self.waypoints(system)
+        if known is None:
+            return None
+        traits = {w.symbol: {t.symbol for t in w.traits or []} for w in known.value}
+        markets = sorted(w for w, t in traits.items() if "MARKETPLACE" in t)
+        yards = sorted(w for w, t in traits.items() if "SHIPYARD" in t)
+        unread = [m for m in markets if (view := self.market(m)) is None or view.prices_at is None]
+        unread_yards = [y for y in yards if (view := self.shipyard(y)) is None or view.prices_at is None]
+        return FirstRead(markets=len(markets), markets_priced=len(markets) - len(unread), shipyards=len(yards),
+                         shipyards_priced=len(yards) - len(unread_yards), unread_markets=unread,
+                         unread_shipyards=unread_yards)

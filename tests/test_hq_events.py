@@ -99,6 +99,7 @@ def seq_of(message: dict[str, Any]) -> int:
 
 async def test_event_stream_starts_with_a_snapshot_then_pushes_changes():
     async with running_hq() as hq:
+        others = hq.supervisor.events.subscribers  # the dispatcher's own (lending)
         async with EventStream(hq.app, "/events") as stream:
             assert stream.status == 200 and stream.headers["content-type"].startswith("text/event-stream")
             snapshot = await stream.next()
@@ -119,7 +120,7 @@ async def test_event_stream_starts_with_a_snapshot_then_pushes_changes():
             assert seqs == sorted(seqs) and seqs[0] > seq_of(snapshot)
             assert all(m["data"]["seq"] == seq_of(m) for m in messages)
         await asyncio.sleep(0)
-        assert hq.supervisor.events.subscribers == 0  # the disconnect unsubscribed it
+        assert hq.supervisor.events.subscribers == others  # the disconnect unsubscribed it
 
 
 async def test_event_stream_filters_and_whole_states():

@@ -2,10 +2,13 @@
 import json
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, Iterator, TypeVar
+from typing import Any, ClassVar, Iterator, TypeVar
 from uuid import uuid4
 
 from pydantic import BaseModel, Field, SerializeAsAny, field_validator
+
+from runtime.state import progress
+from runtime.state.hooks import ShipHooks
 
 
 class Status(StrEnum):
@@ -21,7 +24,7 @@ _STATE_TYPES: dict[str, type["BaseState"]] = {}
 S = TypeVar("S", bound="BaseState")
 
 
-class BaseState(BaseModel):
+class BaseState(ShipHooks, BaseModel):
     """
     Base for every actor state. Subclasses declare their own `kind` (a unique string literal, used to load the right
     class back from storage) and `phase` (a StrEnum of the steps it can be in):
@@ -58,6 +61,12 @@ class BaseState(BaseModel):
     # Final states of finished children, present only while the phase consumes them: all of them after a
     # `wait="all"` wait, the ones that finished since the last step after a `wait="any"` wait (maybe none).
     spawned: list[SerializeAsAny["BaseState"]] = []
+    # Top-level only, stamped by the runner (runtime/state/progress.py): when a step last changed the progress
+    # marker, the recent markers, and the steps run since without progress.
+    progress_at: datetime | None = None
+    progress_seen: list[str] = []
+    idle_steps: int = 0
+    progress_ignores: ClassVar[frozenset[str]] = frozenset()  # fields recomputed each round: not progress
 
     @classmethod
     def __pydantic_init_subclass__(cls, **kwargs: Any) -> None:
@@ -77,16 +86,12 @@ class BaseState(BaseModel):
     @field_validator("sub", mode="before")
     @classmethod
     def _load_sub(cls, value: Any) -> Any:
-        if isinstance(value, dict):
-            return state_from_dict(value)
-        return value
+        return state_from_dict(value) if isinstance(value, dict) else value
 
     @field_validator("spawned", mode="before")
     @classmethod
     def _load_spawned(cls, value: Any) -> Any:
-        if isinstance(value, list):
-            return [state_from_dict(v) if isinstance(v, dict) else v for v in value]
-        return value
+        return [state_from_dict(v) if isinstance(v, dict) else v for v in value] if isinstance(value, list) else value
 
     @property
     def finished(self) -> bool:
@@ -115,6 +120,14 @@ class BaseState(BaseModel):
     def done_parts(self) -> list["BaseState"]:
         """Final states of the sub-actors this node has finished and kept, in order. None by default."""
         return []
+
+    def progress_marker(self) -> str:
+        """A hash of what this tree has got done (runtime/state/progress.py); the same while it makes no progress."""
+        return progress.tree_marker(self)
+
+    def progress_note(self) -> str | None:
+        """Why this node is not getting on, in a few words, for the stalled view (e.g. what a contract waits for)."""
+        return None
 
     def walk(self) -> Iterator["BaseState"]:
         node: BaseState | None = self

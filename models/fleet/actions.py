@@ -1,5 +1,5 @@
-"""Request and response bodies of ship actions (orbit, dock, navigate, flight mode, refuel, purchase, sell, extract,
-transfer, jettison) and of buying a ship (POST /my/ships)."""
+"""Request and response bodies of ship actions (orbit, dock, navigate, jump, flight mode, refuel, purchase, sell,
+extract, transfer, jettison) and of buying a ship (POST /my/ships)."""
 from typing import List, Optional
 
 from pydantic import BaseModel, Field
@@ -12,6 +12,15 @@ from models.systems.shipyard import ShipyardTransaction
 
 class NavigateReq(BaseModel):
     waypointSymbol: str
+
+
+class JumpResponse(BaseModel):
+    """Body of `POST .../jump` (spec: nav, cooldown, transaction, agent). The ship is in orbit at the destination
+    gate at once; `transaction` is the ANTIMATTER bought at the origin gate's market for the jump."""
+    nav: ShipNav
+    cooldown: ShipCooldown
+    transaction: Transaction
+    agent: Agent
 
 
 class RefuelReq(BaseModel):
@@ -95,6 +104,18 @@ class ExtractResponse(BaseModel):
     cargo: ShipCargo
     modifiers: List[dict] = []
     events: List[dict] = []
+
+
+class SiphonResponse(BaseModel):
+    """Body of `POST .../siphon` (gas giants; no surveys). Same shape as an extraction, under `siphon`."""
+    siphon: Extraction
+    cooldown: ShipCooldown
+    cargo: ShipCargo
+    events: List[dict] = []
+
+    @property
+    def extraction(self) -> Extraction:
+        return self.siphon
 
 
 class TransferCargoReq(BaseModel):

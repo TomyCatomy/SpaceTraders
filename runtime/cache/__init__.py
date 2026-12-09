@@ -52,12 +52,24 @@ in their own state: the cache is never the only record.
 Surveys are not fetches: `SurveyWaypoint` (actors/survey.py) writes them with `store_surveys`; the reader's
 `surveys` / `best_survey` / `waypoint_yield` skip expired ones, and a mining actor drops an exhausted one with
 `drop_survey`. The raw survey JSON is kept, since extracting with a survey must send it back verbatim.
+
+The ledger (`ledger` table, runtime/ledger.py): write-back records every credit movement an action response shows
+(market purchases and sales, refuels, ship purchases, contract payments) with its ship and the top-level actor that
+held the ship; `CacheReader.ledger(since)` lists them and `earnings(since)` sums them per ship, actor and kind. It is
+history, not a copy of game data: deleting `state.cache.db` loses it.
+
+Price history (`price_history` table): every priced market read also adds one point per good (a replayed read
+writes the same points); `CacheReader.price_history(market, good, system, since)` lists them, to see how a market
+recovers after we trade it. History too: deleting `state.cache.db` loses it.
 """
 from runtime.cache.keys import SHIPS_LIST_KEY, waypoints_list_key
 from runtime.cache.reader import CacheReader
+from runtime.cache.reader_history import PricePoint
+from runtime.cache.reader_ledger import Bucket, Earnings, LedgerEntry
 from runtime.cache.sql_cache import SqlFetchCache
-from runtime.cache.views import system_of
+from runtime.cache.views import FirstRead, GoodPrice, system_of
 
 __all__ = [
-    "CacheReader", "SHIPS_LIST_KEY", "SqlFetchCache", "system_of", "waypoints_list_key",
+    "Bucket", "CacheReader", "Earnings", "FirstRead", "GoodPrice", "LedgerEntry", "PricePoint", "SHIPS_LIST_KEY",
+    "SqlFetchCache", "system_of", "waypoints_list_key",
 ]

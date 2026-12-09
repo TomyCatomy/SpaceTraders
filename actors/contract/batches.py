@@ -1,7 +1,7 @@
 """Sizing supplier batches to what is still needed, cutting them, and winding them down."""
-import math
 from uuid import uuid4
 
+from actors.contract.impact import BuyingRoom, share
 from actors.contract.state import ContractError, ContractPhase, ContractState
 from actors.cyclical import Prepare
 from actors.deliver import DeliverContractState
@@ -14,7 +14,8 @@ from runtime.state import BaseState
 def _batch(s: ContractState, index: int, units: int) -> SupplierState:
     template = s.suppliers[index]
     holds = {ship: s.holds.get(ship, 0) for ship in template.ships()}
-    dropoff = DeliverContractState(contract_id=s.contract_id, good=template.good)
+    dropoff = DeliverContractState(contract_id=s.contract_id, good=template.good, burn=s.burn,
+                                   time_value=s.time_value)
     prepare = Prepare.RESET if index in s.started else Prepare.INIT  # a supplier's first batch initializes
     if index not in s.started:
         s.started.append(index)
@@ -22,29 +23,31 @@ def _batch(s: ContractState, index: int, units: int) -> SupplierState:
                                                   "holds": holds, "dropoff": dropoff, "prepare": prepare})
 
 
-def _plan(s: ContractState) -> tuple[list[tuple[int, SupplierState]], dict[str, int]]:
+def _plan(s: ContractState, ctx: StepContext) -> tuple[list[tuple[int, SupplierState]], dict[str, int]]:
     """New batches (supplier index, batch) for the uncovered units of each good, and the excess per good where more
-    is flowing than still needed."""
+    is flowing than still needed. Limited buyers are capped by what their market sells under the limit (impact.py)."""
     new: list[tuple[int, SupplierState]] = []
     excess: dict[str, int] = {}
+    room, s.waiting = BuyingRoom(s, ctx), {}
     busy = {ship for info in s.batches.values() for ship in s.suppliers[info.supplier].ships()}
     for good, remaining in s.remaining.items():
         uncovered = remaining - s.sampled.get(good, 0)
         if uncovered < 0:
             excess[good] = -uncovered
         elif uncovered > 0:
-            new += _new_batches(s, good, uncovered, busy)
+            new += _new_batches(s, good, uncovered, busy, room)
     return new, excess
 
 
-def _new_batches(s: ContractState, good: str, uncovered: int, busy: set[str]) -> list[tuple[int, SupplierState]]:
-    """Batches of the idle suppliers of `good` sharing `uncovered`, each within its capacity; marks their ships busy."""
+def _new_batches(s: ContractState, good: str, uncovered: int, busy: set[str],
+                 room: BuyingRoom) -> list[tuple[int, SupplierState]]:
+    """Batches of the idle suppliers of `good` sharing `uncovered`, each within its capacity and the room under its
+    price limit; marks their ships busy."""
     idle = _idle_suppliers(s, good, busy)
-    share = math.ceil(uncovered / len(idle)) if idle else 0
-    new = []
+    each, new = share(s, idle, uncovered, room), []
     for i in idle:
         capacity = s.suppliers[i].capacity(s.holds)
-        units = min(share, uncovered, capacity if capacity > 0 else share)
+        units = room.cap(s.suppliers[i], min(each, uncovered, capacity if capacity > 0 else each))
         if units > 0:
             new.append((i, _batch(s, i, units)))
             busy.update(s.suppliers[i].ships())

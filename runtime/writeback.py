@@ -15,7 +15,9 @@ from datetime import datetime
 from typing import Any
 
 from models.systems.market import Transaction
-from runtime.actor import StepContext
+from runtime.actor import StepContext, current_actor
+from runtime.leases import ship_lease
+from runtime.ledger import ledger_entries
 
 _SHIP_PARTS = ("nav", "fuel", "cargo", "cooldown")
 
@@ -27,7 +29,8 @@ def _method(ctx: StepContext, name: str):
 def note_response(ctx: StepContext, ship: str | None, response: Any) -> None:
     """
     Write back everything a ship or contract action response carries: the ship's nav / fuel / cargo / cooldown (for
-    `ship`; skipped when None), the agent, a market transaction and a contract.
+    `ship`; skipped when None), the agent, a market transaction, a contract and a construction site; and the credits
+    moved, into the ledger (runtime/ledger.py), with the actor that held the ship.
     """
     now = ctx.clock.now()
     parts = {p: v for p in _SHIP_PARTS if (v := getattr(response, p, None)) is not None}
@@ -37,6 +40,21 @@ def note_response(ctx: StepContext, ship: str | None, response: Any) -> None:
     _note(ctx, "note_agent", getattr(response, "agent", None), now)
     _note(ctx, "note_transaction", transaction if isinstance(transaction, Transaction) else None, now)
     _note(ctx, "note_contract", getattr(response, "contract", None), now)
+    _note(ctx, "note_construction", getattr(response, "construction", None), now)
+    _note(ctx, "note_ledger", ledger_entries(ship, response, _holder(ctx, ship)) or None, now)
+
+
+def _holder(ctx: StepContext, ship: str | None) -> tuple[str, str] | None:
+    """The top-level actor the movement counts for: the root of the ship's lease holders (the job or pool it works
+    for), else the root of the actor whose step is running (a contract payment, a ship purchase)."""
+    supervisor = ctx.supervisor
+    if supervisor is None:
+        return None
+    holders = supervisor.leases.holders(ship_lease(ship)) if ship else []
+    state = supervisor.get(holders[0] if holders else current_actor.get() or "")
+    while state is not None and state.parent_id and (parent := supervisor.get(state.parent_id)) is not None:
+        state = parent
+    return (state.actor_id, state.kind) if state is not None else None
 
 
 def _note(ctx: StepContext, method: str, value: Any, now: datetime) -> None:

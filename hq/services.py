@@ -25,6 +25,7 @@ from client.scheduler import ApiScheduler
 from client.systems import Systems
 from hq.settings import HQSettings
 from runtime.actor import StepContext
+from runtime.api_usage import ApiUsageReader, ApiUsageRecorder
 from runtime.cache import CacheReader, SqlFetchCache
 from runtime.clock import Clock, RealClock
 from runtime.events import EventBus
@@ -40,6 +41,7 @@ class HQServices:
     agent_symbol: str | None = None  # which agent /agent shows when the cache holds several
     clock: Clock = field(default_factory=RealClock)  # for age filters; use the actors' clock
     events: EventBus | None = None  # for GET /events; default: the dispatcher's (its supervisor's) bus
+    api_usage: ApiUsageReader | None = None  # for /requests*; None: those endpoints answer 404
 
     def __post_init__(self) -> None:
         if self.events is None:
@@ -66,15 +68,18 @@ async def live_services(settings: HQSettings) -> AsyncIterator[HQServices]:
     if not settings.agent_token:
         raise AgentTokenRejected("SPACETRADERS_AGENT_TOKEN is not set (environment or HQ_ENV_FILE)")
     import_actor_modules()
-    async with ApiScheduler() as scheduler, _api(settings.agent_token, scheduler) as api:
+    clock, store = RealClock(), StateStore.sqlite(settings.db_path)
+    recorder = ApiUsageRecorder(store.engine)  # flushed every minute, and once more after the scheduler closed
+    async with recorder.running(), ApiScheduler() as scheduler, _api(settings.agent_token, scheduler) as api:
+        scheduler.add_observer(recorder)
         agent = await _checked_agent(api)
-        clock, store = RealClock(), StateStore.sqlite(settings.db_path)
         cache = SqlFetchCache(store.engine, agent_symbol=agent.symbol)
         cache.store(FetchAgentState(result=agent, fetched_at=clock.now()))  # the token check's answer
         async with Supervisor(StepContext(api, clock, cache=cache), store) as supervisor:
             dispatcher = await _started_dispatcher(supervisor, settings)
             yield HQServices(dispatcher=dispatcher, cache=cache.reader, scheduler=scheduler,
-                             agent_symbol=agent.symbol, clock=clock)
+                             agent_symbol=agent.symbol, clock=clock,
+                             api_usage=ApiUsageReader(store.engine, recorder))
 
 
 @asynccontextmanager

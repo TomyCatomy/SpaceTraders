@@ -14,6 +14,10 @@ class _World:
 
     clock: FakeClock = field(default_factory=FakeClock)
     credits: int = 100_000
+    agent_symbol: str = "TESTER"  # set by POST /register (register.py)
+    faction: str = "COSMIC"
+    registered: list[str] = field(default_factory=list)  # agent symbols registered so far
+    account_tokens: list[str] = field(default_factory=list)  # the Bearer tokens /register was called with
     fuel_price: int = 72  # per 100 fuel units, i.e. one market unit
     fuel_volume: int = 180  # FUEL's tradeVolume: most units per purchase as cargo
     system: str = "X1-TEST"
@@ -30,6 +34,10 @@ class _World:
     surveys: dict[str, dict] = field(default_factory=dict)  # every survey handed out, by signature
     survey_uses: dict[str, int] = field(default_factory=dict)  # signature -> extractions made with it
     extractions: list[tuple[str, str, int, str | None]] = field(default_factory=list)  # (ship, good, units, survey)
+    flights: list[tuple[str, str, str, int]] = field(default_factory=list)  # (ship, destination, flight mode, fuel)
+    antimatter_price: int = 5_000  # a jump's price where the origin gate lists no ANTIMATTER (jumps.py)
+    jump_cooldown: int = 600  # seconds of reactor cooldown after a jump
+    jumps: list[tuple[str, str, str]] = field(default_factory=list)  # (ship, origin gate, destination gate)
 
     def add_waypoint(self, symbol: str, x: int, y: int, sells_fuel: bool = True, marketplace: bool | None = None,
                      fuel_listed_as: str = "exchange") -> FakeWaypoint:
@@ -46,6 +54,12 @@ class _World:
         """A surveyable waypoint without a market whose surveys find `deposits`."""
         wp = self.add_waypoint(symbol, x, y, sells_fuel=False, marketplace=False)
         wp.type, wp.traits, wp.deposits = type, list(traits), list(deposits)
+        return wp
+
+    def add_gas_giant(self, symbol: str, x: int, y: int, gases: list[str]) -> FakeWaypoint:
+        """A GAS_GIANT without a market whose siphon yields are `gases` in turn."""
+        wp = self.add_waypoint(symbol, x, y, sells_fuel=False, marketplace=False)
+        wp.type, wp.deposits = "GAS_GIANT", list(gases)
         return wp
 
     def add_ship(self, symbol: str, location: str, **kwargs) -> FakeShip:
@@ -89,7 +103,8 @@ class _World:
                                 for g, good in w.goods.items()},
                 "fleet": {s.symbol: (s.role, s.frame, tuple(s.mounts)) for s in self.ships.values()},
                 "ship_prices": {(w.symbol, t): spec.price for w in self.waypoints.values()
-                                for t, spec in w.shipyard.items()}}
+                                for t, spec in w.shipyard.items()},
+                "construction": {w.symbol: dict(w.materials) for w in self.waypoints.values() if w.materials}}
 
     def _advance(self) -> None:
         now = self.clock.now()

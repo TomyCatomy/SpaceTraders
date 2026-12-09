@@ -28,7 +28,8 @@ def _build(s: MultiStepSupplierState, i: int, template: CyclicalState, prepare: 
     """A leg of step i from its template: the start condition and the task's end filled in."""
     start = template.start
     if i > 0:
-        start = ReceiveState(ship=template.ship, good=s.good, at=s.meet[i - 1], supplier=s.actor_id)
+        start = ReceiveState(ship=template.ship, good=s.good, at=s.meet[i - 1], supplier=s.actor_id, burn=s.burn,
+                             time_value=s.time_value)
     task = SequenceState(ship=template.ship, steps=_leg_parts(s, i, template, share))
     return template.model_copy(deep=True, update={"actor_id": uuid4().hex, "prepare": prepare, "start": start,
                                                   "task": task})
@@ -42,7 +43,8 @@ def _leg_parts(s: MultiStepSupplierState, i: int, template: CyclicalState, share
         acquire.good, acquire.units = s.good, share
     if i == len(s.steps) - 1:
         return parts + [s.dropoff.model_copy(deep=True, update={"good": s.good})]
-    return parts + [OfferState(ship=template.ship, good=s.good, at=s.meet[i], supplier=s.actor_id)]
+    return parts + [OfferState(ship=template.ship, good=s.good, at=s.meet[i], supplier=s.actor_id, burn=s.burn,
+                               time_value=s.time_value)]
 
 
 def _aboard(leg: BaseState, good: str) -> int:

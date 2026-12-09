@@ -1,9 +1,8 @@
 """BuyGood: buy a good at a market, the simplest acquisition."""
-from enum import StrEnum
-from typing import Literal
-
 from actors.fetch import FetchMarketState, FetchShipState
-from actors.supply.acquire import AcquireState, SupplyError, acquired_enough, free_room, see_cargo, see_ship
+from actors.supply.acquire import SupplyError, acquired_enough, free_room, see_cargo, see_ship
+from actors.supply.buy_state import BuyGoodState, BuyPhase
+from actors.supply.turns import buy_take_turn
 from actors.travel import TravelState
 from client.errors import is_permanent_error
 from client.scheduler import Priority
@@ -12,41 +11,17 @@ from runtime.state import finished_sub
 from runtime.writeback import note_response
 
 
-class BuyPhase(StrEnum):
-    SHIP = "SHIP"
-    SAW_SHIP = "SAW_SHIP"
-    ARRIVED = "ARRIVED"
-    MARKET = "MARKET"
-    SAW_MARKET = "SAW_MARKET"
-    BUY = "BUY"
-
-
-class BuyGoodState(AcquireState):
-    """
-    Buy `units` of `good` at the market at `at`: read the ship (fresh), travel there (docked), read the market
-    (fresh: prices are only shown while a ship is there), buy in transactions of at most `tradeVolume`. Ends docked
-    at the market. Fails (SupplyError) when the good is not for sale there, costs more than `max_unit_price`, or the
-    hold is full of other goods before anything was bought.
-    """
-    kind: Literal["acquire_buy"] = "acquire_buy"
-    phase: BuyPhase = BuyPhase.SHIP
-
-    max_unit_price: int | None = None
-    # This visit to the market: cleared on every read of the ship.
-    price: int | None = None
-    trade_volume: int | None = None
-
-    bought: int = 0  # bookkeeping (lost for a purchase whose response a crash lost)
-    spent: int = 0
-
-
 def _buy_next(s: BuyGoodState) -> Outcome:
     if acquired_enough(s):
         if s.gained == 0 and s.units > 0:
             raise SupplyError(f"{s.ship}'s hold is full ({s.cargo}); no room for {s.good}")
         return None
     if s.location != s.at or s.nav_status != "DOCKED":
-        return Call(TravelState(ship=s.ship, dest=s.at, dock=True), then=BuyPhase.ARRIVED)
+        s.trading = False
+        return Call(TravelState(ship=s.ship, dest=s.at, dock=True, allow_burn=s.burn,
+                                time_value=s.time_value), then=BuyPhase.ARRIVED)
+    if s.limited() and not s.trading:
+        return BuyPhase.TURN  # buyers with a price limit take turns at a market (actors/supply/turns.py)
     return BuyPhase.MARKET if s.price is None else BuyPhase.BUY
 
 
@@ -79,7 +54,11 @@ async def buy_saw_market(s: BuyGoodState, ctx: StepContext) -> Outcome:
     if trade is None:
         raise SupplyError(f"{s.good} is not for sale at {s.at}")
     if s.max_unit_price is not None and trade.purchasePrice > s.max_unit_price:
+        if s.gained > 0:
+            return None  # the price climbed past the limit while buying: done with what it has
         raise SupplyError(f"{s.good} costs {trade.purchasePrice} at {s.at}, above the limit {s.max_unit_price}")
+    if s.stop_above is not None and trade.purchasePrice > s.stop_above:
+        return None  # too dear now: done with what it has
     s.price, s.trade_volume = trade.purchasePrice, trade.tradeVolume
     return _buy_next(s)
 
@@ -91,6 +70,8 @@ async def buy_purchase(s: BuyGoodState, ctx: StepContext) -> Outcome:
     see_cargo(s, result.cargo)
     s.bought += result.transaction.units
     s.spent += result.transaction.totalPrice
+    if s.limited():
+        s.price = None  # the purchase moved the price: read it again before the next lot
     return _buy_next(s)
 
 
@@ -100,6 +81,7 @@ class BuyGood(Actor[BuyGoodState]):
         BuyPhase.SHIP: buy_fetch_ship,
         BuyPhase.SAW_SHIP: buy_saw_ship,
         BuyPhase.ARRIVED: buy_arrived,
+        BuyPhase.TURN: buy_take_turn,
         BuyPhase.MARKET: buy_fetch_market,
         BuyPhase.SAW_MARKET: buy_saw_market,
         BuyPhase.BUY: buy_purchase,

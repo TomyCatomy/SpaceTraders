@@ -60,6 +60,14 @@ async def test_buy_good_refuses_what_is_not_for_sale_or_too_dear():
     assert final.status is Status.FAILED and "hold is full" in final.last_error
 
 
+async def test_buy_good_stops_with_what_it_has_once_the_price_climbs_past_the_limit():
+    server = world()
+    server.add_good(S1, "IRON_ORE", "EXPORT", price=40, volume=15, price_step=5)
+    final, _ = await run_actor(server, StateStore.in_memory(), buy(units=30, max_unit_price=41))
+    assert final.status is Status.DONE, final.last_error
+    assert final.gained == 15 and server.calls.count(BUY) == 1  # the first lot moved the price above 41
+
+
 async def test_buy_good_stops_at_a_lowered_cap():
     state = buy(units=20, phase=BuyPhase.BUY, start_held=0, held=15, cargo_capacity=40, cargo={"IRON_ORE": 15},
                 location=S1, nav_status="DOCKED", price=40, trade_volume=15)

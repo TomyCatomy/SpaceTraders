@@ -1,0 +1,65 @@
+"""Where probes park and when a ship purchase starts: pure decisions over an Observation."""
+import math
+
+from actors.buy_ships import BuyShipsState
+from scripts.startup.actions import Action, start, wait
+from scripts.startup.config import PROBE, StartupConfig
+from scripts.startup.fleet import TYPE_CLASS
+from scripts.startup.observe import Observation
+from scripts.startup.progress import Progress
+
+
+def park_yards(obs: Observation, cfg: StartupConfig) -> list[str]:
+    """
+    The shipyards that get a parked probe, in the order probes are sent there: yards selling probes first (the first
+    probe parked there buys the others), then those selling more of what we buy, then the nearest to headquarters;
+    only yards selling something we buy, at most `parked_probes_max`.
+    """
+    wanted = cfg.wanted_types()
+    hq = obs.coords().get(obs.hq or "", (0, 0))
+
+    def rank(yard: str):
+        types = set(obs.yards.get(yard, []))
+        x, y = obs.coords().get(yard, hq)
+        return PROBE not in types, -len(types & wanted), math.hypot(x - hq[0], y - hq[1]), yard
+    useful = [y for y in obs.yards if set(obs.yards[y]) & wanted]
+    return sorted(useful, key=rank)[:cfg.parked_probes_max]
+
+
+def probes_wanted(obs: Observation, cfg: StartupConfig) -> int:
+    return len(park_yards(obs, cfg)) + cfg.scout_probes
+
+
+def owned(obs: Observation, ship_type: str) -> int:
+    return len(obs.classes().get(TYPE_CLASS[ship_type], []))
+
+
+def purchase(obs: Observation, progress: Progress, cfg: StartupConfig, ship_type: str, target: int) -> Action:
+    """
+    Grow the fleet to `target` ships of `ship_type` with a BuyShips order (fleet_target) at a shipyard where a probe
+    is parked, never below `contract_reserve`. Waits while another order runs, while no probe is parked at a yard
+    selling the type, while the credits do not cover the known (else estimated) price above the reserve, until the
+    fleet was scanned after the last order of this type (the controller asks for a scan when an order ends), and
+    for `buy_retry` after it.
+    """
+    key = f"buy:{ship_type}"
+    if "buy_ships" in obs.running_kinds():
+        return wait("buy", "a ship purchase is running")
+    parked = obs.parked()
+    yards = [y for y in sorted(obs.yards) if ship_type in obs.yards[y] and y in parked]
+    if not yards:
+        selling = [y for y in sorted(obs.yards) if ship_type in obs.yards[y]]
+        return wait(key, f"no probe parked yet at a shipyard selling {ship_type} ({selling or 'none known'})")
+    price = obs.prices.get(ship_type) or cfg.price_estimates.get(ship_type, 0)
+    if obs.credits is None or obs.credits - cfg.contract_reserve < price:
+        return wait(key, f"{ship_type}: credits {obs.credits} - reserve {cfg.contract_reserve} < price {price}")
+    last = progress.attempts.get(key)
+    if last is not None and (obs.scanned_at is None or obs.scanned_at <= last):
+        return wait(key, f"{ship_type}: waiting for the dispatcher's fleet scan after the last order")
+    since = progress.since(key, obs.now)
+    if since is not None and since < cfg.buy_retry:
+        return wait(key, f"{ship_type}: the last order started {since:.0f} s ago (retry after {cfg.buy_retry:.0f} s)")
+    state = BuyShipsState(order={ship_type: target}, fleet_target=True, system=obs.system, shipyard=yards[0],
+                          credit_reserve=cfg.contract_reserve)
+    return start(key, f"buy {ship_type} up to {target} (have {owned(obs, ship_type)}) at {yards[0]}, price about "
+                      f"{price}, credits {obs.credits}, reserve {cfg.contract_reserve}", state)

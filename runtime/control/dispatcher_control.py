@@ -24,11 +24,26 @@ class DispatcherControl(Protocol):
     def ships(self) -> list[dict[str, Any]]:
         """Every ship as of the dispatcher's last scan, with lease holder and assignment ([] without a dispatcher)."""
 
+    def stalled(self, minutes: float) -> dict[str, Any]:
+        """`minutes`, then `actors`: running unpaused actors that ran steps without progress for that long
+        (runtime/stalled.py), and `ships`: ships no actor has held for that long ([] without a dispatcher)."""
+
     def policy(self) -> dict[str, Any]:
         """The dispatcher's current policy ({} without a dispatcher)."""
 
     def jobs(self) -> list[dict[str, str]]:
         """The job kinds a policy may use: name and description ([] without a dispatcher)."""
+
+    def pools(self) -> list[dict[str, Any]]:
+        """Every running multi-ship actor (pool), as `pool()` gives it ([] without a dispatcher)."""
+
+    def pool(self, actor_id: str) -> dict[str, Any] | None:
+        """One pool, running or finished: its ships with what each is doing, its prerequisites, and every other ship
+        of the fleet as a candidate (free or not, held, why it does not qualify). None if no such pool."""
+
+    def orders(self, finished: bool = False) -> list[dict[str, Any]]:
+        """Ship orders (BuyShipsOrder / buy_ships actors): running ones, with `finished` all of them; each with what
+        its bought ships were handed to ([] without a dispatcher)."""
 
     def rescan(self) -> None:
         """Ask the dispatcher to scan the ships now (no-op without a dispatcher)."""

@@ -1,13 +1,18 @@
 """The TravelTo actor: read what the plan needs, plan, then run one NavigateTo per hop."""
 from actors.fetch import FetchMarketState, FetchShipState, FetchWaypointsState
+from actors.jump import system_of
 from actors.routing import distance
 from actors.sequence import sequence_done_step, sequence_next
-from actors.travel.plan import _plan, _see_ship
+from actors.travel.journey import JourneyState
+from actors.travel.plan import _plan, _price_fuel, _see_ship
 from actors.travel.state import STATIC_MAX_AGE, NoRouteError, TravelPhase, TravelState
 from client.errors import is_permanent_error
 from runtime.actor import Actor, Call, Outcome, StepContext
 from runtime.state import finished_sub
 from runtime.writeback import note_ship
+
+_TRIP_OPTIONS = ("keep_escape_fuel", "drift_escape", "allow_drift", "allow_burn", "use_cargo_fuel", "time_value",
+                 "fuel_price")  # passed on to both legs of a Journey
 
 
 async def fetch_ship(s: TravelState, ctx: StepContext) -> Outcome:
@@ -17,8 +22,24 @@ async def fetch_ship(s: TravelState, ctx: StepContext) -> Outcome:
 async def fetch_waypoints(s: TravelState, ctx: StepContext) -> Outcome:
     _see_ship(s, finished_sub(s, FetchShipState).result)
     if not s.dest.startswith(f"{s.system}-"):
-        raise NoRouteError(f"{s.dest} is not in the ship's system {s.system}; TravelTo does not jump or warp")
+        return _journey(s)
     return Call(FetchWaypointsState(system=s.system, max_age=STATIC_MAX_AGE), then=TravelPhase.PLAN)
+
+
+def _journey(s: TravelState) -> Outcome:
+    if not s.allow_jump:
+        raise NoRouteError(f"{s.dest} is not in the ship's system {s.system}; pass allow_jump=True to jump there")
+    trip = {name: getattr(s, name) for name in _TRIP_OPTIONS}
+    journey = JourneyState(ship=s.ship, dest=s.dest, dock=s.dock, system=s.system, trip=trip)
+    return Call(journey, then=TravelPhase.JOURNEYED)
+
+
+async def journeyed(s: TravelState, ctx: StepContext) -> Outcome:
+    journey = finished_sub(s, JourneyState)
+    s.system, s.location, s.nav_status = system_of(s.dest), s.dest, "DOCKED" if s.dock else "IN_ORBIT"
+    if journey.fuel is not None:
+        s.fuel = journey.fuel
+    return None
 
 
 async def read_waypoints(s: TravelState, ctx: StepContext) -> Outcome:
@@ -28,6 +49,7 @@ async def read_waypoints(s: TravelState, ctx: StepContext) -> Outcome:
     here = s.coords.get(s.dest)
     s.marketplaces = sorted(markets, key=lambda w: (0.0 if here is None else distance(here, s.coords[w]), w))
     s.markets_read = not s.marketplaces
+    _price_fuel(s, ctx)
     return _plan(s)
 
 
@@ -68,6 +90,7 @@ class TravelTo(Actor[TravelState]):
         TravelPhase.NEXT: sequence_done_step,
         TravelPhase.REPLAN: replan,
         TravelPhase.REPLANNED: replanned,
+        TravelPhase.JOURNEYED: journeyed,
     }
 
     @staticmethod

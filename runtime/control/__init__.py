@@ -29,9 +29,31 @@ Semantics (implemented by the Supervisor: `pause`, `resume`, `cancel`, runtime/s
 Pause, resume and cancel take effect between steps, so they return within one step of the actor (a step makes at
 most one API call, which may wait in the rate-limit queue).
 
-`SupervisorControl` implements the actor commands over a bare Supervisor (SetPolicy: ok=False); the `Dispatcher`
-extends it with policies and the ship view.
+Manual allocation (`allocation.py`; the Dispatcher only): `StartPool`, `AddShips`, `RemoveShips` and `MoveShips`
+(by ids or a count) move ships into, out of and between multi-ship actors (pools); `HoldShips` / `ReleaseShips` keep
+ships from the dispatcher or give them back (ships taken out of a pool are held by default); `AssignJob` starts a job
+kind on a free ship by hand (with `replace`, cancelling the single-ship actor holding it first). Extraction
+(`extraction.py`): `AddExtractionShips` (by role), `RemoveExtractionShips` and `MoveExtractors` change a running
+extraction actor's ships, `SetExtractionSale` who sells a site's yield (actors/extraction, `ExtractionControl`).
+Ship orders (`buying.py`): `BuyShipsOrder` buys ships and hands each one, as it is bought, to a job, a hold, a pool or
+an extraction (`then`; actors/dispatcher/handover.py). `CommandResult.ships` / `finishing` report what moved. See
+docs/architecture.md, "Control seam".
+
+`SupervisorControl` implements the actor commands over a bare Supervisor (SetPolicy and allocation: ok=False,
+unsupported); the `Dispatcher` extends it with policies, the ship view, allocation and the pool views.
 """
+from runtime.control.allocation import (
+    ALLOCATION_COMMANDS,
+    AddShips,
+    AssignJob,
+    HoldShips,
+    MoveShips,
+    ReleaseShips,
+    RemoveShips,
+    ShipsOrCount,
+    StartPool,
+)
+from runtime.control.buying import BUY_COMMANDS, BuyShipsOrder
 from runtime.control.commands import (
     CancelActor,
     Command,
@@ -45,9 +67,19 @@ from runtime.control.commands import (
     parse_command,
 )
 from runtime.control.dispatcher_control import DispatcherControl
+from runtime.control.extraction import (
+    EXTRACTION_COMMANDS,
+    AddExtractionShips,
+    MoveExtractors,
+    RemoveExtractionShips,
+    SetExtractionSale,
+)
 from runtime.control.supervisor_control import SupervisorControl
 
 __all__ = [
-    "CancelActor", "Command", "CommandResult", "Conflict", "DispatcherControl", "ErrorKind", "PauseActor",
-    "ResumeActor", "SetPolicy", "StartActor", "SupervisorControl", "parse_command",
+    "ALLOCATION_COMMANDS", "BUY_COMMANDS", "BuyShipsOrder", "AddExtractionShips", "AddShips", "EXTRACTION_COMMANDS",
+    "MoveExtractors", "SetExtractionSale",
+    "RemoveExtractionShips", "AssignJob", "CancelActor", "Command", "CommandResult", "Conflict",
+    "DispatcherControl", "ErrorKind", "HoldShips", "MoveShips", "PauseActor", "ReleaseShips", "RemoveShips",
+    "ResumeActor", "SetPolicy", "ShipsOrCount", "StartActor", "StartPool", "SupervisorControl", "parse_command",
 ]

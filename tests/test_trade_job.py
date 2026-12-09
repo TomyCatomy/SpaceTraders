@@ -62,6 +62,7 @@ def test_trade_job_declines_without_a_profitable_cached_route():
                     context)
     assert (job.ship, job.min_profit, job.credit_reserve, job.rounds) == ("SHIP-1", 700, 5, None)
     assert job.price_max_age == timedelta(minutes=10) and "ship:SHIP-1" in job.tree_claims()
+    assert job.burn is True and trade_job(ship_info(), {"burn": False}, context).burn is False
     assert trade_job(ship_info(cargo_capacity=0), {}, context) is None
     assert trade_job(ship_info(cargo_units=40), {}, context) is None  # hold full
     assert trade_job(ship_info(), {"min_profit": 100_000}, context) is None

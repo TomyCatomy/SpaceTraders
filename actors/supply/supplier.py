@@ -19,6 +19,8 @@ class SupplierState(BaseState):
     dropoff: SerializeAsAny[DropOffState] | None = None  # the end of the line; `ship` is filled in when it is called
     holds: dict[str, int] = {}  # cargo capacity of its ships, if known (set by the consumer)
     prepare: Prepare = Prepare.RESET  # for its cyclical actors: INIT on a supplier's first batch (set by the consumer)
+    burn: bool = False  # the trips of the parts it builds itself (acquisition, stand-by) may fly BURN hops
+    time_value: float | None = None  # and are valued at this many credits/s (TravelState.time_value)
 
     pipeline: int = 0  # reported: units acquired or still to acquire, not yet dropped off (errs high)
     acquired: int = 0
@@ -41,6 +43,16 @@ class SupplierState(BaseState):
     def cut(self, units: int) -> None:
         """Lower the cap to `units` (never below what is acquired already): acquire no more than that."""
         raise NotImplementedError
+
+    def price_limit(self) -> tuple[str, int] | None:
+        """(market, unit price) when a batch buys the good there and stops above that price; None otherwise (no
+        limit, or not bought). The consumer sends no more of them than can buy under it (actors/supply/impact.py)."""
+        return None
+
+    def soft_limit(self) -> bool:
+        """True when `price_limit` only paces: the batch buys whatever the price, and the consumer holds no units
+        back for it (actors/contract/impact.py)."""
+        return False
 
 
 def cut_supply(units: int) -> Callable[[BaseState], None]:

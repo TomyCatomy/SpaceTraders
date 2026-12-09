@@ -27,4 +27,8 @@ class RequestListener(Protocol):
 request_priority: ContextVar[int] = ContextVar("request_priority", default=Priority.MOVEMENT)
 
 
+# The top-level actor's kind (set by its runner): what `RequestRecord.source` names. None outside actors.
+request_source: ContextVar[str | None] = ContextVar("request_source", default=None)
+
+
 request_listener: ContextVar[RequestListener | None] = ContextVar("request_listener", default=None)

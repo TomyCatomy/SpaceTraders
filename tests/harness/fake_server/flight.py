@@ -5,6 +5,7 @@ import httpx
 
 from actors.routing import fuel_cost, travel_seconds
 from harness.fake_server.fakes import FakeShip
+from harness.fake_server.json_views import _system_of
 from harness.fake_server.responses import _error, _ok, _refusal, _unload
 from harness.fake_server.trading import _Trading
 
@@ -29,13 +30,16 @@ class _Flight(_Trading):
         refused = _refusal((dest not in self.waypoints, 404, 4001, "waypoint not found"),
                            (ship.status == "IN_TRANSIT", 400, 4214, "ship is in transit"),
                            (ship.status != "IN_ORBIT", 400, 4236, "ship is not in orbit"),
-                           (dest == ship.location, 400, 4204, "ship is already at the destination"))
+                           (dest == ship.location, 400, 4204, "ship is already at the destination"),
+                           (_system_of(dest or "") != _system_of(ship.location), 400, 4202,
+                            "the destination is in another system"))
         distance = 0 if refused is not None else self._distance(ship.location, dest)
         cost = fuel_cost(distance, ship.flight_mode, ship.fuel_capacity)
         refused = refused or _refusal((cost > ship.fuel, 400, 4203, "insufficient fuel"))
         if refused is not None:
             return refused
         ship.fuel -= cost
+        self.flights.append((ship.symbol, dest, ship.flight_mode, cost))
         ship.origin, ship.destination, ship.departure = ship.location, dest, self.clock.now()
         ship.arrival = ship.departure + timedelta(seconds=travel_seconds(distance, ship.speed, ship.flight_mode))
         ship.status = "IN_TRANSIT"

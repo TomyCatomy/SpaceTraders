@@ -1,5 +1,8 @@
 """Building one supplier per source, and the phase that comes next."""
 from actors.contract import ContractState
+from actors.contract_plan.limits import unit_limits
+from actors.contract_plan.loans import _ask_to_borrow
+from actors.contract_plan.margin import note_margin
 from actors.contract_plan.sources import _open_goods, _plan_sources
 from actors.contract_plan.state import ContractPlanState, PlanPhase
 from actors.cyclical import CyclicalState
@@ -12,40 +15,54 @@ from models.systems.market import Market
 from runtime.actor import Call, Outcome, StepContext
 
 
-def _go(dest: str) -> TravelState:
+def _go(s: ContractPlanState, dest: str) -> TravelState:
     """An intra-system trip for a cyclical part (the ship is filled in when it runs)."""
-    return TravelState(ship="", dest=dest, dock=False)
+    return TravelState(ship="", dest=dest, dock=False, allow_burn=s.burn, time_value=s.time_value)
+
+
+def _sell(s: ContractPlanState) -> SellCargoState:
+    """The `terminate` part: sell what is left aboard (the ship is filled in when it runs)."""
+    return SellCargoState(ship="", burn=s.burn, time_value=s.time_value)
 
 
 def build_suppliers(s: ContractPlanState) -> list[SupplierState]:
     """
     The suppliers for the goods still needed. A bought good: one DirectTradeSupplier per buying ship (the ship, then
-    `buyers`) at its seller. A mined good: one MultiStepSupplier with every miner (each `MineGood` at the good's
-    asteroid) and, with `haulers`, a second step of haulers that take it over at the asteroid. Ships are shared by
-    the suppliers; FulfillContract runs one batch per ship at a time.
+    `buyers`) at its seller, paced by the contract's payment per unit (`unit_limits`, limits.py: a soft
+    `pace_above`; an explicit `max_unit_price` replaces it as the one, hard, limit). A mined
+    good: one MultiStepSupplier with every miner (each `MineGood` at the good's asteroid) and, with `haulers`, a
+    second step of haulers that take it over at the asteroid. Ships are shared by the suppliers; FulfillContract runs
+    one batch per ship at a time, and no more limited buyers per market than can buy under the limit.
 
     Every ship's cyclical actor gets its parts here: a cycle is a trip from where it starts (the market, the asteroid)
     to the contract, so `init` takes the ship to that beginning point and `reset` brings it back there (the trip the
     other way); `terminate` sells what is left aboard (`SellCargo`).
+
+    `burn` and `time_value` (the plan's travel settings) go into every part built here (trips, SellCargo,
+    MineGood) and into the suppliers, which pass them to the parts they build (BuyGood, the stand-by states);
+    FulfillContract passes them to the drop-offs.
     """
-    goods = list(dict.fromkeys(t.tradeSymbol for t in _open_goods(s)))
-    return [supplier for good in goods
-            for supplier in ([_mining_supplier(s, good)] if good in s.mines else _trade_suppliers(s, good))]
+    goods, limits = list(dict.fromkeys(t.tradeSymbol for t in _open_goods(s))), unit_limits(s)
+    return [supplier for good in goods for supplier in
+            ([_mining_supplier(s, good)] if good in s.mines else _trade_suppliers(s, good, limits.get(good)))]
 
 
 def _mining_supplier(s: ContractPlanState, good: str) -> SupplierState:
     mine = s.mines[good]
-    parts = dict(init=_go(mine), reset=_go(mine), terminate=SellCargoState(ship=""))
-    steps = [[CyclicalState(ship=ship, task=MineGoodState(good=good, at=mine, units=0), **parts) for ship in s.miners]]
+    parts = dict(init=_go(s, mine), reset=_go(s, mine), terminate=_sell(s))
+    task = MineGoodState(good=good, at=mine, units=0, burn=s.burn, time_value=s.time_value)
+    steps = [[CyclicalState(ship=ship, task=task, **parts) for ship in s.miners]]
     if s.haulers:  # they take the good over at the asteroid (the meeting point)
         steps.append([CyclicalState(ship=ship, **parts) for ship in s.haulers])
-    return MultiStepSupplierState(good=good, steps=steps)
+    return MultiStepSupplierState(good=good, steps=steps, burn=s.burn, time_value=s.time_value)
 
 
-def _trade_suppliers(s: ContractPlanState, good: str) -> list[SupplierState]:
-    market = s.sellers[good]
+def _trade_suppliers(s: ContractPlanState, good: str, limit: int | None) -> list[SupplierState]:
+    market, hard = s.sellers[good], s.max_unit_price is not None  # an explicit limit replaces the payment's
     return [DirectTradeSupplierState(good=good, ship=ship, market=market, max_unit_price=s.max_unit_price,
-                                     init=_go(market), reset=_go(market), terminate=SellCargoState(ship=""))
+                                     pace_above=None if hard else limit,
+                                     init=_go(s, market), reset=_go(s, market), burn=s.burn, time_value=s.time_value,
+                                     terminate=_sell(s))
             for ship in [s.ship, *s.buyers]]
 
 
@@ -71,9 +88,13 @@ def _next(s: ContractPlanState, ctx: StepContext) -> Outcome:
     if not s.markets_read:
         return PlanPhase.WAYPOINTS  # then every market, one per step
     _plan_sources(s, ctx)  # every good must have a source before we commit to the contract
+    if _ask_to_borrow(s, ctx):
+        return PlanPhase.BORROW
+    note_margin(s)  # the profit check: recorded, never a reason to wait (margin.py)
     if not s.accepted:
         return PlanPhase.ACCEPT
-    haul = ContractState(contract_id=s.contract_id, suppliers=build_suppliers(s))
+    haul = ContractState(contract_id=s.contract_id, suppliers=build_suppliers(s), burn=s.burn,
+                         time_value=s.time_value)
     return Call(haul, then=PlanPhase.HAULED)
 
 

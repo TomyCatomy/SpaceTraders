@@ -30,7 +30,7 @@ class NavigateState(BaseState):
     dest: str
     dock: bool = True
     refuel: bool = False  # implies dock
-    flight_mode: str = "CRUISE"  # CRUISE or DRIFT (BURN and STEALTH work too, but no planner uses them)
+    flight_mode: str = "CRUISE"  # CRUISE, BURN or DRIFT (STEALTH works too, but no planner uses it)
     buy_fuel_to: int | None = None  # buy FUEL until the hold has this many units (implies dock)
     cargo_fuel_to: int | None = None  # move FUEL into the tank until the hold has this many units (implies dock)
 

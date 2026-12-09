@@ -1,7 +1,10 @@
 """What BuyShips makes of a fleet listing and of a purchase."""
+from actors.buy_ships.handover import then_for
 from actors.buy_ships.plan import count_types
 from actors.buy_ships.signatures import ship_signature
-from actors.buy_ships.state import Bought, BuyShipsError, BuyShipsState, Spot
+from actors.buy_ships.state import Bought, BuyShipsError, BuyShipsState, Spot, system_of
+from actors.jobs import ShipInfo
+from models.fleet.ship import Ship
 
 
 def _see_fleet(s: BuyShipsState, ships: list) -> None:
@@ -9,12 +12,12 @@ def _see_fleet(s: BuyShipsState, ships: list) -> None:
         s.before = sorted(ship.symbol for ship in ships)
     s.fleet = {ship.symbol: Spot.of(ship) for ship in ships}
     s.price = s.credits = None
-    _note_lost_purchases(s)
+    _note_lost_purchases(s, {ship.symbol: ship for ship in ships})
     if s.ship is not None:
         _place_presence(s)
 
 
-def _note_lost_purchases(s: BuyShipsState) -> None:
+def _note_lost_purchases(s: BuyShipsState, ships: dict[str, Ship]) -> None:
     """A ship that is new, ordered, and not in `bought`: a purchase whose response was lost."""
     seen = {b.symbol for b in s.bought} | set(s.before)
     for symbol, spot in sorted(s.fleet.items()):
@@ -24,7 +27,7 @@ def _note_lost_purchases(s: BuyShipsState) -> None:
         if ship_type in s.order:
             price = s.quotes.get(ship_type)
             s.bought.append(Bought(symbol=symbol, ship_type=ship_type, shipyard=spot.waypoint, price=price,
-                                   estimated=True))
+                                   estimated=True, **_handover(s, ships[symbol])))
             s.spent += price or 0
 
 
@@ -32,10 +35,10 @@ def _place_presence(s: BuyShipsState) -> None:
     spot = s.fleet.get(s.ship)
     if spot is None:
         raise BuyShipsError(f"{s.ship} is not one of our ships")
-    s.location = spot.waypoint
-    s.system = s.system or spot.system
-    if spot.system != s.system:
-        raise BuyShipsError(f"{s.ship} is in {spot.system}, not in {s.system}")
+    s.location = spot.here()  # None in transit: TravelTo waits for the arrival (and docks) before the shipyard is read
+    s.system = s.system or (system_of(s.shipyard) if s.shipyard else spot.system)
+    if spot.system != s.system and not s.allow_jump:
+        raise BuyShipsError(f"{s.ship} is in {spot.system}, not in {s.system} (allow_jump lets it jump there)")
 
 
 def _see_purchase(s: BuyShipsState, result) -> None:
@@ -44,7 +47,13 @@ def _see_purchase(s: BuyShipsState, result) -> None:
     s.signatures.setdefault(transaction.shipType, ship_signature(ship))
     s.fleet[ship.symbol] = Spot.of(ship)
     s.bought.append(Bought(symbol=ship.symbol, ship_type=transaction.shipType, shipyard=s.location,
-                           price=transaction.price))
+                           price=transaction.price, **_handover(s, ship)))
     s.spent += transaction.price
     s.credits = result.agent.credits
     s.price = None  # it rose: read the shipyard again before the next purchase
+
+
+def _handover(s: BuyShipsState, ship: Ship) -> dict:
+    """What a newly bought ship is for (`then`, by purchase order), and what its receiver needs to know of it."""
+    then = then_for(s.then, len(s.bought))
+    return {"then": then, "info": ShipInfo.from_ship(ship).model_dump(mode="json")} if then is not None else {}

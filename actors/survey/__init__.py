@@ -10,7 +10,9 @@ waypoints rich in a good (`CacheReader.waypoint_yield`).
   (`pick_waypoint`, pure).
 - **Phases:** SHIP (`Call(FetchShip)`, fresh) -> SAW_SHIP (no surveyor mount: `SurveyError`, permanent; a waypoint in
   another system too) -> [PICK, after `Call(FetchWaypoints)`] -> TRAVEL (`Call(TravelState(dock=False))`, skipped if
-  the ship is there) -> ARRIVED -> ORBIT (only if the trip did not end in orbit: a refuel stop on the last hop docks) ->
+  the ship is there; with `one_way`, `drift_escape`: a far site where no CRUISE escape fits is flown to keeping only
+  the fuel to DRIFT out, CRUISE then DRIFT; `trip_seconds` shows the plan's flight time; parked there it needs no
+  fuel) -> ARRIVED -> ORBIT (only if the trip did not end in orbit: a refuel stop on the last hop docks) ->
   SURVEY, repeated.
 - **SURVEY** checks the stop conditions, waits out the reactor cooldown with `busy_until` (no polling), makes one
   survey request, stores the surveys with `SqlFetchCache.store_surveys` (if the context's cache has it; an upsert by

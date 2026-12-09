@@ -1,6 +1,7 @@
 """Shared helpers of the contract_plan tests."""
 from actors.contract_plan import ContractPlanState
 from actors.jobs import ShipInfo
+from actors.travel import TravelState
 from harness.crash import run_actor
 from harness.fake_server import FakeServer
 from runtime.cache import SqlFetchCache
@@ -53,3 +54,15 @@ async def run(server: FakeServer, state: ContractPlanState) -> ContractPlanState
 def ship_info(symbol: str = "SHIP-1", cargo_capacity: int = 40) -> ShipInfo:
     return ShipInfo(symbol=symbol, role="COMMAND", frame="FRAME_FRIGATE", system="X1-TEST", waypoint="X1-TEST-A1",
                     nav_status="DOCKED", cargo_capacity=cargo_capacity)
+
+
+def travels(node) -> list[TravelState]:
+    """Every TravelState template in a supplier tree (its parts and theirs)."""
+    found = [node] if isinstance(node, TravelState) else []
+    for value in dict(node).values():
+        for item in (value if isinstance(value, list) else [value]):
+            if hasattr(item, "kind"):
+                found += travels(item)
+            elif isinstance(item, list):
+                found += [t for sub in item for t in travels(sub)]
+    return found

@@ -3,7 +3,7 @@ import functools
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, SerializeAsAny, field_validator
 
@@ -48,6 +48,8 @@ class ContractState(BaseState):
     suppliers: list[SerializeAsAny[SupplierState]]  # templates, one good each
     poll: timedelta = DEFAULT_POLL
     max_failures: int = 3  # failed batches of one supplier in a row (without a delivery) before it is given up
+    burn: bool = False  # the drop-offs' trips (DeliverContract) may fly BURN hops
+    time_value: float | None = None  # the drop-offs' trips' value of time, credits/s
 
     holds: dict[str, int] = {}  # ship -> cargo capacity
     # The contract, as last seen.
@@ -55,6 +57,8 @@ class ContractState(BaseState):
     remaining: dict[str, int] = {}  # good -> units still to deliver
     on_fulfilled: int = 0
     sampled: dict[str, int] = {}  # good -> pipelines of its running batches, taken before the last read
+    sampled_at: dict[str, int] = {}  # market and good (`trade_lease`) -> pipelines of its limited buyers there
+    waiting: dict[str, str] = {}  # good -> why some of it was not sent in the last round (impact.py)
 
     batches: dict[str, Batch] = {}  # running batches by actor id
     batch_failures: dict[int, int] = {}  # supplier index -> failed batches in a row
@@ -70,11 +74,16 @@ class ContractState(BaseState):
     delivered: int = 0
     left: int = 0  # units left aboard supplier ships
     earned: int = 0
+    # Recomputed every planning round (runtime/state/progress.py): a round that only re-plans is no progress.
+    progress_ignores: ClassVar[frozenset[str]] = frozenset({"waiting", "sampled", "sampled_at"})
 
     @field_validator("suppliers", mode="before")
     @classmethod
     def _load_suppliers(cls, value: Any) -> Any:
         return [load_state(v) for v in value] if isinstance(value, list) else value
+
+    def progress_note(self) -> str | None:
+        return "; ".join(self.waiting.values()) or None
 
     def claims(self) -> set[str]:
         claims = {contract_lease(self.contract_id)}

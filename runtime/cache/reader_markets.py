@@ -4,6 +4,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from models.systems.jump_gate import Construction, JumpGate
 from models.systems.market import Market
 from models.systems.waypoint import Waypoint
 from runtime.cache.keys import _TRADE_GOODS, waypoints_list_key
@@ -11,6 +12,8 @@ from runtime.cache.reader_fleet import _FleetReader
 from runtime.cache.store_markets import _good_price
 from runtime.cache.views import Cached, GoodPrice, MarketView
 from runtime.cache_tables import (
+    ConstructionRow,
+    JumpGateRow,
     MarketGoodRow,
     MarketRow,
     WaypointRow,
@@ -45,6 +48,17 @@ class _MarketReader(_FleetReader):
         with Session(self.engine) as session:
             return [Waypoint.model_validate_json(data) for data in session.scalars(query)]
 
+    def jump_gate(self, waypoint: str) -> Cached[JumpGate] | None:
+        with Session(self.engine) as session:
+            row = session.get(JumpGateRow, waypoint)
+            return None if row is None else Cached(JumpGate.model_validate_json(row.data), row.fetched_at)
+
+    def construction(self, waypoint: str) -> Cached[Construction] | None:
+        """A construction site as last seen (a fresh read or a supply response); None if never seen."""
+        with Session(self.engine) as session:
+            row = session.get(ConstructionRow, waypoint)
+            return None if row is None else Cached(Construction.model_validate_json(row.data), row.fetched_at)
+
     def market(self, waypoint: str) -> MarketView | None:
         with Session(self.engine) as session:
             row = session.get(MarketRow, waypoint)
@@ -54,6 +68,12 @@ class _MarketReader(_FleetReader):
             if market.tradeGoods is None and row.trade_goods is not None:
                 market.tradeGoods = _TRADE_GOODS.validate_json(row.trade_goods)
             return MarketView(market, row.fetched_at, row.prices_at)
+
+    def known_systems(self) -> list[str]:
+        """Every system the cache holds a waypoint or a market of, sorted."""
+        with Session(self.engine) as session:
+            found = set(session.scalars(select(WaypointRow.system).distinct()))
+            return sorted(found | set(session.scalars(select(MarketRow.system).distinct())))
 
     def markets(self, system: str) -> list[str]:
         """Symbols of the cached markets of a system."""

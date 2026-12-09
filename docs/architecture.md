@@ -60,6 +60,13 @@ and staying observable.
   response arrived (relative, so free of clock offset), else until `reset`, else for the `Retry-After` header;
   both buckets are drained and the request is requeued at the front.
 - `InternalClient` routes through it when given one; without a scheduler requests go straight out.
+- **Observers** (`scheduler.add_observer(fn)`, `client/scheduler/records.py`): every sent attempt (a retried 429 is
+  two) is reported synchronously as a `RequestRecord`: send time, method, endpoint template (`endpoint_template`:
+  `/v2` dropped, the segment after `ships` / `contracts` / `systems` / `waypoints` / `agents` / `factions` becomes
+  `{ship}` ...), the caller's priority (the original one on a retry), `source` (`request_source` ContextVar, set by
+  the runner to the top-level actor's kind), status (None if sending raised), latency and time queued (since the
+  submit, or the requeue after a 429). An observer that raises is logged and ignored. The scheduler knows nothing of
+  where records go: `runtime/api_usage/` (below) is the persistent one.
 
 ### State (`runtime/state/`)
 - Every actor's state is a pydantic `BaseState` subclass with a unique `kind` and a `phase` StrEnum.
@@ -151,23 +158,41 @@ uses the same lease.
   accepted without reading markets only when its arrival fuel reaches a known fuel station: a trip to a waypoint
   that sells fuel reads that market (1 request, a cache hit with the SQL cache); a trip to one that does not reads
   markets nearest it first until one in reach sells fuel, or all of them when none can. A destination farther from
-  fuel than the tank holds fails with `NoRouteError` (pass `keep_escape_fuel=False` for a deliberate one-way trip).
+  fuel than the tank holds (a far asteroid) keeps the reserve as FUEL in the hold instead (`use_cargo_fuel` and
+  room): a topped-up tank plus `routing.escape_cargo` units, the fewest a least-fuel CRUISE route out to one of the
+  3 nearest fuel stations pours on the way (multi-hop: no CRUISE hop may exceed the tank). Else, with
+  `drift_escape`, it arrives with 1 fuel (`DRIFT_RESERVE`) to drift out (CRUISE then DRIFT; slow: at speed 9, 164
+  units of DRIFT are about 76 min); else `NoRouteError` (`keep_escape_fuel=False`: a one-way trip keeping nothing).
+  The plan's `escape` (CRUISE / CARGO_FUEL / DRIFT / NONE), `escape_cargo` and `planned_seconds` show the choice
+  (`actors/travel/escape.py`).
   Why: the live command ship once planned A1 -> E45 (refuel) -> B28 correctly, but B28 sells no fuel and is 270+
   units from every fuel market, so it arrived with 70/400 and could not leave in CRUISE.
-- **Plan** (`plan_route`, pure): Dijkstra over (waypoint, fuel left), each hop in CRUISE or DRIFT. A hop is allowed
-  if its fuel fits what the ship departs with: its fuel, or a full tank where fuel is sold. Cost is lexicographic
-  (DRIFT seconds, seconds, refuels, hops): a CRUISE-only route wins whenever one exists, and otherwise the route
-  drifts as little as possible, so a stranded ship cruises as far as its fuel goes, drifts to fuel, refuels and
-  cruises on. DRIFT can be turned off (`allow_drift=False`). Probes (fuel capacity 0) have no fuel constraint and
-  only cruise. No route raises `NoRouteError`, which `TravelTo.is_permanent` treats as permanent. The formulas are in
-  `actors/routing/` (CRUISE and DRIFT matched live flights to the second); the FakeServer uses the same functions.
-- **Cargo fuel** (`use_cargo_fuel`, default on; ships with a tank of at least 100): FUEL carried in the hold refuels
+- **Plan** (`plan_route`, pure): Dijkstra over (waypoint, fuel left), each hop in CRUISE, DRIFT or (with
+  `allow_burn`) BURN. A hop is allowed if its fuel fits what the ship departs with: its fuel, or a full tank where
+  fuel is sold. Cost is lexicographic (DRIFT seconds, value, refuels, hops): a route without DRIFT wins whenever
+  one exists, and otherwise the route drifts as little as possible, so a stranded ship cruises as far as its fuel
+  goes, drifts to fuel, refuels and cruises on. DRIFT can be turned off (`allow_drift=False`). The value is the flight
+  time by default: with BURN allowed the fastest feasible mix wins (fuel is not in the cost), with refuel stops where
+  a BURN hop does not fit the tank. With a **value of time** (`TravelState.time_value`, credits per second; the
+  `CostModel` of `plan_route(time_value=, fuel_price=)`) it is credits, `seconds * time_value + fuel burned *
+  fuel_price / 100`, so BURN is flown only where the time it saves is worth its fuel (break-even about
+  `fuel_price / 100 * speed / 12.5` credits/s: 0.9/s at speed 15, 2.1/s at speed 36 with FUEL at 73). Only fuel
+  burned counts (what is bought and not burned stays aboard). `fuel_price` defaults to the cheapest FUEL price the
+  cache knows in the system, else 100, fixed on the state at the first plan. DRIFT stays a last resort with a time
+  value too (by value it would win only below about 0.1 credits/s). The dominance pruning stays exact: every cost
+  component is a non-negative per-hop sum that does not depend on the fuel aboard; brute-force tests check both costs.
+  Probes (fuel capacity 0) have no fuel constraint and only cruise. No route raises `NoRouteError`, which `TravelTo.is_permanent` treats as permanent. The formulas are in
+  `actors/routing/` (CRUISE, DRIFT and BURN matched live flights to the second; BURN: X1-AN9, F53 -> D44, d 80.06,
+  speed 36: 43 s and 160 fuel, as predicted); the FakeServer
+  uses the same functions.
+- **Cargo fuel** (`use_cargo_fuel`, default on): FUEL carried in the hold refuels
   the tank where no fuel is sold, so a trip needs fewer (or no) detours to fuel stations. 1 FUEL unit (market and
   cargo) = 100 ship fuel (the refuel endpoint's description). The planner's state adds the FUEL in the hold and
   whether it was bought yet: at the first fuel station the route stops at (the start counts) it fills the free room
   in the hold with FUEL, and wherever fuel is not sold it may move whole units into the tank (`refuel` with
-  `units=100*n, fromCargo=true`; whole units only, so no fraction is lost; the API's handling of a fraction is
-  unchecked). The purchase is free in the search, so a cargo-fuel route is never slower than a station-hopping one,
+  `units=100*n, fromCargo=true`; whole units only, so no fraction is lost, except that a tank smaller than 100 (an
+  80-fuel drone) takes one unit whenever it is not full and is filled, the rest lost: `routing.pour_units`; how the
+  API counts that unit is unchecked, the FakeServer takes one per started 100). The purchase is free in the search, so a cargo-fuel route is never slower than a station-hopping one,
   and is then cut to what the route uses: the units moved on the way plus a top-up of the tank on arrival (the tank
   ends less than 100 short of full and the hold without the fuel bought), less FUEL already in the hold, within the
   free room. A route that moves no cargo fuel on the way buys none (a trip that fits the tank is unchanged). When the
@@ -180,14 +205,15 @@ uses the same lease.
   from cargo until the hold is down to `cargo_fuel_to`. Both targets are absolute, so after a crash NavigateTo's
   reconcile reads the cargo and the tank and goes on from the truth, never buying or moving twice (crash replay
   covers the trip, with one and several purchases). **Unchecked:** whether `fromCargo` needs the ship docked, or a
-  marketplace, is not documented (the spec only says a market refuel needs docking at a market selling fuel). The
+  marketplace, is not documented (the spec's refuel description, written for buying, says docked at a marketplace
+  selling fuel; `fromCargo` has only "whether to use the FUEL in your cargo"). Far extraction sites rely on it. The
   plan docks first (any waypoint can be docked at) and assumes no market is needed; the FakeServer does the same. If
   the live API refuses, the hop fails after its retries, the trip replans into the same plan and fails after
   `MAX_HOP_FAILURES`; then `use_cargo_fuel=False` is the way round until the planner knows the rule. Check it live
   (one docked `refuel(fromCargo)` away from a market) before relying on it.
 - **Flight mode:** each hop carries its mode and NavigateTo sets the ship's mode (`PATCH nav`, its own step) before
-  navigating when the ship is not known to be in it already. The ship's mode persists, so after a DRIFT hop it stays
-  in DRIFT until the next NavigateTo hop sets CRUISE; the mode a ship is in is read with every ship fetch and taken
+  navigating when the ship is not known to be in it already. The ship's mode persists, so after a DRIFT (or BURN) hop
+  it stays in that mode until the next NavigateTo hop sets another; the mode a ship is in is read with every ship fetch and taken
   from orbit, navigate and PATCH responses. An unknown mode counts as different (one extra request), so a hop never
   flies in a mode an earlier trip left behind. Crash safety: setting the mode is idempotent; reconcile reads
   `nav.flightMode`, so a crash between setting it and navigating skips straight to navigating.
@@ -251,6 +277,15 @@ database to its single connection. On Postgres both are real schemas (`db.create
 is translated. WAL makes each file's commits atomic, not a transaction across both files; nothing needs that, since
 runtime writes stay in the main file and the cache can be rebuilt.
 
+**Request usage (`runtime/api_usage/`).** `ApiUsageRecorder(engine)` is a scheduler observer that adds each
+record to an in-memory counter per (minute, endpoint, method, priority, source, status class 2xx/3xx/4xx/429/5xx/
+error); `flush()` adds them to the `runtime.api_usage` rows (count, latency and queue-wait sums and maxima,
+queue-wait buckets <= 1/10/60 s) in one transaction, and `running()` flushes every 60 s and on exit (a crash loses at
+most the last minute). Runtime schema, so it survives a deleted cache; the recorder calls `create_all`, so an
+existing `state.db` gets the table at the next start. `ApiUsageReader(engine, recorder)` merges stored and unflushed
+rows; `minute_series`, `by_endpoint` and `usage_summary` (rate against the 2/s sustained limit, by priority and
+source, p95 wait as a bucket bound) are pure.
+
 To add a cache table, subclass `CacheBase` (the base sets the schema), import the module before the `StateStore` is
 created (or call `db.create_all(store.engine)` afterwards; it is idempotent), and open sessions on `store.engine`,
 which carries the schema mapping. The cache's own tables are in `runtime/cache_tables/` (next section).
@@ -283,6 +318,8 @@ indexed columns for queries; timestamps are the clock time of the API read, stor
 | `survey_deposits` | `signature`, `good` | `waypoint`, `system`, `count` (deposits of the good), `total` (all deposits), `expiration` |
 | `shipyards` | `symbol` (waypoint) | `system`, `data` + `fetched_at` (latest read), `ships` + `prices_at` (latest read with `ships`) |
 | `shipyard_ships` | `shipyard`, `ship_type` | `system`, `listed_at`, `purchase_price`, `supply`, `activity`, `prices_at` |
+| `ledger` | `id` (`key` unique) | `at`, `kind` (PURCHASE / SELL / SHIP_PURCHASE / CONTRACT), `amount` (+ earned, - spent), `ship`, `good`, `units`, `waypoint`, `actor_id` / `actor_kind` (the top-level actor holding the ship) |
+| `price_history` | (`market`, `good`, `at`) | `system`, `purchase_price`, `sell_price`, `trade_volume`, `supply`, `activity`: one point per good of every priced market read (history, like the ledger: not rebuildable); `CacheReader.price_history`, HQ `/price-history` |
 
 `CacheReader`: `ship(symbol)`, `ships(system=, waypoint=)`, `agent(symbol=None)`, `contract(id)`, `contracts()`
 (each a `Cached(value, fetched_at)`), `fleet()` (all ships, from the complete ships snapshot); `waypoints(system, traits=None)` (from a
@@ -298,6 +335,19 @@ not by a fetch actor): `surveys(waypoint=None, system=None, good=None, valid_at=
 `best_survey(waypoint, good, now=None)`, `waypoint_yield(system, good, now=None)`, `survey_count(waypoint=None,
 system=None, goods=None, valid_at=None)`; writes: `SqlFetchCache.store_surveys(surveys, at)`, `drop_survey(signature)`,
 `prune_surveys(now)`. See Surveys.
+
+**The ledger** (`runtime/ledger.py`, `ledger` table): write-back turns every action response that moves credits into
+entries (`ledger_entries(ship, response, holder)`, pure): a market transaction (purchase, refuel or sale:
+`totalPrice`), a ship purchase (`price`), and a contract payment (accept and fulfill responses, which carry the agent:
+`onAccepted`, or `onFulfilled` once fulfilled). Each records the ship and the top-level actor it counts for: the root
+of the ship's lease holders (so a pool's copy counts for the pool and a supplier's ship for its contract plan), or,
+for a movement without a ship (contract payments, ship purchases), the root of the actor whose step made it
+(`runtime.actor.current_actor`, a ContextVar each runner sets).
+`SqlFetchCache.note_ledger` skips an entry whose `key` is known (the transaction's time, ship, type, good, units and
+the agent's credits after it), so a replayed write-back records nothing twice; a crash after a request and before its
+write-back can lose an entry, never duplicate one. `CacheReader.ledger(since, limit)` lists entries newest first;
+`earnings(since)` sums them (`Earnings`: `total` and `by_ship` / `by_actor` / `by_kind` `Bucket`s of earned, spent,
+net). Unlike the rest of the cache it is history, not rebuildable from the API: deleting `state.cache.db` loses it.
 Shipyards, like markets: `shipyard(waypoint)`
 (a `ShipyardView` with the last known `ships` merged in, `fetched_at`, `prices_at`), `shipyards(system)`,
 `shipyards_selling(ship_type, system=)` (static), `ship_prices(ship_type, system=, since=)` (`ShipPrice` rows,
@@ -442,8 +492,47 @@ duplicate `actor_id`, LeaseConflict, already finished, unknown job kind in a pol
 raise `control.Conflict` for a clash with what exists (vs. ValueError for an invalid request). Reads: `actors()` (live states of
 running and paused top-level actors), `actor(id)` (live or stored, finished included), `leases()` (persisted leases
 joined with the cache's ship: `resource, ship, actor_id, actor_kind, actor_paused, ship_data, ship_fetched_at`),
-`ships()`, `policy()`, `jobs()`; and `rescan()`. `SupervisorControl` implements the actor commands over a bare Supervisor
-(`SetPolicy` answers ok=False); `Dispatcher` extends it.
+`ships()`, `policy()`, `jobs()`, `pools()`, `pool(id)`; and `rescan()`. `SupervisorControl` implements the actor
+commands over a bare Supervisor (`SetPolicy` and the allocation commands answer ok=False, `unsupported`);
+`Dispatcher` extends it.
+
+**Manual allocation commands** (`runtime/control/allocation.py`, implemented by the `Dispatcher` in
+`actors/dispatcher/{allocation,holds,manual,pool_views}.py` over `MultiShipControl`, with the dispatcher's last scan
+as the fleet): `StartPool(template, ships, prerequisites, cyclical, inits)` (`start_pool`), `AddShips(actor_id,
+ships, inits)` (`add_ships`), `RemoveShips(actor_id, ships | count, allow_finish_task, hold=True)`
+(`remove_ships`), `MoveShips(from_actor_id, to_actor_id, ships | count, allow_finish_task, inits)` (`move_ships`),
+`HoldShips(ships)` / `ReleaseShips(ships)` (`hold_ships` / `release_ships`), and `AssignJob(ship, job, params)`
+(`assign_job`: a registered job kind started on a free ship now, recorded as a dispatcher assignment, whatever the
+policy says). `CommandResult.ships` lists the ships acted on, `finishing` the removed ships whose copy is still
+finishing its task. Errors map to kinds: an unknown ship or pool is `not_found`; a ship leased elsewhere, already in
+the pool or not in it, too many to remove, or a pool not running is `conflict`; unmet prerequisites, a bad template,
+init or job kind, or a job that declines the ship is `invalid`.
+
+- **Replace** (`AssignJob(replace=true)`, `actors/dispatcher/{replace,replaceable}.py`; HQ body field `replace`):
+  moves a busy ship to a new job in one command. Only a top-level actor commanding just this ship (a station, stay,
+  scout probe of the scout job, contract plan or trade run of its own) is cancelled; a ship in a pool, an extraction,
+  ScoutMarkets, an order, on loan, being handed over, or held by an actor of several ships is refused (`conflict`,
+  `NotReplaceable`, naming the command to use instead). The job is built first as a check; then a `Replacement` is
+  recorded in `DispatcherState.replacements` with the ship held, the old actor cancelled (the command waits until it
+  has stopped and its lease is released), the job built again and stored on the record, then started as an
+  assignment, which lifts the hold and drops the record. Every part is idempotent: a restart completes the records it
+  finds; if the job cannot start after the cancel the ship stays held. `CommandResult.cancelled` names the old actor.
+
+- **Holds keep the dispatcher out of manual moves.** Ships a command takes out of a pool are put on the dispatcher's
+  `held` list (unless `hold=false`), so it never assigns them while they move or wait for a decision; joining a pool
+  (`start_pool`, `add_ships`, `move_ships`) and `assign_job` lift the hold, `release_ships` gives them back, and the
+  next `SetPolicy` clears every hold. `move_ships` holds before removing and checks the target first (a running pool
+  the ships qualify for), so a refused move changes nothing.
+- **Waiting.** A removal returns once cancelled copies have stopped (one step); with `allow_finish_task`, copies in
+  their task keep the ship until it ends (`finishing`), held. A move whose ships are still finishing completes in the
+  background: the ships are out of the source at once, and join the target when their copies end; the
+  `dispatcher.ships_moved` or `dispatcher.allocation_failed` event reports how it went. Such a pending move is not
+  persisted: after a restart the ships are simply held, out of both pools.
+- **Views for deciding** (`pools()`, `pool(id)`): each pool with its template and prerequisites, every ship with
+  its copy (`summary` of the active path, `in_task`, `busy_until`, failures, last error) or its `outcome`, its location
+  from the last scan, the copies of removed ships still `releasing`, and every other ship of the fleet as a
+  `candidate` (`free`, `held_by`, `held`, `reserved`, the dispatcher `job` on it, `problems` with the prerequisites).
+  Earnings per ship and per job or pool come from the ledger (Persistent cache, "The ledger").
 
 ### Dispatcher (`actors/dispatcher/`, `actors/jobs/`)
 Two parts. **`DispatcherActor`** (`DispatcherState`, kind `dispatcher`) is a persistent top-level actor, so its
@@ -463,7 +552,8 @@ initial policy; it nudges the actor whenever an actor that held a lease finishes
   empty filters match all; the first rule whose factory returns a state wins), `reserved`, `rescan_seconds`
   (default 600; None: events only).
 - **Outcomes**: DONE clears a ship's failure count; FAILED backs it off (1, 2, 4 ... 60 min); CANCELLED puts the ship on
-  `held` (not reassigned) until the next SetPolicy, so cancelling a dispatcher job really stops the ship.
+  `held` (not reassigned) until the next SetPolicy or a `release_ships`, so cancelling a dispatcher job really stops
+  the ship. `held` also takes ships out of pools by command and `hold_ships` (Control seam, manual allocation).
 - **Job registry**: `JOBS.register(name, factory, description)` at import time of the module defining the actor;
   `factory(ShipInfo, params) -> BaseState | None` is pure and quick, returns a new top-level state that claims the
   ship (else it is not started), or None to decline. Decline when there is nothing to do rather than return a job that
@@ -474,11 +564,28 @@ initial policy; it nudges the actor whenever an actor that held a lease finishes
   resource). Two-argument factories are unchanged; `Job.build(ship, params, context)` calls either kind. The context
   also carries `idle_ships` (every ship the dispatcher considers idle now, this one included) and `running()` (live
   states of the running top-level actors), for jobs that split work among ships without a shared parent. Built in:
-  `station` (TravelTo `params.waypoint` unless there); `contract`, `trade`, `scout`, `survey`, `buy_ships` and
+  `station` (TravelTo `params.waypoint` unless there; with `params.then`, a `Station` actor, kind `station`,
+  `actors/station.py`: the trip as a sub-actor, then the ship handed over as a bought ship's `then` says, by the same
+  handover machinery: a job or a hold, never idle; `then` is checked before it starts); `contract`, `trade`, `scout`, `survey`, `buy_ships` and
   `mine_contract` (a multi-ship job: see Mining) live with their actors.
 - The dispatcher refuses to be cancelled (pause it or set `enabled: false`) and to start a second dispatcher. It does
   not change fleet membership; whatever buys ships should `invalidate_list` the cache's ship list and may call
   `dispatcher.rescan()`.
+- **Lending** (`lending.py`): a running top-level actor may ask for ships after a step with `ship_request()` (a
+  `ShipRequest`: count, system, minimum cargo; default None). The Dispatcher watches STEP events and lends what fits:
+  idle pool ships (their copy ended, or waits for its rerun) first, then ships whose copy is `lendable()` (default
+  False; a `TradeState` with nothing aboard), never a pool's last running copy. Each loan is recorded in
+  `DispatcherState.loans` (ship -> pool, borrower) before the ship is lent out of its pool
+  (`remove_ships(lend=True)`: held, its copy cancelled, kept in the pool's `lent`) and offered with
+  `offer_ships(ships)` (a `Supervisor.update` change returning the ships taken); the borrower leases them in its next
+  step, and ships it did not take go straight back. A pool does not end while any of its ships is on loan, even if its
+  last copy ends meanwhile (seen live: three of four trade shuttles lent, the fourth found no route, the pool ended
+  and the loans came back to nothing). When the borrower ends, each lent ship rejoins its pool (`add_ships`), which
+  starts a copy on it as on any added ship; if it cannot rejoin (e.g. it no longer meets the prerequisites) the pool
+  gives it up (`unlend`) and it is released to the dispatcher; a pool that has ended otherwise (cancelled) just gets
+  nothing back. At start, loans whose borrower no longer holds the ship are given back, pools stop waiting for `lent`
+  ships no loan holds, and waiting requests are served. Used by `PlanContract`'s `borrow`, `BuildGate` and
+  `Extraction`.
 
 ### Multi-ship actors (`actors/multi_ship/`)
 A **pool** (`MultiShipState`, kind `multi_ship`, `MultiShipActor`) runs one actor `template` (any state with a `ship`
@@ -487,9 +594,15 @@ field) once on each ship of a set that can change while it runs. It is created w
 `min_fuel_capacity`, `can_survey`; `problems(ShipInfo)` says what is missing) and at least one ship. For each ship it
 spawns a **copy** of the template (`build_copy`: a fresh state with the ship filled in and a new actor id; its own
 child actor, `Spawn(wait="any")`). A copy runs once and is not repeated or restarted; its ship then stays in the pool,
-idle (`outcomes`), until the pool ends. The pool ends once every copy has ended (END phase, after the outcomes are
-saved): DONE if all of its ships' copies ended DONE, else FAILED. Copies of removed ships do not count. Cancelling
-the pool cancels its copies.
+idle (`outcomes`), until the pool ends. The one exception is a copy that ends DONE **out of work**
+(`BaseState.out_of_work()`, default False; a `TradeState` that stopped at PLAN with no paying route, `ran_out`): its
+ship waits NO_WORK_RERUN (15 min, `reruns`: ship -> when) and runs a fresh copy again, since prices recover and
+scouts keep reading them; meanwhile the ship is idle, so the dispatcher lends it first. Such a pool does not end by
+itself while its copies keep finding no work: a person removes or moves its ships (a rerun costs a few cached reads,
+and the alternative, ending and releasing the ships, left them idle in the dispatcher with no rule to use them). The
+pool ends once every copy has ended, no rerun waits and none of its ships is on loan (`lent`, see the Dispatcher's
+Lending) (END phase, after the outcomes are saved): DONE if all of its ships' copies ended DONE, else FAILED. Copies
+of removed ships do not count. Cancelling the pool cancels its copies.
 
 A **cyclical pool** (`CyclicalMultiShipState`, kind `multi_ship_cyclical`) only takes a `CyclicalState` template,
 so each copy is one cycle of a ship's work. Each ship may have its own **init actor** (`inits`: ship -> actor state,
@@ -504,7 +617,8 @@ again (and how: `prepare`) becomes telling the pool to run a ship's cycle again.
 - `start(template, prerequisites, ships)` / `start_cyclical(template, prerequisites, ships, inits=)` -> actor id;
 - `await add_ships(id, "S1" | ["S1", "S2"], inits=)`: the ships join; the pool leases them at once and starts a copy
   on each (`inits` for cyclical pools only);
-- `await remove_ships(id, ids, allow_finish_task=False)` and `await remove_ship_count(id, n, allow_finish_task=False)`
+- `await remove_ships(id, ids, allow_finish_task=False, lend=False)` (with `lend` the ships are lent out: kept in
+  `lent` until `add_ships` gives them back or `await unlend(id, ids)` gives them up) and `await remove_ship_count(id, n, allow_finish_task=False)`
   -> the removed ids. By count the pool picks (`removal_order`): idle ships, then the others, newest first. Running
   copies of removed ships are cancelled, except with `allow_finish_task` (cyclical pools only): a copy in the middle of
   its task (`CyclicalState.in_task()`, the cycle's main actor) when its ship is picked finishes the task and its cycle
@@ -528,8 +642,9 @@ waits in `dropped` (with its `allow_finish_task`) until the pool sees it end; a 
 what is still there again in `reconcile`, and starts copies for ships added just before the crash (crash-replay
 tested, plain and cyclical with a personal init).
 
-This is the mechanism for moving ships between actors at run time; nothing decides the moves yet (see Roadmap, Ship
-allocation). There are no HQ endpoints or commands for pools yet.
+This is the mechanism for moving ships between actors at run time. A person decides the moves today, through the
+dispatcher's allocation commands and HQ's `/pools` routes (Control seam, "Manual allocation commands"); no allocator
+decides them yet (see Roadmap, Ship allocation).
 
 ### Contracts and suppliers (`actors/contract_plan/`, `contract/`, `supply/`, `multi_step/`, `deliver/`, `mining/`)
 A contract is worked in three layers: a **planner** decides where each good comes from, a **consumer** decides how
@@ -589,7 +704,9 @@ much flows from each source, and **suppliers** move a good from its source to th
   (docked) and delivers `min(held, still needed, cap)`; it claims only the ship (the consumer holds the contract, and
   several drop-offs deliver side by side). The `deliver` job runs it for an idle ship. Storage and sales are future Ys.
 - **Acquisitions** (`AcquireState`: `ship`, `good`, `at`, `units` more to get; report `held`, `gained`, the ship):
-  `BuyGood` (kind `acquire_buy`: travel, read the market fresh, buy in `tradeVolume` lots) and `MineGood` (kind
+  `BuyGood` (kind `acquire_buy`: travel, read the market fresh, buy in `tradeVolume` lots; with a price limit it
+  re-reads the price before every lot and takes turns at the market, holding its `trade_lease` while it buys, so
+  ships arriving together never buy on one stale price: `actors/supply/turns.py`) and `MineGood` (kind
   `acquire_mine`, `actors/mining/`: travel, orbit, jettison other yields, survey when it can and no cached survey
   has the good, extract with the best cached survey; DONE at `units` gained or a full hold). Both fix `start_held` at
   their first read and decide from the hold, so lowering `units` while they run stops them.
@@ -606,14 +723,49 @@ much flows from each source, and **suppliers** move a good from its source to th
   supplier that ran (each ship once) with `prepare` TERMINATE, so every supplier ship runs its `terminate` part.
   `stop_contract` (a `Supervisor.update` change, also for a tree holding the contract) gets there early: nothing new
   is sent, running batches are cut to what they have, then the wind-down; DONE, fulfilled only if all was delivered.
+  **Price impact** (`actors/contract/impact.py`): a supplier with a `price_limit()` (a DirectTradeSupplier whose
+  BuyGood has `max_unit_price` or `stop_above`) buys at one market and stops above that price, and every lot we buy
+  lifts it. So per market and good a round sends at most `units_under(price, limit, step, volume)` units
+  (`actors/supply/impact.py`): the price is the cache's last one there (at most 1 h old), lifted by our own last lot
+  if that is what it shows (`price_now`: a purchase records the price it paid, not the one it left); the step is the
+  largest our own purchases there showed in the last 6 h (`observed_step`), at least 5 %; less the pipelines of the
+  running batches there (`sampled_at`). Limited buyers get those units over as few of them as can carry them (they
+  buy in turns there anyway, `trade_lease`). Without a recent price one batch goes first and reads it. Units held
+  back wait (`waiting` says why) and are planned again every `poll` while the price recovers; a round with nothing
+  running and something waiting polls instead of failing. A soft limit (`soft_limit()`: a DirectTradeSupplier with
+  only `pace_above`, the contract plan's default; its BuyGood is `paced`: it takes turns and re-reads per lot but never
+  stops on price) holds no units back: the good gets every batch it needs in each round, at full speed whatever the
+  price, spread over as few ships as can carry it (hold-sized batches). Live, a 2 % margin IRON contract under a hard limit sat docked 3+
+  hours once the price climbed past it; the contract pipeline (about 300k/h) is worth far more than one contract's
+  loss, so accepted contracts now never stall on price. Checked live (before this cap): three shuttles sent
+  together after FAB_MATS (28 a lot, about +10 % a lot) under a price limit; the third arrived to a price above it.
 - **The planner** (`PlanContract`, kind `contract_plan`): `ContractPlanState(ship, contract_id=None, negotiate=True,
-  max_unit_price=None, price_max_age=1h, buyers=[], miners=[], haulers=[], prefer_mining=False)` picks the contract
+  max_unit_price=None, price_max_age=1h, buyers=[], miners=[], haulers=[], prefer_mining=False, burn=True,
+  time_value=20.0)` picks
+  the contract
   (the given one, else the first usable one, accepted first, else negotiates at the ship's waypoint), reads the
   waypoints and every market (`STATIC_MAX_AGE`), finds a source per good *before accepting*, accepts, and `Call`s
   FulfillContract. A sold good gets a seller (the cheapest known recent price, from the reads and
   `CacheReader.cheapest`, else the shortest trip, exports first) and one DirectTradeSupplier per buying ship (the ship
-  and `buyers`). A good no market sells (or any, with `prefer_mining`) gets an asteroid (best cached survey yield,
+  and `buyers`). Its buyers are paced by the contract's payment per unit (`limits.py`, `unit_limits`: the good's
+  known price at its seller x (onAccepted + onFulfilled) / the known cost of every bought unit the contract
+  requires, the factor at least 1) as a soft `pace_above`: FulfillContract sizes batches by it, but buyers never stop
+  on price (above). Without a known price for every bought good there is no limit; an explicit `max_unit_price`
+  replaces it as the one, hard, limit: batches are sized by it, and a buyer that bought nothing under it fails (live,
+  the minimum of both had kept a 330 limit stuck at the 276 known price). Before accepting
+  the plan records `expected_margin` (`margin.py`: the payment less every unit still needed at its seller's known
+  price, mined goods free, and one CRUISE round trip of fuel per hold at DEFAULT_FUEL_PRICE; None when a price is
+  unknown) and accepts even when it is negative (`accepted_at_loss`): the API has no way to decline an offer, and
+  negotiating is refused (4511) while any contract is unfulfilled, so the plan never waits or polls for a better
+  one. Both show on HQ `/actors/{id}`. A good no market sells (or any, with `prefer_mining`) gets an asteroid (best cached survey yield,
   else deposit traits) and one MultiStepSupplier: the miners, then the haulers if any (else the miners deliver).
+  `burn` and `time_value` are the contract's travel settings: `build_suppliers` puts them into every part it builds
+  (init/reset trips, MineGood, SellCargo) and into the suppliers (`SupplierState.burn`/`time_value`: BuyGood, the
+  stand-bys), and the plan into FulfillContract (`ContractState`: the DeliverContract drop-offs); each turns them into
+  `TravelState.allow_burn` and `TravelState.time_value`. `time_value` defaults to `CONTRACT_TIME_VALUE`, 20 credits/s
+  (72k/h, about what a contract hauler earned live): a documented constant, not an estimate from the contract's
+  reward over its duration (not known when the trips are built). At 20/s routes are nearly the fastest; it keeps BURN
+  off only where it saves too little time for its fuel. None: by time, the fastest route.
 - **Crash safety.** Every actor decides from what it last read (cargo, the contract's `unitsFulfilled`, the other
   ships), never from counts of what it did; reconcile sends an actor back to a fresh read after a mutating request
   (purchase, extract, transfer, deliver, accept, fulfill, ...), so a request applied unseen shows as cargo or progress
@@ -622,8 +774,9 @@ much flows from each source, and **suppliers** move a good from its source to th
   to a crash or a failure makes both legs read their ships again; a reloaded leg reads its ship and nudges again, and
   a reloaded supplier looks at once. Every actor has a crash-replay test.
 - **Jobs.** `contract` (params `contract_id`, `negotiate`, `max_unit_price`, `buyers`, `miners`, `haulers`,
-  `prefer_mining`) declines ships without a hold. `mine_contract` (`wants_context`; params `miners`, `haulers` counts,
-  `contract_id`) starts a `contract` plan with `prefer_mining` and no negotiating once enough idle miners (laser and
+  `prefer_mining`, `borrow` (default 3: pool ships it may borrow as extra buyers, see Dispatcher lending), `burn`
+  (default true), `time_value` (default 20 credits/s; null: the fastest route)) declines ships without a hold. `mine_contract` (`wants_context`; params `miners`, `haulers` counts, `contract_id`, `burn`,
+  `time_value`) starts a `contract` plan with `prefer_mining` and no negotiating once enough idle miners (laser and
   hold) and haulers (hold, tank, no laser) of the system exist, the offered ship among them; it declines while a plan
   or contract runs or the contract is leased. A contract that fails as infeasible (any `ContractError`) is remembered
   in process memory for `INFEASIBLE_COOLDOWN` (1 h, `recently_infeasible()`), and both jobs decline meanwhile.
@@ -642,26 +795,37 @@ much flows from each source, and **suppliers** move a good from its source to th
   absorbed (paused and retried; a 429 is never applied, so retrying the navigate was safe).
 
 ### Trade routes: `TradeRoute` (`actors/trade/`)
-`TradeState(ship, min_profit=500, credit_reserve=0, price_max_age=1h, rounds=1)` buys a good where it is cheap and
+`TradeState(ship, min_profit=500, credit_reserve=0, price_max_age=1h, rounds=1, burn=True)` buys a good where it is cheap and
 sells it where it pays more, inside the ship's system, from known prices. It claims the ship.
 - **Planner** (`plan_trades`, pure, unit tested): every (good, buy market, sell market) from the known quotes seen
   within `price_max_age`: the cache's (`CacheReader.system_prices`, filled by scouts and by every fresh market read)
   merged with the actor's own reads (`quotes`, newest per market and good; a caller without a cache may seed it).
+  **Our own price impact** (`impact.py`): each quote is then moved by `price_step` per `tradeVolume` of units we
+  traded there since it was read (the ledger: purchases up, sales down, both prices together) and of units the other
+  running trade actors' plans will still buy or sell there (`Supervisor.running()`, walking called sub-actors). A read
+  newer than our trades wins. Without it, pool copies planning from the same cache herded onto one route (live: four
+  shuttles on FOOD, the last two at +493 and -3,335 against +11,135 for the first).
   Bought only where the good is an EXPORT or EXCHANGE (imports are not sold to us, as for contracts); sold anywhere it
   is listed. Units: at most the free hold, at most `max_batches` (3) transactions of `tradeVolume` per side, and what
   the credits above `credit_reserve` buy after fuel. **Price drift** is modelled conservatively: each transaction of
   `tradeVolume` units moves the price by `price_step` (5%) against us (purchase up, sale down), and units are added
-  only while the next one still earns something (`trade_units`). Fuel: CRUISE fuel of the direct flights
-  ship -> buy -> sell (routing/ formulas) at the cheapest known FUEL price (default 100 per market unit); the trip
-  back is not counted (the next round starts there). Time: those two flights plus 60 s per round. Ranked by profit per
-  hour, then profit; only routes with `profit >= min_profit` count.
+  only while the next one still earns something (`trade_units`). Flights: the direct flights ship -> buy -> sell
+  (routing/ formulas), each in CRUISE or, with `burn` (default on), in BURN where a BURN hop fits the tank; of the
+  mode pairs the one with the best profit per hour wins (`TradePlan.modes`; refuel stops are not priced). Fuel: what
+  they burn at the cheapest known FUEL price (default 100 per market unit; `TradePlan.fuel_price`); the trip
+  back is not counted (the next round starts there). Time: those two flights plus `ROUND_OVERHEAD_SECONDS` (5 s:
+  measured live, each stop adds 1-3 s to the flight formula; it was 60 s, which made short routes look up to 40%
+  slower than they are). Ranked by profit per hour, then profit; only routes with `profit >= min_profit` count.
+  Each finished round appends a `RoundRecord` to the state's `history` (the latest 20): the plan's units, gross
+  (revenue - cost) and seconds next to what the round sold, earned and took, to measure the planner's error live.
 - **No route:** the actor finishes **DONE** with `reason` set (not a failure: nothing is wrong, there is just nothing
   worth doing). The `trade` job's factory declines in the same case from the cache, so the dispatcher does not start a
   job that ends at once; a run that ends without trading is also remembered for `NO_TRADE_COOLDOWN` (30 min,
   `recently_idle(ship)`, process memory) and the factory declines that ship meanwhile, which covers the case where the
   cache looked better than the fresh reads (a stale cached price).
 - **Phases:** SHIP (fresh) -> waypoints (STATIC_MAX_AGE) -> CREDITS (fresh) -> PLAN (no API call) ->
-  `Call(TravelState(buy market, dock=True))` -> MARKET (fresh) -> re-check: with the fresh purchase price (the first
+  `Call(TravelState(buy market, dock=True))` (with `burn`: `allow_burn` and `time_value` = the plan's profit per
+  second, floored at 0, at the plan's fuel price, so the router makes the choice the plan priced) -> MARKET (fresh) -> re-check: with the fresh purchase price (the first
   trip is sunk) the round must still clear `min_profit`, else, if nothing is bought yet, the plan is dropped and PLAN
   runs again from here with the fresh price known (at most `MAX_REPLANS` = 3 per round, then DONE) -> CREDITS (fresh)
   -> BUY `min(tradeVolume, target - held, free hold, (credits - reserve) // price)` per step until the target is held,
@@ -679,7 +843,9 @@ sells it where it pays more, inside the ship's system, from known prices. It cla
   FakeServer, which move with every purchase and sale (`price_step`, `sell_step`), so a double transaction would show.
   `bought`/`spent`/`sold`/`earned`/`profit` are bookkeeping only (they miss a transaction whose response was lost and
   exclude fuel).
-- **The `trade` job** (params `min_profit`, `credit_reserve`, `price_max_age` in seconds, `rounds`; `wants_context`):
+- **The `trade` job** (params `min_profit`, `credit_reserve`, `price_max_age` in seconds, `rounds`, `burn` (default
+  true: time-valued, so it only burns where it pays), `cross_system` (default false: also the systems our gate links,
+  see Jumping between systems), `jump_cooldown`; `wants_context`):
   declines ships without a hold or with a full one, without a cache, when the cache knows no route that clears
   `min_profit` (cached prices within `price_max_age`, cached waypoint coordinates, the cached agent's credits; the
   cached ship's speed or 30), and during the ship's no-trade cooldown.
@@ -687,6 +853,119 @@ sells it where it pays more, inside the ship's system, from known prices. It cla
   all 27 markets (34 requests) showed prices only at those two waypoints, and no good bought at one sells for more at
   the other: the planner found no route, so nothing was traded. Trading there needs scouted prices: the agent has one
   probe, and `ScoutMarkets` (below) with more probes would keep the candidate markets' prices within `price_max_age`.
+
+### Prospecting other systems: `ProspectSystems` (`actors/prospect/`)
+Stage 1 of trading beyond the home system (stage 0 is the price history, to measure how markets recover).
+`ProspectState(system)` needs no ship: it reads the system's waypoints (its JUMP_GATE), the gate's connections
+(`FetchJumpGate`, cached in `jump_gates`), what the gate still needs if it is under construction
+(`FetchConstruction`, never cached: other agents supply it too; kept on the state), then each connected system's
+waypoints (its gate's status in `neighbour_gates`) and every one of its markets. Listings need no ship there, prices
+do. Static reads accept cached answers up to STATIC_MAX_AGE, so a rerun costs one request.
+`system_prospects(reader, home, now, ship)` guesses each system's best trade routes from its listings alone, priced
+at the median price we know for each good under that listing (`typical_prices`), run through `plan_trades` for a
+ship of the given speed, hold and tank. It ranks systems against each other and against the home system priced the
+same way; it is not a rate (real prices vary by market, supply and our own trading). HQ: `GET
+/systems/{system}/prospects`. A jump needs both gates complete, orbit at the gate, and buys one ANTIMATTER from the
+gate's market (about 5,000 credits live), with a reactor cooldown: see Jumping between systems below.
+
+### Opportunities across known systems (`actors/prospect/opportunities/`)
+The live operator kept answering "any business opportunities?" with SQL over the cache; these read-only views do it
+with the planners the actors use, from real cached prices (no API call). `Prospecting(reader, now, ...)` shares the
+assumptions: the trade ship is our fleet's most common trader (hold >= 20, a tank, no extractor mounts), else a
+light shuttle; prices within `max_age`; `cooldown` per jump. Trade (`trade_prospects`): one `plan_routes` (score.py,
+the same `plan_trades` call `prospect` makes) over every known system's quotes, moved by our ledger trades and the
+running trade actors' plans (trade/impact.py), with every built link of every cached gate (`known_links`) plus paths
+of up to `max_jumps` jumps (`multi_jump_links`: a system has one gate, so the jumps follow one another; ANTIMATTER
+and cooldowns summed): intra and inter routes in one ranking, net of the jumps. The trade job itself still jumps
+once (`cross_system`). Extraction (`extraction_prospects`): `rank_sites` and `with_earnings` per system and mode,
+with the spot markets within SELL_HERE_DISTANCE (`nearby_markets`), their prices and trade volumes, a drone's
+credits per hour hauled and sold on the spot (`sale_values`), its rate measured by our running extraction there
+(`measured_rates`) else from our drone's mounts else the defaults, and the nearest seller of a mining or siphon
+drone (payback hours). Ships (`ship_prospects`): each type's price per yard against the median, outliers beyond
+OUTLIER_FACTOR (3). `all()` ranks rates first, then ship price spreads by saving. HQ: `GET /prospects`,
+`/prospects/trade`, `/prospects/extraction`, `/prospects/ships`; each estimate carries the age of its oldest price.
+Not modelled: our price impact on a spot market, and the trip to a route's buy market.
+
+### Jumping between systems (`actors/jump/`, `actors/travel/journey.py`)
+Our gate (X1-AN9-I59) is built, so ships can leave the home system. The client call is `Fleet.jump(ship,
+waypoint)`: `POST /my/ships/{ship}/jump {waypointSymbol}`, response `nav`, `cooldown`, `transaction` (a
+MarketTransaction: one ANTIMATTER bought at the origin gate) and `agent` (`JumpResponse`, checked against the spec).
+The ship must orbit a built gate, the destination must be a built gate it connects to, and the jump starts a reactor
+cooldown (no second jump or extraction before it ends). Write-back: `note_response` stores nav (the cached ship's
+system changes), cooldown and credits; the ledger records the ANTIMATTER as kind **JUMP** (`runtime/ledger.py`), so
+earnings show it and trade impact ignores it.
+- **JumpTo** (`JumpState(ship, gate)`, kind `jump`): read the ship fresh; at `gate` already -> DONE (a jump whose
+  response was lost is never repeated); in transit -> wait for the landing; a cooldown -> `busy_until` its expiration;
+  docked -> ORBIT; then JUMP. Reconcile after ORBIT or JUMP goes back to SHIP. `antimatter` and `cooldown_until`
+  record the jump.
+- **Journey** (`JourneyState(ship, dest, dock, trip)`, kind `journey`): reads the ship's system's waypoints (its
+  JUMP_GATE) and the gate's connections (STATIC_MAX_AGE), picks the connection into `dest`'s system and runs three
+  legs as a `SequenceBase`: TravelTo our gate (left in orbit), JumpTo, TravelTo `dest`. Both TravelTo legs take the
+  `trip` options (escape reserve, BURN, time value, cargo fuel), so each system's fuel rules hold, and the last leg
+  reads the new system's waypoints and markets through the fetch actors. **TravelTo** starts a Journey when `dest` is
+  in another system and `allow_jump` is set (default False: NoRouteError, as before), so every actor that travels with
+  TravelTo can cross by passing it: TradeRoute (`cross_system`), BuyShips (`allow_jump`), the `station` job (`jump`).
+  One jump only: routes through a third system are not planned (NoRouteError).
+- **Costs** (`links.py`, `view.py`): `JumpLink(origin, dest, antimatter, cooldown)`; `gate_view(reader, system)` is
+  the cached gate, whether it is built (a cached complete construction read wins over an older waypoint list that still
+  says under construction) and each connection with its jump price both ways: the cached ANTIMATTER price at the
+  origin gate, else `DEFAULT_ANTIMATTER_PRICE` (5,000; 5,057 seen live at I59). `DEFAULT_JUMP_COOLDOWN` (600 s) is a
+  guess: replace it with a live jump's `cooldown.totalSeconds`. `cached_links` gives both directions of each link
+  whose gates are both known to be built. HQ: `GET /systems/{system}/jump-gate?cooldown=`.
+- **Cross-system trade:** `plan_trades(..., jumps=links)` prices a leg between two systems as the flight to the
+  link's gate, the jump (ANTIMATTER credits in `TradePlan.jump_costs`, subtracted from the profit and the budget; the
+  cooldown added to `seconds`, so it is valued at the plan's profit per second) and the flight on from the far gate;
+  systems without a direct link are not traded between. Without `jumps` (the default) nothing changes. TradeRoute
+  with `cross_system` (job param `cross_system`, also `jump_cooldown`) plans over its home system's links (`home`:
+  the system first seen) with every linked system's cached prices and coordinates, and its trips pass `allow_jump`.
+  A one-off arbitrage run is the same with `rounds: 1`. Prices of the other systems come from the cache only
+  (`prospect` reads listings; prices need a ship or a probe there).
+- **Buying ships over there:** BuyShips with `allow_jump` (job param `jump`) lets the presence ship jump to a shipyard
+  in another system (`shipyard` there; `system` defaults to the shipyard's). Once ships are there, an order with that
+  `system` picks one of them and needs no jump.
+- **FakeServer** (`jumps.py`): 4214 in transit, 4236 not in orbit, 4254 not at a gate, 4256 origin under
+  construction, 4255 not connected, 4262 destination under construction, 409/4000 cooldown, 4600 credits; the price is
+  the origin gate's ANTIMATTER listing, else `antimatter_price`; `jump_cooldown` (600); `jumps` logs them. Navigating
+  into another system answers 4202 and nav shows the ship's own system. Crash-replay tested: JumpTo, TravelTo through
+  the gate (with and without the cache), a cross-system TradeRoute, BuyShips at a far shipyard.
+- **Open (unchecked live):** the cooldown's length (and whether it depends on distance); whether a jump needs the
+  ship in orbit only or also refuses docked ships with 4236 as the fake does; the error codes for a gate under
+  construction at either end (4256 / 4262 assumed from the error list) and for too few credits; whether the antimatter
+  price rises per jump; whether jumps need fuel (the fake uses none).
+
+### Building the gate: `BuildGate` (`actors/build_gate/`, `actors/construction/`)
+Our gate must be finished before any jump. **`SupplyConstruction`** (kind `construction_supply`, a `DropOffState`)
+is the construction drop-off, shaped like DeliverContract: read the ship (nothing of the good aboard: DONE), read the
+site fresh (`FetchConstruction`), travel there docked, `POST .../construction/supply` min(held, required -
+fulfilled, `max_units` target), then look again; reconcile after a supply re-reads both, so a lost supply is not
+repeated. The client call is `Systems.supply_construction` (body `shipSymbol`, `tradeSymbol`, `units`; response
+`construction` and `cargo`, per the spec). The docked requirement is assumed (as for deliveries; unverified live);
+the FakeServer answers 4802 (not at the site), 4244 (not docked), 4800 (not a material), 4801 (more than required),
+4219 (not held). Each fresh read and each supply response goes into the cache's `constructions` table
+(`CacheReader.construction`, write-back `note_construction`): fetches never take it, HQ shows it at `GET
+/systems/{system}/waypoints/{waypoint}/construction`.
+
+**`BuildGate`** (kind `build_gate`; the `gate` job, or `POST /actors` with no ship) is a small consumer like
+FulfillContract, over DirectTradeSuppliers built per round (the market may change). Setup: the system's waypoints
+(the JUMP_GATE unless `gate` is given), every market's listings (STATIC_MAX_AGE), each ship's hold. Each round: take
+the batches' pipelines, read the site, cut excess, and if a material is still uncovered read the credits. The
+budget is credits - `credit_reserve` (default 100,000) - what running batches may still spend (pipeline x unit
+price). Per material the seller is the cheapest price the cache knows within `price_max_age` (else the market nearest
+the gate); the **unit price** is `max_unit_price` (one for all, or per good), capped at the known price x
+`PRICE_MARGIN` (1.25), or that alone without a limit. A known price above the limit, or no price and no limit: the
+material waits (`waiting` says why) until the cache shows a lower one or the old price ages out. Each idle ship gets
+a batch of at most its hold and the budget at that unit price, whose BuyGood has `stop_above` = the unit price: it
+re-reads the market before every lot and ends DONE with what it has once the price is above it. A material is
+planned only up to `units_under(...)` (`actors/supply/impact.py`, the measured step, as for contracts above) less the
+running batches' pipelines, so no ship is sent that would arrive to a price above its limit; the rest waits. So a scarce good
+(ADVANCED_CIRCUITRY live: small trade volume, the price climbs as we buy) is bought in rounds, each only while it is
+cheap enough, and never beyond the budget. When material is uncovered and affordable but no idle ship is left, it
+asks to borrow up to `borrow` (default 3) ships, kept while it runs (`ship_request` / `offer_ships`, Dispatcher
+lending); they go back to their pools when it ends. Complete: one TERMINATE batch per ship that ran (SellCargo),
+then DONE. A ship with `max_failures` failed batches in a row is left out; with none left and nothing to borrow,
+BuildGateError. Every step of a round takes over finished batches (a step that did not would drop them: found by the
+crash replay). Purchases reach the ledger under BuildGate. Crash-replay tested (BuildGate with its batches, and the
+drop-off), and with the Dispatcher lending pool ships.
 
 ### Buying ships: `BuyShips` (`actors/buy_ships/`)
 `BuyShipsState(order={"SHIP_MINING_DRONE": 2, "SHIP_LIGHT_HAULER": 2}, ship=None, system=None, max_total_price=None,
@@ -702,6 +981,12 @@ one order runs at a time (two would count each other's ships).
   from those reads and `CacheReader.ship_prices` within `price_max_age`, else the nearest; fixed per type), PICK the
   presence ship if needed, `Call(TravelState(dock=True))`, read the shipyard fresh (price, and every type's spec),
   read the credits fresh once per visit, BUY one ship per step, read the shipyard again (the price rises), repeat.
+- **Stationed ships:** where another ship of ours is docked at the chosen shipyard (as last listed; e.g. a probe held
+  there by a `Stay` actor, `actors/stay.py`), the actor buys there without travelling and without a presence ship of
+  its own (with `ship=None` it then claims only `BUY_SHIPS_LEASE`, never the stationed ship: a purchase sends no
+  request for it). A probe kept at each shipyard makes every purchase immediate, so a growing income turns into ships
+  without taking a working ship off its job. The `stay` job's `unique` param (it declines while another ship's
+  running `stay` keeps that waypoint) lets a policy park one probe per shipyard with one rule per yard.
 - **Budget:** a type is skipped (`skipped[type]` = why) when its next ship would leave fewer credits than
   `credit_reserve`, push `spent` above `max_total_price`, or is not sold in the system / at the shipyard; the actor ends
   DONE when each type is bought or skipped. So the order's order is its priority when money runs out.
@@ -719,15 +1004,33 @@ one order runs at a time (two would count each other's ships).
   every running dispatcher actor is nudged (found in `supervisor.snapshot()` by kind), so it rescans and can give the
   new ships jobs at once rather than when the order finishes.
 - **The `buy_ships` job** (params `order` = fleet size wanted per type, `system`, `max_total_price` (per run),
-  `credit_reserve`; `wants_context`) uses the idle ship it is offered as the presence ship and builds
+  `credit_reserve`, `jump` (a ship of another system jumps to the shipyard); `wants_context`) uses the idle ship it is offered as the presence ship and builds
   `BuyShipsState(fleet_target=True)`. Restrict the rule to suitable ships (e.g. `frames: ["FRAME_PROBE"]`). It declines
   while any actor holds `BUY_SHIPS_LEASE` (`JobContext.leases`), without a cache or a complete cached ship list (the
-  dispatcher's scan writes it), for a ship in another system, when the cached fleet already has the order (counted
+  dispatcher's scan writes it), for a ship in another system (unless `jump`), when the cached fleet already has the order (counted
   with the specs of cached priced shipyard reads; a type never seen priced counts as 0, and the actor then recounts at
   the shipyard and ends without buying if satisfied), when no cached shipyard sells a missing type (if the cache knows
   the system's shipyards), and when the cached credits minus the reserve pay for no missing type at its known price.
   So a satisfied or unaffordable order is not restarted in a loop. One-off orders go through `POST /actors` with
   `{"kind": "buy_ships", "order": {...}, ...}`.
+- **Buy and hand over** (`then`, `actors/buy_ships/handover.py`, `actors/dispatcher/handover.py`; HQ `POST
+  /ships/buy`, command `BuyShipsOrder`, job param `then`). What each ship bought is for: `{"job": kind, "params"}`,
+  `{"hold": true}` or `{"actor": id, "role", "site", "mode"}` (a running pool, or an extraction by role); one entry for
+  all ships, or a list consumed in purchase order. No window for the dispatcher: the purchase step records the ship
+  (with its ShipInfo) and claims its lease in the same commit; while a `then` order runs, `known_fleet()` makes the
+  dispatcher skip every ship the order has not listed yet (a purchase whose response was lost is found by the next
+  listing and claimed). The Dispatcher serves `ship_handovers()` after each step of the buyer: (1) picks the receiver
+  (builds the job, checks the pool or extraction; else held with the reason, e.g. the receiver has ended) and records
+  it in `DispatcherState.handovers` with the ship held; (2) the buyer lets go (`hand_over`, its live lease shrinks in
+  the same change); (3) delivers (starts the job as an assignment, `AddShips`-like add to the pool, `AddRole` to the
+  extraction; held if that fails); (4) tells the buyer (`handed`), then drops the record and emits
+  `dispatcher.ship_handed`. At start every record is settled (still leased by the buyer: served again; with its
+  receiver: settled; with nobody: delivered again). An order that fails or is cancelled with ships it never let go
+  of has them held. The order waits in phase HAND until every ship is handed; without a running Dispatcher nothing
+  hands them over. `then` is checked before anything is bought (unknown job kind, unknown actor, ended or not taking
+  ships, bad role). A new policy keeps ships in `handovers` (and `replacements`) held. The `station` job's `then` uses
+  the same hooks (`Station`: `ship_handovers()` once it has arrived; `planned_handovers()` lets a manual assign check
+  `then` first).
 - **Checked live** (X1-DG43, agent with 180,137 credits, reserve 20,000): shipyards A2 (LIGHT_SHUTTLE 109,252,
   LIGHT_HAULER 421,672, PROBE 35,183), H55 (MINING_DRONE 42,931, SURVEYOR 26,811), C41 (PROBE, SIPHON_DRONE). Two
   miners and a hauler did not fit, so the satellite bought one LIGHT_SHUTTLE (40 cargo, the best cargo per credit) at
@@ -749,7 +1052,8 @@ Shutdown unwinds in reverse (actors cancelled between steps, nothing extra saved
 
 | Method and path | What |
 |---|---|
-| `GET /health` | status, dispatcher actor id, running/paused actor counts by kind, `ApiScheduler.stats()` |
+| `GET /health` | status, dispatcher actor id, running/paused actor counts by kind, `ApiScheduler.stats()` (+ `recorded`: every request in the database, across restarts), `stalled`: counts of `/actors/stalled` at 20 minutes |
+| `GET /actors/stalled?minutes=20` | read-only: stalled actors and idle ships (below the table); check it at every check-in |
 | `GET /actors?kind=&paused=` | running top-level actors (paused included), live; `ActorView` = common fields + `state` |
 | `POST /actors` | body: a state as JSON (`{"kind": "travel", "ship": ..., "dest": ...}`); StartActor; 201 |
 | `GET /actors/{id}` | live state, else stored (finished history too); 404 if unknown |
@@ -760,10 +1064,26 @@ Shutdown unwinds in reverse (actors cancelled between steps, nothing extra saved
 | `POST /dispatcher/rescan` | scan the ships now; 202 |
 | `GET /ships` | union of the dispatcher's last scan (`dispatcher`: ShipInfo + held_by, assignment, reserved, held, failures) and the cache (`cached`: Ship, `cached_at`) |
 | `GET /leases` | persisted leases joined with the cached ship |
+| `GET /pools`, `GET /pools/{id}` | running pools (one: running or finished): ships with their copy or outcome and location, `releasing` copies, and `candidates` (every other ship: free, holder, held, job, unmet prerequisites); 404 if no such pool |
+| `POST /pools` | body: StartPool (`template`, `ships`, `prerequisites`, `cyclical`, `inits`); 201 |
+| `POST /pools/{id}/ships` | add ships (`ships`, `inits`) |
+| `POST /pools/{id}/ships/remove` | remove `ships` or a `count` (`allow_finish_task`, `hold`, default true); `finishing` lists ships still in their task |
+| `POST /pools/{id}/ships/move` | move `ships` or a `count` to `to_actor_id`; with `allow_finish_task` it may complete in the background (events) |
+| `POST /ships/hold`, `POST /ships/release` | keep ships from the dispatcher, or give them back |
+| `POST /ships/{ship}/assign` | start a job kind on a free ship now (`job`, `params`): AssignJob; 201; with `replace: true` the single-ship actor holding it is cancelled first (`cancelled`), pool or extraction ships 409 |
+| `POST /ships/buy` | BuyShipsOrder: `ship_type`, `count` (1), `shipyard`, `system`, `ship` (presence), `credit_reserve`, `max_price` (per ship), `then`; 201 with the order's `actor_id`; 404/409/422 for a bad `then` before anything is bought, 409 while another order runs |
+| `GET /ships/orders?finished=` | running ship orders (with `finished`, all), each bought ship with its `then` and `handed` (where it went) |
+| `GET /earnings?hours=` | the ledger summed: total, `by_ship`, `by_actor` (the job or pool), `by_kind` |
+| `GET /ledger?hours=&limit=` | credit movements, newest first |
 | `GET /agent` | the cached agent (seeded at startup) |
 | `GET /systems/{system}/markets`, `GET /markets/{waypoint}` | cached markets, with the last known trade goods and `prices_at` |
 | `GET /goods/{good}/prices?system=&max_age_seconds=` | `buy` (`CacheReader.cheapest`) and `sell` (`best_sale`) |
+| `GET /systems/{system}/shipyards`, `GET /shipyards/{waypoint}` | cached shipyards; `ships` (prices, specs) from the last read that had them |
+| `GET /ship-types/{ship_type}/prices?system=&max_age_seconds=` | known prices of a ship type, cheapest first (`CacheReader.ship_prices`) |
 | `GET /events?kind=&actor_id=&type=&include_state=&snapshot=` | Server-Sent Events of actor changes (below) |
+| `GET /requests?minutes=` | API requests per minute over the window (default 60; empty minutes as zeros) and its total: 429s, errors, latency, queue wait, `by_priority`; across restarts (`runtime/api_usage/`) |
+| `GET /requests/endpoints?minutes=&source=` | the same per endpoint template and method, most first, with `share`; `source`: one actor kind |
+| `GET /requests/summary?minutes=&rate_limit=` | requests/min average (from the window's first request) and peak, `limit_share_*` of `rate_limit` (2/s) * 60, `by_priority`, `by_source` (actor kind, "" outside actors), `by_status`, wait avg/max and `wait_p95_at_most` (1/10/60 s, null: longer) |
 
 **Event stream.** `GET /events` (`text/event-stream`, a plain `StreamingResponse`) relays the Supervisor's event bus
 (`HQServices.events`, by default the dispatcher's). Each message has `event:` (the `RuntimeEvent` type, e.g.
@@ -791,6 +1111,20 @@ Cache views read the database directly and never call the API; to refresh one, s
 **There is no authentication.** Anyone who reaches the port commands the fleet, so it binds to 127.0.0.1 and warns
 when bound elsewhere. Add auth (see Roadmap) before exposing it beyond localhost.
 
+Stalled view (`GET /actors/stalled`; `runtime/state/progress.py`, `runtime/stalled.py`,
+`actors/dispatcher/stalled.py`). After every committed step the runner hashes the top-level tree's progress marker
+(`BaseState.progress_marker()`: every node's fields except timers, errors, sub-actor ids, fetch results and the class's
+`progress_ignores`, e.g. a contract's per-round `waiting` and `sampled`). A marker not among the last 8 is progress
+(`progress_at`, persisted on the state); otherwise `idle_steps` counts up (failed steps too; reconciles do not count).
+An actor is stalled when it is running and unpaused, has `idle_steps > 0` and neither it nor a running actor it
+spawned made progress for `minutes`: a loop that re-arms `busy_until`, or cycles through a few phases, shows; a long
+flight or park (one step, then a wait) does not. A stalled family is listed once, at its top (`stalled_children`).
+Each entry: actor id, kind, ships, active path, `since`, `idle_steps`, `reason` (the nodes' `progress_note()`, e.g.
+the contract's `waiting`, then the leaf's queued request, next step and last error). Idle ships: ships of the last
+scan no actor has held for `minutes`, held from the dispatcher or not, with where they are and why (held, reserved,
+backing off, no job in the policy). How long a ship has been free comes from the in-memory `LeaseTable.free_since`,
+so it counts at most from the process start. No API call, no behaviour change.
+
 ### Price scouting: `ScoutMarkets` / `ScoutProbe` (`actors/scout/`)
 Prices (`tradeGoods`) are only visible while one of our ships is at the market, so probes (no fuel tank, cheap) are
 parked at markets and re-read them; the fetch actor hands each read to the cache, where `cache.reader.cheapest()` /
@@ -809,12 +1143,25 @@ go nowhere.
   the destination), `FetchWaypoints` (`STATIC_MAX_AGE`; traits name the marketplaces; `markets=None` watches all of
   them), `assign_markets`, then one `Spawn(..., wait="any")` of a `ScoutProbe` per probe that got markets, and `COLLECT`
   (woken by any probe finishing or a restart falling due).
-- **Assignment** (`assign_markets`, pure, deterministic): enough probes: one market each, closest (probe, market)
-  pairs first; spare probes stay idle (`idle`) and unleased. Fewer probes: each takes the closest free market as its
-  seed, every other market joins the nearest seed, and each cluster is a nearest-neighbour tour from its seed.
-  Trade-off: short flights (probes are slow; the live one has speed 9) against balance: clusters can be uneven, and a
-  market in a cluster of n is read about once per round (n reads plus the tour's flights, at least `refresh`).
-  Ranking markets by goods traded would need every market read first; pass `markets` to watch only those that matter.
+- **Split** (pure, deterministic): `split_tour` builds a closed tour over the markets (nearest neighbour from the one
+  farthest from the centre, then 2-opt) and cuts it into k arcs, over every offset, so the costliest arc's rotation
+  (per market a read and a 15 s + distance CRUISE flight at probe speed 9, back to the start) is least, then the sum of
+  squares (memoized: probes ask after every market). `balanced_shares` matches arcs to probes: the largest overlap
+  (Jaccard) of a probe's current rotation with an arc first, then the nearest; each share starts at its market nearest
+  the probe, in the shorter direction. Running probes thus keep what they scout, a newcomer gets what is left, and
+  spare probes (more probes than markets) get nothing. `assign_markets` (ScoutMarkets, allow-list jobs) is the same
+  with no rotations: on a 4x3 grid, 3 probes in one corner get 4 markets each (the old nearest-seed clusters gave
+  18/2 and 14/3/1/1/1 live).
+- **Never leave a waypoint unread** (`here.py`, a user rule): before any trip the probe reads the market where it
+  is, and its shipyard if it is one, unless the cache shows a read (`prices_at`, by any probe) under `HERE_FRESH`
+  (1 min) old, whether or not that waypoint is in its share (steps HERE / HERE_SHIPYARD, an extra read before
+  TRAVEL). Where it is (`position`) comes from a ship read when not known (a new probe, a failed trip; in transit:
+  it waits for the arrival); `checked` marks a position already read at this stop.
+- **First-read order** (`rotation.next_market`): within a round a probe visits the market it is at first (so each
+  round starts where the last one ended, with no flight), then never-read shipyards (no ship prices cached), then
+  never-read markets (no prices), then the rest in rotation order. `CacheReader.first_read(system)` (`FirstRead`: counts, unread lists, `complete`)
+  says whether every marketplace is priced and every shipyard read with ship prices; HQ `GET /systems/{s}/scouting`
+  shows it with each probe's `markets`, its re-cut `target`, `visited`, `recuts`, and the `unscouted` marketplaces.
 - **Failures and restarts:** a failed trip or read (the sub-actor already retried) skips that market for the round;
   `MAX_FAILURES_IN_ROW` (5) without a successful read fails the probe (`ScoutError`, permanent). ScoutMarkets spawns
   its probes with `wait="any"`, so it wakes whenever one finishes and restarts a failed one, a fresh
@@ -827,26 +1174,34 @@ go nowhere.
   with `max_rounds` until no probe is left running or waiting: DONE, or FAILED if every probe was given up.
 - **`scout` job** (`scout_job`, dispatcher, `wants_context`): takes probes only (`is_probe`: `fuel_capacity == 0` or
   role `SATELLITE`) and returns one `ScoutProbeState` per ship, running until cancelled (no parent; a failed probe
-  is retried through the dispatcher's job backoff, and its markets go to whichever idle probe is planned next).
-  Params: `system` (default and only allowed value: the ship's own), `markets` (allow-list), `refresh` (seconds,
-  default 900). Markets come from the cached complete waypoint list of the system. **Coverage without a shared
-  parent:** markets in the rotation of a running `scout_probe` of the system (or of a probe a ScoutMarkets is about
-  to restart) are covered; the uncovered ones are split with `assign_markets` between this ship and the other idle
-  probes of the system (`JobContext.idle_ships`), and this ship takes its share. The dispatcher plans one ship per
-  step and sees the job just started, so the next idle probe finds those markets covered and takes from the rest: no
-  market is scouted twice, and all are covered while there are idle probes. It declines when every market is
-  covered, when its share is empty (more probes than uncovered markets), without a cache, or for another system.
+  is retried through the dispatcher's job backoff). Params: `system` (default and only allowed value: the ship's
+  own), `markets` (allow-list), `refresh` (seconds, default 900). Markets come from the cached complete waypoint list.
+  Without an allow-list the probe is **balanced** (below) and its share is `system_shares` with this ship and the
+  other idle probes of the system (`JobContext.idle_ships`) as newcomers, so it gets a share even when every market
+  is covered. With one, the allowed markets no running probe covers are split between the idle probes
+  (`assign_markets`) and kept as given. Declines when its share is empty, without a cache, or for another system.
   With no complete waypoint list cached, the first probe gets a **discovery** job (`markets=[]`: one `FetchWaypoints`
   into the cache, then DONE; the dispatcher is nudged and plans again) and the others decline while it runs;
-  discovery FAILS if the list still is not in the cache, so the dispatcher's backoff stops a loop. Caveat: an idle
-  probe that an earlier policy rule gives another job still counts in the split, so its share waits for the next
-  idle probe to be planned.
+  discovery FAILS if the list still is not in the cache, so the dispatcher's backoff stops a loop.
+- **Re-cuts without a coordinator** (`peers.py`, `rotation.recut`): nobody hands markets over. After every market a
+  balanced probe computes `system_shares`: the system's marketplaces less those that unbalanced probes (ScoutMarkets'
+  children, allow-lists) or ScoutMarkets restarts cover, split between the live balanced probes of the system
+  (`Supervisor.running()`; each seated at its `current` market with its rotation), and takes its own share (markets
+  visited this round stay visited; `recuts` counts changes); none left: DONE. The job computes the same function, so
+  the others give up a newcomer's share at their next market, and a probe that ends (cancelled, failed, moved) leaves
+  its markets to the others at theirs. Converges because shares only move toward the matching (each adopted share
+  is then its probe's full overlap). Costs: until every probe has re-cut a market may be read twice or wait (a parked
+  probe re-cuts after its `refresh` wait); an idle probe that an earlier policy rule gives another job counts as a
+  newcomer until the running probes re-cut without it. Crash safe: a re-cut is part of the step that commits it, and
+  derived only from states and the cache. Stored probes from before (a `cursor`) load at the same market
+  (`current`, `visited`); the top-level ones (the scout job's, also allow-list ones) become balanced.
 - **Rate budget:** both actors run at `Priority.BACKGROUND` (inherited by their trips and fetches), so a refresh
   waits behind income and movement requests. N parked probes at a 15 min refresh cost N/900 requests per second.
 - **Crash safety:** the steps only `Call` (TravelTo reconciles itself) or `Spawn`; ScoutMarkets' reconcile only
   restores its restart timer. Crash-replay tests cover the parent (with and without the SQL cache), restarts (a probe
   that fails, is restarted and given up), and a rotating probe, bounded by `max_rounds`. The dispatcher end-to-end
-  test runs the `scout` job with two probes (discovery, split, prices in the cache, no overlap).
+  test runs the `scout` job with two probes (discovery, split, prices in the cache, no overlap); `test_scout_balance`
+  runs it with 3 probes idle together, arriving one by one, and one cancelled, and replays a re-cutting probe.
   The FakeServer can drift prices (`add_good(..., drift=)`, per `drift_period`) so the tests see new prices land.
 - **Live** (one round, parked probe at X1-DG43-H55, SQL cache): 8 requests (ships; 5 waypoint pages; the probe's
   trip read the waypoints from the cache and found it already there, 1 ship GET; 1 market read with 3 priced goods).
@@ -875,7 +1230,7 @@ the cache; the survey must then be sent back verbatim (`POST .../extract/survey`
   -> [`FetchWaypoints` (STATIC_MAX_AGE) -> PICK: `pick_waypoint`, pure: asteroid types (`SURVEYABLE_TYPES`), most
   wanted goods suggested by the deposit traits first (`TRAIT_GOODS`, approximate: live, a COMMON_METAL asteroid's
   surveys also held SILICON_CRYSTALS and ICE_WATER), not STRIPPED, nearest] -> TRAVEL (`TravelState(dock=False)`,
-  skipped when there) -> ARRIVED -> ORBIT (only if the trip did not end in orbit) -> SURVEY, repeated. SURVEY checks
+  skipped when there; `one_way`: `drift_escape`, for a far site; `trip_seconds` keeps the plan's time) -> ARRIVED -> ORBIT (only if the trip did not end in orbit) -> SURVEY, repeated. SURVEY checks
   the stop conditions (`max_surveys` requests made; or `target_valid` surveys of the waypoint with a wanted good valid
   for `min_validity` more, counted in the cache plus `own`; neither: until cancelled), waits out the cooldown with
   `busy_until` (no request), else surveys once, stores the surveys if the context's cache has `store_surveys`, and
@@ -923,6 +1278,96 @@ asteroid, and the supplier moves the good from them into Y haulers in orbit ther
   jettisoned (the one survey used was copper-heavy), 2 trips, 41 sold for 2,296 credits (56 per unit), no errors and
   no rate limiting (161 requests). The hauler's first trip went on the `max_wait` timeout with 24 units.
 
+### Extraction sites (`actors/extract/`, `actors/extraction/`)
+The game has no buildable storage, so a parked "store" ship in orbit buffers each site. One `Extraction` actor
+(kind `extraction`) holds every ship of every site plus the shared transports and runs one cyclical leg per ship
+(details in `actors/extraction/__init__.py`): extractors run `ExtractCargo` (MINE with the best survey by value, or
+SIPHON at a gas giant) until free room is under one yield, then wait to be emptied; the actor transfers
+extractor -> store and store (or extractor) -> waiting transport. Transports then sell on a sale route planned per
+trip (`SellCargo(route=True)`: price, distance, time and our own price impact) and jettison only what no market buys.
+A surveyor keeps `surveys` valid surveys cached.
+- **When a transport leaves** (live finding: leaving only for a full store left the siphon drone idle behind a full
+  store, and leaving early wastes fuel): a free transport leaves for a site the moment the site will fill its free
+  hold completely on arrival: held now (store, retiring stores, every extractor's hold) + the active extractors'
+  measured rates x the transport's trip there (BURN where allowed: the shorter estimate), capped at what the site's
+  holds take, less the room of transports already heading there; or at once if the site will be full by then (a
+  site smaller than the transport). At the site it waits until full while any extractor there runs a leg; never a
+  partial load but on removal, wind-down or a site with nothing more coming. Several transports may serve a site;
+  the fullest waiting one is filled first.
+- **Yield rates** (`rates.py`): ExtractCargo reports kept units and its extracting time (first extraction to the end
+  of the last cooldown); an extractor's rate is over its 5 latest cycles, 0.02 units/s before any (conservative:
+  a Mining Laser I drone kept 3-5 units per ~70 s live).
+- **Low-value goods**: an extractor jettisons, right after extracting, goods worth less per unit (net of hauling,
+  `good_values`) than the site's `min_value`, else `min_value_share` (default 0.35) x the best good the site is
+  known to yield; with ores of 50+ that drops ICE_WATER (13) and QUARTZ_SAND (18). A unit of hold carries one unit
+  whatever it is, and transports are the bottleneck, so cheap goods only displace better ones. Goods only listed (no
+  known price) fall under the threshold too.
+- **Growing a site** (`control.py`): `ExtractionControl` adds free ships to a running Extraction by role
+  (extractor at a site, a new site made with a mode and no store; transport; store or surveyor, replacing the
+  site's one, which retires: a retiring store gives its cargo to transports or the new store, then leaves), removes
+  ships (each finishes its cycle; a transport waiting to load goes selling what it holds) and moves extractors to
+  another waypoint after their cycle. Like MultiShipControl: changes through `Supervisor.update`, leases taken in
+  the change, an `AllocationError` changing nothing on any erroneous request. Dispatcher commands
+  `add_extraction_ships`, `remove_extraction_ships` (holds the ships, like pools), `move_extractors`; HQ
+  `/extractions...`. The store is optional (`want_store: false`): with many extractors and transports always
+  present, extractors give straight to the waiting transports.
+- **Sale modes** (`site.sale`, `sale.py`, `sell_here.py`, `nearby.py`; live: X1-DH7-B15E has market X1-DH7-B16F at
+  its coordinates, X1-NX75-X10E has X1-NX75-Z11B): who sells a site's yield, chosen when each extractor's cycle is
+  built, so a switch (`SetExtractionSale`, HQ `POST /extractions/{id}/sites/{waypoint} {sale}`) applies from each
+  extractor's next cycle, never mid-sale, and is crash-safe (a `Supervisor.update` of the site). `transport` (the
+  default, everything above). `here`: no store, no transport; the extractor's task is `ExtractCargo` then
+  `SellCargo(markets=sell_at)` (the markets within `SELL_HERE_DISTANCE`, 10 units, listing a good the site yields,
+  nearest first; co-located at 0): it fills its hold, docks at the market, sells (jettisoning what those markets do
+  not buy) and the next cycle flies back and extracts, so the sale runs inside the cooldown the last extraction
+  started; goods kept by those markets' prices. `auto`: here, unless transports net at least 25% more per unit
+  after their haul (mean over the site's goods; e.g. once our own sales pushed the local price down): then
+  `transport`. Owner's rule: when a site does not sell on the spot, dedicated transports should carry it, so a site
+  switched to transports with none in the actor keeps selling here (`no_transport` in the view) and the actor asks
+  for one (`transports_wanted` >= 1); extractors waiting for a transport at a site now selling itself are released
+  and sell in their next cycle. `best` (extractors sell on a sale route, leaving the site) is only ever an explicit
+  manual choice. here / auto are checked when set (job `sale`, `add_extraction_ships` / `move_extractors` `sale` for
+  a new site, `set_extraction_sale`): `NoSaleMarket` (an `AllocationError`, 422 in HQ) if the cache knows no such
+  market (an asteroid needs surveys first: its yield is unknown). Extractors' sales are their own ledger entries
+  (and the extraction actor's) and count in `earned`, `trips` (with `at`) and `max_trips`; `sizing` shows 0
+  transports for a site not sold by transports. One actor may mix modes. The view shows `sale`, `using`, and per
+  good the `here` and `transport` net values; HQ `extraction-sites` shows `market_here` and `sell_here_markets`.
+- **Transports needed** (`sizing.py`, state `sizing`, HQ `GET /extractions/{id}`): per site, its rate x a
+  transport's cycle (to where its last load was sold and back, plus 120 s of selling) / the hold, for the actor's
+  largest transport and for 40 and 80 unit holds; the sum over sites. The operator buys: the largest holds (light
+  haulers, 80) while the shortfall is at least one of them, shuttles (40) for the last fraction.
+- **Far sites** (beyond the tank from fuel, e.g. X1-AN9-B20, 164 from C41 for 80-fuel drones): every leg's trip
+  may carry FUEL (`use_cargo_fuel`; the planner buys it only where the trip needs it) and keeps the escape FUEL in the
+  hold; ExtractCargo, MineGood, SellCargo and the stand-bys `keep` FUEL, so it is never jettisoned, sold or
+  transferred. A site's `drift` lets its extractors, store and surveyor fly there with only the fuel to drift out
+  where no CRUISE escape fits (`drift_escape`); the surveyor (no hold) needs it for a far site, and parked there it
+  needs no fuel. `SurveyState.one_way` (and the `survey` / `survey_sites` jobs' `one_way`) does the same for a
+  survey trip, with `trip_seconds` from the plan.
+- **Site choice:** `rank_sites` values each site's goods at the best known sell price minus a round trip's time (at
+  `HAUL_TIME_VALUE`, 2 credits/s) and fuel per hold unit; MINE sites by their surveys (deposit shares x value, size
+  weighted), SIPHON sites by equal shares of HYDROCARBON / LIQUID_HYDROGEN / LIQUID_NITROGEN (a guess).
+  `survey_candidates` lists unsurveyed, non-STRIPPED asteroids near markets, as a nearest-neighbour tour. With
+  `crafts` (the site's ships; HQ `ships=` and `drift=`), `access.py` plans each ship's trip from its nearest fuel
+  station as TravelTo would (`site_access`: CRUISE, CARGO_FUEL with the units kept, DRIFT, or out of reach, with the
+  seconds there and back); a site some ship cannot reach (DRIFT counts only for drifting crafts) ranks last, and
+  `trip_seconds` is the slowest one-way trip. The "auto" waypoint skips sites the named cached ships cannot reach.
+  About 25 ms per site and ship (worst 0.4 s) on an 80-waypoint system. `earnings.py` adds one extractor's
+  expected `credits_per_hour` per site (kept value per unit with low-value goods at 0 x units per extraction
+  (strength + 1 per mount, or given) x 3600 / cooldown (the ship's cached one, else 70 s)); HQ sorts by it.
+- **Jobs:** `survey_sites` (a surveyor surveys the candidates, or given `waypoints`; `one_way`), `extraction`
+  (`sites`: extractor, mode inferred from mounts, waypoint or "auto", store, `want_store`, surveyor, `drift`,
+  `min_value`, `sale`; `transports` or `transports_wanted` borrowed from pools; `max_trips`; `time_value`;
+  `min_value_share`). `stop_extraction` winds it down.
+- **HQ:** `/systems/{s}/waypoints?type=`, `/surveys`, `/systems/{s}/extraction-sites` (with `extractor=`,
+  `cooldown=`, `min_value_share=`: `credits_per_hour`), `/systems/{s}/survey-candidates`, `/earnings/rates` (net per
+  hour per ship); `GET /extractions`, `GET /extractions/{id}` (sites, ships by role, rates, `transports_needed`),
+  `POST /extractions/{id}/ships` ({role, ships, site, mode, sale}), `.../ships/remove` ({ships, hold}),
+  `.../ships/move` ({ships, waypoint, mode, sale}), `POST /extractions/{id}/sites/{waypoint}` ({sale}).
+- **FakeServer:** `siphon` (MOUNT_GAS_SIPHON_I/II/III: 4/7/10 per mount, 60/70/80 s cooldown, at a GAS_GIANT added
+  with `add_gas_giant`).
+- **Not yet:** live checks of siphon yields and mount rules, and of the strength + 1 yield estimate for siphons;
+  buying transports from `transports_needed` (the operator does); re-picking a site when it is exhausted or destabilized
+  (only backoff); a sale route re-planned during a trip.
+
 ### Resource leases (`runtime/leases.py`)
 At most one actor commands a ship at a time. A state declares what it needs with `claims()`; `NavigateState` claims
 `ship_lease(self.ship)`. A top-level actor leases the union of its whole tree's claims (itself plus the sub-actors it
@@ -959,6 +1404,30 @@ times. Shutdown saves nothing extra: the store already holds each actor's last c
 
 ### Clock (`runtime/clock.py`)
 `RealClock` / `FakeClock`. The scheduler and runner only use the injected clock, so tests run in virtual time.
+
+### Startup script (`scripts/startup/`)
+`python -m scripts.startup --symbol S --faction F --token-file T --target-credits N` registers a new agent (the token
+into `T`, 0600, never printed; a saved token is reused) and runs it unattended to a complete jump gate plus `N`
+credits. Run the same command again after a crash: it resumes.
+- **In-process, on HQ's runtime** (`runtime.py`, the wiring of `live_services`): scheduler, client, store, SQL cache,
+  Supervisor, Dispatcher in one process, with its own database (`--db`). Driving an HQ over HTTP would add a port,
+  a second process holding the token and a second failure point for nothing: the controller sends the same
+  commands HQ does (`Dispatcher.execute`). The database can be handed to HQ afterwards to keep the agent running.
+- **The controller** (`controller.py`) is a front end, not an actor: each tick (`waker.py`: when a top-level actor
+  finishes, else every `tick_seconds` of the runtime's clock) it observes (`observe.py`: cached agent, waypoints,
+  shipyards, construction and surveys; the dispatcher's scan; running actors and leases), sets the policy the phase
+  wants (`policy.py`) and applies the phase's decisions (`phases/`, pure functions returning `Action`s).
+- **Phases**, forward only: BOOT (waypoints and shipyards read; contracts start) -> PROBES (one probe parked per
+  shipyard we buy from with unique `stay` rules, plus `scout_probes` scouting) -> FLEET (2 mining drones, surveyor,
+  siphon drone, stores + transports, each only above `contract_reserve`; the surveyor runs `survey_sites`) ->
+  EXTRACTION (one `extraction` job: the miners' site and the gas giant site, "auto" ranked; the mining site dropped
+  after half of `extraction_wait`, everything after all of it) -> GATE (the gate's shuttles, then BuildGate with
+  them, borrow 0) -> EARN (contracts go on; the free shuttles trade in a pool that contracts borrow from) -> DONE.
+- **Determinism and resumability:** every threshold is a `StartupConfig` field documented with the live number
+  behind it (`--config` overrides any as JSON); every action and every new reason to wait is a `Decision` in the
+  JSON report (with milestones and credits over time; a markdown summary next to it). Decisions come from game state
+  (fleet targets via BuyShips `fleet_target`, running actors, the cached construction), never from counters, so a
+  resumed run neither buys twice nor starts a second operation (tested by killing a run at several points).
 
 ## Verification
 
@@ -1010,14 +1479,26 @@ Then add a crash-replay test with `assert_crash_safe`.
   and an allocator moves ships between them (`remove_ships` / `remove_ship_count` from one, `add_ships` to another)
   whenever a move raises the total utility by more than the cost of moving (travel, an interrupted cycle, hysteresis
   against flapping). Built so far: pools and their add/remove interface, cyclical pools with per-ship init actors,
-  and removal that lets a running task finish. Next steps, little by little: cyclical pools in place of single
-  cyclical actors (the pool, not the cyclical actor, decides whether and how a ship runs another cycle); utility
-  reporting on pools and jobs; HQ endpoints and commands for pools; the allocator itself (in or beside the
-  dispatcher), first only for idle ships, then moving busy ones; making existing multi-ship work (ScoutMarkets,
-  suppliers) pools.
+  removal that lets a running task finish, manual allocation (dispatcher commands and HQ routes: start pools, add,
+  remove and move ships, hold and release them, assign a job by hand), the pool views, and the earnings ledger per
+  ship and per job or pool (the first measured input for utility). Next steps, little by little: cyclical pools in
+  place of single cyclical actors (the pool, not the cyclical actor, decides whether and how a ship runs another
+  cycle); utility reporting on pools and jobs; the allocator itself (in or beside the dispatcher), first only for
+  idle ships, then moving busy ones; making existing multi-ship work (ScoutMarkets, suppliers) pools.
+- **Automatic ranking vs manual override:** once an allocator ranks moves by utility, manual allocation and the
+  allocator will disagree (a person moves a ship the allocator would move back; a hold the allocator cannot see the
+  reason for). How the two settle (e.g. whether a manual move pins a ship for a while, overrides only until the next
+  ranking, or feeds the ranking as a constraint) is deliberately left open: a mechanism for it will be decided when
+  the allocator is built. Until then the only rule is today's: held and reserved ships are never assigned
+  automatically, and manual commands act at once.
 - **Waiting for a lease:** a conflicting `Call`, `Spawn` or `add()` fails today. Queueing it until the ship is free
   would let work for one ship be submitted ahead of time (watch out for deadlocks between actors waiting on each
   other).
+- **MCP interface on top of HQ:** an MCP server that exposes HQ's routes as typed tools (ships, jobs, buying, pools,
+  extractions, market and shipyard views, the ledger, scouting), so an operating agent calls them directly instead
+  of composing HTTP requests by hand. It is a front end like HQ's HTTP API: it calls HQ (or the same `Dispatcher`
+  and `CacheReader`), and nothing in `runtime/` or `actors/` imports it. Inherits HQ's lack of authentication: local
+  only until auth exists.
 - **Pruning finished actors:** finished rows (including spawned children) are kept as history; prune old ones.
 - **Schema migrations** for the `actors` table (e.g. Alembic) once there is a `state.db` worth keeping.
 - **HQ authentication (required before exposing HQ beyond localhost):** e.g. a bearer token from the environment
@@ -1036,9 +1517,15 @@ Then add a crash-replay test with `assert_crash_safe`.
   scrapping actor should too. Snapshots of other lists (contracts) will need the same.
 - **More cached reads:** jump gates, systems (coordinates), contracts; cache pruning (markets of systems
   we left) and a price history table if trade planning needs trends rather than the last price.
-- **Route planning:** `TravelTo` plans CRUISE and DRIFT. BURN (twice the fuel, about twice as fast) is not planned:
-  `routing/` has its formula, unchecked against live flights; it would be another mode per edge, with a cost that
-  trades fuel (and so refuel stops) for time. Trips between systems (jump gates, warp) are not planned. The escape
+- **Route planning:** `TravelTo` plans CRUISE and DRIFT, and BURN (twice the fuel, about twice as fast) when the trip
+  allows it (`allow_burn`; contracts and `trade` do by default through their `burn` switch). BURN is one more mode per
+  edge. Built: the time-valued cost (`time_value` credits/s against fuel burned at `fuel_price`): trade trips are
+  valued at their plan's profit per second (the planner prices both modes per leg), contracts at a constant 20/s;
+  without a time value the planner takes the fastest feasible mix as before. The BURN formulas (fuel
+  `max(2, 2*round(d))`, time multiplier 12.5) matched the first live BURN flight exactly; probes are not planned in
+  BURN (unknown whether a tankless ship may). Open: a contract time value derived from its reward and an estimated
+  duration; the ship's other work after the trip (its opportunity cost) is not in the value; the trade planner does
+  not price refuel stops (a leg too long for one BURN hop is priced in CRUISE only). Trips between systems go through one jump (Journey; no multi-jump routes, no warp). The escape
   reserve is the direct CRUISE fuel to the nearest fuel station; a multi-hop escape could need slightly less.
 - **Contracts:** sellers are chosen by distance unless the cache has recent prices (scouting fills them); a scouting
   job that keeps the candidate markets' prices fresh would make cheapest-first buying the rule, and allow an estimate of the total cost (price rises per purchase) before accepting. Not built: mining or
@@ -1051,7 +1538,8 @@ Then add a crash-replay test with `assert_crash_safe`.
   waypoint is exhausted or destabilized (4253 is retried with the runner's backoff today); siphoning gas (HYDROCARBON
   contracts) with `MOUNT_GAS_SIPHON`; refining; picking the miner/hauler split from yields and trip times; a separate
   surveyor actor feeding the miners (today a miner with a surveyor surveys only when no valid survey has the good);
-  the `mine_contract` job backs off only the offered ship after a failure.
+  the `mine_contract` job backs off only the offered ship after a failure. (Extraction sites now sell jettison-worthy ores, siphon gas and run
+  a separate surveyor: see Extraction sites.)
 - **FakeClock:** `sleep` jumps the shared time for every sleeper, so parallel actors interleave step by step rather
   than in time order. A discrete-event clock (advance to the earliest pending deadline once every task is waiting)
   would make timing between actors realistic and would let crash replay compare the miners' cargo too.
@@ -1063,11 +1551,11 @@ Then add a crash-replay test with `assert_crash_safe`.
   actor that takes `best_survey`, drops a survey on `SURVEY_UNUSABLE_CODES` and counts extractions against its size;
   `pick_waypoint` could weigh `waypoint_yield` of already cached surveys and fuel/trip time, not only traits and
   distance; several surveyors per waypoint (`Spawn`); `prune_surveys` on a timer.
-- **Scouting:** re-assign when probes are bought, given up or markets appear (ScoutMarkets keeps its first
-  assignment; the `scout` job only hands uncovered markets to new probes and never rebalances running ones, so a probe
-  added later may get nothing while another rotates through many markets); weight markets by trade volume or by what
-  trading actors ask for; vary `refresh` per market (busy markets more often); scouting other systems (jumps). The
-  `scout` job has no crash-replay test of its own (the dispatcher never finishes; its probes are covered).
+- **Scouting:** ScoutMarkets keeps its first assignment (the `scout` job's balanced probes re-cut); a parked probe
+  re-cuts only after its `refresh` wait (a nudge would make it give up a newcomer's share at once); weight markets by
+  trade volume or by what trading actors ask for; vary `refresh` per market (busy markets more often); scouting other
+  systems (jumps; the listings are read by `ProspectSystems`). The `scout` job has no crash-replay test of its own
+  (the dispatcher never finishes; its probes are covered).
 - **Wait-any parents that fail** leave their running children running (reachable with `cancel(parent)`); cancelling
   them automatically would need the runner to call the supervisor from `_fail`.
 - **Measured clock offset:** the fixed 1 s `wait_margin` covers the skew seen so far. The `Date` header is a poor

@@ -1,4 +1,25 @@
 """The HQ routes, one APIRouter per group; `create_app` includes every router in ROUTERS."""
-from hq.routes import actors, cache, dispatcher, events, health
+from hq.routes import (
+    actors,
+    cache,
+    construction,
+    dispatcher,
+    events,
+    extraction,
+    extractions,
+    health,
+    opportunities,
+    orders,
+    pools,
+    prospects,
+    requests,
+    scouting,
+    shipyards,
+    stalled,
+)
 
-ROUTERS = [health.router, actors.router, events.router, dispatcher.router, cache.router]
+# stalled before actors: `/actors/stalled` must match before `/actors/{actor_id}`.
+ROUTERS = [health.router, stalled.router, actors.router, events.router, dispatcher.router, orders.router, pools.router,
+           cache.router, shipyards.router, prospects.router, opportunities.router,
+           scouting.router, requests.router, construction.router,
+           extraction.router, extractions.router]

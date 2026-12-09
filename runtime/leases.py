@@ -18,8 +18,13 @@ is for queries and joins. On resume the Supervisor rebuilds this table from the 
 
 Rule for actors: put a resource into the state in one step and use it from the next one, so it is leased before the
 first request touches it.
-"""
 
+With a clock the table also remembers since when each resource has been free (`free_since`, in memory: a resource
+not held since the table was made counts from then), for the stalled view's idle ships.
+"""
+from datetime import datetime
+
+from runtime.clock import Clock
 
 SHIP_PREFIX = "ship:"
 
@@ -37,9 +42,12 @@ class LeaseConflict(Exception):
 
 
 class LeaseTable:
-    def __init__(self) -> None:
+    def __init__(self, clock: Clock | None = None) -> None:
         self._claims: dict[str, frozenset[str]] = {}
         self._parents: dict[str, str | None] = {}
+        self._clock = clock
+        self._made_at = clock.now() if clock is not None else None
+        self._freed_at: dict[str, datetime] = {}  # resource -> when its last holder let go
 
     def lease(self, actor_id: str, parent_id: str | None, claims: set[str] | frozenset[str]) -> None:
         """Make `claims` the leases of `actor_id`, or raise LeaseConflict and change nothing."""
@@ -49,7 +57,11 @@ class LeaseTable:
             resource, holder = conflicts[0]
             raise LeaseConflict(f"{resource} is held by actor {holder}")
         self._parents[actor_id] = parent_id
+        old = self._claims.get(actor_id, frozenset())
         self._claims[actor_id] = claims
+        self._note_freed(old - claims)
+        for resource in claims - old:
+            self._freed_at.pop(resource, None)
 
     def conflicts(self, actor_id: str, parent_id: str | None,
                   claims: set[str] | frozenset[str]) -> list[tuple[str, str]]:
@@ -76,8 +88,23 @@ class LeaseTable:
             raise
 
     def release(self, actor_id: str) -> None:
-        self._claims.pop(actor_id, None)
+        old = self._claims.pop(actor_id, frozenset())
         self._parents.pop(actor_id, None)
+        self._note_freed(old)
+
+    def free_since(self, resource: str) -> datetime | None:
+        """Since when nothing has held `resource` (None while held, or without a clock)."""
+        if self.holders(resource):
+            return None
+        return self._freed_at.get(resource, self._made_at)
+
+    def _note_freed(self, resources: frozenset[str]) -> None:
+        if self._clock is None:
+            return
+        now = self._clock.now()
+        for resource in resources:
+            if not self.holders(resource):
+                self._freed_at[resource] = now
 
     def holders(self, resource: str) -> list[str]:
         return [actor_id for actor_id, claims in self._claims.items() if resource in claims]

@@ -32,6 +32,7 @@ class TravelPhase(StrEnum):
     NEXT = "NEXT"  # the sequence's DONE: take in the hop flown
     REPLAN = "REPLAN"  # fetch the ship again
     REPLANNED = "REPLANNED"  # read it, plan again
+    JOURNEYED = "JOURNEYED"  # a Journey to another system (allow_jump) is done
 
 
 class TravelState(SequenceBase):
@@ -46,8 +47,13 @@ class TravelState(SequenceBase):
     dest: str
     dock: bool = True  # dock at the destination
     keep_escape_fuel: bool = True  # arrive with the fuel to cruise on to a fuel station; False for one-way trips
-    allow_drift: bool = True  # plan DRIFT hops when no CRUISE-only route exists
+    drift_escape: bool = False  # where no CRUISE escape fits (tank or hold), arrive with the fuel to DRIFT out
+    allow_drift: bool = True  # plan DRIFT hops when no route without them exists
+    allow_burn: bool = False  # plan BURN hops: the fastest route, refuelling more often (BURN formulas checked live)
     use_cargo_fuel: bool = True  # carry FUEL in the hold to refuel from where no fuel is sold
+    time_value: float | None = None  # credits per second of the ship's time: rank routes by credits (None: by time)
+    fuel_price: float | None = None  # credits per FUEL unit for that; None: the cheapest cached, set when planning
+    allow_jump: bool = False  # a `dest` in another system: go through the gates (a Journey) instead of failing
 
     # The ship, as last seen. `location` is where it is, or where it is going while `arrival` is in the future.
     system: str | None = None
@@ -73,6 +79,8 @@ class TravelState(SequenceBase):
     hops: list[Hop] | None = None  # the steps; `cursor` (SequenceBase) is the hop to fly next
     planned_seconds: int | None = None  # flight time of the current plan
     arrival_fuel: int | None = None  # fuel the current plan arrives with
+    escape: str | None = None  # how the ship can leave the destination: CRUISE, CARGO_FUEL, DRIFT (or NONE kept)
+    escape_cargo: int = 0  # FUEL units the plan keeps in the hold for leaving (escape CARGO_FUEL)
     replans: int = 0
     hop_failures: int = 0  # failed hops replanned around
 

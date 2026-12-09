@@ -14,8 +14,15 @@ Two parts:
   commands through the Supervisor. It knows nothing about who calls it.
 
 An idle ship is one no actor holds a lease on (paused actors keep theirs), that is not `reserved` by the policy,
-not `held` (its dispatcher job was cancelled) and not backing off after its jobs failed. Policy rules are tried in
-order; the first whose filters match and whose job factory returns a state wins (actors/jobs.py).
+not `held` (its dispatcher job was cancelled, or a manual command took it out of a pool or held it) and not backing
+off after its jobs failed.
+
+Manual allocation (`allocation.py`, `holds.py`, `manual.py`, `pool_views.py`): the `Dispatcher` carries out the
+allocation commands of runtime/control/allocation.py over `MultiShipControl` (actors/multi_ship), and shows pools
+with their ships and candidates (`pools()`, `pool(id)`). Policy rules are tried in
+order; the first whose filters match and whose job factory returns a state wins (actors/jobs.py). `AssignJob` with
+`replace` (`replace.py`, `replaceable.py`) cancels the single-ship actor holding the ship and starts the job, the ship
+held meanwhile (`replacements`, completed again after a restart).
 
 Events (runtime/events.py): besides the usual actor events, it publishes `dispatcher.job_started` when START starts a
 job, `dispatcher.ship_backoff` when a job failed and the ship waits, and `dispatcher.ship_held` when a job was

@@ -2,11 +2,11 @@
 import httpx
 
 from harness.fake_server.fakes import FakeContract, FakeShip, FakeTerm
-from harness.fake_server.mining import _Mining
 from harness.fake_server.responses import _error, _ok, _refusal, _unload
+from harness.fake_server.siphon import _Siphon
 
 
-class _Contracts(_Mining):
+class _Contracts(_Siphon):
     """Negotiating, accepting, delivering and fulfilling contracts."""
 
     def _negotiate(self, ship: FakeShip, body: dict) -> httpx.Response:
