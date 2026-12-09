@@ -13,8 +13,10 @@ Two actors:
   reach the cache as well. A pass over all its markets is a round (`current`, `visited`); a round starts at most once
   per `refresh`, so a probe parked at one market reads it once per `refresh` (one request, waited out with
   `busy_until`, no polling) and a probe rotating through a cluster never re-reads a market sooner than that. Within a
-  round, markets never read (no prices cached; at a shipyard, no ship prices) come first (`rotation.next_market`), so
-  a system's first full read finishes fast. A probe whose next market is where it is does not travel. It runs until
+  round, the market where the probe is comes first, then never-read shipyards (no ship prices cached), then
+  never-read markets (no prices), then the rest (`rotation.next_market`), so a system's first full read finishes
+  fast. A probe whose next market is where it is does not travel. It never leaves a waypoint without reading its
+  market (and shipyard) unless the cache shows a read under a minute old, in its share or not (`here.py`). It runs until
   cancelled, or for `max_rounds` rounds (for tests and one-off reads). With no markets it is a discovery job of the
   `scout` job: it fetches the system's waypoints into the cache and is DONE.
 

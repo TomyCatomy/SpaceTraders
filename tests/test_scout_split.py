@@ -89,6 +89,10 @@ def test_never_read_markets_come_first():
     # A shipyard market counts as read only once its shipyard was read with prices too.
     yard = probe.model_copy(update={"shipyards": ["M1"], "visited": ["M2", "M4"]})
     assert next_market(yard, ctx) == "M1"
+    # Never-read shipyards come before never-read markets; the waypoint the probe is at comes before everything.
+    assert next_market(probe.model_copy(update={"shipyards": ["M3"]}), ctx) == "M3"
+    assert next_market(probe.model_copy(update={"shipyards": ["M3"], "position": "M1"}), ctx) == "M1"
+    assert next_market(probe.model_copy(update={"position": "M3"}), SimpleNamespace(cache=None)) == "M3"
 
 
 def test_first_read_progress():
