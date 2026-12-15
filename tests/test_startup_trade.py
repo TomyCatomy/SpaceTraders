@@ -83,13 +83,16 @@ def test_a_crew_ship_the_pool_holds_is_taken_out_of_it_before_the_extraction_sta
     action = decide(Phase.EXTRACTION, obs, progress(Phase.EXTRACTION), cfg)[-1]
     assert isinstance(action.command, RemoveShips) and action.command.ships == ["A-10"] and action.command.hold
     gone = observation("FPMMVHHHHHHH", surveys=3, running=[pool("A-6", "A-7", "A-8", "A-9")])
-    assert isinstance(decide(Phase.EXTRACTION, gone, progress(Phase.EXTRACTION), cfg)[-1].command, AssignJob)
+    phase_actions = [a for a in decide(Phase.EXTRACTION, gone, progress(Phase.EXTRACTION), cfg)
+                     if not a.key.startswith("refill")]  # (the refill buys the pool's replacement meanwhile)
+    assert isinstance(phase_actions[-1].command, AssignJob)
 
 
 def test_the_gate_borrows_its_buyers_from_the_pool_and_buys_none():
     running = pool("A-3", "A-4", "A-5")
     obs = observation("FPHHH", credits=200_000, running=[running], leased={"A-3", "A-4", "A-5"})
-    state = decide(Phase.GATE, obs, progress(Phase.GATE), config(stores=0, transports=0))[-1].command.state
+    actions = decide(Phase.GATE, obs, progress(Phase.GATE), config(stores=0, transports=0, trade_ships=3))
+    state = actions[-1].command.state
     assert (state["kind"], state["buyers"], state["borrow"], state["credit_reserve"]) == ("build_gate", [], 2,
                                                                                          100_000)
 

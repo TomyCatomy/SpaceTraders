@@ -8,7 +8,7 @@ from runtime.leases import ship_lease
 from runtime.state import BaseState
 from scripts.startup.cargo import CargoOption
 from scripts.startup.config import StartupConfig
-from scripts.startup.fleet import COMMAND, by_class
+from scripts.startup.fleet import COMMAND, HAULERS, by_class
 from scripts.startup.income import Income
 from scripts.startup.observe_trade import observe_trade
 from scripts.startup.progress import Phase
@@ -51,6 +51,13 @@ class Observation:
     def trade_pool(self) -> BaseState | None:
         """The running multi-ship actor whose template trades, if any."""
         return next((s for s in self.of_kind("multi_ship") if s.template.kind == "trade"), None)
+
+    def pool_members(self) -> list[str]:
+        """The cargo ships the trade pool counts as its own: running in it or lent out of it (they come back), and
+        still ours (a lost ship is no member)."""
+        pool = self.trade_pool()
+        haulers = set(self.classes().get(HAULERS, []))
+        return [s for s in ([] if pool is None else [*pool.ships, *pool.lent]) if s in haulers]
 
     def command_ship(self) -> str | None:
         return next(iter(self.classes().get(COMMAND, [])), None)

@@ -1490,6 +1490,17 @@ credits. Run the same command again after a crash: it resumes.
   known source (the order's default), whenever the credits above `contract_reserve` cover the price. The pool's ships
   stay lendable (contracts and BuildGate borrow from it). TRADE ends once `trade_ships` cargo ships exist, the pool runs and no order is
   handing a ship over (milestones `trade_pool_started`, `trade_ships_ready`).
+- **Keeping the pool at `trade_ships`** (`phases/refill.py`, from FLEET to EARN; `pool_refill`, default on): a cargo
+  ship that left the pool for good (the extraction's transport, a ship lost) is bought again the way TRADE buys:
+  one `BuyShipsOrder` of one at a time, `then` = the pool, cheapest source. Members are the pool's running ships plus
+  the ones lent out of it (`lent`), so a loan (contracts, BuildGate) never buys anything; a lost ship (gone from the
+  fleet scan) is not counted; the command ship (not a hauler) is not counted. Priority, phase purchases first: FLEET
+  waits while the extraction fleet is short; in GATE (gate incomplete) the order keeps `gate_reserve` (100k) untouched
+  instead of `contract_reserve`, so BuildGate's floor stays; elsewhere `contract_reserve`. Once the extraction runs, a
+  cargo ship no actor holds (and the extraction does not hold) is added to the pool instead of buying another (the
+  cut-short handover above). Report: `refill:<type>` decisions ("refill the trade pool ...: 4 of 5 cargo ships ...")
+  and a `refill` wait with its reason. Tested in `tests/test_startup_refill.py` and, with a kill during the refill
+  purchase, `tests/test_startup_run.py`.
 - **The command ship: contracts or trading** (`choice.py`, `income.py`, `phases/command.py`; from TRADE on, every
   tick; a change is a logged Decision, the mode and the last measured contract rate are in the report and the
   summary). Rates are net credits per hour from the ledger (`observe_trade.py`): contracts = everything the
@@ -1513,7 +1524,8 @@ credits. Run the same command again after a crash: it resumes.
   (fleet targets via BuyShips `fleet_target`, running actors, the cached construction), never from counters, so a
   resumed run neither buys twice nor starts a second operation (tested by killing a run at several points, TRADE
   included: the pool, its ships and the choice are all read back from the database and the report). A handover served
-  before its pool runs again waits for it (see Buy and hand over).
+  before its pool runs again waits for it (see Buy and hand over); as a fallback, once the extraction runs the refill
+  adopts a cargo ship no actor holds into the pool instead of buying another.
 
 ## Verification
 
