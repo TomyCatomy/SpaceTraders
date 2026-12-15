@@ -1,0 +1,63 @@
+"""Operation ships and sites: add, remove, move members; extraction sites' sale mode."""
+from typing import Any, Literal
+
+from mcp.server.mcpserver import MCPServer
+
+from mcp_server.client import HQClient
+from mcp_server.tools.base import READ, STOP, WRITE, read, send
+
+Sale = Literal["transport", "here", "auto", "best"]
+Mode = Literal["MINE", "SIPHON"]
+
+
+def _body(**fields: Any) -> dict[str, Any]:
+    return {k: v for k, v in fields.items() if v is not None and v is not False and v != []}
+
+
+def register(mcp: MCPServer, hq: HQClient) -> None:
+    @mcp.tool(annotations=READ)
+    async def operation_ships(id: str) -> str:
+        """The members of an operation with role and site."""
+        return await read(hq, f"/operations/{id}/ships")
+
+    @mcp.tool(annotations=WRITE)
+    async def add_ships(id: str, ships: list[str] | None = None, buy: list[dict[str, Any]] | None = None,
+                        role: str | None = None, site: str | None = None, mode: Mode | None = None,
+                        sale: Sale | None = None, drift: bool | None = None) -> str:
+        """Add ships (or `buy` entries, each handed over when bought) to an operation. `role` defaults to its only
+        live role; extraction: `site` (+ `mode` for a new one), `sale`, `drift`."""
+        body = _body(ships=ships, buy=buy, role=role, site=site, mode=mode, sale=sale, drift=drift)
+        return await send(hq, "POST", f"/operations/{id}/ships", json=body)
+
+    @mcp.tool(annotations=STOP)
+    async def remove_ships(id: str, ships: list[str] | None = None, count: int | None = None,
+                           role: str | None = None, finish_task: bool = False, release: bool = False) -> str:
+        """Take ships out of an operation: exactly one of `ships` / `count`. They are held (`release`: idle);
+        `finish_task`: a cyclical copy finishes its task first."""
+        body = _body(ships=ships, count=count, role=role, finish_task=finish_task, release=release)
+        return await send(hq, "POST", f"/operations/{id}/ships/remove", json=body)
+
+    @mcp.tool(annotations=WRITE)
+    async def move_ships(id: str, ships: list[str] | None = None, count: int | None = None, to: str | None = None,
+                         role: str | None = None, to_role: str | None = None, site: str | None = None,
+                         mode: Mode | None = None, sale: Sale | None = None, drift: bool | None = None,
+                         finish_task: bool = False) -> str:
+        """Move ships (exactly one of `ships` / `count`) to operation `to`, or to another `site` of this one."""
+        body = _body(ships=ships, count=count, to=to, role=role, to_role=to_role, site=site, mode=mode, sale=sale,
+                     drift=drift, finish_task=finish_task)
+        return await send(hq, "POST", f"/operations/{id}/ships/move", json=body)
+
+    @mcp.tool(annotations=READ)
+    async def operation_sites(id: str) -> str:
+        """The sites of an extraction operation: ships by role, sale mode, measured rates."""
+        return await read(hq, f"/operations/{id}/sites")
+
+    @mcp.tool(annotations=WRITE)
+    async def set_site_sale(id: str, waypoint: str, sale: Sale) -> str:
+        """Switch who sells a site's yield: transport, here, auto (here, or transports once 25% better), best."""
+        return await send(hq, "PATCH", f"/operations/{id}/sites/{waypoint}", json={"sale": sale})
+
+    @mcp.tool(annotations=STOP)
+    async def remove_site(id: str, waypoint: str, release: bool = False) -> str:
+        """Wind a site down; its ships are held (`release`: idle)."""
+        return await send(hq, "DELETE", f"/operations/{id}/sites/{waypoint}", params={"release": release or None})

@@ -1,0 +1,60 @@
+"""Per-view shapes: what an agent needs from a list row, the rest is a `detail=true` away."""
+from typing import Any
+
+
+def ship_row(ship: dict[str, Any]) -> dict[str, Any]:
+    fuel, cargo = ship.get("fuel") or {}, ship.get("cargo") or {}
+    return {"symbol": ship["symbol"], "state": ship["state"], "operation": ship.get("operation_id"),
+            "kind": ship.get("operation_kind"), "role": ship.get("role"),
+            "at": (ship.get("location") or {}).get("waypoint"), "nav": (ship.get("nav") or {}).get("status"),
+            "fuel": f"{fuel.get('current')}/{fuel.get('capacity')}" if fuel else None,
+            "cargo": f"{cargo.get('units')}/{cargo.get('capacity')}" if cargo else None,
+            "held": ship.get("held_reason"), "incoming": ship.get("incoming")}
+
+
+def ships(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [ship_row(s) for s in rows]
+
+
+def operation_row(op: dict[str, Any]) -> dict[str, Any]:
+    members = [f"{m['ship']}:{m['role']}" + ("(lent)" if m.get("lent") else "") for m in op.get("ships", [])]
+    return {"id": op["id"], "kind": op["kind"], "title": op.get("title"), "status": op["status"],
+            "waiting": (op.get("waiting_on") or {}).get("reason"), "ships": members,
+            "outcome": op.get("outcome"), "target": op.get("target")}
+
+
+def operations(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [operation_row(o) for o in rows]
+
+
+def operation(op: dict[str, Any]) -> dict[str, Any]:
+    """One operation: its row, its params and the last lifecycle entries."""
+    return {**operation_row(op), "params": op.get("params"), "history": (op.get("history") or [])[-5:],
+            "loans": op.get("loans"), "origin": op.get("origin")}
+
+
+def kind_row(kind: dict[str, Any]) -> dict[str, Any]:
+    """A kind without its params schema: the param names (`*` marks the live ones) and the roles."""
+    props = (kind.get("params_schema") or {}).get("properties", {})
+    params = [name + ("*" if spec.get("x-live") else "") for name, spec in props.items()]
+    roles = {n: f"{r['min']}-{r['max'] if r['max'] is not None else 'n'}{'' if r.get('live') else ' fixed'}"
+             for n, r in (kind.get("roles") or {}).items()}
+    return {"kind": kind["kind"], "title": kind.get("title"), "description": kind.get("description"), "roles": roles,
+            "params": params, "limits": kind.get("limits"), "run_mode": kind.get("run_mode"),
+            "startable": kind.get("startable")}
+
+
+def kinds(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [kind_row(k) for k in rows]
+
+
+def prospects(data: dict[str, Any]) -> dict[str, Any]:
+    """Prospect lists without their `assumptions` block."""
+    if not isinstance(data, dict):
+        return data
+    return {k: v for k, v in data.items() if k != "assumptions"}
+
+
+def overview(data: dict[str, Any]) -> dict[str, Any]:
+    return {**data, "operations": [{k: o.get(k) for k in ("id", "kind", "title", "status", "ships", "net_last_hour")}
+                                   for o in data.get("operations", [])]}

@@ -27,6 +27,8 @@ python -m scripts.startup --symbol NEW1 --faction COSMIC --token-file tokens/NEW
 
 HQ (the headquarters HTTP API, FastAPI + uvicorn): `python -m hq` from the repo root. Env vars: `HQ_HOST` (default `127.0.0.1`), `HQ_PORT` (8000), `HQ_DB` (`state.db`; HQ resumes every unfinished actor stored there, so one process per database), `HQ_CORS_ORIGINS` (comma-separated), `HQ_INITIAL_POLICY` (JSON; only used when no dispatcher is stored), `HQ_ENV_FILE` (`.env`), `HQ_EVENTS_HEARTBEAT` (15 s), `HQ_EVENTS_QUEUE` (1000), `SPACETRADERS_AGENT_TOKEN` (else read from the env file; HQ never registers an agent). OpenAPI docs at `/docs`. **No authentication**: never bind it beyond localhost until auth exists.
 
+MCP server (`mcp_server/`, usage: `docs/mcp.md`): `python -m mcp_server` (stdio) or `python -m mcp_server --http` (streamable HTTP, `127.0.0.1:8765/mcp`; `--host`/`--port`, `MCP_HOST`/`MCP_PORT`). It calls a running HQ over HTTP (`HQ_URL`, default `http://127.0.0.1:8000`), nothing in it imports `hq`/`runtime`/`actors`; no authentication either, keep it on localhost. Tools in `mcp_server/tools/` (one module per group, `register(mcp, hq)`), shapes in `views.py`, trimming in `compact.py`; tests `tests/test_mcp_*.py` (helpers `tests/support/mcp.py`).
+
 CI (`.github/workflows/ci.yml`) runs `ruff check .` and `pytest --crash-full` on pushes to `master` and on PRs. Tests use `httpx.MockTransport`; no network access is needed. `scripts/live_smoke.py` runs against the real API with the agent token from `.env`.
 
 ## Architecture

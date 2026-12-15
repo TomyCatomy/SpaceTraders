@@ -1615,11 +1615,15 @@ Then add a crash-replay test with `assert_crash_safe`.
 - **Waiting for a lease:** a conflicting `Call`, `Spawn` or `add()` fails today. Queueing it until the ship is free
   would let work for one ship be submitted ahead of time (watch out for deadlocks between actors waiting on each
   other).
-- **MCP interface on top of HQ:** an MCP server that exposes HQ's routes as typed tools (ships, jobs, buying, pools,
-  extractions, market and shipyard views, the ledger, scouting), so an operating agent calls them directly instead
-  of composing HTTP requests by hand. It is a front end like HQ's HTTP API: it calls HQ (or the same `Dispatcher`
-  and `CacheReader`), and nothing in `runtime/` or `actors/` imports it. Inherits HQ's lack of authentication: local
-  only until auth exists.
+- **MCP interface on top of HQ (built):** `mcp_server/` (usage: `docs/mcp.md`). A front end like HQ's HTTP API,
+  and a thin one: each tool is one request to a running HQ (`HQ_URL`), so validation, refusals and state stay in HQ
+  and nothing in `runtime/` or `actors/` imports it. Tools mirror the operations interface (overview, budget, fleet
+  ships and hold / release, operations and their kinds, start / stop / pause / resume / patch / target, members and
+  sites, automation rules, prospects, ship buy orders); outputs are compact (empty fields dropped, lists cut,
+  `detail=true` for HQ's JSON); errors pass HQ's uniform body (`code`, `fix`, `blocked_by`). Transports: stdio and
+  standalone streamable HTTP (not mounted on the HQ app: it would tie the MCP session lifespan to HQ's and a second
+  copy of HQ's state would be no gain). Inherits HQ's lack of authentication: local only until auth exists. Not
+  built: an events summary (HQ's `/events` is an SSE stream; the overview's `attention` covers what an agent acts on).
 - **Pruning finished actors:** finished rows (including spawned children) are kept as history; prune old ones.
 - **Schema migrations** for the `actors` table (e.g. Alembic) once there is a `state.db` worth keeping.
 - **HQ authentication (required before exposing HQ beyond localhost):** e.g. a bearer token from the environment
