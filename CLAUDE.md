@@ -15,12 +15,16 @@ pip install -e ".[dev]"      # dependencies are declared in pyproject.toml
 ruff check .                 # lint (rules E, F, I; line length 120)
 pytest                       # all tests, in parallel (pytest-xdist, -n auto); asyncio_mode=auto, so async tests need no decorator
 pytest -n0 --pdb             # serially, e.g. to debug
+pytest -m "not slow"         # skip the heaviest crash-replay tests (marker `slow`) for a quick loop
+pytest --crash-full          # crash-replay tests crash at EVERY request, both modes (CI does this; CRASH_FULL=1 works too).
+                             # By default each replay samples at most 8 evenly spread requests per mode
+                             # (`tests/harness/sampling.py`); reports expose `expected_scenarios` for the asserts
 pytest tests/test_internal_client.py::test_get_unwraps_data_envelope   # single test
 ```
 
 HQ (the headquarters HTTP API, FastAPI + uvicorn): `python -m hq` from the repo root. Env vars: `HQ_HOST` (default `127.0.0.1`), `HQ_PORT` (8000), `HQ_DB` (`state.db`; HQ resumes every unfinished actor stored there, so one process per database), `HQ_CORS_ORIGINS` (comma-separated), `HQ_INITIAL_POLICY` (JSON; only used when no dispatcher is stored), `HQ_ENV_FILE` (`.env`), `HQ_EVENTS_HEARTBEAT` (15 s), `HQ_EVENTS_QUEUE` (1000), `SPACETRADERS_AGENT_TOKEN` (else read from the env file; HQ never registers an agent). OpenAPI docs at `/docs`. **No authentication**: never bind it beyond localhost until auth exists.
 
-CI (`.github/workflows/ci.yml`) runs `ruff check .` and `pytest` on pushes to `master` and on PRs. Tests use `httpx.MockTransport`; no network access is needed. `scripts/live_smoke.py` runs against the real API with the agent token from `.env`.
+CI (`.github/workflows/ci.yml`) runs `ruff check .` and `pytest --crash-full` on pushes to `master` and on PRs. Tests use `httpx.MockTransport`; no network access is needed. `scripts/live_smoke.py` runs against the real API with the agent token from `.env`.
 
 ## Architecture
 

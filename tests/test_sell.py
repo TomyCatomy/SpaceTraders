@@ -78,7 +78,7 @@ async def test_without_a_cache_nothing_is_known_and_everything_stays():
 
 async def test_sell_cargo_is_crash_safe():
     report = await assert_crash_safe(world, sell, cache=seeded)
-    assert report.scenarios == 2 * report.reference_calls
+    assert report.scenarios == report.expected_scenarios
     assert SellCargo.State is SellCargoState
 
 

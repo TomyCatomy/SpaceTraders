@@ -79,7 +79,7 @@ async def test_buy_good_stops_at_a_lowered_cap():
 
 async def test_buy_good_is_crash_safe():
     report = await assert_crash_safe(world, lambda: buy(units=20))
-    assert report.scenarios == 2 * report.reference_calls
+    assert report.scenarios == report.expected_scenarios
 
 
 async def test_direct_trade_runs_one_cyclical_actor_with_the_drop_off_in_its_task():
@@ -125,4 +125,4 @@ def test_cut_supply_ignores_finished_states_and_higher_caps():
 
 async def test_direct_trade_is_crash_safe():
     report = await assert_crash_safe(lambda: world(units=30), lambda: trade(units=20))
-    assert report.scenarios == 2 * report.reference_calls
+    assert report.scenarios == report.expected_scenarios

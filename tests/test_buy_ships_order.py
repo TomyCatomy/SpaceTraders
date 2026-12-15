@@ -137,7 +137,7 @@ def order() -> BuyShipsState:
 
 async def test_crash_safe():
     report = await assert_crash_safe(world, order)
-    assert report.scenarios == 2 * report.reference_calls
+    assert report.scenarios == report.expected_scenarios
 
 
 async def test_crash_safe_with_sql_cache():

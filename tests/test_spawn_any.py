@@ -143,7 +143,7 @@ async def test_wait_any_with_two_ships_finishes_when_the_last_child_does():
 
 async def test_wait_any_is_crash_safe():
     report = await assert_crash_safe(world, lambda: RelayState(legs=LEGS))
-    assert report.scenarios == 2 * report.reference_calls
+    assert report.scenarios == report.expected_scenarios
 
 
 class TickPhase(StrEnum):
