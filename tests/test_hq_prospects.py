@@ -4,7 +4,7 @@ from support.extraction import B1 as EB1
 from support.extraction import GAS, seed
 from support.hq import running_hq
 from support.jump import A1, B1, HOME, M1, NB, seed_gates
-from support.prospects import store_yard, trade_world
+from support.prospects import cache_ship, store_yard, trade_world
 from support.sell_here import GM, sell_here_world
 
 
@@ -56,3 +56,32 @@ async def test_hq_serves_extraction_sites_with_their_spot_markets():
         assert {s["mode"] for s in body["sites"]} == {"SIPHON"}
         every = (await hq.http.get("/prospects/extraction")).json()["sites"]
         assert {s["mode"] for s in every} == {"SIPHON", "MINE"}
+
+
+async def test_hq_prospects_from_a_ship_add_the_reach_and_can_rank_by_the_first_cycle():
+    async with running_hq(server=trade_world()) as hq:
+        seed_gates(hq.cache, hq.server)
+        cache_ship(hq.cache, hq.server, "SHIP-1")
+        plain = (await hq.http.get("/prospects/trade")).json()["routes"]
+        assert all(r["reach_seconds"] is None and r["first_cycle_per_hour"] is None for r in plain)
+        routes = (await hq.http.get("/prospects/trade", params={"ship": "SHIP-1"})).json()["routes"]
+        food = next(r for r in routes if r["plan"]["good"] == "FOOD")
+        assert (food["reach_seconds"], food["reach_cost"]) == (0, 0) and food["first_cycle_per_hour"] > 0
+        first = (await hq.http.get("/prospects/trade", params={"ship": "SHIP-1", "rank": "first_cycle"})).json()
+        rates = [r["first_cycle_per_hour"] for r in first["routes"]]
+        assert rates == sorted(rates, reverse=True)
+        every = (await hq.http.get("/prospects", params={"ship": "SHIP-1", "rank": "first_cycle"})).json()
+        assert every["opportunities"][0]["first_cycle_per_hour"] == rates[0]
+
+
+async def test_hq_prospects_reject_an_unknown_or_unplaced_ship():
+    async with running_hq(server=trade_world()) as hq:
+        seed_gates(hq.cache, hq.server)
+        assert (await hq.http.get("/prospects/trade", params={"ship": "NOPE-1"})).status_code == 404
+        assert (await hq.http.get("/prospects", params={"ship": "NOPE-1"})).status_code == 404
+        hq.server.add_waypoint("X1-LOST-Z9", 0, 0)
+        hq.server.add_ship("LOST-1", "X1-LOST-Z9")  # cached, but its system's waypoints never were
+        cache_ship(hq.cache, hq.server, "LOST-1")
+        lost = await hq.http.get("/prospects/trade", params={"ship": "LOST-1"})
+        assert lost.status_code == 422 and "not cached" in lost.json()["detail"]
+        assert (await hq.http.get("/prospects/trade", params={"rank": "first_cycle"})).status_code == 422

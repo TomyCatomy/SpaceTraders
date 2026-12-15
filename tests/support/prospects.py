@@ -3,6 +3,7 @@ from datetime import datetime
 
 from actors.fetch import FetchShipyardState
 from harness.fake_server import FakeServer
+from models.fleet.ship import Ship
 from models.systems.shipyard import Shipyard
 from runtime.cache import SqlFetchCache, system_of
 from support.jump import A1, B1, T0, two_systems
@@ -27,3 +28,8 @@ def store_yard(cache: SqlFetchCache, waypoint: str, prices: dict[str, int], at: 
     server.add_ship("YARD-PROBE", waypoint)
     shipyard = Shipyard.model_validate(server._shipyard({}, waypoint).json()["data"])
     cache.store(FetchShipyardState(system=system_of(waypoint), waypoint=waypoint, result=shipyard, fetched_at=at))
+
+
+def cache_ship(cache: SqlFetchCache, server: FakeServer, symbol: str, at: datetime = T0) -> None:
+    """The ship `symbol` of `server` as a full read left it in the cache (position, speed and tank)."""
+    cache.note_ship(Ship.model_validate(server._ship_json(server.ships[symbol])), at)

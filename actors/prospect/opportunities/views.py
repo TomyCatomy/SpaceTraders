@@ -60,10 +60,11 @@ class Prospecting:
     def links(self) -> list[JumpLink]:
         return trade_links(self.reader, self.cooldown, self.max_jumps)
 
-    def trade(self, system: str | None = None, kind: str | None = None, limit: int = 50) -> TradeList:
+    def trade(self, system: str | None = None, kind: str | None = None, limit: int = 50, ship: str | None = None,
+              rank: str = "cycle") -> TradeList:
         running = [a for a in self.actors if a.get("kind") == "trade"]
         routes = trade_prospects(self.reader, self.now, self.ship, system, self.max_age, kind, self.links(),
-                                 _trade_states(running))
+                                 _trade_states(running), ship, rank)
         return TradeList(assumptions=self.assumptions(), routes=routes[:limit])
 
     def extraction(self, system: str | None = None, mode: str | None = None, limit: int = 50) -> ExtractionList:
@@ -78,12 +79,12 @@ class Prospecting:
                         ship_types=ship_prospects(self.reader, self.now, system, ship_type, self.max_age, factor))
 
     def all(self, system: str | None = None, kind: str | None = None, limit: int = 20,
-            factor: float = OUTLIER_FACTOR) -> ProspectList:
-        trade = self.trade(system, limit=10_000).routes if kind in (None, "trade") else []
+            factor: float = OUTLIER_FACTOR, ship: str | None = None, rank: str = "cycle") -> ProspectList:
+        trade = self.trade(system, limit=10_000, ship=ship, rank=rank).routes if kind in (None, "trade") else []
         sites = self.extraction(system, limit=10_000).sites if kind in (None, "extraction") else []
         ships = self.ships(system, factor=factor).ship_types if kind in (None, "ships") else []
         return ProspectList(assumptions=self.assumptions(),
-                            opportunities=ranked(trade, sites, ships, self.now, factor, limit))
+                            opportunities=ranked(trade, sites, ships, self.now, factor, limit, rank))
 
 
 def _trade_states(actors: list[dict[str, Any]]) -> list[TradeState]:

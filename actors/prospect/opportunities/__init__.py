@@ -11,7 +11,10 @@ price age limit and the running actors' states. Its views:
   every built link of every known gate (`known_links`) plus paths of up to `max_jumps` jumps (`multi_jump_links`,
   ANTIMATTER and cooldowns summed): routes within a system (`intra`) and between systems (`inter`, net of the
   jumps), best per hour first, where per hour is over the full cycle (cycle.py: buy -> sell plus the return
-  sell -> buy, a return jump's ANTIMATTER and cooldown too; `plan_trades` itself is unchanged).
+  sell -> buy, a return jump's ANTIMATTER and cooldown too; `plan_trades` itself is unchanged). With `ship` (a
+  cached ship of ours; reach.py) each route also has `reach_seconds` / `reach_cost` (its trip from its cached
+  position to the buy market, jumps included, its own speed and tank, priced by cycle.py's `best_leg`) and
+  `first_cycle_per_hour` = `credits_per_trip` over reach + cycle; `rank="first_cycle"` orders by it.
 - `extraction(system, mode)` (extraction.py): every asteroid and gas giant, ranked by `rank_sites` and
   `with_earnings` (extraction/), with the markets within SELL_HERE_DISTANCE (`nearby_markets`; co-located at 0) and
   what they buy of the yield at which trade volume (`spots.py`), the per-drone credits per hour both hauled and
@@ -42,13 +45,15 @@ from actors.prospect.opportunities.models import (
     TradeProspect,
     YardPrice,
 )
+from actors.prospect.opportunities.reach import NoShipPosition, UnknownShip
 from actors.prospect.opportunities.ships import OUTLIER_FACTOR, ship_prospects
 from actors.prospect.opportunities.trade import DEFAULT_MAX_JUMPS, trade_links, trade_prospects
 from actors.prospect.opportunities.views import Prospecting
 
 __all__ = [
     "Assumptions", "DEFAULT_MAX_JUMPS", "DRONE_TYPES", "DroneOffer", "ExtractionList", "ExtractionProspect",
-    "OUTLIER_FACTOR", "Opportunity", "ProspectList", "Prospecting", "ShipList", "ShipTypePrices", "SpotGood",
-    "SpotMarket", "TradeList", "TradeProspect", "YardPrice", "drone_offer", "extraction_prospects", "fleet_extractor",
-    "fleet_spec", "measured_rates", "ship_prospects", "trade_links", "trade_prospects",
+    "NoShipPosition", "OUTLIER_FACTOR", "Opportunity", "ProspectList", "Prospecting", "ShipList", "ShipTypePrices",
+    "SpotGood", "SpotMarket", "TradeList", "TradeProspect", "UnknownShip", "YardPrice", "drone_offer",
+    "extraction_prospects", "fleet_extractor", "fleet_spec", "measured_rates", "ship_prospects", "trade_links",
+    "trade_prospects",
 ]
