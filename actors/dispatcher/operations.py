@@ -6,7 +6,7 @@ from typing import Any
 
 from actors.dispatcher.policy import DispatcherState
 from actors.extraction import ExtractionState, extraction_view
-from actors.operations import KINDS, detail, is_operation, item, note, refresh
+from actors.operations import OPERATION_KINDS, detail, is_operation, item, needs, note, refresh
 from runtime.state import BaseState
 from runtime.supervisor import Supervisor
 
@@ -57,7 +57,10 @@ class _OperationViews:
         return extraction_view(state)["sites"] if isinstance(state, ExtractionState) else None
 
     def operation_kinds(self, internal: bool = False) -> list[dict[str, Any]]:
-        return [k.view() for k in KINDS.values() if internal or not k.internal]
+        """The kinds with their schema, roles, limits, and what each needs from the cache now (`needs`)."""
+        reader = getattr(self._supervisor.ctx.cache, "reader", None)
+        return [{**k.view(), "needs": [n.view() for n in needs(k.name, reader)]}
+                for k in OPERATION_KINDS.values() if internal or not k.internal]
 
     def _records_by_id(self) -> dict:
         records = dict(self._dispatcher_state().operations)

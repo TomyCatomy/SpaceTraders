@@ -82,15 +82,20 @@ from runtime.control.extraction import (
 from runtime.control.operations import (
     OPERATION_COMMANDS,
     AddMembers,
+    BuyDetail,
+    BuyEntry,
     MoveMembers,
     RemoveMembers,
+    SlotEntry,
+    StartOperation,
     StopOperation,
     UpdateOperation,
 )
 from runtime.control.supervisor_control import SupervisorControl
 
 __all__ = [
-    "OPERATION_COMMANDS", "AddMembers", "MoveMembers", "RemoveMembers", "StopOperation", "UpdateOperation",
+    "OPERATION_COMMANDS", "AddMembers", "BuyDetail", "BuyEntry", "MoveMembers", "RemoveMembers", "SlotEntry",
+    "StartOperation", "StopOperation", "UpdateOperation",
     "Fix", "code_of", "failure", "request",
     "ALLOCATION_COMMANDS", "BUY_COMMANDS", "BuyShipsOrder", "AddExtractionShips", "AddShips", "EXTRACTION_COMMANDS",
     "MoveExtractors", "SetExtractionSale",

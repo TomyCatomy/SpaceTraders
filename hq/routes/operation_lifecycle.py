@@ -35,7 +35,8 @@ async def stop_operation(hq: Services, operation: Known, release: bool = False) 
 
 @router.patch("", response_model=OperationView, responses=COMMAND_ERRORS)
 async def edit_operation(hq: Services, operation: Known, body: PatchBody) -> Any:
-    """Change `title` and `labels`. `params` (only live settings; none yet) is 422 `bad_params`, `target` is 501
-    `unsupported` until automation has targets. Returns the operation."""
+    """Change `title`, `labels` and `params`: only the kind's live ones (`x-live` in its schema; a pool's change its
+    copies too), else 422 `bad_params`. `target` is 501 `unsupported` until automation has targets. Returns the
+    operation."""
     result = await hq.dispatcher.execute(UpdateOperation(operation_id=operation["id"], **body.model_dump()))
     return hq.dispatcher.operation(operation["id"]) if result.ok else command_response(result)

@@ -15,10 +15,12 @@ from actors.multi_ship import (
     ShipNotHeld,
     UnknownShip,
 )
-from runtime.control import CommandResult, ErrorKind
+from actors.operations.errors import RoleFull
+from runtime.control import CommandResult, Conflict, ErrorKind
 from runtime.state.members import ReceiverRefuses, RoleNotLive
 
-_CONFLICTS = (NotAPool, NotEnoughShips, ReceiverRefuses, RoleNotLive, ShipAlreadyHeld, ShipLeased, ShipNotHeld)
+_CONFLICTS = (Conflict, NotAPool, NotEnoughShips, ReceiverRefuses, RoleFull, RoleNotLive, ShipAlreadyHeld,
+              ShipLeased, ShipNotHeld)
 
 
 class _Manual(_Allocation, _OperationOps, _PoolViews):
@@ -36,8 +38,9 @@ class _Manual(_Allocation, _OperationOps, _PoolViews):
                    "move_extractors": self._move_extractors,
                    "set_extraction_sale": self._set_extraction_sale,
                    "remove_extraction_site": self._remove_extraction_site,
-                   "add_members": self._add_members, "remove_members": self._remove_members,
-                   "move_members": self._move_members, "stop_operation": self._stop_operation,
+                   "start_operation": self._start_operation, "add_members": self._add_members,
+                   "remove_members": self._remove_members, "move_members": self._move_members,
+                   "stop_operation": self._stop_operation,
                    "update_operation": self._update_operation}[command.type]
         try:
             return await handler(command)

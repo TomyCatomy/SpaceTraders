@@ -21,7 +21,14 @@ from runtime.control.extraction import (
     RemoveExtractionSite,
     SetExtractionSale,
 )
-from runtime.control.operations import AddMembers, MoveMembers, RemoveMembers, StopOperation, UpdateOperation
+from runtime.control.operations import (
+    AddMembers,
+    MoveMembers,
+    RemoveMembers,
+    StartOperation,
+    StopOperation,
+    UpdateOperation,
+)
 
 
 class StartActor(BaseModel):
@@ -52,7 +59,7 @@ class SetPolicy(BaseModel):
 Command = Annotated[StartActor | PauseActor | ResumeActor | CancelActor | SetPolicy | StartPool | AddShips | RemoveShips
                     | MoveShips | HoldShips | ReleaseShips | AssignJob | AddExtractionShips | RemoveExtractionShips
                     | MoveExtractors | SetExtractionSale | RemoveExtractionSite
-                    | AddMembers | RemoveMembers | MoveMembers | StopOperation | UpdateOperation
+                    | StartOperation | AddMembers | RemoveMembers | MoveMembers | StopOperation | UpdateOperation
                     | BuyShipsOrder, Field(discriminator="type")]
 
 

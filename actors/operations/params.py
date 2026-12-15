@@ -1,0 +1,111 @@
+"""The params of each operation kind as pydantic models: `GET /operations/kinds` serves their JSON Schema, `POST
+/operations` validates against them, and `PATCH` may change those marked live (`x-live`: the state reads them again
+at its next decision, so a change applies at once). Defaults documented here are those of the kind's job factory;
+only what the operator gave is passed on (`model_dump(exclude_unset=True)`)."""
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class _Params(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+def _live(**kw: Any) -> Any:
+    return Field(json_schema_extra={"x-live": True}, **kw)
+
+
+class TradeParams(_Params):
+    min_profit: int | None = _live(default=None, ge=0, description="least estimated profit per round (kind default)")
+    credit_reserve: int = _live(default=0, ge=0, description="never spend credits below this")
+    price_max_age: float | None = _live(default=None, gt=0, description="seconds a cached price may be old")
+    burn: bool = _live(default=True, description="price legs in BURN too where it pays")
+    cross_system: bool = Field(default=False, description="also trade with the systems our gate links")
+    jump_cooldown: int | None = Field(default=None, ge=0, description="seconds a jump is assumed to cost")
+
+
+class ScoutParams(_Params):
+    system: str | None = Field(default=None, description="the system to scout (default: the first probe's)")
+    refresh: float | None = _live(default=None, gt=0, description="seconds between rounds (default 900)")
+
+
+class ExtractionParams(_Params):
+    sites: list[dict[str, Any]] = Field(default=[], description="sites: {waypoint|auto, mode, sale, drift, ...}; "
+                                        "their ships come from the roles' entries (`site`)")
+    transports: list[str] = []
+    transports_wanted: int = 0
+    burn: bool = True
+    time_value: float | None = None
+    max_trips: int | None = None
+    hauler_speed: int | None = None
+    hauler_capacity: int | None = None
+    min_value_share: float | None = None
+
+
+class ContractParams(_Params):
+    contract_id: str | None = None
+    negotiate: bool = True
+    max_unit_price: int | None = None
+    buyers: list[str] = []
+    miners: list[str] = []
+    haulers: list[str] = []
+    prefer_mining: bool = False
+    borrow: int = Field(default=3, ge=0)
+    burn: bool = True
+    time_value: float | None = Field(default=20, description="credits per second (null: the fastest route)")
+
+
+class GateParams(_Params):
+    gate: str | None = Field(default=None, description="the gate waypoint (default: our system's)")
+    credit_reserve: int = _live(default=500_000, ge=0)
+    max_unit_price: int | dict[str, int] | None = _live(default=None)
+    buyers: list[str] = []
+    borrow: int = Field(default=3, ge=0)
+    burn: bool = True
+    time_value: float | None = Field(default=20)
+    price_max_age: float | None = Field(default=None, gt=0)
+
+
+class ExploreParams(_Params):
+    probes: list[str] = []
+    credit_reserve: int = _live(default=500_000, ge=0)
+    max_probe_price: int | None = _live(default=None, ge=0)
+    probes_per_system: int | None = Field(default=None, ge=1)
+    max_probes: int | None = Field(default=None, ge=1)
+    max_systems: int | None = Field(default=None, ge=1)
+    max_depth: int | None = Field(default=None, ge=0)
+    keep_scouting: bool | None = None
+    handover: Any = None
+    poll: float | None = Field(default=None, gt=0)
+
+
+class SurveyParams(_Params):
+    waypoint: str | None = None
+    goods: list[str] = []
+    target: int | None = None
+    max_surveys: int | None = None
+    min_validity: float | None = None
+    one_way: bool = False
+
+
+class StationParams(_Params):
+    waypoint: str
+    dock: bool = True
+    jump: bool = Field(default=False, description="go through our gate to another system")
+    via: list[str] = []
+    then: dict[str, Any] | None = Field(default=None, description="hand the ship over on arrival: {job, params} or "
+                                        "{hold: true}")
+    stay: bool = Field(default=False, description="keep the ship there until stopped (a probe at a shipyard)")
+    unique: bool = Field(default=False, description="with stay: decline if another ship already stays there")
+
+    @model_validator(mode="after")
+    def _stay_alone(self) -> "StationParams":
+        if self.stay and (self.then is not None or self.jump or self.via):
+            raise ValueError("`stay` keeps the ship in its own system: no `then`, `jump` or `via`")
+        return self
+
+
+def live_fields(model: type[BaseModel] | None) -> frozenset[str]:
+    """The params that may change while the operation runs (`x-live`)."""
+    return frozenset(name for name, f in (model.model_fields if model else {}).items()
+                     if (f.json_schema_extra or {}).get("x-live"))

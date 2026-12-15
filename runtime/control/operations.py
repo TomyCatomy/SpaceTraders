@@ -2,9 +2,65 @@
 (design: docs/design/operations.md, step 5). They work on any operation through its members protocol."""
 from typing import Any, Literal, Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from runtime.control.extraction import Sale
+
+
+class SlotEntry(BaseModel):
+    """A ship of ours in a role, at a `site` where the role has one (`mode`: a new extraction site's)."""
+    model_config = ConfigDict(extra="forbid")
+    ship: str
+    site: str | None = None
+    mode: Literal["MINE", "SIPHON"] | None = None
+
+
+class BuyDetail(BaseModel):
+    """Buy `count` ships of `type` into the operation (the operation exists before they arrive); the rest is
+    `BuyShipsOrder`'s: `shipyard` / `system` pick the yard, `max_price` and `credit_reserve` guard the spending."""
+    model_config = ConfigDict(extra="forbid")
+    type: str
+    count: int = Field(default=1, ge=1)
+    site: str | None = None
+    mode: Literal["MINE", "SIPHON"] | None = None
+    shipyard: str | None = None
+    system: str | None = None
+    max_price: int | None = Field(default=None, ge=0)
+    credit_reserve: int = Field(default=0, ge=0)
+    delivery: bool = False
+    deliver_to: str | None = None
+    time_value: float | None = Field(default=None, ge=0)
+
+
+class BuyEntry(BaseModel):
+    """`{"buy": {"type": ...}}`, or flat as in the design: `{"buy": "SHIP_TYPE", "count": 2, ...}`."""
+    model_config = ConfigDict(extra="forbid")
+    buy: BuyDetail
+
+    @model_validator(mode="before")
+    @classmethod
+    def _flat(cls, data: Any) -> Any:
+        if isinstance(data, dict) and isinstance(data.get("buy"), str):
+            return {"buy": {"type": data["buy"], **{k: v for k, v in data.items() if k != "buy"}}}
+        return data
+
+
+class StartOperation(BaseModel):
+    """Start an operation of `kind` (`GET /operations/kinds`): `ships` by role, each an existing ship (`"SYMBOL"`,
+    `{ship, site}`) or a `{buy}` entry; `params` as the kind's schema says. Nothing is bought, started or
+    cancelled before everything is checked. `replace` lets it take a ship that is the only member of another
+    operation (that operation is stopped)."""
+    type: Literal["start_operation"] = "start_operation"
+    kind: str
+    ships: dict[str, list[str | SlotEntry | BuyEntry]] = {}
+    params: dict[str, Any] = {}
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    labels: list[str] = []
+    replace: bool = False
+
+    def ship_symbols(self) -> list[str]:
+        return [e if isinstance(e, str) else e.ship for entries in self.ships.values() for e in entries
+                if isinstance(e, (str, SlotEntry))]
 
 
 class AddMembers(BaseModel):
@@ -66,8 +122,8 @@ class StopOperation(BaseModel):
 
 
 class UpdateOperation(BaseModel):
-    """Change what may change while it runs: `title`, `labels`; `params` (live ones; none yet) and `target`
-    (automation, a later step) are refused."""
+    """Change what may change while it runs: `title`, `labels`, `params` (only the kind's live ones, `x-live`); `target`
+    (automation, a later step) is refused."""
     type: Literal["update_operation"] = "update_operation"
     operation_id: str
     title: str | None = Field(default=None, min_length=1, max_length=200)
@@ -82,4 +138,4 @@ class UpdateOperation(BaseModel):
         return self
 
 
-OPERATION_COMMANDS = (AddMembers, RemoveMembers, MoveMembers, StopOperation, UpdateOperation)
+OPERATION_COMMANDS = (StartOperation, AddMembers, RemoveMembers, MoveMembers, StopOperation, UpdateOperation)

@@ -3,7 +3,9 @@ from actors.dispatcher.members import _inits
 from actors.dispatcher.moves import _Moves
 from actors.dispatcher.policy import DispatcherState
 from actors.dispatcher.site_ops import _SiteOps
-from actors.operations import is_operation, note
+from actors.multi_ship import NotAPool
+from actors.operations import OperationStatus, is_operation, kind_info, note
+from actors.operations.live import actors_to_change, checked, setter
 from runtime.control import (
     AddMembers,
     CommandResult,
@@ -36,8 +38,13 @@ class _OperationOps(_SiteOps, _Moves):
         if record is None:
             return _unknown(command.operation_id)
         state = None if record.finished else self._supervisor.get(command.operation_id)
+        if state is None and command.operation_id in self._dispatcher_state().starts:
+            await self._stop_orders(command.operation_id)  # waiting for its first ship: no actor to cancel
+            await self._drop_pending(command.operation_id, "stopped by the operator", OperationStatus.STOPPED)
+            return self._done([], command.operation_id)
         if state is None or state.finished:
             return self._done([], command.operation_id)  # already over: nothing to do
+        await self._stop_orders(command.operation_id)
         ships = [m.ship for m in state.members() if not m.lent]
         held = [] if command.release else await self._hold(ships)
         await self._supervisor.cancel(command.operation_id)
@@ -54,16 +61,27 @@ class _OperationOps(_SiteOps, _Moves):
         await self._change_dispatcher(change)
 
     async def _update_operation(self, command: UpdateOperation) -> CommandResult:
-        if command.params is not None:
-            return failure("no parameter of any operation kind can change while it runs yet", ErrorKind.INVALID,
-                           code="bad_params", actor_id=command.operation_id)
         if command.target is not None:
             return failure("targets come with automation (step 7)", ErrorKind.UNSUPPORTED, code="unsupported",
                            actor_id=command.operation_id)
         if command.operation_id not in self._records_by_id():
             return _unknown(command.operation_id)
+        if command.params is not None:
+            await self._live_params(command)
         await self._change_dispatcher(_edit(command, self._supervisor.get, self._supervisor.ctx.clock.now()))
         return self._done([], command.operation_id)
+
+    async def _live_params(self, command: UpdateOperation) -> None:
+        """Set the kind's live params on the running operation (a pool's template and copies): checked first."""
+        record = self._records_by_id()[command.operation_id]
+        state = None if record.finished else self._supervisor.get(command.operation_id)
+        if state is None or state.finished:
+            raise NotAPool(f"operation {command.operation_id} is not running: its params cannot change")
+        values = checked(kind_info(record.kind), command.params)
+        for actor_id in actors_to_change(state, self._supervisor.get):
+            await self._supervisor.update(actor_id, setter(values))
+        merged = record.model_copy(update={"params": {**record.params, **values}})
+        await self._change_dispatcher(lambda d: d.operations.__setitem__(record.id, merged))
 
 
 def _unknown(operation_id: str) -> CommandResult:

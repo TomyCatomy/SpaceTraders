@@ -2,6 +2,19 @@
 from dataclasses import dataclass, field
 from typing import Any
 
+from pydantic import BaseModel
+
+from actors.operations.params import (
+    ContractParams,
+    ExploreParams,
+    ExtractionParams,
+    GateParams,
+    ScoutParams,
+    StationParams,
+    SurveyParams,
+    TradeParams,
+    live_fields,
+)
 from runtime.state import BaseState
 
 
@@ -10,6 +23,7 @@ class RoleInfo:
     min: int = 0
     max: int | None = None
     live: bool = False  # ships may join and leave while it runs (the members protocol, `BaseState.roles()`)
+    prerequisites: dict[str, Any] = field(default_factory=dict)  # `ShipPrerequisites` as JSON: what a ship needs
 
 
 @dataclass(frozen=True)
@@ -20,11 +34,17 @@ class KindInfo:
     limits: tuple[dict[str, str], ...] = ()
     run_mode: str = "coordinated"  # `copies`: a pool of independent copies, one per ship
     internal: bool = False
+    params: type[BaseModel] | None = None  # the kind's params (a model: JSON Schema, validation, `x-live` fields)
+    startable: bool = True  # `POST /operations` starts it (internal kinds and `purchase` are not)
 
     def view(self) -> dict[str, Any]:
+        schema = self.params.model_json_schema() if self.params else None
         return {"kind": self.name, "title": self.name.replace("_", " ").capitalize(), "description": self.description,
-                "roles": {n: {"min": r.min, "max": r.max, "live": r.live} for n, r in self.roles.items()},
-                "limits": list(self.limits), "run_mode": self.run_mode, "internal": self.internal}
+                "roles": {n: {"min": r.min, "max": r.max, "live": r.live, "prerequisites": r.prerequisites}
+                          for n, r in self.roles.items()},
+                "limits": list(self.limits), "run_mode": self.run_mode, "internal": self.internal,
+                "startable": self.startable and not self.internal, "params_schema": schema,
+                "live_params": sorted(live_fields(self.params))}
 
 
 def _kind(name: str, description: str, roles: dict[str, RoleInfo], *limits: dict[str, str], **kw: Any) -> KindInfo:
@@ -32,26 +52,32 @@ def _kind(name: str, description: str, roles: dict[str, RoleInfo], *limits: dict
 
 
 _ONE = {"code": "limit_one_running"}
-KINDS: dict[str, KindInfo] = {k.name: k for k in [
-    _kind("trade", "Buy low, sell high from cached prices until no route pays.", {"ship": RoleInfo(1, live=True)},
-          run_mode="copies"),
+OPERATION_KINDS: dict[str, KindInfo] = {k.name: k for k in [
+    _kind("trade", "Buy low, sell high from cached prices until no route pays (a copy on each ship).",
+          {"ship": RoleInfo(1, live=True, prerequisites={"min_cargo_capacity": 1})}, run_mode="copies",
+          params=TradeParams),
     _kind("scout", "Keep market prices fresh with probes, each scouting a fair share of its system.",
-          {"probe": RoleInfo(1, live=True)}, run_mode="copies"),
+          {"probe": RoleInfo(1, live=True, prerequisites={"roles": ["SATELLITE"]})}, run_mode="copies",
+          params=ScoutParams),
     _kind("extraction", "Mine or siphon at sites, store and haul the yield to market.",
           {"extractor": RoleInfo(1, live=True), "store": RoleInfo(live=True), "surveyor": RoleInfo(live=True),
-           "transport": RoleInfo(live=True)}),
+           "transport": RoleInfo(live=True)}, params=ExtractionParams),
     _kind("contract", "Negotiate, supply and fulfill procurement contracts.",
-          {"command": RoleInfo(1, 1), "buyer": RoleInfo(live=True), "miner": RoleInfo(), "hauler": RoleInfo()}, _ONE),
+          {"command": RoleInfo(1, 1), "buyer": RoleInfo(live=True), "miner": RoleInfo(), "hauler": RoleInfo()}, _ONE,
+          params=ContractParams),
     _kind("gate", "Supply a jump gate's construction site.", {"buyer": RoleInfo(1, live=True)},
-          {"code": "limit_one_per_site", "per": "params.gate"}),
+          {"code": "limit_one_per_site", "per": "params.gate"}, params=GateParams),
     _kind("explore", "Expand through the jump gates with probes, buying more on arrival.",
-          {"probe": RoleInfo(1, live=True)}, _ONE),
-    _kind("survey", "Survey an asteroid with a surveyor until enough surveys are cached.", {"surveyor": RoleInfo(1)}),
-    _kind("station", "Take a ship to a waypoint (and keep it there with `stay`).", {"ship": RoleInfo(1)}),
-    _kind("purchase", "Buy ships and hand each to what it is for.", {}),
+          {"probe": RoleInfo(1, live=True)}, _ONE, params=ExploreParams),
+    _kind("survey", "Survey an asteroid with a surveyor until enough surveys are cached.",
+          {"surveyor": RoleInfo(1, 1)}, params=SurveyParams),
+    _kind("station", "Take a ship to a waypoint, and with `stay` keep it there until stopped.",
+          {"ship": RoleInfo(1, 1)}, params=StationParams),
+    _kind("purchase", "Buy ships and hand each to what it is for (`POST /ships/buy`).", {}, startable=False),
     _kind("mine", "Extract ore at an asteroid (internal).", {"ship": RoleInfo(1)}, internal=True),
     _kind("deliver", "Deliver contract goods (internal).", {"ship": RoleInfo(1)}, internal=True),
 ]}
+KINDS = OPERATION_KINDS  # the old name
 
 _BY_ACTOR = {"trade": "trade", "scout_markets": "scout", "scout_probe": "scout", "extraction": "extraction",
              "contract_plan": "contract", "build_gate": "gate", "explore": "explore", "survey": "survey",

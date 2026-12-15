@@ -1,0 +1,105 @@
+"""The buy entries of `StartOperation`, and operations that exist before their first ship does (design 2.4)."""
+from uuid import uuid4
+
+from actors.dispatcher.policy import DispatcherState
+from actors.dispatcher.replace import _Replacing
+from actors.operations import (
+    Buy,
+    HistoryEntry,
+    Operation,
+    OperationStatus,
+    Origin,
+    Outcome,
+    PendingStart,
+    Plan,
+)
+from runtime.control import BuyShipsOrder, CommandResult
+from runtime.state import BaseState, HandActor, Status
+
+
+class _Buying(_Replacing):
+    """Dispatcher layer: `_order_buys` (a ship order per buy entry, handing each ship to the operation), pending
+    starts (`_new_pending`), and what stops or ends one."""
+
+    async def _order_buys(self, operation_id: str, buys: list[Buy]) -> list[str] | CommandResult:
+        """Start one order per entry with `then` = the operation; the orders' ids, or the first refusal (the orders
+        started before it are cancelled)."""
+        ids: list[str] = []
+        for buy in buys:
+            detail = buy.detail
+            then = HandActor(actor=operation_id, role=buy.role, site=detail.site, mode=detail.mode)
+            result = await self._order(BuyShipsOrder(
+                ship_type=detail.type, count=detail.count, shipyard=detail.shipyard, system=detail.system,
+                delivery=detail.delivery, deliver_to=detail.deliver_to, time_value=detail.time_value,
+                credit_reserve=detail.credit_reserve, max_price=detail.max_price, then=then))
+            if not result.ok:
+                await self._cancel_all(ids)
+                return result
+            ids.append(result.actor_id)
+        return ids
+
+    async def _cancel_all(self, actor_ids: list[str]) -> None:
+        for actor_id in actor_ids:
+            state = self._supervisor.get(actor_id)
+            if state is not None and not state.finished:
+                await self._supervisor.cancel(actor_id)
+
+    async def _new_pending(self, plan: Plan, title: str | None, labels: list[str]) -> str:
+        """The record of an operation with no ship yet (status `starting`) and what builds it; returns its id."""
+        operation_id, now = uuid4().hex, self._supervisor.ctx.clock.now()
+        record = Operation(
+            id=operation_id, kind=plan.kind.name, actor_kind=plan.kind.name,
+            title=title or f"{plan.kind.name.replace('_', ' ').capitalize()} (waiting for its ships)",
+            status=OperationStatus.STARTING, status_since=now, params=plan.params, origin=Origin(by="operator"),
+            labels=labels, started_at=now, history=[HistoryEntry(at=now, event="started",
+                                                                 status=OperationStatus.STARTING)])
+
+        def record_it(d: DispatcherState) -> None:
+            d.operations[operation_id] = record
+            d.starts[operation_id] = PendingStart(kind=plan.kind.name, title=title, params=plan.params)
+        await self._change_dispatcher(record_it)
+        return operation_id
+
+    async def _orders_recorded(self, operation_id: str, order_ids: list[str]) -> None:
+        def record(d: DispatcherState) -> None:
+            d.operation_orders[operation_id] = [*d.operation_orders.get(operation_id, []), *order_ids]
+            if operation_id in d.starts:
+                d.starts[operation_id].orders = list(order_ids)
+        await self._change_dispatcher(record)
+
+    async def _drop_pending(self, operation_id: str, why: str, status: OperationStatus) -> None:
+        """The operation never got a ship: it ends (`stopped` by the operator, else `failed`), its record kept."""
+        now = self._supervisor.ctx.clock.now()
+
+        def end(d: DispatcherState) -> None:
+            d.starts.pop(operation_id, None)
+            record = d.operations.get(operation_id)
+            if record is not None and not record.finished:
+                entry = HistoryEntry(at=now, event="finished", status=status, note=why)
+                d.operations[operation_id] = record.model_copy(update={
+                    "status": status, "status_since": now, "finished_at": now, "outcome": Outcome(status=status,
+                                                                                                    reason=why),
+                    "history": [*record.history, entry]})
+        await self._change_dispatcher(end)
+
+    async def _stop_orders(self, operation_id: str) -> None:
+        """Stopping an operation ends the orders still buying ships for it."""
+        await self._cancel_all(self._dispatcher_state().operation_orders.get(operation_id, []))
+
+    def _expire_pending(self, state: BaseState) -> None:
+        """A finished order: a pending start whose orders have all ended without handing it a ship never will run."""
+        if state.status is Status.CANCELLED or state.actor_id == self.actor_id:
+            return
+        starts = self._dispatcher_state().starts
+        for operation_id, pending in starts.items():
+            if state.actor_id in pending.orders and self._supervisor.get(operation_id) is None:
+                self._in_background(self._expire(operation_id, pending, state))
+
+    async def _expire(self, operation_id: str, pending: PendingStart, last: BaseState) -> None:
+        live = [o for o in pending.orders if o != last.actor_id and not (self._supervisor.get(o) or last).finished]
+        if not live and operation_id in self._dispatcher_state().starts and not self._handing_to(operation_id):
+            why = f"its ships were not bought ({last.last_error or last.status.value})"
+            await self._drop_pending(operation_id, why, OperationStatus.FAILED)
+
+    def _handing_to(self, operation_id: str) -> bool:
+        return any(getattr(r.then, "actor", None) == operation_id for r in self._dispatcher_state().handovers.values())

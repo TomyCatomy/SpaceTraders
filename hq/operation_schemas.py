@@ -8,7 +8,15 @@ from pydantic import BaseModel
 class RoleView(BaseModel):
     min: int
     max: int | None
-    live: bool  # can change while running (not before the members protocol, step 3)
+    live: bool  # ships can join and leave while it runs (`role_not_live` otherwise)
+    prerequisites: dict[str, Any] = {}  # what a ship needs (`ShipPrerequisites`: roles, min_cargo_capacity, ...)
+
+
+class NeedView(BaseModel):
+    what: str
+    ok: bool  # met now (from the cache)
+    code: str  # the refusal of `POST /operations` while it is not
+    fix: dict[str, Any] | None  # a request that would meet it
 
 
 class KindView(BaseModel):
@@ -16,9 +24,13 @@ class KindView(BaseModel):
     title: str
     description: str
     roles: dict[str, RoleView]
-    limits: list[dict[str, str]]  # {"code": ..., "per"?: ...}: enforced from step 6
+    limits: list[dict[str, str]]  # {"code": ..., "per"?: ...}: enforced when an operation starts
     run_mode: str  # `copies` (a pool of independent copies, one per ship) or `coordinated`
     internal: bool
+    startable: bool  # `POST /operations` starts it
+    params_schema: dict[str, Any] | None  # JSON Schema of `params`; `x-live` marks those `PATCH` may change
+    live_params: list[str]
+    needs: list[NeedView]  # what it needs from the cache now, each with a `fix`
 
 
 class MemberView(BaseModel):

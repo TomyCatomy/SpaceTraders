@@ -2,10 +2,12 @@
 from typing import Any
 
 from fastapi import APIRouter
+from fastapi.responses import JSONResponse
 
-from hq.deps import Services
+from hq.deps import COMMAND_ERRORS, Services, command_response
 from hq.errors import HQError
 from hq.operation_schemas import KindView, OperationItem, OperationView
+from runtime.control import CommandResult, StartOperation
 
 router = APIRouter(tags=["operations"])
 
@@ -22,6 +24,22 @@ def get_kind(hq: Services, kind: str) -> dict[str, Any]:
     if not found:
         raise HQError(404, f"unknown operation kind {kind}", "unknown_kind")
     return found[0]
+
+
+@router.post("/operations", status_code=201, response_model=OperationView,
+             responses={**COMMAND_ERRORS, 409: {"model": CommandResult}})
+async def start_operation(hq: Services, body: StartOperation) -> Any:
+    """Start an operation of a kind (`GET /operations/kinds`): `ships` by role (existing ships, or `{buy: {type, ...}}`
+    entries bought into it; with only buy entries it exists as `starting` until its first ship arrives), `params` by
+    the kind's schema. Returns the operation (201, `Location`). Everything is checked first; refusals have a `code`
+    (`unknown_kind`, `bad_params`, `unknown_ship`, `prerequisites_not_met`, `ship_in_operation`, `needs_replace`,
+    `role_full`, `role_not_live`, `no_market_data`, `no_shipyard`, `limit_one_running`, ...) and the requests that
+    fix it."""
+    result = await hq.dispatcher.execute(body)
+    if not result.ok or result.actor_id is None:
+        return command_response(result)
+    return JSONResponse(hq.dispatcher.operation(result.actor_id), 201,
+                        headers={"Location": f"/operations/{result.actor_id}"})
 
 
 @router.get("/operations", response_model=list[OperationItem])

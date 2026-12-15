@@ -16,7 +16,7 @@ class _Orders(_HandoverRecovery):
         """Check `then` and the presence ship, then start a BuyShips actor for the order (nothing is bought before)."""
         try:
             for then in then_entries(command.then):
-                check_then(then, self._supervisor, self._jobs)
+                check_then(then, self._supervisor, self._jobs, self._dispatcher_state().starts)
             if command.ship is not None:
                 self._known([command.ship])
             state = _order_state(command)

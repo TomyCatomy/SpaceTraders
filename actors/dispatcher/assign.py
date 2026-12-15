@@ -38,6 +38,9 @@ def _record_operations(s: DispatcherState, supervisor: Supervisor, now: datetime
     finished, s.operations_cursor = finished_since(supervisor.store.engine, s.operations_cursor)
     adopt(s.operations, [state for state, _ in finished], now, {state.actor_id: at for state, at in finished})
     refresh(s.operations, supervisor.running(), supervisor.get, now)
+    s.operation_orders = {i: live for i, orders in s.operation_orders.items()
+                          if (live := [o for o in orders if (a := supervisor.get(o)) is not None and not a.finished])
+                          and i in s.operations and not s.operations[i].finished}
 
 
 def _learn_outcome(s: DispatcherState, supervisor: Supervisor, ship: str, assignment: Assignment, job: BaseState,

@@ -9,8 +9,8 @@ from actors.dispatcher.operations import _OperationViews
 from actors.dispatcher.policy import DispatcherPolicy, DispatcherState
 from actors.dispatcher.pool_views import _ship_entry
 from actors.dispatcher.refusals import _Refusals
-from actors.dispatcher.replace import _Replacing
 from actors.dispatcher.stalled import _StalledViews
+from actors.dispatcher.start import _Starting
 from actors.jobs import JOBS, JobRegistry
 from actors.operations import check_limits
 from runtime.control import (
@@ -30,7 +30,7 @@ from runtime.state import BaseState, Status
 from runtime.supervisor import Supervisor
 
 
-class Dispatcher(_Refusals, _Replacing, _StalledViews, _OperationViews, _FleetViews, SupervisorControl):
+class Dispatcher(_Refusals, _Starting, _StalledViews, _OperationViews, _FleetViews, SupervisorControl):
     """
     The long-running dispatcher a front end holds and calls (`DispatcherControl`):
 
@@ -82,6 +82,7 @@ class Dispatcher(_Refusals, _Replacing, _StalledViews, _OperationViews, _FleetVi
     def _on_finish(self, state: BaseState) -> None:
         self._note_ended(state)
         self._on_buyer_finished(state)  # first: its ships are held before the nudge below wakes the dispatcher
+        self._expire_pending(state)
         if state.actor_id != self.actor_id and state.tree_claims():  # it held a ship, which may now be idle
             self._supervisor.nudge(self.actor_id)
         self._on_borrower_finished(state)

@@ -82,6 +82,8 @@ def _why(ship: dict[str, Any]) -> str:
 
 
 def _ships_of(command: Any) -> list[str]:
+    if hasattr(command, "ship_symbols"):
+        return command.ship_symbols()
     ships = getattr(command, "ships", None)
     one = getattr(command, "ship", None)
     return list(ships) if isinstance(ships, list) else [one] if one else []

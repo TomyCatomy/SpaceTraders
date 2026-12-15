@@ -72,11 +72,11 @@ class _Holds:
         self._supervisor.emit(EventType.JOB_STARTED, self._dispatcher_state(), detail={**detail, "manual": True})
         return self._done([command.ship], job.actor_id, job)
 
-    def _build_job(self, command: AssignJob, ship: ShipInfo) -> BaseState:
+    def _build_job(self, command: AssignJob, ship: ShipInfo, context: JobContext | None = None) -> BaseState:
         if command.job not in self._jobs:
             raise UnknownKind(f"unknown job kind {command.job!r}")
         try:
-            job = self._jobs.get(command.job).build(ship, command.params, self._job_context(ship))
+            job = self._jobs.get(command.job).build(ship, command.params, context or self._job_context(ship))
         except Exception as error:  # noqa: BLE001 - a factory's error is a bad request here, reported as such
             raise AllocationError(f"job {command.job} failed to build: {type(error).__name__}: {error}") from error
         if job is None:
@@ -84,7 +84,7 @@ class _Holds:
         if ship_lease(ship.symbol) not in job.tree_claims():
             raise AllocationError(f"job {command.job} built a {job.kind} that does not claim {ship.symbol}")
         for then in job.planned_handovers():
-            check_then(then, self._supervisor, self._jobs)
+            check_then(then, self._supervisor, self._jobs, self._dispatcher_state().starts)
         return job
 
     def _job_context(self, ship: ShipInfo) -> JobContext:

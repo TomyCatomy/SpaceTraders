@@ -36,7 +36,7 @@ async def test_kinds_are_listed_with_roles_and_limits():
         assert "purchase" in kinds
         assert "mine" not in kinds and kinds["trade"]["run_mode"] == "copies"
         assert kinds["gate"]["limits"] == [{"code": "limit_one_per_site", "per": "params.gate"}]
-        assert kinds["contract"]["roles"]["command"] == {"min": 1, "max": 1, "live": False}
+        assert kinds["contract"]["roles"]["command"] == {"min": 1, "max": 1, "live": False, "prerequisites": {}}
         internal = (await hq.http.get("/operations/kinds", params={"include": "internal"})).json()
         assert {"mine", "deliver"} <= {k["kind"] for k in internal}
         assert (await hq.http.get("/operations/kinds/extraction")).json()["roles"]["extractor"]["live"] is True

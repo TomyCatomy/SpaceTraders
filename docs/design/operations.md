@@ -1,6 +1,6 @@
 # Operations: the operator-facing model (design, 2026-12-15, revised after review)
 
-Status: approved direction; steps 1-5 built (see "as built" below). Breaking changes are accepted. Basis: `docs/usability-review.md`,
+Status: approved direction; steps 1-6 built (see "as built" below). Breaking changes are accepted. Basis: `docs/usability-review.md`,
 `docs/hq-operator.md`, the roadmap's "Ship allocation by utility", and the code of `hq/routes/*`, `runtime/control/*`,
 `actors/dispatcher/*`, `actors/jobs/*`, `actors/multi_ship/*`, `actors/extraction/*`.
 
@@ -567,3 +567,55 @@ where the operator model appears.
   the extraction's own site view (404 `no_sites` for a kind without them). (7) A stopped operation's `finishing`
   is not reported (stop waits for the cancel).
 
+
+### Step 6 as built (start door, buy entries, kinds)
+
+- Kinds: `OPERATION_KINDS` (`actors/operations/kinds.py`, `KINDS` is its old name) gives each kind its roles (with
+  `prerequisites`), `limits`, `run_mode` and a params model (`actors/operations/params.py`, pydantic: `extra=forbid`,
+  `x-live` on the fields `PATCH` may change). `GET /operations/kinds[/{kind}]` serves `params_schema`, `live_params`,
+  `startable`, role prerequisites and `needs` (`needs.py`, read from the cache now: `{what, ok, code, fix}`). The jobs
+  registry is unchanged (a kind's job has the kind's name; `JOBS` is what the dispatcher's rules still use).
+  Live: trade `min_profit`, `credit_reserve`, `price_max_age`, `burn`; scout `refresh`; gate `credit_reserve`,
+  `max_unit_price`; explore `credit_reserve`, `max_probe_price`. Extraction, contract, survey and station have none.
+- `POST /operations` = `StartOperation` (`runtime/control/operations.py`; `actors/dispatcher/start.py`): `{kind, ships:
+  {role: [entry]}, params, title?, labels?, replace?}`, 201 with the operation view and `Location`. Entry: `"SHIP"`,
+  `{ship, site?, mode?}` or `{buy: {type, count, site?, mode?, shipyard?, system?, max_price?, credit_reserve?,
+  delivery?, deliver_to?, time_value?}}` (also flat as in 2.2: `{"buy": "SHIP_TYPE", "count": 2}`). Checked in this
+  order, before anything is bought, cancelled or started: kind and params (`unknown_kind` 422, `bad_params` 422),
+  roles and counts (`role_full`, `role_not_live` 409), ships known (`unknown_ship` 404), prerequisites
+  (`prerequisites_not_met` 422), limits (`limit_one_running`, `limit_one_per_site`: pending starts count), needs
+  (`no_market_data`, `no_shipyard` 409, each with a `fix`; a `buy` with a named `shipyard` is not checked against the
+  cache), then who holds the ships (`replaceable()`: `ship_in_operation` with the freeing requests, `needs_replace`
+  409 with the same request plus `replace: true`; with `replace` the single-ship holders are stopped, their ships
+  held in between, as in `replace.py`).
+- Starting is one state: a copies kind (trade, scout) is a `MultiShipState` pool over all the ships (trade template
+  `TradeState(rounds=None)`; scout: the first probe's `scout_job` state, balanced, so every copy re-cuts its share),
+  any other kind is its job factory over a lead ship with the others named in the job's params (`roles.py`: contract
+  `buyers`/`miners`/`haulers`, gate `buyers`, explore `probes`, extraction `sites` with each site's extractors, store,
+  surveyor, and `transports`). So there is no half-started operation. `station` with `stay: true` runs the `stay` job
+  (the `stay` job stays registered as the alias).
+- Buy entries: with ships of ours the operation starts and one `BuyShipsOrder` per entry follows, `then =
+  HandActor(operation, role, site, mode)` (the existing handover machinery; recorded in
+  `DispatcherState.operation_orders`, dropped when the orders end). With only buy entries the operation is a record
+  `starting` plus a `PendingStart` in `DispatcherState.starts` (`actors/operations/pending.py`), its id preassigned;
+  `then` may name it (`receiver_label` knows pending starts); the first ship handed over builds the actor with that id
+  (`_first_delivery`, `Handed.to = "operation"`, the built state on the handover record so a crash completes it), later
+  ones join through the members protocol. Stopping a pending operation cancels its orders and ends the record
+  `stopped`; orders that end without a ship fail it (`_expire_pending`). `actor_ids` of the answer lists the operation
+  and its orders.
+- `PATCH` `params`: `actors/operations/live.py` checks the names (`x-live`) and values against the model and applies
+  them through `Supervisor.update` to the operation and a pool's template and running copies, field validation of the
+  state included (seconds become a timedelta); anything else is 422 `bad_params`, a finished operation 409 `not_running`.
+- Deviations: (1) `purchase` is not startable (`POST /ships/buy` stays; `grow` is not built). (2) `contract` absorbing
+  `mine_contract` is not done (another branch); `miner` and `hauler` are start-time roles of the contract (params), not
+  live. (3) `station` and `survey` take one ship (`max: 1`), not 1..; their roles are not live. (4) A buy-only start of
+  a non-pool kind buys the kind's required role only (extraction: `extractor`; contract: `command`; the other roles
+  join once it runs). (5) A bought ship's extraction `sale`/`drift` come from nowhere (only `mode`): set `sale` later with
+  `PATCH .../sites`. (6) `limit_one_per_site` for a pending start compares `params.gate` as given (an unset one
+  matches only another unset one). (7) The needs are `trade` (a priced market), `scout` (cached waypoints), `gate` (a
+  cached jump gate) and the shipyard of each `buy`; other kinds declare none. (8) A crash between a start's order and
+  `operation_orders` recording it leaves the order running but not stoppable with the operation (its ships are then held
+  with the reason). (9) `unknown_kind` is 422 on `POST` (404 on `GET .../kinds/{kind}`). (10) The old routes (`POST
+  /actors`, `/pools`, `/ships/buy`, assign) are untouched. Tests: `tests/test_operations_start.py` (one case per code,
+  per kind), `test_operations_buy.py`, `test_operations_buy_crash.py` (a crash at every request: ship never idle or
+  owned twice, one operation), `test_operations_kinds.py`.

@@ -7,7 +7,10 @@ process); this package holds only pure code:
 
 - `record.py`: the `Operation` model and the one status enum (starting, running, waiting, paused, done, failed,
   stopped).
-- `kinds.py`: the operation kinds (roles, limits, run mode) and which actor kinds make which.
+- `kinds.py`: `OPERATION_KINDS` (roles, limits, run mode, params model) and which actor kinds make which;
+  `params.py` (the params models, `x-live`), `needs.py` (prerequisites read from the cache), `plan.py` / `roles.py`
+  (a start request checked and turned into a job's params), `live.py` (changing live params), `pending.py` (an
+  operation that waits for its first bought ship).
 - `describe.py`: status, members, params and title of a state, by kind, without importing the kinds' modules.
 - `sync.py`: creating and refreshing records (`note`) and the backfill from stored actors (`adopt`).
 - `views.py`: list and detail dicts, read live from the actor while it runs.
@@ -15,8 +18,11 @@ process); this package holds only pure code:
 The dispatcher keeps the records current (actors/dispatcher/operations.py); HQ reads them (`GET /operations*`).
 """
 from actors.operations.describe import members_of, params_of, status_of, title_of
-from actors.operations.kinds import KINDS, KindInfo, RoleInfo, kind_info, operation_kind
-from actors.operations.limits import LimitReached, check_limits
+from actors.operations.kinds import KINDS, OPERATION_KINDS, KindInfo, RoleInfo, kind_info, operation_kind
+from actors.operations.limits import LimitReached, check_kind_limits, check_limits
+from actors.operations.needs import Need, needs, shipyard_need
+from actors.operations.pending import PendingStart
+from actors.operations.plan import Buy, Plan, Slot, make_plan
 from actors.operations.record import (
     HistoryEntry,
     Member,
@@ -25,11 +31,13 @@ from actors.operations.record import (
     Origin,
     Outcome,
 )
+from actors.operations.roles import job_params
 from actors.operations.sync import adopt, is_operation, note, refresh
 from actors.operations.views import detail, item
 
 __all__ = [
-    "HistoryEntry", "KINDS", "KindInfo", "LimitReached", "Member", "Operation", "OperationStatus", "Origin",
-    "Outcome", "RoleInfo", "adopt", "check_limits", "detail", "is_operation", "item", "kind_info", "members_of",
-    "note", "operation_kind", "params_of", "refresh", "status_of", "title_of",
+    "Buy", "HistoryEntry", "KINDS", "KindInfo", "LimitReached", "Member", "Need", "OPERATION_KINDS", "Operation",
+    "OperationStatus", "Origin", "Outcome", "PendingStart", "Plan", "RoleInfo", "Slot", "adopt", "check_kind_limits",
+    "check_limits", "detail", "is_operation", "item", "job_params", "kind_info", "make_plan", "members_of", "needs",
+    "note", "operation_kind", "params_of", "refresh", "shipyard_need", "status_of", "title_of",
 ]

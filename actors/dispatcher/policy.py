@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, SerializeAsAny, field_validator
 
 from actors.jobs import JobRegistry, ShipInfo
+from actors.operations.pending import PendingStart
 from actors.operations.record import Operation
 from runtime.state import BaseState, Handed, Then, state_from_dict
 
@@ -114,6 +115,8 @@ class DispatcherState(BaseState):
     last_outcome: dict[str, str] = {}  # ship -> "<job> <status>: <error>" of its last finished dispatcher job
     operations: dict[str, Operation] = {}  # actor id -> its record (actors/operations); running and finished
     operations_cursor: datetime | None = None  # finished actors saved before this are recorded (see assign.py)
+    starts: dict[str, PendingStart] = {}  # operation id -> an operation waiting for its first bought ship (no actor)
+    operation_orders: dict[str, list[str]] = {}  # operation id -> the ship orders buying ships for it
 
     pending: SerializeAsAny[BaseState] | None = None  # the job chosen by PLAN, started by START
     pending_ship: str | None = None

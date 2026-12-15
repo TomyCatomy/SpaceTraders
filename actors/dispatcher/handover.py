@@ -2,11 +2,11 @@
 import asyncio
 from typing import Callable
 
-from actors.dispatcher.handover_records import _record, _settled
+from actors.dispatcher.handover_records import _first_started, _record, _settled
 from actors.dispatcher.holds import _assigned
-from actors.dispatcher.lending import _Lending
 from actors.dispatcher.policy import DispatcherState, Handover
 from actors.dispatcher.receivers import receiver_label
+from actors.dispatcher.starts import _Starts
 from actors.jobs import ShipInfo
 from actors.multi_ship import AllocationError
 from actors.operations import Origin
@@ -18,7 +18,7 @@ from runtime.state import BaseState, Handed, HandHold, HandJob, ShipHandover
 _FAILURES = (AllocationError, LeaseConflict, LookupError, ValueError)
 
 
-class _Handovers(_Lending):
+class _Handovers(_Starts):
     """
     Dispatcher layer: whenever a top-level actor (a BuyShips with `then`) holds ships only to hand them over, each one
     goes, in order: (1) its receiver is chosen (a job built, a pool or extraction checked; held with the reason when
@@ -79,6 +79,9 @@ class _Handovers(_Lending):
         if isinstance(then, HandJob):
             job = self._build_job(AssignJob(ship=info.symbol, job=then.job, params=then.params), info)
             return Handed(to="job", actor_id=job.actor_id, job=then.job), job
+        if self._pending_start(then.actor):  # no actor yet: this first ship makes it
+            job = self._first_delivery(then, info)
+            return Handed(to="operation", actor_id=job.actor_id), job
         return Handed(to=receiver_label(then, self._supervisor), actor_id=then.actor), None
 
     async def _let_go(self, buyer: str, ship: str, handed: Handed | None) -> None:
@@ -104,19 +107,20 @@ class _Handovers(_Lending):
 
     async def _send(self, record: Handover) -> None:
         handed, then = record.handed, record.then
-        if handed.to == "job":
+        if record.job is not None:
             return await self._start_handed_job(record)
         await self._members_control(self._fleet_with(record)).add(handed.actor_id, then.role, [record.ship],
                                                                   site=then.site, mode=then.mode)
 
     async def _start_handed_job(self, record: Handover) -> None:
         """Start the job built for the ship (unless it was, before a crash) and record it as an assignment."""
-        job = record.job
+        job, now = record.job, self._supervisor.ctx.clock.now()
         if self._supervisor.get(job.actor_id) is None:
             self._supervisor.add(job)
+        if record.handed.to == "operation":  # the first ship of an operation bought before it existed
+            return await self._change_dispatcher(lambda d: _first_started(d, job, now))
         assign = AssignJob(ship=record.ship, job=record.handed.job)
-        await self._supervisor.update(self.actor_id, _assigned(assign, job, self._supervisor.ctx.clock.now(),
-                                                                  Origin(by="purchase")))
+        await self._supervisor.update(self.actor_id, _assigned(assign, job, now, Origin(by="purchase")))
 
     def _fleet_with(self, record: Handover) -> Callable[[], dict[str, ShipInfo]]:
         """The last scan, plus the bought ship (the scan may not have seen it yet)."""
