@@ -35,6 +35,15 @@ class Plan:
     def ships(self) -> list[str]:
         return [slot.ship for slots in self.slots.values() for slot in slots]
 
+    def buy_system(self) -> str | None:
+        """The system its bought ships are expected to work in: the first entry's `system`, else its yard's or
+        `deliver_to`'s."""
+        for buy in self.buys:
+            where = buy.detail.system or buy.detail.shipyard or buy.detail.deliver_to
+            if where:
+                return "-".join(where.split("-")[:2])
+        return None
+
     def bought(self, role: str) -> int:
         return sum(b.detail.count for b in self.buys if b.role == role)
 

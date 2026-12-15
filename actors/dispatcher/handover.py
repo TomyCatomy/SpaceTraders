@@ -12,7 +12,7 @@ from actors.multi_ship import AllocationError
 from actors.operations import Origin
 from runtime.events import EventType
 from runtime.leases import LeaseConflict
-from runtime.state import BaseState, Handed, HandHold, HandJob, ShipHandover
+from runtime.state import BaseState, HandActor, Handed, HandHold, HandJob, ShipHandover
 
 _FAILURES = (AllocationError, LeaseConflict, LookupError, ValueError)
 
@@ -106,10 +106,20 @@ class _Handovers(_Starts):
 
     async def _send(self, record: Handover) -> None:
         handed, then = record.handed, record.then
-        if record.job is not None:
+        if record.job is not None and not self._joins_built(record):
             return await self._start_handed_job(record)
         await self._members_control(self._fleet_with(record)).add(handed.actor_id, then.role, [record.ship],
                                                                   site=then.site, mode=then.mode)
+
+    def _joins_built(self, record: Handover) -> bool:
+        """The operation's first delivery built its actor: this ship joins it. A stopped start takes no ship."""
+        if record.handed.to != "operation" or not isinstance(then := record.then, HandActor):
+            return False
+        if (built := self._supervisor.get(then.actor)) is not None:
+            return record.ship not in {m.ship for m in built.members()}
+        if not self._pending_start(then.actor):
+            raise LookupError(f"operation {then.actor} was stopped before its first ship arrived")
+        return False
 
     async def _start_handed_job(self, record: Handover) -> None:
         """Start the job built for the ship (unless it was, before a crash) and record it as an assignment."""

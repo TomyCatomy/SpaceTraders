@@ -106,7 +106,7 @@ class Dispatcher(_Preview, _Automation, _Refusals, _Starting, _StalledViews, _Op
         super()._check_start(command, state)
         if isinstance(state, DispatcherState):
             raise Conflict("the dispatcher is already running", "dispatcher_running")
-        check_limits(state, self._supervisor.running())
+        check_limits(state, self._supervisor.running(), None, getattr(self._supervisor.ctx.cache, "reader", None))
 
     def _dispatcher_state(self) -> DispatcherState:
         state = self._supervisor.get(self.actor_id) if self.actor_id else None

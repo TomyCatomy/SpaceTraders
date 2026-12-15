@@ -21,6 +21,7 @@ class _HandoverRecovery(_Handovers):
                     await self._settle_handover(record, record.handed)
                 else:
                     await self._deliver(record)
+        await self._adopt_orders()
         await self._serve_waiting()
 
     def _on_buyer_finished(self, state: BaseState) -> None:

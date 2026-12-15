@@ -48,7 +48,7 @@ class _Starting(_Buying):
         return await self._with_buys(command, plan, state.actor_id, state)
 
     async def _start_pending(self, command: StartOperation, plan: Plan) -> CommandResult:
-        operation_id = await self._new_pending(plan, command.title, command.labels)
+        operation_id = await self._new_pending(plan, command.title, command.labels, self._plan_system(plan))
         return await self._with_buys(command, plan, operation_id, None)
 
     async def _with_buys(self, command: StartOperation, plan: Plan, operation_id: str,
@@ -66,19 +66,23 @@ class _Starting(_Buying):
 
     def _check_start_world(self, plan: Plan) -> None:
         """Limits, then what the kind and each buy entry need from the cache (`no_market_data`, `no_shipyard`)."""
-        running = self._supervisor.running()
-        starts = self._dispatcher_state().starts
-        check_kind_limits(plan.kind.name, lambda per: plan.params.get(per), running, starts)
         reader = getattr(self._supervisor.ctx.cache, "reader", None)
-        system = self._dispatcher_state().ships[plan.ships[0]].system if plan.ships else None
+        system = self._plan_system(plan)
+        check_kind_limits(plan.kind.name, lambda per: plan.params.get(per), self._supervisor.running(),
+                          self._dispatcher_state().starts, system, reader)
         unmet = [n for n in needs(plan.kind.name, reader, system) if not n.ok]
         unmet += [n for b in plan.buys if not b.detail.shipyard  # a named yard is read where it is
                   and not (n := shipyard_need(reader, b.detail.type, b.detail.system)).ok]
         if unmet:
             raise unmet[0].refusal()
 
+    def _plan_system(self, plan: Plan) -> str | None:
+        """Where the operation will work: its first ship's system, else where its bought ships are expected."""
+        return self._dispatcher_state().ships[plan.ships[0]].system if plan.ships else plan.buy_system()
+
     def _check_state_limits(self, state: BaseState) -> None:
-        check_limits(state, self._supervisor.running(), self._dispatcher_state().starts)
+        reader = getattr(self._supervisor.ctx.cache, "reader", None)
+        check_limits(state, self._supervisor.running(), self._dispatcher_state().starts, reader)
 
     def _holders(self, command: StartOperation, plan: Plan) -> dict[str, str]:
         """Who holds each of the ships (ship -> the one actor `replace` would stop); refused unless `replace` is set."""

@@ -1,8 +1,10 @@
 """The buy entries of `StartOperation`, and operations that exist before their first ship does (design 2.4)."""
 from uuid import uuid4
 
+from actors.buy_ships import BuyShipsState
 from actors.dispatcher.orders import _Orders
 from actors.dispatcher.policy import DispatcherState
+from actors.dispatcher.receivers import then_entries
 from actors.operations import (
     Buy,
     HistoryEntry,
@@ -15,6 +17,12 @@ from actors.operations import (
 )
 from runtime.control import BuyShipsOrder, CommandResult
 from runtime.state import BaseState, HandActor, Status
+
+
+def _adopt(d: DispatcherState, order: str, operation_id: str) -> None:
+    d.operation_orders[operation_id] = [*d.operation_orders.get(operation_id, []), order]
+    if operation_id in d.starts and order not in d.starts[operation_id].orders:
+        d.starts[operation_id].orders.append(order)
 
 
 class _Buying(_Orders):
@@ -44,7 +52,7 @@ class _Buying(_Orders):
             if state is not None and not state.finished:
                 await self._supervisor.cancel(actor_id)
 
-    async def _new_pending(self, plan: Plan, title: str | None, labels: list[str]) -> str:
+    async def _new_pending(self, plan: Plan, title: str | None, labels: list[str], system: str | None = None) -> str:
         """The record of an operation with no ship yet (status `starting`) and what builds it; returns its id."""
         operation_id, now = uuid4().hex, self._supervisor.ctx.clock.now()
         record = Operation(
@@ -56,7 +64,8 @@ class _Buying(_Orders):
 
         def record_it(d: DispatcherState) -> None:
             d.operations[operation_id] = record
-            d.starts[operation_id] = PendingStart(kind=plan.kind.name, title=title, params=plan.params)
+            d.starts[operation_id] = PendingStart(kind=plan.kind.name, title=title, params=plan.params,
+                                              system=system)
         await self._change_dispatcher(record_it)
         return operation_id
 
@@ -67,6 +76,17 @@ class _Buying(_Orders):
                 d.starts[operation_id].orders = list(order_ids)
         await self._change_dispatcher(record)
 
+    async def _adopt_orders(self) -> None:
+        """At start: ship orders running for an operation that does not list them (a crash between ordering and
+        recording) are recorded, so a stop cancels them and a pending start learns when they all ended."""
+        known = {o for orders in self._dispatcher_state().operation_orders.values() for o in orders}
+        found = {o: op for op in self._operations_with_orders() for o in self._orders_for(op) if o not in known}
+        if found:
+            await self._change_dispatcher(lambda d: [_adopt(d, order, op) for order, op in found.items()])
+
+    def _operations_with_orders(self) -> set[str]:
+        return {getattr(t, "actor", None) for s in self._supervisor.running() if isinstance(s, BuyShipsState)
+                for t in then_entries(s.then)} - {None}
     async def _drop_pending(self, operation_id: str, why: str, status: OperationStatus) -> None:
         """The operation never got a ship: it ends (`stopped` by the operator, else `failed`), its record kept."""
         now = self._supervisor.ctx.clock.now()
@@ -84,7 +104,15 @@ class _Buying(_Orders):
 
     async def _stop_orders(self, operation_id: str) -> None:
         """Stopping an operation ends the orders still buying ships for it."""
-        await self._cancel_all(self._dispatcher_state().operation_orders.get(operation_id, []))
+        recorded = self._dispatcher_state().operation_orders.get(operation_id, [])
+        await self._cancel_all([*recorded, *self._orders_for(operation_id)])
+
+    def _orders_for(self, operation_id: str) -> list[str]:
+        """Running ship orders handing their ships to `operation_id`, recorded or not (a crash may have left one
+        unrecorded)."""
+        return [s.actor_id for s in self._supervisor.running()
+                if isinstance(s, BuyShipsState) and any(getattr(t, "actor", None) == operation_id
+                                                        for t in then_entries(s.then))]
 
     def _expire_pending(self, state: BaseState) -> None:
         """A finished order: a pending start whose orders have all ended without handing it a ship never will run."""

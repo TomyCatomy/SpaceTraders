@@ -91,7 +91,7 @@ def _over_limits(s: DispatcherState, rule: Rule, now: datetime) -> bool:
 def _may_start(s: DispatcherState, supervisor: Supervisor, job: BaseState) -> bool:
     """The start passes the kind's limits like `POST /operations` (`limit_one_running`, `limit_one_per_site`)."""
     try:
-        check_limits(job, supervisor.running(), s.starts)
+        check_limits(job, supervisor.running(), s.starts, getattr(supervisor.ctx.cache, "reader", None))
     except Conflict as error:
         log.debug("dispatcher: %s not started by a rule: %s", job.kind, error)
         return False
