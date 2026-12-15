@@ -13,7 +13,8 @@ from scripts.startup.progress import load_progress
 ORDER = ["BOOT", "PROBES", "TRADE", "trade_pool_started", "trade_ships_ready", "FLEET", "EXTRACTION",
          "extraction_started", "GATE", "gate_complete", "EARN", "target_reached", "DONE"]
 FLEET = {"FRAME_FRIGATE": 1, "FRAME_PROBE": 3, "MOUNT_MINING_LASER_I": 2, "MOUNT_SURVEYOR_I": 1,
-         "MOUNT_GAS_SIPHON_I": 1, "FRAME_SHUTTLE": 7}  # 5 trade shuttles (one goes to the extraction) + 2 stores
+         "MOUNT_GAS_SIPHON_I": 1, "FRAME_SHUTTLE": 8}
+# ... 5 trade shuttles (one goes to the extraction, and one is bought to refill the pool) + 2 stores
 
 
 def _types(server) -> dict[str, int]:
@@ -141,3 +142,19 @@ async def test_the_command_ship_stays_with_contracts_when_they_pay_well(tmp_path
     assert saved.command_mode == "contract" and not [d for d in saved.decisions if d.key == "command"]
     assert all(f"{AGENT}-1" not in p.ships for p in _pools(store))
     assert any(c.fulfilled for c in server.contracts.values())
+
+
+def _refilling(_, store) -> bool:
+    kinds = [s for s in store.load() if not s.finished]
+    return any(s.kind == "extraction" for s in kinds) and any(s.kind == "buy_ships" for s in kinds)
+
+
+async def test_the_trade_pool_is_refilled_after_the_extraction_and_a_kill_during_that_purchase_buys_no_extra(tmp_path):
+    server, store = world(), StateStore.in_memory()
+    run = options(tmp_path)
+    await _killed_when(_refilling, run, server, store)
+    assert any(d.key.startswith("refill:") and d.ok for d in load_progress(run.report).decisions)
+    progress = await run_startup(run, hooks(server, store))
+    assert progress.phase is Phase.DONE and progress.runs == 2 and _types(server) == FLEET
+    pool = next(p for p in store.load() if p.kind == "multi_ship" and p.template.kind == "trade" and not p.finished)
+    assert len(pool.ships) + len(pool.lent) == 5  # the extraction's transport left it, the refill came

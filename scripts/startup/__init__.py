@@ -29,6 +29,10 @@ dispatcher policy the phase wants (`policy.py`), and takes the phase's decisions
    complete; without a pool its own shuttles are bought.
 7. EARN: contracts and trading go on until the credits reach the target. 8. DONE.
 
+From FLEET on, the trade pool is kept at `trade_ships` cargo ships (`phases/refill.py`): one that left it for good
+(taken into the extraction, lost) is bought again; ships lent out of it count as members. The phase's own purchases
+come first (FLEET: the fleet; GATE: `gate_reserve` stays untouched).
+
 Phases only go forward; every action and every new reason to wait is a `Decision` in the report (`progress.py`),
 with the constants it used (`config.py`, each justified by a live number). The decisions are taken from game state,
 not from counters (fleet targets, running actors, the cached construction), so a resumed run never repeats a

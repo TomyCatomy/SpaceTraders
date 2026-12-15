@@ -13,8 +13,10 @@ if TYPE_CHECKING:
 
 
 def observe_trade(obs: "Observation", reader: Any, cfg: StartupConfig, phase: Phase) -> None:
-    """Fill `obs.cargo` (while in TRADE) and `obs.income` (the measured rates, the planner's quote, a margin)."""
-    if phase is Phase.TRADE and cfg.trade_ships > 0:
+    """Fill `obs.cargo` (in TRADE, and later while the trade pool is short: the refill's type and price) and
+    `obs.income` (the measured rates, the planner's quote, a margin)."""
+    short = obs.trade_pool() is not None and len(obs.pool_members()) < cfg.trade_ships
+    if cfg.trade_ships > 0 and (phase is Phase.TRADE or (short and phase is not Phase.DONE)):
         obs.cargo = cargo.read_options(reader, obs.system, obs.now, cfg, obs.running)
     entries = reader.ledger(obs.now - timedelta(seconds=cfg.choice_window), limit=None)
     pool = obs.trade_pool()

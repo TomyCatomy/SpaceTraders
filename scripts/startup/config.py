@@ -52,6 +52,10 @@ class StartupConfig:
     trade_ships: int = 5  # cargo ships bought into the trade pool in the TRADE phase (0: no TRADE phase)
     cargo_type: str | None = None  # the cargo ship type to buy; None: the best credits/h per credit among those sold
     cargo_estimates: dict[str, int] = field(default_factory=lambda: dict(CARGO_ESTIMATES))
+    # From FLEET on, a cargo ship that left the trade pool for good (taken into the extraction, lost) is bought again
+    # (phases/refill.py); loans do not count as leaving. The phase's own purchases come first: FLEET waits for the
+    # extraction fleet, and in GATE the refill keeps `gate_reserve` untouched (BuildGate buys above it).
+    pool_refill: bool = True
     pool_transports: int = 1  # transports the extraction takes out of the trade pool (its other ships are bought)
     # Contracts or trading for the command ship (choice.py). Rates are net credits per hour.
     choice_window: float = 7200.0  # seconds of ledger the measured rates look back over (live contracts: ~15 min each)

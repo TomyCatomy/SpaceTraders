@@ -37,16 +37,25 @@ def owned(obs: Observation, ship_type: str) -> int:
 def owned_outside_pool(obs: Observation, ship_type: str) -> int:
     """Ships of the type's class that the trade pool (its ships on loan included) does not hold."""
     pool = obs.trade_pool()
-    held = set(pool.ships) if pool is not None else set()
+    held = set(pool.ships) | set(pool.lent) if pool is not None else set()
     return len([s for s in obs.classes().get(TYPE_CLASS[ship_type], []) if s not in held])
 
 
+def fleet_missing(obs: Observation, cfg: StartupConfig) -> list[tuple[str, int]]:
+    """The extraction fleet's types sold here that are still short, with how many are missing (outside the pool)."""
+    sold = {t for types in obs.yards.values() for t in types}
+    return [(t, count - owned_outside_pool(obs, t)) for t, count in cfg.extraction_fleet(obs.trade_pool() is not None)
+            if count > 0 and t in sold and count > owned_outside_pool(obs, t)]
+
+
 def purchase_wait(obs: Observation, progress: Progress, cfg: StartupConfig, key: str, ship_type: str,
-                  price: int) -> Action | None:
+                  price: int, reserve: int | None = None) -> Action | None:
     """Why a purchase of `ship_type` at about `price` cannot start now (a wait), or None: the credits cover the price
-    above the reserve, the dispatcher scanned the fleet after the last order of this type, and `buy_retry` passed."""
-    if obs.credits is None or obs.credits - cfg.contract_reserve < price:
-        return wait(key, f"{ship_type}: credits {obs.credits} - reserve {cfg.contract_reserve} < price {price}")
+    above the reserve (`contract_reserve`, unless given), the dispatcher scanned the fleet after the last order of
+    this type, and `buy_retry` passed."""
+    reserve = cfg.contract_reserve if reserve is None else reserve
+    if obs.credits is None or obs.credits - reserve < price:
+        return wait(key, f"{ship_type}: credits {obs.credits} - reserve {reserve} < price {price}")
     last = progress.attempts.get(key)
     if last is not None and (obs.scanned_at is None or obs.scanned_at <= last):
         return wait(key, f"{ship_type}: waiting for the dispatcher's fleet scan after the last order")

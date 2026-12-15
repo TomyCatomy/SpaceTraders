@@ -1,7 +1,7 @@
 """BOOT, PROBES and FLEET: read the home system, park and buy probes, buy the extraction fleet (after TRADE)."""
 from actors.fetch import FetchShipyardState, FetchWaypointsState
 from scripts.startup.actions import Action, advance, wait
-from scripts.startup.buying import owned, owned_outside_pool, park_yards, probes_wanted, purchase
+from scripts.startup.buying import fleet_missing, owned, owned_outside_pool, park_yards, probes_wanted, purchase
 from scripts.startup.config import PROBE, StartupConfig
 from scripts.startup.observe import Observation
 from scripts.startup.phases.common import fetch
@@ -41,10 +41,8 @@ def fleet(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Acti
     """
     sold = {t for types in obs.yards.values() for t in types}
     wanted = cfg.extraction_fleet(pooled=obs.trade_pool() is not None)
-    for ship_type, count in wanted:
-        missing = count - owned_outside_pool(obs, ship_type)
-        if count > 0 and ship_type in sold and missing > 0:
-            return [purchase(obs, progress, cfg, ship_type, owned(obs, ship_type) + missing)]
+    for ship_type, missing in fleet_missing(obs, cfg)[:1]:
+        return [purchase(obs, progress, cfg, ship_type, owned(obs, ship_type) + missing)]
     have = {t: owned_outside_pool(obs, t) for t, _ in wanted}
     return [advance(Phase.EXTRACTION, f"extraction fleet bought: {have} (types not sold here: "
                                       f"{sorted({t for t, _ in wanted} - sold)})")]
