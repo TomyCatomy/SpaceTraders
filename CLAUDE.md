@@ -111,6 +111,12 @@ starts the job in one command, refusing pool / extraction / multi-ship holders; 
   closed tour cut into arcs of about equal work, `split.py`, matched to probes keeping what they scout, `shares.py`),
   computed alike by every probe and by the job for newcomers, so shares follow probes as they come and go, with no
   handoff; `CacheReader.first_read(system)` and HQ `/systems/{s}/scouting` show first-read progress and shares),
+  `explore/` (`Explore`, kind `explore`, one at a time (lease `explore`): probes expand through the jump gates; claims
+  (one probe per system) live in its state; per probe it spawns `TravelTo` (`allow_jump`, `via`), `BuyShips` (on
+  arrival at a system, at a normal probe price, within `credit_reserve`, `then` hold) and a `ScoutLeg` (balanced
+  `ScoutProbe` rounds until `first_read` is complete: onward probes leave only then); systems without a probe yard are
+  supplied from the nearest one that has it; params `credit_reserve` (500,000), `max_probe_price`, `probes_per_system`,
+  `max_probes`, `max_systems`, `max_depth`, `keep_scouting`; the `explore` job; HQ `GET /explore`),
   `buy_ships/` (`BuyShips`: buys an order of
   ship types with a "presence" ship at the shipyard (by default the cheapest known yard per type in ANY known system
   the presence ship can reach, jumping there, several jumps via TravelTo `via`; `delivery` (off by default) ranks by
@@ -162,7 +168,7 @@ starts the job in one command, refusing pool / extraction / multi-ship holders; 
   switched live by `set_extraction_sale` (HQ `POST /extractions/{id}/sites/{w}`); HQ `extraction-sites`
   `market_here`). FakeServer: `add_gas_giant`.
 - `hq/` – the headquarters HTTP API (FastAPI): `app.py` (`create_app(services=None, settings=None)`: lifespan and routers), `routes/` (the endpoints, one module per area: health, actors, events, dispatcher, pools (manual allocation: `/pools`, `/ships/hold`, `/ships/release`, `/ships/{ship}/assign`), cache (with `/earnings`, `/ledger` and `/price-history`), shipyards (`/shipyards/{waypoint}`, `/ship-types/{type}/prices`), prospects (`/systems/{system}/prospects`, `/systems/{system}/jump-gate`), opportunities (`/prospects`: every kind ranked, `/prospects/trade`, `/prospects/extraction`, `/prospects/ships`; `system`, `kind`, `limit`, `max_age`), scouting (`/systems/{s}/scouting`), extraction (`/systems/{s}/waypoints?type=`, `/surveys`, `/systems/{s}/extraction-sites`, `/systems/{s}/survey-candidates`, `/earnings/rates`: net credits per hour per ship), extractions (`/extractions`, `/extractions/{id}`, `POST
-/extractions/{id}/ships` by role, `.../ships/remove`, `.../ships/move`), orders (`POST /ships/buy`, `GET /ships/orders`), requests (`/requests`, `/requests/endpoints`, `/requests/summary`: API usage
+/extractions/{id}/ships` by role, `.../ships/remove`, `.../ships/move`), orders (`POST /ships/buy`, `GET /ships/orders`), explore (`GET /explore`), requests (`/requests`, `/requests/endpoints`, `/requests/summary`: API usage
 across restarts; `/health`'s `scheduler.recorded`), stalled (`GET /actors/stalled?minutes=`: running actors whose steps
 make no progress (`runtime/state/progress.py`: `progress_at`, `idle_steps`, `progress_ignores`, `progress_note()`;
 `runtime/stalled.py`) and ships no actor holds, with where they are; counts in `/health`'s `stalled`), construction (`/systems/{s}/waypoints/{w}/construction`, from the

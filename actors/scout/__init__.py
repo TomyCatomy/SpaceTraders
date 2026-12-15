@@ -63,8 +63,8 @@ docstring.
 
 Both run at BACKGROUND priority: each refresh is one request that waits behind income and movement requests.
 """
-from actors.scout.assign import MAX_FAILURES_IN_ROW, assign_markets
-from actors.scout.job import scout_job
+from actors.scout.assign import DEFAULT_REFRESH, MAX_FAILURES_IN_ROW, assign_markets
+from actors.scout.job import is_probe, scout_job
 from actors.scout.markets import ScoutMarkets
 from actors.scout.markets_state import ScoutMarketsState, ScoutPhase, restart_backoff
 from actors.scout.peers import covered_markets, system_shares
@@ -75,7 +75,8 @@ from actors.scout.split import rotation_cost, split_tour, tour
 from actors.scout.view import ProbeView, ScoutingView, scouting_view
 
 __all__ = [
-    "MAX_FAILURES_IN_ROW", "ProbeView", "ScoutMarkets", "ScoutMarketsState", "ScoutPhase", "ScoutProbe",
-    "ScoutProbeState", "ScoutingView", "Seat", "assign_markets", "balanced_shares", "covered_markets",
-    "restart_backoff", "rotation_cost", "scout_job", "scouting_view", "split_tour", "system_shares", "tour",
+    "DEFAULT_REFRESH", "MAX_FAILURES_IN_ROW", "ProbeView", "ScoutMarkets", "ScoutMarketsState", "ScoutPhase",
+    "ScoutProbe", "ScoutProbeState", "ScoutingView", "Seat", "assign_markets", "balanced_shares", "covered_markets",
+    "is_probe", "restart_backoff", "rotation_cost", "scout_job", "scouting_view", "split_tour", "system_shares",
+    "tour",
 ]

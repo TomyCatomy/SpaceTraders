@@ -37,14 +37,14 @@ class _Lending(_Manual):
                 state = self._supervisor.get(event.actor_id) if event.actor_id else None
                 if event.type is EventType.LAGGED:
                     await self._serve_waiting()
-                elif state is not None and state.parent_id is None:
+                elif state is not None and _serves(state):
                     await self._serve(state)
             except Exception:  # noqa: BLE001 - a failed loan must not stop lending
                 log.exception("lending after %s failed", event.type)
 
     async def _serve_waiting(self) -> None:
         for state in self._supervisor.running():
-            if state.parent_id is None:
+            if _serves(state):
                 await self._serve(state)
 
     async def _serve(self, state: BaseState) -> None:
@@ -148,3 +148,9 @@ class _Lending(_Manual):
 
 def _fits(ship, request: ShipRequest) -> bool:
     return ship.cargo_capacity >= request.min_cargo and (request.system is None or ship.system == request.system)
+
+
+def _serves(state: BaseState) -> bool:
+    """Whether the dispatcher serves this actor after a step: every top-level one, and a spawned one that holds
+    ships only to have them handed over (a BuyShips an Explore started)."""
+    return state.parent_id is None or bool(state.ship_handovers())

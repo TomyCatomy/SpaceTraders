@@ -76,6 +76,21 @@ routes over reading the cache database by hand.
 - Ship prices: `GET /prospects/ships?kind=SHIP_PROBE&factor=3`: every yard's price, the cheapest, the median and
   the outliers (`high` / `low`). Stale prices: scout the yards again (`GET /systems/{s}/scouting`).
 
+## Exploring other systems
+- Start it with probes: `POST /actors {"kind": "explore", "probes": ["P1"], "credit_reserve": 500000,
+  "max_probe_price": 60000, "max_systems": 30, "max_depth": 6}` (or `POST /ships/{ship}/assign {"job": "explore",
+  "params": {...}}`; `probes_per_system` fixes the number bought on arrival, default one per unclaimed neighbour up
+  to `max_probes` (4); `keep_scouting: false` ends it when nothing is left). One runs at a time; needs a cache and the
+  running Dispatcher (bought probes are held, then claimed by it).
+- What it does: a probe arriving in a system first buys probes there (a yard selling them at a normal price: not
+  over `max_probe_price` or 3x the cheapest known), then scouts it with the others until the first full read is complete;
+  the bought probes then go on to the nearest unclaimed neighbour (built gates only, one probe per system, never a
+  system another probe holds or heads to); the one that claimed a system stays and scouts it. Systems with no probe
+  yard get theirs from the nearest system that has one, through the gates. Nothing is bought below `credit_reserve`.
+- Progress: `GET /explore` (claimed systems with `first_read_complete`, each probe's `step` and `target`, the
+  `frontier`, `spent`, `problems`); the actor itself at `GET /actors/{id}`. Stop it with `POST /actors/{id}/cancel`;
+  the probes it bought stay held (`POST /ships/release`).
+
 ## Money and load
 - Credits: `GET /agent`. Ledger: `GET /ledger`; per ship or job: `GET /earnings`, `GET /earnings/rates`.
 - API usage: `GET /requests/summary`; health and scheduler: `GET /health`.
