@@ -3,9 +3,10 @@ from dataclasses import asdict
 from datetime import datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Query
 
 from hq.deps import Cache, Services
+from hq.errors import HQError
 from hq.schemas import (
     AgentView,
     GoodPrices,
@@ -22,7 +23,7 @@ def get_agent(hq: Services, cache: Cache) -> AgentView:
     """Our agent as last read (at startup, or by a fetch_agent actor)."""
     cached = cache.agent(hq.agent_symbol)
     if cached is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "agent not cached yet")
+        raise HQError(404, "agent not cached yet", "not_cached")
     return AgentView(agent=cached.value, fetched_at=cached.fetched_at)
 
 
@@ -39,7 +40,7 @@ def get_market(cache: Cache, waypoint: str) -> MarketView:
     """A cached market, with the last known trade goods."""
     view = cache.market(waypoint)
     if view is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"market {waypoint} not cached")
+        raise HQError(404, f"market {waypoint} not cached", "not_cached")
     return MarketView(symbol=waypoint, market=view.market, fetched_at=view.fetched_at, prices_at=view.prices_at)
 
 
@@ -78,7 +79,7 @@ def get_ledger(hq: Services, cache: Cache, hours: Hours = None, limit: Annotated
         return cache.ledger(_since(hq, hours), limit)
     bad = [key for key in group if key not in GROUP_KEYS]
     if bad:
-        raise HTTPException(422, f"unknown group {bad}; use {list(GROUP_KEYS)}")
+        raise HQError(422, f"unknown group {bad}; use {list(GROUP_KEYS)}", "bad_params")
     return cache.ledger_groups(list(dict.fromkeys(group)), since or _since(hq, hours), until)
 
 

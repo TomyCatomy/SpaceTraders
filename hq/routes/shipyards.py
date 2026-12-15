@@ -3,9 +3,10 @@ from dataclasses import asdict
 from datetime import timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Query
 
 from hq.deps import Cache, Services
+from hq.errors import HQError
 from hq.schemas import ShipPriceView, ShipyardView
 
 router = APIRouter(tags=["cache"])
@@ -22,7 +23,7 @@ def get_shipyard(cache: Cache, waypoint: str) -> ShipyardView:
     """A cached shipyard, with the last known ships for sale (prices and specs)."""
     view = cache.shipyard(waypoint)
     if view is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"shipyard {waypoint} not cached")
+        raise HQError(404, f"shipyard {waypoint} not cached", "not_cached")
     return _view(waypoint, view)
 
 

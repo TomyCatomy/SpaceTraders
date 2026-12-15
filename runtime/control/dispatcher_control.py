@@ -66,3 +66,7 @@ class DispatcherControl(Protocol):
 
     def fleet_ship(self, symbol: str) -> dict[str, Any] | None:
         """One ship as `fleet_ships` gives it; None if the last scan does not list it."""
+
+    def refuse_ships(self, symbols: list[str], verb: str) -> CommandResult | None:
+        """None if `verb` (hold or release) may go ahead for these ships; else the refusal (`unknown_ship`,
+        `ship_in_operation`, `ship_incoming`, with the requests that free them)."""

@@ -16,6 +16,7 @@ The dispatcher keeps the records current (actors/dispatcher/operations.py); HQ r
 """
 from actors.operations.describe import members_of, params_of, status_of, title_of
 from actors.operations.kinds import KINDS, KindInfo, RoleInfo, kind_info, operation_kind
+from actors.operations.limits import LimitReached, check_limits
 from actors.operations.record import (
     HistoryEntry,
     Member,
@@ -28,7 +29,7 @@ from actors.operations.sync import adopt, is_operation, note, refresh
 from actors.operations.views import detail, item
 
 __all__ = [
-    "HistoryEntry", "KINDS", "KindInfo", "Member", "Operation", "OperationStatus", "Origin", "Outcome", "RoleInfo",
-    "adopt", "detail", "is_operation", "item", "kind_info", "members_of", "note", "operation_kind", "params_of",
-    "refresh", "status_of", "title_of",
+    "HistoryEntry", "KINDS", "KindInfo", "LimitReached", "Member", "Operation", "OperationStatus", "Origin",
+    "Outcome", "RoleInfo", "adopt", "check_limits", "detail", "is_operation", "item", "kind_info", "members_of",
+    "note", "operation_kind", "params_of", "refresh", "status_of", "title_of",
 ]

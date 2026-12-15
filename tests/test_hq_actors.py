@@ -121,17 +121,21 @@ async def test_unstarted_dispatcher_is_503_and_unsupported_commands_are_501():
                 yield HQServices(dispatcher=make_control(supervisor))
         return create_app(services=services)
 
-    for make_control, status, kind in [(Dispatcher, 503, "unavailable"), (SupervisorControl, 501, "unsupported")]:
+    for make_control, status, kind, code in [(Dispatcher, 503, "unavailable", "dispatcher_not_started"),
+                                             (SupervisorControl, 501, "unsupported", "unsupported")]:
         app = app_with(make_control)
         async with app.router.lifespan_context(app):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://hq") as http:
                 response = await http.put("/policy", json={"enabled": False})
                 assert response.status_code == status and response.json()["error_kind"] == kind
-                assert (await http.get("/agent")).status_code == 404  # no cache configured
+                assert response.json()["code"] == code
+                no_cache = await http.get("/agent")  # no cache configured
+                assert no_cache.status_code == 404 and no_cache.json()["code"] == "no_cache"
                 assert (await http.get("/markets/X")).status_code == 404
 
 
 async def test_requests_outside_the_lifespan_are_503():
     app = create_app(services=lambda: None)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://hq") as http:
-        assert (await http.get("/actors")).status_code == 503
+        down = await http.get("/actors")
+        assert down.status_code == 503 and down.json()["code"] == "hq_not_running"

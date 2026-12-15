@@ -42,8 +42,8 @@ class _Replacing(_Orders):
         try:
             job = await self._complete_replacement(command.ship)
         except _FAILURES as error:  # cancelled, but the job could not start: the ship stays held
-            return CommandResult(ok=False, error=f"{type(error).__name__}: {error} ({command.ship} is held)",
-                                 error_kind=self._error_kind(error, command), ships=[command.ship], cancelled=[old])
+            return self._refuse(error, command, self._error_kind(error, command), ships=[command.ship], cancelled=[old],
+                                text=f"{type(error).__name__}: {error} ({command.ship} is held)")
         return self._done([command.ship], job.actor_id, job).model_copy(update={"cancelled": [old]})
 
     async def _complete_replacement(self, ship: str) -> BaseState:

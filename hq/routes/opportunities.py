@@ -3,7 +3,7 @@ within and between systems, extraction sites, ship prices per yard, and all of t
 from datetime import timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query
 
 from actors.jump import DEFAULT_JUMP_COOLDOWN
 from actors.prospect.opportunities import (
@@ -19,6 +19,7 @@ from actors.prospect.opportunities import (
     fleet_spec,
 )
 from hq.deps import Cache, Services
+from hq.errors import HQError
 
 router = APIRouter(tags=["prospects"])
 
@@ -34,14 +35,14 @@ def _reached(call):
     try:
         return call()
     except UnknownShip as e:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, str(e)) from e
+        raise HQError(404, str(e), "unknown_ship") from e
     except NoShipPosition as e:
-        raise HTTPException(422, str(e)) from e
+        raise HQError(422, str(e), "no_position") from e
 
 
 def _ship_rank(ship: str | None, rank: str) -> None:
     if rank == "first_cycle" and ship is None:
-        raise HTTPException(422, "rank=first_cycle needs a ship")
+        raise HQError(422, "rank=first_cycle needs a ship", "bad_params")
 
 
 def prospecting(hq: Services, cache: Cache,

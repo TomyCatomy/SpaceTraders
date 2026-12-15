@@ -225,6 +225,10 @@ Rate limiting: `client/scheduler/` defines `ApiScheduler`, a process-wide priori
   operation) go through it and never branch on the kind (`actors/dispatcher/members.py`). A new kind implements them on
   its state (a mixin in its package, like `actors/contract_plan/members.py`), keeps `claims()` equal to its members, and
   is added to `tests/test_members_protocol.py`. Design: `docs/design/operations.md`, 4.4 and "Step 3 as built".
+- **Errors are uniform:** a refusal is `runtime/control/errors.py` `failure(...)` (or an exception with a `code`, and
+  `blocked_by` / `fix`): `CommandResult.code`, `fix` (ready-made requests) and `blocked_by`; HQ routes raise
+  `hq/errors.py` `HQError(status, text, code)` instead of a bare `HTTPException`. Every error body has `ok`, `error_kind`,
+  `code`, `error`, `fix`, `blocked_by`. Kind limits (`actors/operations/limits.py`) are checked when an actor is started.
 - **Ship allocation (the direction):** ships should move between jobs and actors by a utility score, through
   multi-ship actors (`actors/multi_ship/`); see the Roadmap's "Ship allocation by utility" in `docs/architecture.md`.
   The pool interface and manual allocation (dispatcher commands, HQ `/pools` routes, the earnings ledger) are built;

@@ -39,8 +39,7 @@ class _Manual(_Allocation, _SiteOps, _PoolViews):
         try:
             return await handler(command)
         except (AllocationError, ValidationError, LookupError, ValueError) as error:
-            return CommandResult(ok=False, actor_id=_actor_of(command), error=f"{type(error).__name__}: {error}",
-                                 error_kind=self._error_kind(error, command))
+            return self._refuse(error, command, self._error_kind(error, command), actor_id=_actor_of(command))
 
     def _error_kind(self, error: Exception, command) -> ErrorKind:
         named = [getattr(command, name, None) for name in ("actor_id", "from_actor_id", "to_actor_id")]

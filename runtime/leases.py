@@ -38,7 +38,11 @@ def contract_lease(contract_id: str) -> str:
 
 
 class LeaseConflict(Exception):
-    """An actor claimed a resource that an unrelated actor holds."""
+    """An actor claimed a resource that an unrelated actor holds (`resource`, `holder`)."""
+
+    def __init__(self, message: str, resource: str | None = None, holder: str | None = None) -> None:
+        super().__init__(message)
+        self.resource, self.holder = resource, holder
 
 
 class LeaseTable:
@@ -55,7 +59,7 @@ class LeaseTable:
         conflicts = self.conflicts(actor_id, parent_id, claims)
         if conflicts:
             resource, holder = conflicts[0]
-            raise LeaseConflict(f"{resource} is held by actor {holder}")
+            raise LeaseConflict(f"{resource} is held by actor {holder}", resource, holder)
         self._parents[actor_id] = parent_id
         old = self._claims.get(actor_id, frozenset())
         self._claims[actor_id] = claims

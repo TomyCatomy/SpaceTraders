@@ -1,10 +1,11 @@
 """The actor routes: list, start, inspect, pause, resume, cancel; any command."""
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Body, HTTPException, status
+from fastapi import APIRouter, Body, status
 from fastapi.responses import JSONResponse
 
 from hq.deps import COMMAND_ERRORS, Services, command_response
+from hq.errors import HQError
 from hq.schemas import (
     ActorView,
 )
@@ -34,7 +35,7 @@ def get_actor(hq: Services, actor_id: str) -> ActorView:
     """One top-level actor: live if running, else as stored (finished ones too)."""
     state = hq.dispatcher.actor(actor_id)
     if state is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"unknown actor {actor_id}")
+        raise HQError(404, f"unknown actor {actor_id}", "unknown_actor")
     return ActorView.from_state(state)
 
 

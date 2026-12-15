@@ -22,7 +22,7 @@ class _Orders(_HandoverRecovery):
             state = _order_state(command)
             self._supervisor.add(state)
         except (AllocationError, LeaseConflict, ValueError) as error:
-            return CommandResult(ok=False, error=f"{type(error).__name__}: {error}", error_kind=_kind(error))
+            return self._refuse(error, command, _kind(error))
         return CommandResult(ok=True, actor_id=state.actor_id, actor_ids=[state.actor_id],
                              state=state.model_dump(mode="json"))
 

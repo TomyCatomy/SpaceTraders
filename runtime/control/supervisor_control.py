@@ -11,10 +11,12 @@ from runtime.control.commands import (
     CommandResult,
     Conflict,
     ErrorKind,
+    Fix,
     PauseActor,
     ResumeActor,
     StartActor,
 )
+from runtime.control.errors import failure, request
 from runtime.control.lease_view import lease_snapshot
 from runtime.events import EventBus
 from runtime.leases import LeaseConflict
@@ -34,8 +36,8 @@ class SupervisorControl:
             return self._start(command)
         if isinstance(command, (PauseActor, ResumeActor, CancelActor)):
             return await self._control(command)
-        return CommandResult(ok=False, error=f"{command.type} is not supported without a dispatcher",
-                             error_kind=ErrorKind.UNSUPPORTED)
+        return failure(f"{command.type} is not supported without a dispatcher", ErrorKind.UNSUPPORTED,
+                       code="unsupported")
 
     def _check_start(self, command: StartActor, state: BaseState) -> None:
         """Raise ValueError (or LookupError) if `state` may not be started. Subclasses add their own checks."""
@@ -52,7 +54,7 @@ class SupervisorControl:
             self._supervisor.add(state)
         except (ValueError, LookupError, ValidationError, LeaseConflict) as error:
             kind = ErrorKind.CONFLICT if isinstance(error, (Conflict, LeaseConflict)) else ErrorKind.INVALID
-            return CommandResult(ok=False, error=f"{type(error).__name__}: {error}", error_kind=kind)
+            return failure(error, kind, fix=self._freeing_fix(error))
         return CommandResult(ok=True, actor_id=state.actor_id, actor_ids=[state.actor_id],
                              state=state.model_dump(mode="json"))
 
@@ -66,17 +68,26 @@ class SupervisorControl:
             states = await operation(command.actor_id)
         except (KeyError, RuntimeError) as error:  # vanished meanwhile, or stopped before the change applied
             kind = ErrorKind.NOT_FOUND if isinstance(error, KeyError) else ErrorKind.CONFLICT
-            return _failed(command.actor_id, f"{type(error).__name__}: {error}", kind)
+            return failure(error, kind, code="unknown_actor" if kind is ErrorKind.NOT_FOUND else "operation_finished",
+                           actor_id=command.actor_id)
         return CommandResult(ok=True, actor_id=command.actor_id, actor_ids=[s.actor_id for s in states],
                              state=states[0].model_dump(mode="json"))
 
     def _refuse_control(self, actor_id: str) -> CommandResult | None:
         current = self._supervisor.get(actor_id)
         if current is None:
-            return _failed(actor_id, f"unknown actor {actor_id}", ErrorKind.NOT_FOUND)
+            return failure(f"unknown actor {actor_id}", ErrorKind.NOT_FOUND, code="unknown_actor", actor_id=actor_id)
         if current.finished:
-            return _failed(actor_id, f"actor already finished ({current.status.value})", ErrorKind.CONFLICT)
+            return failure(f"actor already finished ({current.status.value})", ErrorKind.CONFLICT,
+                           code="operation_finished", actor_id=actor_id)
         return None
+
+    def _freeing_fix(self, error: Exception) -> list[Fix] | None:
+        """For a lease conflict: stop the top-level actor that holds the resource."""
+        holder = self._supervisor.get(getattr(error, "holder", None) or "")
+        while holder is not None and holder.parent_id is not None:
+            holder = self._supervisor.get(holder.parent_id)
+        return holder and [request("stop the actor holding it", "POST", f"/actors/{holder.actor_id}/cancel")]
 
     @property
     def events(self) -> EventBus:
@@ -130,12 +141,12 @@ class SupervisorControl:
     def fleet_ship(self, symbol: str) -> dict[str, Any] | None:
         return None
 
+    def refuse_ships(self, symbols: list[str], verb: str) -> CommandResult | None:
+        return None
+
     def operation_kinds(self, internal: bool = False) -> list[dict[str, Any]]:
         return []
 
     def rescan(self) -> None:
         pass
 
-
-def _failed(actor_id: str, error: str, kind: ErrorKind) -> CommandResult:
-    return CommandResult(ok=False, actor_id=actor_id, error=error, error_kind=kind)

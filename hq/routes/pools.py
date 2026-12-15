@@ -1,10 +1,11 @@
 """The allocation routes: pools (multi-ship actors) and their ships, holds, and assigning a job by hand."""
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, status
 from fastapi.responses import JSONResponse
 
 from hq.deps import COMMAND_ERRORS, Services, command_response
+from hq.errors import HQError
 from hq.pool_schemas import AddShipsBody, AssignJobBody, MoveShipsBody, PoolView, RemoveShipsBody, ShipsBody
 from runtime.control import (
     AddShips,
@@ -32,7 +33,7 @@ def get_pool(hq: Services, actor_id: str) -> dict[str, Any]:
     """One pool, running or finished."""
     pool = hq.dispatcher.pool(actor_id)
     if pool is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"no pool {actor_id}")
+        raise HQError(404, f"no pool {actor_id}", "unknown_operation")
     return pool
 
 

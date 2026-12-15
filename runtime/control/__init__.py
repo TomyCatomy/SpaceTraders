@@ -60,6 +60,7 @@ from runtime.control.commands import (
     CommandResult,
     Conflict,
     ErrorKind,
+    Fix,
     PauseActor,
     ResumeActor,
     SetPolicy,
@@ -67,6 +68,7 @@ from runtime.control.commands import (
     parse_command,
 )
 from runtime.control.dispatcher_control import DispatcherControl
+from runtime.control.errors import code_of, failure, request
 from runtime.control.extraction import (
     EXTRACTION_COMMANDS,
     AddExtractionShips,
@@ -78,6 +80,7 @@ from runtime.control.extraction import (
 from runtime.control.supervisor_control import SupervisorControl
 
 __all__ = [
+    "Fix", "code_of", "failure", "request",
     "ALLOCATION_COMMANDS", "BUY_COMMANDS", "BuyShipsOrder", "AddExtractionShips", "AddShips", "EXTRACTION_COMMANDS",
     "MoveExtractors", "SetExtractionSale",
     "RemoveExtractionShips", "RemoveExtractionSite", "AssignJob", "CancelActor", "Command", "CommandResult", "Conflict",

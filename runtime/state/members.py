@@ -6,8 +6,8 @@ from pydantic import BaseModel
 
 
 class AllocationError(ValueError):
-    """An erroneous add or remove; nothing was changed. `code` names the refusal for callers."""
-    code = "allocation_error"
+    """An erroneous add or remove; nothing was changed. `code` names the refusal for callers (the base: bad_params)."""
+    code = "bad_params"
 
 
 class NotAPool(AllocationError):
@@ -88,3 +88,13 @@ class UnknownReceiver(AllocationError):
 class ReceiverRefuses(AllocationError):
     """A handover names an actor that has ended or does not take ships (CONFLICT)."""
     code = "not_accepting_ships"
+
+
+class UnknownKind(AllocationError):
+    """A job (operation) kind that is not registered."""
+    code = "unknown_kind"
+
+
+class JobDeclined(AllocationError):
+    """The job's factory has nothing to do for the ship now."""
+    code = "job_declined"

@@ -10,6 +10,7 @@ from runtime.control import AssignJob, CommandResult
 from runtime.events import EventType
 from runtime.leases import LeaseConflict, ship_lease
 from runtime.state import BaseState
+from runtime.state.members import JobDeclined, UnknownKind
 from runtime.supervisor import Supervisor
 
 
@@ -73,13 +74,13 @@ class _Holds:
 
     def _build_job(self, command: AssignJob, ship: ShipInfo) -> BaseState:
         if command.job not in self._jobs:
-            raise AllocationError(f"unknown job kind {command.job!r}")
+            raise UnknownKind(f"unknown job kind {command.job!r}")
         try:
             job = self._jobs.get(command.job).build(ship, command.params, self._job_context(ship))
         except Exception as error:  # noqa: BLE001 - a factory's error is a bad request here, reported as such
             raise AllocationError(f"job {command.job} failed to build: {type(error).__name__}: {error}") from error
         if job is None:
-            raise AllocationError(f"job {command.job} declined ship {ship.symbol} (nothing to do for it now)")
+            raise JobDeclined(f"job {command.job} declined ship {ship.symbol} (nothing to do for it now)")
         if ship_lease(ship.symbol) not in job.tree_claims():
             raise AllocationError(f"job {command.job} built a {job.kind} that does not claim {ship.symbol}")
         for then in job.planned_handovers():

@@ -500,3 +500,32 @@ where the operator model appears.
   leases); live-add tests in `test_contract_borrow.py`, `test_build_gate_borrow.py`, `test_explore_basic.py`.
   `test_multi_ship_handover.py` and `test_dispatcher_allocation.py` already went through the dispatcher commands and now
   take the generic path with no edit.
+
+### Step 4 as built (uniform errors)
+
+- `CommandResult` gains `code`, `fix` (`Fix {label, method, path, body}`) and `blocked_by` (operation / actor ids, or the
+  buyer of an incoming ship); `error`, `error_kind` and every other field stay, so no client or test changed. The design's
+  `message` is not added: `error` is it. `runtime/control/errors.py`: `failure(error, kind, ...)` builds the result from an
+  exception (its `code`, `blocked_by`, `fix` attributes) or a plain message; `code_of` names the types without a code
+  (`bad_params` for a validation error, `ship_in_operation` / `resource_held` for a `LeaseConflict`, `unknown_actor`,
+  `invalid_request`). `LeaseConflict` now carries `resource` and `holder`; `Conflict` carries `code`, `blocked_by`, `fix`.
+- Dispatcher: `actors/dispatcher/refusals.py` (`_Refusals`) turns every failed allocation, order and replace command into
+  a uniform result and, for `ship_in_operation`, adds the freeing requests (take it out of its pool, stop its operation:
+  still the old routes until step 5) and `blocked_by`. `hq/fleet_conflicts.py` is gone: `Dispatcher.refuse_ships(symbols,
+  verb)` (also on `DispatcherControl`) builds the hold / release refusals the same way, and the routes just
+  `command_response` it.
+- HQ: `hq/errors.py`: `HQError(status, detail, code, fix)` and handlers, so every error body (route 404s, FastAPI's 422)
+  has `ok`, `error_kind`, `code`, `error`, `fix`, `blocked_by`, plus FastAPI's `detail` unchanged.
+- Codes (status): `unknown_ship` 404, `unknown_operation` 404 (also a handover receiver), `unknown_actor` 404, `unknown_kind`
+  404/422, `not_running` 404/409, `not_cached` / `no_cache` / `not_recorded` / `no_event_bus` 404, `ship_in_operation`,
+  `ship_incoming`, `ship_already_member`, `ship_not_member`, `not_enough_ships`, `role_not_live`, `not_accepting_ships`,
+  `operation_finished`, `already_exists`, `dispatcher_running`, `dispatcher_not_cancellable`, `limit_one_running`,
+  `limit_one_per_site` 409, `bad_params` (also the base `AllocationError`), `prerequisites_not_met`, `bad_policy`,
+  `invalid_request`, `job_declined`, `no_position` 422, `dispatcher_not_started` / `hq_not_running` 503, `unsupported` 501.
+- Limits are enforced now where an operator starts an actor (`StartActor`, so `POST /actors`): `actors/operations/limits.py`
+  (`check_limits`: `limit_one_running`, `limit_one_per_site` by the `per` field of the state); `blocked_by` lists the
+  running operations and `fix` stops them. Automation's own starts are not checked (they have their own guards).
+- Left out until step 6, which has the start door: `needs` on kinds and its codes `no_shipyard`, `no_market_data`,
+  `needs_replace`, `ship_lent` (a lent ship surfaces as `ship_in_operation`). The `fix` of a membership error still points at
+  the old routes; step 5 repoints it. Tests: `tests/test_hq_errors.py` (one assertion per code, `blocked_by` / `fix`
+  contents), code assertions added to `tests/test_hq_actors.py`.

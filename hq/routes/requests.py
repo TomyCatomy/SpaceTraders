@@ -2,9 +2,10 @@
 from datetime import datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query
 
 from hq.deps import Services
+from hq.errors import HQError
 from hq.usage_schemas import EndpointView, MinuteView, RequestSeries, UsageGroupView, UsageSummaryView
 from runtime.api_usage import (
     RATE_LIMIT,
@@ -22,7 +23,7 @@ Minutes = Annotated[int, Query(gt=0, le=60 * 24 * 31, description="the window: t
 
 def get_usage(hq: Services) -> ApiUsageReader:
     if hq.api_usage is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "request usage is not recorded")
+        raise HQError(404, "request usage is not recorded", "not_recorded")
     return hq.api_usage
 
 

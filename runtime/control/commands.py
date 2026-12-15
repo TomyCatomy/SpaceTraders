@@ -73,8 +73,22 @@ class ErrorKind(StrEnum):
     UNSUPPORTED = "unsupported"  # not offered by this control object (SetPolicy without a dispatcher)
 
 
+class Fix(BaseModel):
+    """A ready-made request that would resolve an error (or that fits a state): send it as it is."""
+    label: str
+    method: str
+    path: str
+    body: Any = None
+
+
 class Conflict(ValueError):
-    """Raised by start checks when the request is valid but clashes with what exists (reported as CONFLICT)."""
+    """Raised by start checks when the request is valid but clashes with what exists (reported as CONFLICT). `code`,
+    `blocked_by` (the actors in the way) and `fix` (requests that would resolve it) go into the `CommandResult`."""
+
+    def __init__(self, message: str, code: str = "already_exists", blocked_by: list[str] | None = None,
+                 fix: list[Fix] | None = None) -> None:
+        super().__init__(message)
+        self.code, self.blocked_by, self.fix = code, blocked_by or [], fix or []
 
 
 class CommandResult(BaseModel):
@@ -87,3 +101,6 @@ class CommandResult(BaseModel):
     ships: list[str] = []  # allocation commands: the ships moved, held, released or assigned
     finishing: list[str] = []  # removed ships whose copy is still finishing its task (held until it ends)
     cancelled: list[str] = []  # actors the command cancelled to free its ships (assign_job with replace)
+    code: str | None = None  # set when ok=False: the stable name of the refusal (`runtime/control/errors.py`)
+    fix: list[Fix] = []  # ok=False: ready-made requests that would resolve it (may be empty)
+    blocked_by: list[str] = []  # ok=False: the actors (operations) or ships in the way

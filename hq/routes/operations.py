@@ -1,9 +1,10 @@
 """The operation routes (read only): the kinds, the operations of the agent, and one operation's detail."""
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter
 
 from hq.deps import Services
+from hq.errors import HQError
 from hq.operation_schemas import KindView, OperationItem, OperationView
 
 router = APIRouter(tags=["operations"])
@@ -19,7 +20,7 @@ def list_kinds(hq: Services, include: str | None = None) -> list[dict[str, Any]]
 def get_kind(hq: Services, kind: str) -> dict[str, Any]:
     found = [k for k in hq.dispatcher.operation_kinds(True) if k["kind"] == kind]
     if not found:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"unknown operation kind {kind}")
+        raise HQError(404, f"unknown operation kind {kind}", "unknown_kind")
     return found[0]
 
 
@@ -39,5 +40,5 @@ def get_operation(hq: Services, operation_id: str) -> dict[str, Any]:
     """One operation, running or finished, with its params, history, loans and the actors it spawned."""
     found = hq.dispatcher.operation(operation_id)
     if found is None:
-        raise HTTPException(404, f"unknown operation {operation_id}")
+        raise HQError(404, f"unknown operation {operation_id}", "unknown_operation")
     return found

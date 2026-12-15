@@ -1,8 +1,7 @@
 """Who may receive a bought ship (`then`): checked before an order buys anything, and again when the ship is there."""
 from actors.jobs import JobRegistry
-from actors.multi_ship import AllocationError
 from runtime.state import HandActor, HandJob, Then
-from runtime.state.members import ReceiverRefuses, UnknownReceiver
+from runtime.state.members import ReceiverRefuses, UnknownKind, UnknownReceiver
 from runtime.supervisor import Supervisor
 
 __all__ = ["ReceiverRefuses", "UnknownReceiver", "check_then", "receiver_label", "then_entries"]
@@ -15,7 +14,7 @@ def then_entries(then: Then | list[Then] | None) -> list[Then]:
 def check_then(then: Then, supervisor: Supervisor, jobs: JobRegistry) -> None:
     """Raise an AllocationError unless `then` can be carried out now."""
     if isinstance(then, HandJob) and then.job not in jobs:
-        raise AllocationError(f"unknown job kind {then.job!r}")
+        raise UnknownKind(f"unknown job kind {then.job!r}")
     if isinstance(then, HandActor):
         receiver_label(then, supervisor)
 

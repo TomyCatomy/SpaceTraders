@@ -8,9 +8,11 @@ from actors.dispatcher.fleet import _FleetViews
 from actors.dispatcher.operations import _OperationViews
 from actors.dispatcher.policy import DispatcherPolicy, DispatcherState
 from actors.dispatcher.pool_views import _ship_entry
+from actors.dispatcher.refusals import _Refusals
 from actors.dispatcher.replace import _Replacing
 from actors.dispatcher.stalled import _StalledViews
 from actors.jobs import JOBS, JobRegistry
+from actors.operations import check_limits
 from runtime.control import (
     ALLOCATION_COMMANDS,
     BUY_COMMANDS,
@@ -21,12 +23,13 @@ from runtime.control import (
     SetPolicy,
     StartActor,
     SupervisorControl,
+    failure,
 )
 from runtime.state import BaseState, Status
 from runtime.supervisor import Supervisor
 
 
-class Dispatcher(_Replacing, _StalledViews, _OperationViews, _FleetViews, SupervisorControl):
+class Dispatcher(_Refusals, _Replacing, _StalledViews, _OperationViews, _FleetViews, SupervisorControl):
     """
     The long-running dispatcher a front end holds and calls (`DispatcherControl`):
 
@@ -90,32 +93,27 @@ class Dispatcher(_Replacing, _StalledViews, _OperationViews, _FleetViews, Superv
 
     async def execute(self, command) -> CommandResult:
         if self.actor_id is None:
-            return CommandResult(ok=False, error="the dispatcher has not been started",
-                                 error_kind=ErrorKind.UNAVAILABLE)
+            return failure("the dispatcher has not been started", ErrorKind.UNAVAILABLE, code="dispatcher_not_started")
         if isinstance(command, SetPolicy):
             return await self._set_policy(command)
         if isinstance(command, ALLOCATION_COMMANDS + EXTRACTION_COMMANDS):
             return await self._allocate(command)
         if isinstance(command, BUY_COMMANDS):
             return await self._order(command)
-        if getattr(command, "actor_id", None) == self.actor_id and command.type == "cancel":
-            return CommandResult(ok=False, actor_id=self.actor_id,
-                                 error="the dispatcher cannot be cancelled; pause it or disable its policy",
-                                 error_kind=ErrorKind.CONFLICT)
-        return await super().execute(command)
+        return self._refuse_cancel(command) or await super().execute(command)
 
     def _check_start(self, command: StartActor, state: BaseState) -> None:
         super()._check_start(command, state)
         if isinstance(state, DispatcherState):
-            raise Conflict("the dispatcher is already running")
+            raise Conflict("the dispatcher is already running", "dispatcher_running")
+        check_limits(state, self._supervisor.running())
 
     async def _set_policy(self, command: SetPolicy) -> CommandResult:
         try:
             policy = DispatcherPolicy.model_validate(command.policy)
             policy.check_jobs(self._jobs)
         except (ValidationError, ValueError) as error:
-            return CommandResult(ok=False, actor_id=self.actor_id, error=f"{type(error).__name__}: {error}",
-                                 error_kind=ErrorKind.INVALID)
+            return failure(error, ErrorKind.INVALID, code="bad_policy", actor_id=self.actor_id)
         state = await self._supervisor.update(self.actor_id, _policy_change(policy))
         self._supervisor.nudge(self.actor_id)
         return CommandResult(ok=True, actor_id=self.actor_id, actor_ids=[self.actor_id],

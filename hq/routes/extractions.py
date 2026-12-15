@@ -1,12 +1,13 @@
 """The extraction routes: running extraction actors, their ships by role, rates and transports needed."""
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from actors.extraction import ExtractionState, extraction_view
 from hq.deps import COMMAND_ERRORS, Services, command_response
+from hq.errors import HQError
 from runtime.control import (
     AddExtractionShips,
     CommandResult,
@@ -63,7 +64,7 @@ def get_extraction(hq: Services, actor_id: str) -> dict[str, Any]:
     """One extraction, running or finished."""
     state = hq.dispatcher.actor(actor_id)
     if state is None or state.get("kind") != "extraction":
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"no extraction {actor_id}")
+        raise HQError(404, f"no extraction {actor_id}", "unknown_operation")
     return extraction_view(ExtractionState.model_validate(state))
 
 
