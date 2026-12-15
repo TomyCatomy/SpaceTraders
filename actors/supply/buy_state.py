@@ -18,6 +18,8 @@ class BuyPhase(StrEnum):
     TURN = "TURN"
     MARKET = "MARKET"
     SAW_MARKET = "SAW_MARKET"
+    CREDITS = "CREDITS"
+    SAW_CREDITS = "SAW_CREDITS"
     BUY = "BUY"
 
 
@@ -30,7 +32,8 @@ class BuyGoodState(AcquireState):
     `stop_above` it ends DONE (maybe with nothing bought); `paced` reads and takes turns the same way, without a stop.
     With a limit it also waits for its turn at the market
     (`trade_lease`), so ships arriving together never buy on the same stale price. Also fails when the good is not
-    for sale there, or the hold is full of other goods before anything was bought.
+    for sale there, or the hold is full of other goods before anything was bought. Every lot is sized to the agent's
+    credits; short of credits for one unit it WAITS (CREDITS_WAIT), never fails (actors/supply/credits.py).
     """
     kind: Literal["acquire_buy"] = "acquire_buy"
     phase: BuyPhase = BuyPhase.SHIP
@@ -45,13 +48,22 @@ class BuyGoodState(AcquireState):
     # This visit to the market: cleared on every read of the ship.
     price: int | None = None
     trade_volume: int | None = None
+    price_seen: int | None = None  # the last price it could not afford (for the waiting note)
     trading: bool = False  # holds the market's trade lease: its turn to read the price and buy
+    credits: int | None = None  # the agent's credits as last seen (a read or a purchase response); None: read them
+    recheck: bool = False  # credits must be read from the API: a purchase was refused or may have gone through unseen
+    waiting_credits: bool = False  # waiting for credits to afford one unit (actors/supply/credits.py)
 
     bought: int = 0  # bookkeeping (lost for a purchase whose response a crash lost)
     spent: int = 0
 
     def limited(self) -> bool:
         return self.paced or self.stop_above is not None or self.max_unit_price is not None
+
+    def parked(self) -> str | None:
+        if not self.waiting_credits:
+            return None
+        return f"{self.ship} waiting for credits to buy {self.good} at {self.at} (unit price {self.price_seen})"
 
     def claims(self) -> set[str]:
         claims = super().claims()

@@ -2,9 +2,10 @@
 from actors.fetch import FetchMarketState, FetchShipState
 from actors.supply.acquire import SupplyError, acquired_enough, free_room, see_cargo, see_ship
 from actors.supply.buy_state import BuyGoodState, BuyPhase
+from actors.supply.credits import INSUFFICIENT_CREDITS, buy_fetch_credits, buy_saw_credits, wait_for_credits
 from actors.supply.turns import buy_take_turn
 from actors.travel import TravelState
-from client.errors import is_permanent_error
+from client.errors import error_code, is_permanent_error
 from client.scheduler import Priority
 from runtime.actor import Actor, Call, Outcome, StepContext
 from runtime.state import finished_sub
@@ -22,7 +23,9 @@ def _buy_next(s: BuyGoodState) -> Outcome:
                                 time_value=s.time_value), then=BuyPhase.ARRIVED)
     if s.limited() and not s.trading:
         return BuyPhase.TURN  # buyers with a price limit take turns at a market (actors/supply/turns.py)
-    return BuyPhase.MARKET if s.price is None else BuyPhase.BUY
+    if s.price is None:
+        return BuyPhase.MARKET
+    return BuyPhase.CREDITS if s.credits is None else BuyPhase.BUY
 
 
 async def buy_fetch_ship(s: BuyGoodState, ctx: StepContext) -> Outcome:
@@ -33,7 +36,7 @@ async def buy_fetch_ship(s: BuyGoodState, ctx: StepContext) -> Outcome:
 
 async def buy_saw_ship(s: BuyGoodState, ctx: StepContext) -> Outcome:
     see_ship(s, finished_sub(s, FetchShipState).result)
-    s.price = s.trade_volume = None
+    s.price = s.trade_volume = s.credits = None
     if s.start_held is None:
         s.start_held = s.held
     return _buy_next(s)
@@ -64,12 +67,19 @@ async def buy_saw_market(s: BuyGoodState, ctx: StepContext) -> Outcome:
 
 
 async def buy_purchase(s: BuyGoodState, ctx: StepContext) -> Outcome:
-    units = min(s.trade_volume, s.start_held + s.units - s.held, free_room(s))
+    if s.credits is None:
+        return BuyPhase.CREDITS
+    affordable = s.credits // s.price
+    if affordable < 1:
+        return wait_for_credits(s, ctx)
+    s.waiting_credits = False
+    units = min(s.trade_volume, s.start_held + s.units - s.held, free_room(s), affordable)
     result = await ctx.api.fleet.purchase(s.ship, s.good, units)
     note_response(ctx, s.ship, result)
     see_cargo(s, result.cargo)
     s.bought += result.transaction.units
     s.spent += result.transaction.totalPrice
+    s.credits = result.agent.credits
     if s.limited():
         s.price = None  # the purchase moved the price: read it again before the next lot
     return _buy_next(s)
@@ -84,17 +94,23 @@ class BuyGood(Actor[BuyGoodState]):
         BuyPhase.TURN: buy_take_turn,
         BuyPhase.MARKET: buy_fetch_market,
         BuyPhase.SAW_MARKET: buy_saw_market,
+        BuyPhase.CREDITS: buy_fetch_credits,
+        BuyPhase.SAW_CREDITS: buy_saw_credits,
         BuyPhase.BUY: buy_purchase,
     }
     priority = Priority.INCOME
 
     @staticmethod
     def is_permanent(error: Exception) -> bool:
+        """Too few credits (4600) is never permanent: it waits and re-checks (reconcile)."""
+        if error_code(error) == INSUFFICIENT_CREDITS:
+            return False
         return isinstance(error, SupplyError) or is_permanent_error(error)
 
     @staticmethod
     async def reconcile(s: BuyGoodState, ctx: StepContext) -> None:
         """A purchase may have been applied unseen: re-read the ship (`start_held` stays, so nothing is bought
-        twice)."""
+        twice), and read the credits from the API too (a refused purchase means they moved)."""
         if s.sub is None and s.phase is BuyPhase.BUY:
             s.phase = BuyPhase.SHIP
+            s.credits, s.recheck = None, True
