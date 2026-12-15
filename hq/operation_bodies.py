@@ -33,7 +33,7 @@ class PatchBody(_Body):
     title: str | None = None
     labels: list[str] | None = None
     params: dict[str, Any] | None = None  # settings marked `x-live` in the kind's schema (else 422 bad_params)
-    target: dict[str, Any] | None = None  # automation's target (step 7: 501 unsupported)
+    target: dict[str, Any] | None = None  # automation's target (`{}` removes it)
 
     @model_validator(mode="after")
     def _something(self) -> Self:

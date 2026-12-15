@@ -61,11 +61,10 @@ class _OperationOps(_SiteOps, _Moves):
         await self._change_dispatcher(change)
 
     async def _update_operation(self, command: UpdateOperation) -> CommandResult:
-        if command.target is not None:
-            return failure("targets come with automation (step 7)", ErrorKind.UNSUPPORTED, code="unsupported",
-                           actor_id=command.operation_id)
         if command.operation_id not in self._records_by_id():
             return _unknown(command.operation_id)
+        if command.target is not None and (refused := await self._set_target(command)) is not None:
+            return refused
         if command.params is not None:
             await self._live_params(command)
         await self._change_dispatcher(_edit(command, self._supervisor.get, self._supervisor.ctx.clock.now()))

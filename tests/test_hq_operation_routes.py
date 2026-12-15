@@ -84,7 +84,6 @@ async def test_edit_title_and_labels_and_refuse_the_rest():
         listed = (await hq.http.get("/operations", params={"include": "internal"})).json()
         assert [o["title"] for o in listed] == ["Home pool"]
         await refused(hq, "bad_params", 422, "PATCH", f"/operations/{op}", {"params": {"min_profit": 1}})
-        await refused(hq, "unsupported", 501, "PATCH", f"/operations/{op}", {"target": {"ships": 3}})
         await refused(hq, "bad_params", 422, "PATCH", f"/operations/{op}", {})
         await refused(hq, "bad_params", 422, "PATCH", f"/operations/{op}", {"titel": "x"})
 

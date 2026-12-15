@@ -39,7 +39,7 @@ def ship_state(d: DispatcherState, symbol: str, holder: Holder | None, now: date
                 "role": holder.role, "site": holder.site}
     if loan is not None:  # lent out, the borrower has not leased it yet
         return {**out, "state": "working", "operation_id": loan.borrower, "role": "borrowed"}
-    if symbol in d.held or symbol in d.policy.reserved:
+    if symbol in d.held or symbol in d.policy.reserved or d.policy.holds(d.ships.get(symbol)):
         return {**out, "state": "held", "held_reason": _held_reason(d, symbol)}
     retry = d.retry_after.get(symbol)
     return {**out, "eligible_at": retry.isoformat() if retry is not None and retry > now else None}
@@ -60,11 +60,13 @@ def _replacement(d: DispatcherState, symbol: str) -> dict[str, Any] | None:
 
 
 def _held_reason(d: DispatcherState, symbol: str) -> str:
-    """Why it is held, as far as the dispatcher's state tells (stored reasons come with the rules, step 7)."""
+    """Why it is held, as far as the dispatcher's state tells (a hold rule or the legacy `reserved`)."""
     if symbol in d.replacements:
         return f"replacing {d.replacements[symbol].cancel} with job {d.replacements[symbol].job}"
     if symbol in d.policy.reserved and symbol not in d.held:
         return "reserved"
+    if symbol not in d.held and d.policy.holds(d.ships.get(symbol)):
+        return "hold rule"
     if "CANCELLED" in (d.last_outcome.get(symbol) or ""):
         return "stopped"
     return "operator"

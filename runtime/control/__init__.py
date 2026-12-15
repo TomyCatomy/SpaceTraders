@@ -41,6 +41,9 @@ Ship orders (`buying.py`): `BuyShipsOrder` buys ships and hands each one, as it 
 an extraction (`then`; actors/dispatcher/handover.py). `CommandResult.ships` / `finishing` report what moved. See
 docs/architecture.md, "Control seam".
 
+Automation (`automation.py`): `AddRule`, `UpdateRule`, `DeleteRule`, `OrderRules`, `SetAutomation` edit the policy's
+rules one by one; a target is `UpdateOperation.target`.
+
 `SupervisorControl` implements the actor commands over a bare Supervisor (SetPolicy and allocation: ok=False,
 unsupported); the `Dispatcher` extends it with policies, the ship view, allocation and the pool views.
 """
@@ -54,6 +57,14 @@ from runtime.control.allocation import (
     RemoveShips,
     ShipsOrCount,
     StartPool,
+)
+from runtime.control.automation import (
+    AUTOMATION_COMMANDS,
+    AddRule,
+    DeleteRule,
+    OrderRules,
+    SetAutomation,
+    UpdateRule,
 )
 from runtime.control.buying import BUY_COMMANDS, BuyShipsOrder
 from runtime.control.commands import (
@@ -94,6 +105,7 @@ from runtime.control.operations import (
 from runtime.control.supervisor_control import SupervisorControl
 
 __all__ = [
+    "AUTOMATION_COMMANDS", "AddRule", "DeleteRule", "OrderRules", "SetAutomation", "UpdateRule",
     "OPERATION_COMMANDS", "AddMembers", "BuyDetail", "BuyEntry", "MoveMembers", "RemoveMembers", "SlotEntry",
     "StartOperation", "StopOperation", "UpdateOperation",
     "Fix", "code_of", "failure", "request",

@@ -44,7 +44,7 @@ async def test_policy_jobs_and_rescan():
         response = await hq.http.put("/policy", json={"rules": [STATION_B], "rescan_seconds": None})
         assert response.status_code == 200 and response.json()["ok"]
         await hq.settle()
-        assert (await hq.http.get("/policy")).json()["rules"][0]["params"] == {"waypoint": B}
+        assert (await hq.http.get("/policy")).json()["rules"][0]["do"]["start"]["params"] == {"waypoint": B}
         assert {s.location for s in hq.server.ships.values()} == {B}
 
         unknown = await hq.http.put("/policy", json={"rules": [{"job": "no_such_job"}]})

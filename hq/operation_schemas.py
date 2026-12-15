@@ -71,6 +71,7 @@ class OperationItem(BaseModel):
     outcome: OutcomeView | None
     origin: OriginView
     labels: list[str]
+    target: dict[str, Any] | None = None  # `ships` / `roles` / `buy` wanted, `members`, `shortfall`, `message`
 
 
 class HistoryView(BaseModel):

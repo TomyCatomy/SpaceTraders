@@ -1,10 +1,11 @@
 """The dispatcher's policy (rules: which job for which ships) and its state."""
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel, Field, SerializeAsAny, field_validator
+from pydantic import BaseModel, Field, SerializeAsAny, field_validator, model_validator
 
+from actors.automation import Rule, Target
 from actors.jobs import JobRegistry, ShipInfo
 from actors.operations.pending import PendingStart
 from actors.operations.record import Operation
@@ -21,30 +22,42 @@ def job_backoff(failures: int) -> timedelta:
     return min(MAX_JOB_BACKOFF, timedelta(minutes=2 ** (failures - 1)))
 
 
-class JobRule(BaseModel):
-    """Run job kind `job` on ships matching every given filter (an empty filter matches any ship)."""
-    job: str
-    roles: list[str] = []  # registration roles, e.g. ["HAULER", "COMMAND"]
-    frames: list[str] = []  # frame symbols, e.g. ["FRAME_PROBE"]
-    ships: list[str] = []  # ship symbols
-    params: dict[str, Any] = {}  # passed to the job factory
-
-    def matches(self, ship: ShipInfo) -> bool:
-        return ((not self.roles or ship.role in self.roles) and (not self.frames or ship.frame in self.frames)
-                and (not self.ships or ship.symbol in self.ships))
-
-
 class DispatcherPolicy(BaseModel):
     """What the dispatcher does; set with the SetPolicy command (the whole policy each time)."""
     enabled: bool = True  # False: start no jobs (running ones go on)
-    rules: list[JobRule] = []  # tried in order for each idle ship
+    rules: list[Rule] = []  # tried in order for each idle ship (automation rules; the old JobRule form migrates)
     reserved: list[str] = []  # ships the dispatcher never assigns (left for manual commands)
     rescan_seconds: float | None = Field(default=600, gt=0)  # also rescan this often; None: only on events
 
+    @model_validator(mode="after")
+    def _ids(self) -> Self:
+        """Rules without an id get `r<position>` (stable for the same list, so a policy compares equal to itself);
+        ids must be unique."""
+        for number, rule in enumerate(self.rules, 1):
+            rule.id = rule.id or f"r{number}"
+        ids = [rule.id for rule in self.rules]
+        if len(set(ids)) != len(ids):
+            raise ValueError(f"rule ids must be unique: {sorted({i for i in ids if ids.count(i) > 1})}")
+        return self
+
+    def holds(self, ship: ShipInfo | None) -> bool:
+        """The first enabled rule that matches the ship is a `hold` rule (automation leaves it alone)."""
+        return ship is not None and next((r.do.hold is not None for r in self.rules if r.enabled and r.matches(ship)),
+                                         False)
+
     def check_jobs(self, registry: JobRegistry) -> None:
-        unknown = sorted({rule.job for rule in self.rules if rule.job not in registry})
+        unknown = sorted({kind for rule in self.rules for kind in rule.kinds() if kind not in registry})
         if unknown:
             raise ValueError(f"unknown job kind(s) {unknown}")
+
+
+class JoinChoice(BaseModel):
+    """PLAN's choice to add an idle ship to a running operation (a rule's `join`, or a target's shortfall); START does
+    it. `rule` names the rule that chose it (None: a target)."""
+    ship: str
+    operation: str
+    role: str | None = None
+    rule: str | None = None
 
 
 class Assignment(BaseModel):
@@ -118,9 +131,14 @@ class DispatcherState(BaseState):
     starts: dict[str, PendingStart] = {}  # operation id -> an operation waiting for its first bought ship (no actor)
     operation_orders: dict[str, list[str]] = {}  # operation id -> the ship orders buying ships for it
 
+    targets: dict[str, Target] = {}  # operation id -> its target ship count (automation, actors/automation/targets.py)
+
     pending: SerializeAsAny[BaseState] | None = None  # the job chosen by PLAN, started by START
     pending_ship: str | None = None
     pending_job: str | None = None
+    pending_rule: str | None = None  # the rule that chose the job (its id goes into the operation's origin)
+    pending_join: JoinChoice | None = None  # or a ship to add to a running operation
+    pending_target: str | None = None  # or: `pending` is a purchase (BuyShips) filling this operation's target
 
     @field_validator("pending", mode="before")
     @classmethod

@@ -32,9 +32,10 @@ Crash safety: which ships are busy is never taken from the dispatcher's own stat
 started just before a crash is seen as busy afterwards. A job is chosen in one step (PLAN: stored as `pending`) and
 started in the next (START), which does not start it again if its row already exists; so no job is started twice.
 """
+from actors.automation import JobRule
 from actors.dispatcher.actor import DispatcherActor
 from actors.dispatcher.dispatcher import Dispatcher
-from actors.dispatcher.policy import Assignment, DispatcherPhase, DispatcherPolicy, DispatcherState, JobRule
+from actors.dispatcher.policy import Assignment, DispatcherPhase, DispatcherPolicy, DispatcherState
 from actors.dispatcher.ship_states import STATES as SHIP_STATES
 
 __all__ = [

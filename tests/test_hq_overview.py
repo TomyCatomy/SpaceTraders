@@ -59,15 +59,15 @@ async def test_idle_ships_for_a_while_ask_to_be_held_and_the_fix_works():
         assert [i["subject"]["id"] for i in (await overview(hq))["attention"]] == ["SHIP-2"]  # held on purpose now
 
 
-async def test_automation_off_with_idle_ships_is_one_item_with_the_policy_that_turns_it_on():
+async def test_automation_off_with_idle_ships_is_one_item_with_the_request_that_turns_it_on():
     async with running_hq(policy=policy(enabled=False)) as hq:
         hq.server.clock.advance(25 * 60)
         [item] = (await overview(hq))["attention"]
         assert item["code"] == "automation_off" and "SHIP-1" in item["message"]
         [fix] = item["fix"]
-        assert (fix["method"], fix["path"], fix["body"]["enabled"]) == ("PUT", "/policy", True)
+        assert (fix["method"], fix["path"], fix["body"]["enabled"]) == ("PATCH", "/automation", True)
         assert (await hq.http.request(fix["method"], fix["path"], json=fix["body"])).status_code == 200
-        assert (await hq.http.get("/policy")).json()["enabled"] is True
+        assert (await hq.http.get("/automation")).json()["enabled"] is True
 
 
 async def test_a_stalled_operation_is_listed_with_the_request_that_stops_it():

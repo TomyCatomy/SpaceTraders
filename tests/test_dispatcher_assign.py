@@ -61,7 +61,7 @@ async def test_set_policy_is_validated_persisted_and_applied_at_once():
         assert not invalid.ok and "ValidationError" in invalid.error
 
         result = await dispatcher.execute(SetPolicy(policy={"rules": [STATION_B], "rescan_seconds": None}))
-        assert result.ok and result.state["policy"]["rules"][0]["params"] == {"waypoint": B}
+        assert result.ok and result.state["policy"]["rules"][0]["do"]["start"]["params"] == {"waypoint": B}
         assert store.get(dispatcher.actor_id).policy.rules[0].job == "station"  # saved
         await settle(supervisor, dispatcher)
         assert where(server) == {"SHIP-1": ("DOCKED", B), "SHIP-2": ("DOCKED", B)}

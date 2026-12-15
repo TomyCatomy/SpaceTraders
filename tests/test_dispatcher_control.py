@@ -55,7 +55,7 @@ async def test_policy_and_assignments_survive_a_restart():
     async with supervisor_for(server, store) as supervisor:
         dispatcher = Dispatcher(supervisor, policy())  # the stored policy wins
         assert await dispatcher.start() == first_id
-        assert dispatcher.policy()["rules"][0]["job"] == "station"
+        assert dispatcher.policy()["rules"][0]["do"]["start"]["kind"] == "station"
         assert supervisor.get(first_id).assignments["SHIP-1"].actor_id == job_id
         await settle(supervisor, dispatcher)
         assert [j.actor_id for j in jobs_in(store)] == [job_id] and where(server) == {"SHIP-1": ("DOCKED", B)}

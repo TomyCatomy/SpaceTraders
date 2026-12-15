@@ -32,6 +32,19 @@ class DispatcherControl(Protocol):
     def policy(self) -> dict[str, Any]:
         """The dispatcher's current policy ({} without a dispatcher)."""
 
+    def automation(self) -> dict[str, Any]:
+        """Automation's settings: `enabled`, `rescan_seconds`, the rule count, the legacy reserved ships."""
+
+    def rules(self) -> list[dict[str, Any]]:
+        """The rules in order, each with how many operations it started ([] without a dispatcher)."""
+
+    def rule(self, rule_id: str) -> dict[str, Any] | None:
+        """One rule as `rules()` gives it; None if unknown."""
+
+    def preview(self, rule_id: str | None = None, draft: Any = None, position: int | None = None
+                ) -> dict[str, Any] | None:
+        """Dry run on the idle ships and targets: per ship what the rules would do; None for an unknown rule."""
+
     def jobs(self) -> list[dict[str, str]]:
         """The job kinds a policy may use: name and description ([] without a dispatcher)."""
 

@@ -27,7 +27,7 @@ FINISHED = frozenset({OperationStatus.DONE, OperationStatus.FAILED, OperationSta
 
 class Origin(BaseModel):
     by: Literal["operator", "rule", "purchase"] = "operator"  # operator: a command, `POST /actors` or unknown
-    rule_id: str | None = None  # rules have no ids yet (step 7)
+    rule_id: str | None = None  # the automation rule that started it
 
 
 class Outcome(BaseModel):

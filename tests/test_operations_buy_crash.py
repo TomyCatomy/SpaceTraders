@@ -1,13 +1,11 @@
 """An operation started with only bought ships, across crashes at every request: the ship ends in the operation,
 never idle, never with two owners, and the operation exists once."""
-import asyncio
-
-import httpx
 import pytest
-from support.buy_and_hand import bought, dispatcher_state, holders, order_done, running, to_y2, until
+from support.buy_and_hand import bought, dispatcher_state, holders, order_done, running, to_y2
 from support.buy_ships import A1, MINER, Y1, world
+from support.crash_run import DeadAfterCrash, until_or_crash
 
-from harness.crash import Crash, CrashingTransport, stored_claims
+from harness.crash import Crash, stored_claims
 from harness.fake_server import FakeServer
 from runtime.control import StartOperation
 from runtime.state import Status
@@ -15,15 +13,6 @@ from runtime.store import StateStore
 
 START = StartOperation(kind="station", params={"waypoint": A1, "stay": True},
                        ships={"ship": [{"buy": {"type": MINER, "shipyard": Y1}}]})
-
-
-class DeadAfterCrash(CrashingTransport):
-    """Once crashed, the process is dead: no later request reaches the server."""
-
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        if self.crash_at is not None and self.count > self.crash_at:
-            raise Crash("dead")
-        return await super().handle_async_request(request)
 
 
 def stations(dispatcher) -> list:
@@ -43,17 +32,6 @@ async def run(server: FakeServer, store: StateStore, crash_at: int | None = None
         assert holders(supervisor, ship) == ["stay"] and dispatcher_state(dispatcher).held == []
         assert dispatcher_state(dispatcher).starts == {} and supervisor.get(record.id).ship == ship
     return transport.count
-
-
-async def until_or_crash(supervisor, dispatcher, condition) -> None:
-    """`until(condition)`, but raising what kills an actor (a Crash), as `settle` does."""
-    poller = asyncio.ensure_future(until(condition))
-    watcher = asyncio.ensure_future(supervisor.wait(dispatcher.actor_id))
-    done, _ = await asyncio.wait({poller, watcher}, return_when=asyncio.FIRST_COMPLETED)
-    for task in (poller, watcher):
-        task.cancel()
-    await asyncio.gather(poller, watcher, return_exceptions=True)
-    (watcher if watcher in done else poller).result()
 
 
 async def test_an_operation_bought_into_existence_is_crash_safe_at_every_request():

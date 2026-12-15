@@ -36,7 +36,9 @@ async def stop_operation(hq: Services, operation: Known, release: bool = False) 
 @router.patch("", response_model=OperationView, responses=COMMAND_ERRORS)
 async def edit_operation(hq: Services, operation: Known, body: PatchBody) -> Any:
     """Change `title`, `labels` and `params`: only the kind's live ones (`x-live` in its schema; a pool's change its
-    copies too), else 422 `bad_params`. `target` is 501 `unsupported` until automation has targets. Returns the
-    operation."""
+    copies too), else 422 `bad_params`. `target` sets how many ships the operation should have: `{"ships": 6,
+    "roles": {"transport": 2}, "buy": {"ship_type": ..., "credit_reserve": ..., "max_price": ...}}`; the dispatcher
+    fills a shortfall from idle ships, then (with `buy`) by one purchase at a time; `{}` removes it. 422 `bad_target`,
+    409 `role_not_live` / `no_shipyard` / `not_running`. Returns the operation."""
     result = await hq.dispatcher.execute(UpdateOperation(operation_id=operation["id"], **body.model_dump()))
     return hq.dispatcher.operation(operation["id"]) if result.ok else command_response(result)

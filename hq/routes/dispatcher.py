@@ -25,7 +25,8 @@ def get_policy(hq: Services) -> dict[str, Any]:
 
 @router.put("/policy", response_model=CommandResult, tags=["dispatcher"], responses=COMMAND_ERRORS)
 async def set_policy(hq: Services, policy: DispatcherPolicy) -> JSONResponse:
-    """Replace the whole policy (SetPolicy): saved, then the dispatcher rescans at once."""
+    """Replace the whole policy (SetPolicy): saved, then the dispatcher rescans at once. An alias until step 9: use
+    `/automation/rules` to edit the rules one by one (the old rule form `job`/`roles`/`frames`/`ships` still works)."""
     return command_response(await hq.dispatcher.execute(SetPolicy(policy=policy.model_dump(mode="json"))))
 
 

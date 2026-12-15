@@ -13,6 +13,7 @@ from runtime.control.allocation import (
     RemoveShips,
     StartPool,
 )
+from runtime.control.automation import AddRule, DeleteRule, OrderRules, SetAutomation, UpdateRule
 from runtime.control.buying import BuyShipsOrder
 from runtime.control.extraction import (
     AddExtractionShips,
@@ -60,6 +61,7 @@ Command = Annotated[StartActor | PauseActor | ResumeActor | CancelActor | SetPol
                     | MoveShips | HoldShips | ReleaseShips | AssignJob | AddExtractionShips | RemoveExtractionShips
                     | MoveExtractors | SetExtractionSale | RemoveExtractionSite
                     | StartOperation | AddMembers | RemoveMembers | MoveMembers | StopOperation | UpdateOperation
+                    | AddRule | UpdateRule | DeleteRule | OrderRules | SetAutomation
                     | BuyShipsOrder, Field(discriminator="type")]
 
 

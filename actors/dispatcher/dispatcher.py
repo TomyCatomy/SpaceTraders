@@ -1,13 +1,14 @@
 """Dispatcher: the long-running object implementing DispatcherControl."""
-from typing import Any, Callable
-
-from pydantic import ValidationError
+from typing import Any
 
 from actors.dispatcher.assign import log
+from actors.dispatcher.automation import _Automation
 from actors.dispatcher.fleet import _FleetViews
 from actors.dispatcher.operations import _OperationViews
 from actors.dispatcher.policy import DispatcherPolicy, DispatcherState
+from actors.dispatcher.policy_ops import _Policy
 from actors.dispatcher.pool_views import _ship_entry
+from actors.dispatcher.preview import _Preview
 from actors.dispatcher.refusals import _Refusals
 from actors.dispatcher.stalled import _StalledViews
 from actors.dispatcher.start import _Starting
@@ -15,6 +16,7 @@ from actors.jobs import JOBS, JobRegistry
 from actors.operations import check_limits
 from runtime.control import (
     ALLOCATION_COMMANDS,
+    AUTOMATION_COMMANDS,
     BUY_COMMANDS,
     EXTRACTION_COMMANDS,
     OPERATION_COMMANDS,
@@ -30,7 +32,8 @@ from runtime.state import BaseState, Status
 from runtime.supervisor import Supervisor
 
 
-class Dispatcher(_Refusals, _Starting, _StalledViews, _OperationViews, _FleetViews, SupervisorControl):
+class Dispatcher(_Policy, _Preview, _Automation, _Refusals, _Starting, _StalledViews, _OperationViews, _FleetViews,
+                 SupervisorControl):
     """
     The long-running dispatcher a front end holds and calls (`DispatcherControl`):
 
@@ -98,6 +101,8 @@ class Dispatcher(_Refusals, _Starting, _StalledViews, _OperationViews, _FleetVie
             return failure("the dispatcher has not been started", ErrorKind.UNAVAILABLE, code="dispatcher_not_started")
         if isinstance(command, SetPolicy):
             return await self._set_policy(command)
+        if isinstance(command, AUTOMATION_COMMANDS):
+            return await self._automate(command)
         if isinstance(command, ALLOCATION_COMMANDS + EXTRACTION_COMMANDS + OPERATION_COMMANDS):
             return await self._allocate(command)
         if isinstance(command, BUY_COMMANDS):
@@ -110,41 +115,14 @@ class Dispatcher(_Refusals, _Starting, _StalledViews, _OperationViews, _FleetVie
             raise Conflict("the dispatcher is already running", "dispatcher_running")
         check_limits(state, self._supervisor.running())
 
-    async def _set_policy(self, command: SetPolicy) -> CommandResult:
-        try:
-            policy = DispatcherPolicy.model_validate(command.policy)
-            policy.check_jobs(self._jobs)
-        except (ValidationError, ValueError) as error:
-            return failure(error, ErrorKind.INVALID, code="bad_policy", actor_id=self.actor_id)
-        state = await self._supervisor.update(self.actor_id, _policy_change(policy))
-        self._supervisor.nudge(self.actor_id)
-        return CommandResult(ok=True, actor_id=self.actor_id, actor_ids=[self.actor_id],
-                             state=state.model_dump(mode="json"))
-
-    def policy(self) -> dict[str, Any]:
-        return self._dispatcher_state().policy.model_dump(mode="json")
-
     def ships(self) -> list[dict[str, Any]]:
         """Every ship as of the last scan, with who holds it and what the dispatcher knows about it."""
         state = self._dispatcher_state()
         holders = self._supervisor.leases.snapshot()
         return [_ship_entry(state, holders, symbol, ship) for symbol, ship in sorted(state.ships.items())]
 
-    def jobs(self) -> list[dict[str, str]]:
-        return self._jobs.describe()
-
     def _dispatcher_state(self) -> DispatcherState:
         state = self._supervisor.get(self.actor_id) if self.actor_id else None
         if not isinstance(state, DispatcherState):
             raise RuntimeError("the dispatcher has not been started")
         return state
-
-
-def _policy_change(policy: DispatcherPolicy) -> Callable[[BaseState], None]:
-    def apply(state: BaseState) -> None:
-        if isinstance(state, DispatcherState) and not state.finished:
-            state.policy = policy
-            # A new policy restates intent: cancelled ships may be assigned again; handed-over / replaced ones stay.
-            state.held = [ship for ship in state.held if ship in state.handovers or ship in state.replacements]
-    return apply
-

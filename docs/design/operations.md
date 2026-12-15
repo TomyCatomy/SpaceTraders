@@ -1,6 +1,6 @@
 # Operations: the operator-facing model (design, 2026-12-15, revised after review)
 
-Status: approved direction; steps 1-6 built (see "as built" below). Breaking changes are accepted. Basis: `docs/usability-review.md`,
+Status: approved direction; steps 1-7 built (see "as built" below). Breaking changes are accepted. Basis: `docs/usability-review.md`,
 `docs/hq-operator.md`, the roadmap's "Ship allocation by utility", and the code of `hq/routes/*`, `runtime/control/*`,
 `actors/dispatcher/*`, `actors/jobs/*`, `actors/multi_ship/*`, `actors/extraction/*`.
 
@@ -641,3 +641,60 @@ no market sells, or that running operations yield cheaply, come from the extract
   /actors`, `/pools`, `/ships/buy`, assign) are untouched. Tests: `tests/test_operations_start.py` (one case per code,
   per kind), `test_operations_buy.py`, `test_operations_buy_crash.py` (a crash at every request: ship never idle or
   owned twice, one operation), `test_operations_kinds.py`.
+
+
+### Step 7 as built (automation: rules and targets)
+
+- **Rules** (`actors/automation/rules.py`; stored in `DispatcherPolicy.rules`, so the policy and `PUT /policy` carry
+  them): `{id, name, enabled, match {roles, frames, ships, system, min_cargo_capacity}, when: "idle", do, limits}` with
+  `do` exactly one of `join {operation | kind, role?, same_system?}` (+ `else_start`), `start {kind, role?, params}`
+  (`kind` is a job of the registry, which has the operation kinds' names), `hold`. Limits: `max_members` (a join is
+  skipped for an operation that has that many), `max_operations` (running operations whose origin names the rule),
+  `max_per_hour`. First rule that does not decline wins, list order, per idle ship (`actors/dispatcher/choose.py`);
+  a started operation's `origin` is `{by: rule, rule_id}`. A join picks, among running operations (unpaused, one step
+  committed) that take the ship per their own members protocol (`check_add_members`), the one furthest below its
+  target, then the smallest; START adds the ship through `MembersControl` (one change on that operation; a refusal
+  holds the ship back for a minute; a replay after a crash that already joined it is a no-op).
+- **Same limit checks as `POST /operations`**: a rule's start is built, then `check_limits` (`limit_one_running`,
+  `limit_one_per_site`, pending starts counted) must pass, else the rule declines for that ship.
+- **Old form and ids**: the old `JobRule` (`job`, `roles`, `frames`, `ships`, `params`) is accepted (also in stored
+  policies and `HQ_INITIAL_POLICY`) and becomes `match` + `do.start`; `JobRule` is the `Rule` class. A rule without
+  an id gets `r<position>` from the policy (stable, so the startup script's "same policy" comparison holds); the
+  routes make an 8-character id. `Rule` has read-only `job`, `roles`, `frames`, `ships`, `params` properties.
+- **Hold rules and `reserved`**: a `hold` rule keeps the matching ship from the rules after it; the fleet view shows
+  it `held` with reason `hold rule` (the first enabled matching rule is a hold). The legacy `policy.reserved` list is
+  NOT migrated into hold rules (deviation): it still works as before and stays in the policy until step 9.
+- **Routes** (`hq/routes/automation.py`): `GET|PATCH /automation` (`enabled`, `rescan_seconds`; null rescans only on
+  events), `POST /automation/rescan`, `GET|POST /automation/rules` (201 + `Location`; `position`), `GET|PATCH|DELETE
+  /automation/rules/{id}` (PATCH replaces each field given as a whole), `POST /automation/rules/order {ids}`, `POST
+  /automation/rules/preview` (a draft rule `{rule, position?}`, or no body: every idle ship) and `POST
+  /automation/rules/{id}/preview`. Every edit is one `Supervisor.update` of the stored policy, validated as a whole
+  first, then a rescan. No pause/resume routes (the design has none: `enabled` does it). `PUT /policy` / `GET /policy`
+  stay as aliases until step 9 (the policy now dumps rules in the new shape). Commands: `AddRule`, `UpdateRule`,
+  `DeleteRule`, `OrderRules`, `SetAutomation` (`runtime/control/automation.py`).
+- **Preview** (`actors/dispatcher/preview.py`): per idle ship `would` = `start | join | hold | decline | no_match`
+  (+ job / operation / role) from the same `decisions()` the dispatcher uses, over the policy with a draft inserted;
+  `targets` lists the next fill. Nothing is started, joined, bought or stored.
+- **Targets** (`actors/automation/targets.py`, `actors/dispatcher/fill.py`, `targets.py`): `PATCH /operations/{id}`
+  `target: {ships?, roles?, buy?}`, `{}` removes it; `buy: {ship_type, credit_reserve (required), max_price?,
+  shipyard?, system?}` (`shipyard` / `system` are additions). Kept in `DispatcherState.targets` while the operation
+  runs (dropped when it ends); shown as `target` on `GET /operations[/{id}]` with `members`, `shortfall` (role ->
+  missing) and `message`. On each scan, before the rules, an operation below its target (members, plus ships being
+  handed over, per role; the total's shortfall goes to the operation's first live role) gets an idle ship that fits
+  (its own members protocol; a system it already works in first, then by name), else, with `buy`, one `BuyShips` order
+  for the whole shortfall with `then = HandActor(operation, role)` (the existing handover; recorded in
+  `operation_orders`, so stopping the operation cancels it). At most one open purchase per target; one that ends
+  skipped (reserve, price) or failed sets `last_error` and blocks the next for 10 minutes. A surplus is never
+  removed. Errors: 404 `unknown_operation`, 422 `bad_target` (also unknown roles, `buy` without `ships`/`roles`),
+  409 `role_not_live` (an operation that takes no ships while running, e.g. `station`), `no_shipyard` (buy type sold
+  nowhere known), `not_running`. A pending start (no actor yet) takes no target.
+- **Attention** (`hq/attention.py`): `target_buying` (a purchase is open), `target_cannot_buy` (the last purchase did
+  not go through, with the reason), `target_below` (no idle ship fits, nothing to buy with), each with a fix that
+  clears the target; the automation-off fix is now `PATCH /automation {"enabled": true}`. No daily spending cap.
+- Not done: rules matching nothing as an attention item; `waiting_on` does not say "below target" (the target's
+  `message` does); preview is not available for targets beyond the first fill; `held_reasons` stay derived.
+- State and crash safety: `DispatcherState` gains `targets`, `pending_rule`, `pending_join`, `pending_target`. PLAN
+  stores its choice, START carries it out; a purchase's actor id is fixed in PLAN, so a replay of START never opens a
+  second one. Tests: `tests/test_automation_rules.py` (one case per route and code), `test_automation_dispatch.py`,
+  `test_rules_preview.py`, `test_targets.py`, `test_targets_crash.py` (a crash at every request while a target is
+  filled by a purchase), the old-policy migration in `test_automation_rules.py`.

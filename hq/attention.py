@@ -9,11 +9,13 @@ FAILURE_WINDOW = timedelta(hours=24)  # a failed operation stays listed this lon
 def attention(stalled: dict[str, Any], operations: list[dict[str, Any]], policy: dict[str, Any],
               now: datetime) -> list[dict[str, Any]]:
     """Stalled actors and idle ships (the stalled view), recent failures, long-waiting operations, and idle ships
-    with automation off. Still to come with later steps: rules matching nothing, operations below their target."""
+    with automation off, operations below their target (while a purchase is open, stuck on one, or with no idle ship
+    that fits). Still to come: rules matching nothing."""
     items = [_stalled_actor(a) for a in stalled["actors"]]
     items += _idle_ships(stalled["ships"], policy)
     items += [_failed(o) for o in operations if _recent_failure(o, now)]
     items += [_waiting(o) for o in operations if _waiting_long(o, now)]
+    items += [_below_target(o) for o in operations if (o.get("target") or {}).get("shortfall")]
     return items
 
 
@@ -41,7 +43,7 @@ def _idle_ships(ships: list[dict[str, Any]], policy: dict[str, Any]) -> list[dic
     if idle and not policy.get("enabled", True):
         names = ", ".join(s["ship"] for s in idle)
         return [_item("automation_off", "automation", None, f"automation is off and {names} sit idle",
-                      request("turn automation on", "PUT", "/policy", {**policy, "enabled": True}))]
+                      request("turn automation on", "PATCH", "/automation", {"enabled": True}))]
     return [_item("idle_ship", "ship", s["ship"], f"{s['ship']} has been idle since {s['since']}: {s['reason']}",
                   request("hold it", "POST", "/fleet/ships/hold", {"ships": [s["ship"]]})) for s in idle]
 
@@ -68,3 +70,12 @@ def _waiting(operation: dict[str, Any]) -> dict[str, Any]:
     return _item("operation_waiting", "operation", operation["id"],
                  f"{operation['title']} has been waiting since {operation['waiting_on']['since']}: {reason}",
                  _stop(operation["id"]))
+
+
+def _below_target(operation: dict[str, Any]) -> dict[str, Any]:
+    """An operation short of its target: buying for it (a purchase is open), stuck on a purchase that did not go
+    through, or waiting for an idle ship that fits."""
+    target, subject = operation["target"], operation["id"]
+    code = "target_buying" if target["order"] else "target_cannot_buy" if target["last_error"] else "target_below"
+    return _item(code, "operation", subject, f"{operation['title']}: {target['message']}",
+                 request("clear the target", "PATCH", f"/operations/{subject}", {"target": {}}))

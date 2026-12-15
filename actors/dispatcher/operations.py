@@ -23,6 +23,7 @@ class _OperationViews:
     _supervisor: Supervisor
     actor_id: str | None
     _dispatcher_state: Callable[[], DispatcherState]
+    _target_view: Callable[[str], dict[str, Any] | None]
 
     def _init_operations(self) -> None:
         self._ended: OrderedDict[str, tuple[BaseState, datetime]] = OrderedDict()
@@ -37,8 +38,8 @@ class _OperationViews:
         """Running operations (paused and waiting ones too), with `finished` the finished ones as well, oldest first;
         `internal` adds the actors that are no operator kind (a travel, a fetch)."""
         records = self._records()
-        return [item(r, None if r.finished else self._supervisor.get(r.id)) for r in records
-                if (finished or not r.finished) and (internal or not r.internal)]
+        return [{**item(r, None if r.finished else self._supervisor.get(r.id)), "target": self._target_view(r.id)}
+                for r in records if (finished or not r.finished) and (internal or not r.internal)]
 
     def operation(self, operation_id: str) -> dict[str, Any] | None:
         record = self._records_by_id().get(operation_id)
@@ -49,7 +50,7 @@ class _OperationViews:
         children = [{"id": s.actor_id, "kind": s.kind, "status": s.status.value}
                     for s in self._supervisor.running() if s.parent_id == operation_id]
         state = None if record.finished else self._supervisor.get(operation_id)
-        return detail(record, state, loans, children)
+        return {**detail(record, state, loans, children), "target": self._target_view(operation_id)}
 
     def operation_sites(self, operation_id: str) -> list[dict[str, Any]] | None:
         """The sites of a running extraction as its own view shows them; None for an operation without sites."""
