@@ -47,7 +47,7 @@ def build_suppliers(s: ContractPlanState) -> list[SupplierState]:
 def _trade_suppliers(s: ContractPlanState, good: str, limit: int | None) -> list[SupplierState]:
     market, hard = s.sellers[good], s.max_unit_price is not None  # an explicit limit replaces the payment's
     return [DirectTradeSupplierState(good=good, ship=ship, market=market, max_unit_price=s.max_unit_price,
-                                     pace_above=None if hard else limit,
+                                     pace_above=None if hard else limit, credit_floor=s.credit_floor,
                                      init=_go(s, market), reset=_go(s, market), burn=s.burn, time_value=s.time_value,
                                      terminate=_sell(s))
             for ship in [s.ship, *s.buyers]]

@@ -2,7 +2,7 @@
 from actors.fetch import FetchMarketState, FetchShipState
 from actors.supply.acquire import SupplyError, acquired_enough, free_room, see_cargo, see_ship
 from actors.supply.buy_state import BuyGoodState, BuyPhase
-from actors.supply.credits import INSUFFICIENT_CREDITS, buy_fetch_credits, buy_saw_credits, wait_for_credits
+from actors.supply.credits import INSUFFICIENT_CREDITS, buy_fetch_credits, buy_saw_credits, floor_for, wait_for_credits
 from actors.supply.turns import buy_take_turn
 from actors.travel import TravelState
 from client.errors import error_code, is_permanent_error
@@ -69,7 +69,7 @@ async def buy_saw_market(s: BuyGoodState, ctx: StepContext) -> Outcome:
 async def buy_purchase(s: BuyGoodState, ctx: StepContext) -> Outcome:
     if s.credits is None:
         return BuyPhase.CREDITS
-    affordable = s.credits // s.price
+    affordable = max(0, s.credits - floor_for(s)) // s.price
     if affordable < 1:
         return wait_for_credits(s, ctx)
     s.waiting_credits = False

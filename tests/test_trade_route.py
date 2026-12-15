@@ -103,7 +103,7 @@ async def test_vanished_margin_switches_to_another_route():
 async def test_keeps_the_credit_reserve():
     server, store = world(credits=10_000), StateStore.in_memory()
     seed(SqlFetchCache(store.engine), server)
-    final, _ = await run_actor(server, store, order(credit_reserve=9_400, min_profit=100),
+    final, _ = await run_actor(server, store, order(credit_reserve=9_400, min_profit=100, lean_margin=None),
                                cache=lambda st: SqlFetchCache(st.engine))
     assert final.status is Status.DONE and final.rounds_done == 1, final.reason
     assert final.spent <= 600 and server.snapshot()["credits"] >= 9_400

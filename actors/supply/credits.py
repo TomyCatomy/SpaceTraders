@@ -1,4 +1,6 @@
 """BuyGood and credits: every lot is sized to what the agent can afford, and a buyer short of credits waits.
+A contract's buyers also keep a `credit_floor` (the trade reserve the pool compounds from): they wait for credits
+above it, unless the batch `completes` the contract and the credits pay for all of it (`floor_for`).
 
 A contract's goods are paid for from the same credits the rest of the fleet spends, so credits may run out while an
 accepted contract still needs goods. Failing then would give the contract up for want of a moment's cash, so the
@@ -26,6 +28,13 @@ async def buy_fetch_credits(s: BuyGoodState, ctx: StepContext) -> Outcome:
 async def buy_saw_credits(s: BuyGoodState, ctx: StepContext) -> Outcome:
     s.credits, s.recheck = finished_sub(s, FetchAgentState).result.credits, False
     return BuyPhase.BUY
+
+
+def floor_for(s: BuyGoodState) -> int:
+    """The credits this purchase leaves alone: `credit_floor`, except when the batch `completes` the contract and the
+    credits pay for every unit it still wants (so the floor never leaves a contract's goods half bought)."""
+    wanted = s.start_held + s.units - s.held
+    return 0 if s.completes and s.credits >= wanted * s.price else s.credit_floor
 
 
 def wait_for_credits(s: BuyGoodState, ctx: StepContext) -> Outcome:

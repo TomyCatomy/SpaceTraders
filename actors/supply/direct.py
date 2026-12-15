@@ -35,6 +35,8 @@ class DirectTradeSupplierState(SupplierState):
     # A soft limit (`soft_limit`): the buyer takes turns and re-reads the price per lot (BuyGoodState.paced) but never
     # stops on price, and the consumer holds no units back for it.
     pace_above: int | None = None
+    completes: bool = False  # BuyGoodState.completes (set by the contract on the batch that covers all it needs)
+    credit_floor: int = 0  # BuyGoodState.credit_floor: its buyer never spends below this many credits
     init: SerializeAsAny[BaseState] | None = None
     reset: SerializeAsAny[BaseState] | None = None
     terminate: SerializeAsAny[BaseState] | None = None
@@ -93,7 +95,8 @@ async def trade_start(s: DirectTradeSupplierState, ctx: StepContext) -> Outcome:
 
 def _buy_and_drop(s: DirectTradeSupplierState) -> SequenceState:
     buy = BuyGoodState(ship=s.ship, good=s.good, at=s.market, units=s.units, max_unit_price=s.max_unit_price,
-                       stop_above=s.stop_above, paced=s.pace_above is not None, burn=s.burn, time_value=s.time_value)
+                       stop_above=s.stop_above, paced=s.pace_above is not None, credit_floor=s.credit_floor,
+                       completes=s.completes, burn=s.burn, time_value=s.time_value)
     drop = s.dropoff.model_copy(deep=True, update={"ship": s.ship, "good": s.good})
     return SequenceState(ship=s.ship, steps=[buy, drop])
 

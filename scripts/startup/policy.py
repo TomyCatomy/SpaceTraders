@@ -10,6 +10,12 @@ from scripts.startup.progress import Phase, Progress
 EXTRACTION_STARTED = "extraction_started"
 
 
+def contract_rule(cfg: StartupConfig) -> JobRule:
+    """The command ship's contract rule: its buyers keep `trade_reserve` (the trade pool's reserve, the cash the
+    pool compounds from) unless a purchase completes the contract; the pool's lean rounds (lean.py) refill it."""
+    return JobRule(job="contract", roles=["COMMAND"], params={"credit_floor": cfg.trade_reserve})
+
+
 def desired_policy(phase: Phase, obs: Observation, progress: Progress, cfg: StartupConfig) -> DispatcherPolicy:
     """
     Rules, in the order the dispatcher tries them:
@@ -24,7 +30,7 @@ def desired_policy(phase: Phase, obs: Observation, progress: Progress, cfg: Star
     """
     rules = []
     if not phase.at_least(Phase.TRADE) or progress.command_mode == CONTRACT:
-        rules.append(JobRule(job="contract", roles=["COMMAND"]))
+        rules.append(contract_rule(cfg))
     if phase.at_least(Phase.PROBES):
         rules += [JobRule(job="stay", frames=["FRAME_PROBE"], params={"waypoint": yard, "unique": True})
                   for yard in park_yards(obs, cfg)]

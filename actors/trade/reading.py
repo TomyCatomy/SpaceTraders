@@ -3,6 +3,7 @@ import math
 from fractions import Fraction
 
 from actors.trade.impact import adjusted, ledger_flows, pending_flows
+from actors.trade.lean import terms
 from actors.trade.plan import TradePlan, plan_trades, trade_units
 from actors.trade.quotes import BUYABLE, TradeError
 from actors.trade.rounds import (
@@ -27,7 +28,7 @@ def _plans(s: TradeState, ctx: StepContext) -> list[TradePlan]:
     coords = trade_coords(reader, systems, s.coords) if s.cross_system else s.coords
     quotes = adjusted(_known_quotes(s, ctx, since, systems), _flows(s, ctx, since), s.price_step)
     return plan_trades(quotes, coords, s.location, free_cargo=_free(s), credits=s.credits, speed=s.speed,
-                       fuel_capacity=s.fuel_capacity, credit_reserve=s.credit_reserve, min_profit=s.min_profit,
+                       fuel_capacity=s.fuel_capacity, credit_reserve=terms(s)[0], min_profit=terms(s)[1],
                        max_batches=s.max_batches, price_step=s.price_step, burn=s.burn, jumps=s.links or None)
 
 
@@ -67,7 +68,7 @@ def _still_pays(s: TradeState, trade: TradeGood) -> bool:
     units, cost, revenue = trade_units(trade.purchasePrice, trade.tradeVolume, plan.sell_price, plan.sell_volume,
                                        s.target_units, math.inf, s.max_batches, s.price_step)
     rest = math.ceil(plan.fuel_cost * _share_of_second_leg(s, plan)) + plan.jump_costs[1]
-    return revenue - cost - rest >= s.min_profit
+    return revenue - cost - rest >= terms(s)[1]
 
 
 def _bought(s: TradeState, result) -> None:

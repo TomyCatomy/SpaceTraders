@@ -1,6 +1,7 @@
 """How a trade round moves on: what the steps learn and which phase comes next."""
 from datetime import datetime
 
+from actors.trade.lean import terms
 from actors.trade.legs import _leg
 from actors.trade.plan import TradePlan
 from actors.trade.quotes import NO_TRADE_COOLDOWN, Quote, cached_quotes, market_quotes, merge_quotes
@@ -94,7 +95,7 @@ def _no_purchase(s: TradeState) -> str | None:
     if s.price >= plan.sell_price:
         return f"{plan.good} at {plan.buy_market} costs {s.price}, no less than {plan.sell_price}"
     if _units_to_buy(s) <= 0:
-        return f"{s.credits} credits buy no {plan.good} at {s.price} above the reserve {s.credit_reserve}"
+        return f"{s.credits} credits buy no {plan.good} at {s.price} above the reserve {terms(s)[0]}"
     return None
 
 
@@ -112,7 +113,7 @@ def _sell_now(s: TradeState) -> Outcome:
 
 
 def _units_to_buy(s: TradeState) -> int:
-    affordable = max(0, s.credits - s.credit_reserve) // s.price
+    affordable = max(0, s.credits - terms(s)[0]) // s.price
     return min(s.trade_volume, s.target_units - s.cargo.get(s.plan.good, 0), _free(s), affordable)
 
 

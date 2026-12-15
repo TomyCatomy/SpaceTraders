@@ -64,8 +64,10 @@ def contract_job(ship: ShipInfo, params: dict[str, Any]) -> ContractPlanState | 
     `max_unit_price`, `buyers` (a list of ship symbols), `extraction` (`auto`, the default: running extraction
     operations may carry part of the goods, sourcing.py; `never`: buy only), `borrow` (default DEFAULT_BORROW: at
     most this many pool ships to borrow as buyers when the goods to buy need more holds), `burn` (default true: the
-    contract's trips may fly BURN hops), `time_value` (credits/s the trips' routes value the ships' time at, default
-    CONTRACT_TIME_VALUE; null: the fastest route). Declines ships without a hold, ships listed as buyers, and,
+    contract's trips may fly BURN hops), `credit_floor` (default 0: none; the startup script passes its trade
+    reserve: buyers never spend below it unless the purchase completes the contract, they wait for credits
+    instead), `time_value` (credits/s the trips' routes value the ships' time at, default CONTRACT_TIME_VALUE;
+    null: the fastest route). Declines ships without a hold, ships listed as buyers, and,
     for INFEASIBLE_COOLDOWN after a contract failed as infeasible (not sold here, too expensive, no supplier left,
     ...), every ship: the agent holds one contract at a time, so another ship would only fail on the same one. Other
     failures are left to the dispatcher's backoff.
@@ -79,7 +81,8 @@ def contract_job(ship: ShipInfo, params: dict[str, Any]) -> ContractPlanState | 
     return ContractPlanState(ship=ship.symbol, contract_id=contract_id, negotiate=params.get("negotiate", True),
                              max_unit_price=params.get("max_unit_price"), buyers=buyers,
                              extraction=str(params.get("extraction", "auto")),
-                             borrow=int(params.get("borrow", DEFAULT_BORROW)), **_travel(params))
+                             borrow=int(params.get("borrow", DEFAULT_BORROW)),
+                             credit_floor=int(params.get("credit_floor", 0)), **_travel(params))
 
 
 def _travel(params: dict[str, Any]) -> dict[str, Any]:
@@ -91,4 +94,4 @@ def _travel(params: dict[str, Any]) -> dict[str, Any]:
 JOBS.register("contract", contract_job,
               "pick or negotiate a PROCUREMENT contract, find where its goods are sold, accept it and supply it by "
               "buying and by diverting running extraction operations (params: contract_id, negotiate, "
-              "max_unit_price, buyers, extraction, borrow, burn, time_value)")
+              "max_unit_price, buyers, extraction, borrow, burn, time_value, credit_floor)")

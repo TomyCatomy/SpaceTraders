@@ -6,6 +6,7 @@ from typing import Literal
 
 from actors.jump import DEFAULT_JUMP_COOLDOWN, JumpLink
 from actors.trade.history import RoundRecord, RoundStart
+from actors.trade.lean import LEAN_MARGIN
 from actors.trade.plan import TradePlan
 from actors.trade.quotes import DEFAULT_MIN_PROFIT, DEFAULT_SPEED, MAX_BATCHES, PRICE_MAX_AGE, PRICE_STEP, Quote
 from runtime.clock import Clock
@@ -36,7 +37,8 @@ class TradeState(BaseState):
 
     ship: str
     min_profit: int = DEFAULT_MIN_PROFIT  # per round, estimated, fuel included
-    credit_reserve: int = 0  # never spend credits below this
+    credit_reserve: int = 0  # never spend credits below this, unless the round is lean (lean.py)
+    lean_margin: int | None = LEAN_MARGIN  # lean rounds when credits < reserve + this (lean.py); None: never
     price_max_age: timedelta = PRICE_MAX_AGE
     rounds: int | None = 1  # None: trade until no route clears min_profit
     burn: bool = True  # price legs in BURN too and let trips fly it, valued at the plan's profit per second

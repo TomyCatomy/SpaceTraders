@@ -52,6 +52,9 @@ class BuyGoodState(AcquireState):
     trading: bool = False  # holds the market's trade lease: its turn to read the price and buy
     credits: int | None = None  # the agent's credits as last seen (a read or a purchase response); None: read them
     recheck: bool = False  # credits must be read from the API: a purchase was refused or may have gone through unseen
+    # Credits it never spends below (a contract's buyers keep the trade reserve, actors/supply/credits.py); 0: none.
+    credit_floor: int = 0
+    completes: bool = False  # this batch finishes the contract: the floor is lifted for the lot that pays for all of it
     waiting_credits: bool = False  # waiting for credits to afford one unit (actors/supply/credits.py)
 
     bought: int = 0  # bookkeeping (lost for a purchase whose response a crash lost)

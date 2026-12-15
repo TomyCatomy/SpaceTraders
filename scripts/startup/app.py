@@ -4,12 +4,13 @@ from pathlib import Path
 
 import httpx
 
-from actors.dispatcher import DispatcherPolicy, JobRule
+from actors.dispatcher import DispatcherPolicy
 from client.client import API_BASE_URL
 from runtime.clock import Clock
 from runtime.store import StateStore
 from scripts.startup.config import StartupConfig
 from scripts.startup.controller import StartupController
+from scripts.startup.policy import contract_rule
 from scripts.startup.progress import Progress, load_progress
 from scripts.startup.register import RegistrationError, ensure_agent_token
 from scripts.startup.runtime import startup_runtime
@@ -39,7 +40,7 @@ class RunHooks:
 
 def initial_policy(cfg: StartupConfig) -> DispatcherPolicy:
     """Only used when the database holds no dispatcher yet: contracts from the very first scan."""
-    return DispatcherPolicy(rules=[JobRule(job="contract", roles=["COMMAND"])], rescan_seconds=cfg.rescan_seconds)
+    return DispatcherPolicy(rules=[contract_rule(cfg)], rescan_seconds=cfg.rescan_seconds)
 
 
 def new_progress(options: StartupOptions) -> Progress:

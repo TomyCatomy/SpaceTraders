@@ -12,6 +12,9 @@ from runtime.state import BaseState
 
 
 def _batch(s: ContractState, index: int, units: int) -> SupplierState:
+    """A copy of supplier `index` for `units`. Its buyer keeps the supplier's `credit_floor` (waits for credits
+    rather than spend below it), except a batch that covers everything still uncovered (`completes`: the floor is
+    lifted when the credits pay for all of it)."""
     template = s.suppliers[index]
     holds = {ship: s.holds.get(ship, 0) for ship in template.ships()}
     dropoff = DeliverContractState(contract_id=s.contract_id, good=template.good, burn=s.burn,
@@ -19,8 +22,12 @@ def _batch(s: ContractState, index: int, units: int) -> SupplierState:
     prepare = Prepare.RESET if index in s.started else Prepare.INIT  # a supplier's first batch initializes
     if index not in s.started:
         s.started.append(index)
-    return template.model_copy(deep=True, update={"actor_id": uuid4().hex, "units": units, "pipeline": units,
-                                                  "holds": holds, "dropoff": dropoff, "prepare": prepare})
+    update = {"actor_id": uuid4().hex, "units": units, "pipeline": units, "holds": holds, "dropoff": dropoff,
+              "prepare": prepare}
+    completes = units >= sum(s.remaining.values()) - sum(s.sampled.values())  # nothing more is needed after it
+    if completes and hasattr(template, "completes"):
+        update["completes"] = True
+    return template.model_copy(deep=True, update=update)
 
 
 def _plan(s: ContractState, ctx: StepContext) -> tuple[list[tuple[int, SupplierState]], dict[str, int]]:
