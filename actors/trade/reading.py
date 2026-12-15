@@ -27,7 +27,7 @@ def _plans(s: TradeState, ctx: StepContext) -> list[TradePlan]:
     systems = trade_systems(s.system, s.links)
     coords = trade_coords(reader, systems, s.coords) if s.cross_system else s.coords
     quotes = adjusted(_known_quotes(s, ctx, since, systems), _flows(s, ctx, since), s.price_step)
-    return plan_trades(quotes, coords, s.location, free_cargo=_free(s), credits=s.credits, speed=s.speed,
+    return plan_trades(quotes, coords, s.location, free_cargo=_free(s), credits=s.spendable, speed=s.speed,
                        fuel_capacity=s.fuel_capacity, credit_reserve=terms(s)[0], min_profit=terms(s)[1],
                        max_batches=s.max_batches, price_step=s.price_step, burn=s.burn, jumps=s.links or None)
 

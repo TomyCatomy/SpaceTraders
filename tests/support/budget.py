@@ -1,4 +1,5 @@
-"""The budget deadlock: an expensive contract accepted with too little cash, and a trader that must refill it."""
+"""The budget worlds: an expensive contract accepted with too little cash and a trader that must refill it (the live
+deadlock), and a contract competing with a ship order for the cash."""
 import httpx
 
 from actors.contract_plan import ContractPlanState
@@ -6,6 +7,7 @@ from actors.trade import TradeState
 from harness.crash import make_api
 from harness.fake_server import FakeServer
 from runtime.actor import StepContext
+from runtime.budget import Budget
 from runtime.cache import SqlFetchCache
 from runtime.store import StateStore
 from runtime.supervisor import Supervisor
@@ -38,13 +40,19 @@ def track_purchases(server: FakeServer) -> list[int]:
     return after
 
 
-async def run_both(server: FakeServer, floor: int = FLOOR, lean_margin: int | None = 20_000):
+def budgeted(server: FakeServer, store: StateStore, working_cash: int = FLOOR) -> StepContext:
+    """A context over `server` with the cache seeded and a budget keeping `working_cash` for trading."""
+    budget = Budget(store.engine, server.clock, working_cash=working_cash)
+    return StepContext(make_api(server.transport()), server.clock, cache=seed(SqlFetchCache(store.engine), server),
+                       budget=budget)
+
+
+async def run_both(server: FakeServer, working_cash: int = FLOOR, lean_margin: int | None = 20_000):
     """The plan and a trading pool copy (rounds until no route pays); the trader is cancelled when the plan ends."""
     store = StateStore.in_memory()
-    ctx = StepContext(make_api(server.transport()), server.clock, cache=seed(SqlFetchCache(store.engine), server))
-    plan = ContractPlanState(ship="HAUL-1", borrow=0, credit_floor=floor)
-    trader = TradeState(ship="SHIP-1", rounds=None, credit_reserve=floor, lean_margin=lean_margin)
-    async with Supervisor(ctx, store) as supervisor:
+    plan = ContractPlanState(ship="HAUL-1", borrow=0)
+    trader = TradeState(ship="SHIP-1", rounds=None, credit_reserve=working_cash, lean_margin=lean_margin)
+    async with Supervisor(budgeted(server, store, working_cash), store) as supervisor:
         supervisor.add(plan)
         supervisor.add(trader)
         final = await supervisor.wait(plan.actor_id)

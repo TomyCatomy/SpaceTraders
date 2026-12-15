@@ -1,6 +1,7 @@
 """BuyGood and credits: every lot is sized to what the agent can afford, and a buyer short of credits waits.
-A contract's buyers also keep a `credit_floor` (the trade reserve the pool compounds from): they wait for credits
-above it, unless the batch `completes` the contract and the credits pay for all of it (`floor_for`).
+A buyer with a `budget` tag (contract goods, gate materials) also asks the budget (runtime/budget/) for every lot:
+the credits it may spend are what the budget reserves for it, ranked against the other spenders; it registers its
+claim as soon as it knows the ship (`register_claim`) and gives it back when it is done (`release_claim`).
 
 A contract's goods are paid for from the same credits the rest of the fleet spends, so credits may run out while an
 accepted contract still needs goods. Failing then would give the contract up for want of a moment's cash, so the
@@ -18,6 +19,7 @@ from runtime.state import finished_sub
 INSUFFICIENT_CREDITS = 4600  # MarketTradeInsufficientCreditsError
 CREDITS_WAIT = timedelta(seconds=60)  # between checks while the agent cannot afford one unit
 CREDITS_MAX_AGE = timedelta(seconds=10)  # how old cached credits may be for the check, unless `recheck`
+DEFAULT_PRICE_HINT = 100  # the unit price a claim is sized with before any is known
 
 
 async def buy_fetch_credits(s: BuyGoodState, ctx: StepContext) -> Outcome:
@@ -30,11 +32,51 @@ async def buy_saw_credits(s: BuyGoodState, ctx: StepContext) -> Outcome:
     return BuyPhase.BUY
 
 
-def floor_for(s: BuyGoodState) -> int:
-    """The credits this purchase leaves alone: `credit_floor`, except when the batch `completes` the contract and the
-    credits pay for every unit it still wants (so the floor never leaves a contract's goods half bought)."""
-    wanted = s.start_held + s.units - s.held
-    return 0 if s.completes and s.credits >= wanted * s.price else s.credit_floor
+def claim_key(s: BuyGoodState) -> str:
+    return s.budget.key(s.actor_id)
+
+
+def _remaining(s: BuyGoodState) -> int:
+    return max(0, s.start_held + s.units - s.held) if s.start_held is not None else s.units
+
+
+def _unit_price(s: BuyGoodState, ctx: StepContext) -> int:
+    """The price to size the claim with: the one just read, else the last it could not afford, else the cache's."""
+    if s.price or s.price_seen:
+        return s.price or s.price_seen
+    reader = getattr(ctx.cache, "reader", None)
+    known = [p.purchase_price for p in reader.prices(s.good)] if hasattr(reader, "prices") else []
+    return min(known, default=DEFAULT_PRICE_HINT)
+
+
+def register_claim(s: BuyGoodState, ctx: StepContext) -> None:
+    """Make the claim (what the batch still needs) known to the budget, before any lot is asked for."""
+    if ctx.budget is not None and s.budget is not None and _remaining(s) > 0:
+        need = _remaining(s) * _unit_price(s, ctx)
+        ctx.budget.ask(claim_key(s), s.budget.kind, s.credits or 0, need, want=0, keep=s.budget.keep,
+                       reason=s.budget.reason or f"{s.good} for {s.budget.ref}")
+
+
+def release_claim(s: BuyGoodState, ctx: StepContext) -> None:
+    if ctx.budget is not None and s.budget is not None:
+        ctx.budget.release(claim_key(s))
+
+
+def affordable_units(s: BuyGoodState, lot: int, ctx: StepContext) -> int:
+    """How many of a lot of `lot` units the credits (and the budget's reservation for them) pay for."""
+    if ctx.budget is None or s.budget is None:
+        return s.credits // s.price
+    grant = ctx.budget.ask(claim_key(s), s.budget.kind, s.credits, _remaining(s) * s.price, want=lot * s.price,
+                           minimum=s.price, keep=s.budget.keep,
+                           reason=s.budget.reason or f"{s.good} for {s.budget.ref}")
+    s.budget_note = grant.waiting
+    return grant.amount // s.price
+
+
+def paid(s: BuyGoodState, ctx: StepContext, amount: int) -> None:
+    """The purchase left the account: its credits are no longer held."""
+    if ctx.budget is not None and s.budget is not None:
+        ctx.budget.spent(claim_key(s), amount)
 
 
 def wait_for_credits(s: BuyGoodState, ctx: StepContext) -> Outcome:

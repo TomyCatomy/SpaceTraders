@@ -16,9 +16,10 @@ def _rule(rule_id: str, kind: str, match: Match, params: dict | None = None) -> 
 
 
 def contract_rule(cfg: StartupConfig) -> Rule:
-    """The command ship's contract rule: its buyers keep `trade_reserve` (the trade pool's reserve, the cash the
-    pool compounds from) unless a purchase completes the contract; the pool's lean rounds (lean.py) refill it."""
-    return _rule("startup-contract", "contract", Match(roles=["COMMAND"]), {"credit_floor": cfg.trade_reserve})
+    """The command ship's contract rule. No params: the contract's goods are the budget's first claim, and the
+    budget keeps `trade_reserve` (its `working_cash`, app.py) for the trade pool while the cash cannot pay for all
+    of them; the pool's lean rounds (actors/trade/lean.py) compound it back."""
+    return _rule("startup-contract", "contract", Match(roles=["COMMAND"]))
 
 
 def desired_policy(phase: Phase, obs: Observation, progress: Progress, cfg: StartupConfig) -> DispatcherPolicy:

@@ -720,7 +720,7 @@ The controller (`scripts/startup/`) still is a front end that sends `Dispatcher.
   `startup-scout`, `startup-survey`); `rules.rule_commands` diffs them against the stored policy and sends `AddRule`,
   `UpdateRule`, `DeleteRule`, `OrderRules`, `SetAutomation(rescan_seconds)`. A wanted rule equal to a stored one (ids
   and the empty name aside) keeps it, so rules stored by an older controller (`r1`, `r2`, ...) are not touched until
-  a phase really changes them; adds come before deletes. `contract` keeps `credit_floor = trade_reserve`; the trade
+  a phase really changes them; adds come before deletes. `contract` kept `credit_floor = trade_reserve` (now the budget's `working_cash`, docs/design/budget.md); the trade
   pool keeps `credit_reserve = trade_reserve` (lean rounds). No `hold` rules and no `reserved` (the script never used
   it).
 - **Labels**: operations the run starts carry `startup` and `startup:<phase>`; the trade pool, extraction and gate

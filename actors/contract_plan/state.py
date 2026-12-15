@@ -44,7 +44,6 @@ class ContractPlanState(ContractDiversions, ContractMembers, BaseState):
     extraction: str = "auto"  # `auto`: running extractions may supply goods (sourcing.py); `never`: buy only
     burn: bool = True  # every trip of the contract's ships may fly BURN hops (the one switch; see build_suppliers)
     time_value: float | None = CONTRACT_TIME_VALUE  # those trips' value of time, credits/s; None: the fastest route
-    credit_floor: int = 0  # the contract's buyers never spend below this many credits, unless the purchase completes it
     borrow: int = 0  # at most this many more ships to borrow as buyers when the goods need more than one hold
 
     # Borrowing (loans.py): asked once, before the suppliers are built; borrowed ships join `buyers`.

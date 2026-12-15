@@ -2,7 +2,16 @@
 from actors.fetch import FetchMarketState, FetchShipState
 from actors.supply.acquire import SupplyError, acquired_enough, free_room, see_cargo, see_ship
 from actors.supply.buy_state import BuyGoodState, BuyPhase
-from actors.supply.credits import INSUFFICIENT_CREDITS, buy_fetch_credits, buy_saw_credits, floor_for, wait_for_credits
+from actors.supply.credits import (
+    INSUFFICIENT_CREDITS,
+    affordable_units,
+    buy_fetch_credits,
+    buy_saw_credits,
+    paid,
+    register_claim,
+    release_claim,
+    wait_for_credits,
+)
 from actors.supply.turns import buy_take_turn
 from actors.travel import TravelState
 from client.errors import error_code, is_permanent_error
@@ -12,8 +21,9 @@ from runtime.state import finished_sub
 from runtime.writeback import note_response
 
 
-def _buy_next(s: BuyGoodState) -> Outcome:
+def _buy_next(s: BuyGoodState, ctx: StepContext) -> Outcome:
     if acquired_enough(s):
+        release_claim(s, ctx)  # the budget holds nothing for a buyer that has what it came for
         if s.gained == 0 and s.units > 0:
             raise SupplyError(f"{s.ship}'s hold is full ({s.cargo}); no room for {s.good}")
         return None
@@ -39,7 +49,8 @@ async def buy_saw_ship(s: BuyGoodState, ctx: StepContext) -> Outcome:
     s.price = s.trade_volume = s.credits = None
     if s.start_held is None:
         s.start_held = s.held
-    return _buy_next(s)
+    register_claim(s, ctx)
+    return _buy_next(s, ctx)
 
 
 async def buy_arrived(s: BuyGoodState, ctx: StepContext) -> Outcome:
@@ -58,31 +69,35 @@ async def buy_saw_market(s: BuyGoodState, ctx: StepContext) -> Outcome:
         raise SupplyError(f"{s.good} is not for sale at {s.at}")
     if s.max_unit_price is not None and trade.purchasePrice > s.max_unit_price:
         if s.gained > 0:
+            release_claim(s, ctx)
             return None  # the price climbed past the limit while buying: done with what it has
         raise SupplyError(f"{s.good} costs {trade.purchasePrice} at {s.at}, above the limit {s.max_unit_price}")
     if s.stop_above is not None and trade.purchasePrice > s.stop_above:
+        release_claim(s, ctx)
         return None  # too dear now: done with what it has
     s.price, s.trade_volume = trade.purchasePrice, trade.tradeVolume
-    return _buy_next(s)
+    return _buy_next(s, ctx)
 
 
 async def buy_purchase(s: BuyGoodState, ctx: StepContext) -> Outcome:
     if s.credits is None:
         return BuyPhase.CREDITS
-    affordable = max(0, s.credits - floor_for(s)) // s.price
+    lot = min(s.trade_volume, s.start_held + s.units - s.held, free_room(s))
+    affordable = affordable_units(s, lot, ctx)
     if affordable < 1:
         return wait_for_credits(s, ctx)
     s.waiting_credits = False
-    units = min(s.trade_volume, s.start_held + s.units - s.held, free_room(s), affordable)
+    units = min(lot, affordable)
     result = await ctx.api.fleet.purchase(s.ship, s.good, units)
     note_response(ctx, s.ship, result)
     see_cargo(s, result.cargo)
     s.bought += result.transaction.units
     s.spent += result.transaction.totalPrice
     s.credits = result.agent.credits
+    paid(s, ctx, result.transaction.totalPrice)
     if s.limited():
         s.price = None  # the purchase moved the price: read it again before the next lot
-    return _buy_next(s)
+    return _buy_next(s, ctx)
 
 
 class BuyGood(Actor[BuyGoodState]):

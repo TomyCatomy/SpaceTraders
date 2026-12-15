@@ -48,6 +48,13 @@ may import each other's `_private` names; code outside a package imports from it
   counting every sent request per minute, endpoint template, method, priority, source (top-level actor kind) and
   status class into the runtime table `api_usage`, flushed every 60 s and on exit; `ApiUsageReader` and the pure
   views behind HQ `/requests*`).
+- `runtime/budget/` – the budget, the one owner of the agent's credits (design: `docs/design/budget.md`): `Budget`
+  (`StepContext.budget`, None = off; persistent `budget_claims` table; `ask` / `spent` / `release` / `release_owner` /
+  `sweep` / `room`), the pure ranking (`ranking.py`: contract goods, then ship purchases by expected payback per credit
+  (`scoring.py`), then the gate; trade working cash unranked and lean), `BudgetTag` (how BuyGood is told to ask),
+  `budget_view` (HQ `GET /budget`, `waiting_on_cash` attention items). Spenders: BuyGood with a tag (contract goods,
+  gate), BuyShips (`actors/buy_ships/budget.py`), TradeState (`actors/trade/budget.py`); never check your own floor.
+  Claims are released at the end of their owner's runner, swept by the dispatcher's PLAN, and lapse after 30 min.
 - `actors/` – concrete actors: `fetch/` (`FetchShip`, `FetchShips`, `FetchWaypoints`, `FetchMarket`, `FetchShipyard`, `FetchJumpGate`, `FetchConstruction` (never cached), `FetchAgent`, `FetchContract`, `FetchContracts`: one read each as a `Call`-able sub-actor with a typed `result` and a `max_age`), `navigate/` (`NavigateTo`, one hop; sets the flight mode, buys FUEL as cargo and refuels from it when told), `travel/` (`TravelTo`, multi-hop with refuel
   stops, FUEL carried in the hold, an escape fuel reserve on arrival and DRIFT when CRUISE cannot get there; with
   `allow_burn` (off by default) BURN hops too, the fastest route with more refuel stops; with a `time_value`

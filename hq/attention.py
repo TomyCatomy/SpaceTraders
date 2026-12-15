@@ -2,12 +2,14 @@
 from datetime import datetime, timedelta
 from typing import Any
 
+from runtime.budget import waiting_claims
+
 WAITING_TOO_LONG = timedelta(minutes=30)  # an operation waiting this long is worth a look
 FAILURE_WINDOW = timedelta(hours=24)  # a failed operation stays listed this long
 
 
 def attention(stalled: dict[str, Any], operations: list[dict[str, Any]], automation: dict[str, Any],
-              now: datetime) -> list[dict[str, Any]]:
+              now: datetime, budget: Any = None) -> list[dict[str, Any]]:
     """Stalled actors and idle ships (the stalled view), recent failures, long-waiting operations, and idle ships
     with automation off, operations below their target (while a purchase is open, stuck on one, or with no idle ship
     that fits). Still to come: rules matching nothing."""
@@ -16,6 +18,7 @@ def attention(stalled: dict[str, Any], operations: list[dict[str, Any]], automat
     items += [_failed(o) for o in operations if _recent_failure(o, now)]
     items += [_waiting(o) for o in operations if _waiting_long(o, now)]
     items += [_below_target(o) for o in operations if (o.get("target") or {}).get("shortfall")]
+    items += [] if budget is None else [_on_cash(c) for c in waiting_claims(budget)]
     return items
 
 
@@ -79,3 +82,11 @@ def _below_target(operation: dict[str, Any]) -> dict[str, Any]:
     code = "target_buying" if target["order"] else "target_cannot_buy" if target["last_error"] else "target_below"
     return _item(code, "operation", subject, f"{operation['title']}: {target['message']}",
                  request("clear the target", "PATCH", f"/operations/{subject}", {"target": {}}))
+
+
+def _on_cash(claim) -> dict[str, Any]:
+    """A spender held back for want of credits: the budget says why and where it ranks."""
+    where = f"rank {claim.rank}" if claim.rank is not None else "trading cash"
+    return _item("waiting_on_cash", "budget", claim.key,
+                 f"{claim.reason or claim.key} waits for credits ({where}, needs {claim.need}): {claim.waiting}",
+                 request("see the budget", "GET", "/budget"))

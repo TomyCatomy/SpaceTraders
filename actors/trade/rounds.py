@@ -19,7 +19,7 @@ def _see_ship(s: TradeState, ship: Ship) -> None:
         s.location = nav.route.destination.symbol
     s.fuel, s.fuel_capacity, s.speed = ship.fuel.current, ship.fuel.capacity, ship.engine.speed
     _see_cargo(s, ship.cargo)
-    s.price = s.trade_volume = s.credits = None
+    s.price = s.trade_volume = s.credits = s.cash = None
 
 
 def _see_cargo(s: TradeState, cargo: ShipCargo) -> None:
@@ -38,7 +38,7 @@ def _docked_at(s: TradeState, waypoint: str) -> bool:
 def _travel(s: TradeState, dest: str) -> Outcome:
     """To `dest`, docked. With `burn`, the trip is valued at the plan's profit per second (`time_value`), so the
     router burns where the round's time is worth the fuel, as the plan priced it."""
-    s.price = s.trade_volume = s.credits = None
+    s.price = s.trade_volume = s.credits = s.cash = None
     valued = dict(time_value=max(0, s.plan.profit) / s.plan.seconds, fuel_price=s.plan.fuel_price) if s.burn else {}
     trip = TravelState(ship=s.ship, dest=dest, dock=True, allow_burn=s.burn, allow_jump=s.cross_system, **valued)
     return Call(trip, then=TradePhase.ARRIVED)
@@ -95,7 +95,7 @@ def _no_purchase(s: TradeState) -> str | None:
     if s.price >= plan.sell_price:
         return f"{plan.good} at {plan.buy_market} costs {s.price}, no less than {plan.sell_price}"
     if _units_to_buy(s) <= 0:
-        return f"{s.credits} credits buy no {plan.good} at {s.price} above the reserve {terms(s)[0]}"
+        return f"{s.spendable} credits buy no {plan.good} at {s.price} above the reserve {terms(s)[0]}"
     return None
 
 
@@ -113,7 +113,7 @@ def _sell_now(s: TradeState) -> Outcome:
 
 
 def _units_to_buy(s: TradeState) -> int:
-    affordable = max(0, s.credits - terms(s)[0]) // s.price
+    affordable = max(0, s.spendable - terms(s)[0]) // s.price
     return min(s.trade_volume, s.target_units - s.cargo.get(s.plan.good, 0), _free(s), affordable)
 
 

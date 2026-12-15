@@ -30,6 +30,8 @@ class ActorRunner(_RunnerSteps):
         start_progress(self.state, self._ctx.clock.now())
         while not await self._turn():
             pass
+        if self._ctx.budget is not None:
+            self._ctx.budget.release_owner(self.state.actor_id)  # its claims end with it (cancel, failure, done)
         return self.state
 
     async def _turn(self) -> bool:

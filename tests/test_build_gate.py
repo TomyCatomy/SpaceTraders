@@ -123,6 +123,13 @@ async def test_build_gate_is_crash_safe():
     assert report.reference_calls > 15
 
 
+async def test_build_gate_under_a_budget_is_crash_safe():
+    """Its buyers ask the budget (GATE claims) per lot; the claims are gone when it ends, crashes included."""
+    report = await assert_crash_safe(lambda: gate_world(fab=(60, 40)), lambda: build(), cache=priced_cache,
+                                     working_cash=0)
+    assert report.scenarios == report.expected_scenarios
+
+
 def ship_info(symbol: str = "SHIP-1", cargo: int = 40) -> ShipInfo:
     return ShipInfo(symbol=symbol, role="HAULER", frame="FRAME_SHUTTLE", system="X1-TEST", waypoint="X1-TEST-A1",
                     nav_status="DOCKED", cargo_capacity=cargo)

@@ -17,6 +17,7 @@ from client.systems import Systems
 from hq.services import import_actor_modules
 from runtime.actor import StepContext
 from runtime.api_usage import ApiUsageRecorder
+from runtime.budget import Budget
 from runtime.cache import SqlFetchCache
 from runtime.clock import Clock, RealClock
 from runtime.store import StateStore
@@ -32,17 +33,19 @@ class StartupRuntime:
     clock: Clock
     agent_symbol: str
     scheduler: ApiScheduler | None = None
+    budget: Budget | None = None
 
 
 @asynccontextmanager
 async def startup_runtime(token: str, store: StateStore, policy: DispatcherPolicy, *, clock: Clock | None = None,
                           transport: httpx.AsyncBaseTransport | None = None, base_url: str = API_BASE_URL,
-                          rate_limited: bool = True) -> AsyncIterator[StartupRuntime]:
+                          rate_limited: bool = True, working_cash: int = 0) -> AsyncIterator[StartupRuntime]:
     """
     Scheduler (unless `rate_limited` is false: tests) -> client -> one GET /my/agent (seeds the cache) -> cache ->
     Supervisor -> Dispatcher, which resumes every unfinished actor stored in `store` (so a restart carries on where
     the last process stopped) and uses `policy` only when no dispatcher is stored yet. Request usage is recorded into
-    the store's `api_usage` table, as HQ does.
+    the store's `api_usage` table, as HQ does. The budget (`working_cash`: the cash it keeps for trading while a ranked
+    claim is not fully funded) is wired in like HQ's.
     """
     import_actor_modules()
     clock = clock or RealClock()
@@ -52,11 +55,12 @@ async def startup_runtime(token: str, store: StateStore, policy: DispatcherPolic
         agent = await api.agent.get_my_agent()
         cache = SqlFetchCache(store.engine, agent_symbol=agent.symbol)
         cache.store(FetchAgentState(result=agent, fetched_at=clock.now()))
-        async with Supervisor(StepContext(api, clock, cache=cache), store) as supervisor:
+        budget = Budget(store.engine, clock, working_cash=working_cash)
+        async with Supervisor(StepContext(api, clock, cache=cache, budget=budget), store) as supervisor:
             dispatcher = Dispatcher(supervisor, policy)
             try:
                 await dispatcher.start()
-                yield StartupRuntime(supervisor, dispatcher, cache, clock, agent.symbol, scheduler)
+                yield StartupRuntime(supervisor, dispatcher, cache, clock, agent.symbol, scheduler, budget)
             finally:
                 supervisor.events.close()  # ends the dispatcher's lending task (and any other subscriber)
 

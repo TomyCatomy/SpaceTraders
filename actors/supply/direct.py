@@ -12,6 +12,7 @@ from actors.supply.supplier import SupplierState
 from client.errors import is_permanent_error
 from client.scheduler import Priority
 from runtime.actor import Actor, Call, Outcome, StepContext
+from runtime.budget import BudgetTag
 from runtime.leases import ship_lease
 from runtime.parts import for_each_part, load_state, result_nodes
 from runtime.state import BaseState, finished_sub
@@ -35,8 +36,7 @@ class DirectTradeSupplierState(SupplierState):
     # A soft limit (`soft_limit`): the buyer takes turns and re-reads the price per lot (BuyGoodState.paced) but never
     # stops on price, and the consumer holds no units back for it.
     pace_above: int | None = None
-    completes: bool = False  # BuyGoodState.completes (set by the contract on the batch that covers all it needs)
-    credit_floor: int = 0  # BuyGoodState.credit_floor: its buyer never spends below this many credits
+    budget: BudgetTag | None = None  # BuyGoodState.budget: its buyer asks the budget for every lot
     init: SerializeAsAny[BaseState] | None = None
     reset: SerializeAsAny[BaseState] | None = None
     terminate: SerializeAsAny[BaseState] | None = None
@@ -95,8 +95,8 @@ async def trade_start(s: DirectTradeSupplierState, ctx: StepContext) -> Outcome:
 
 def _buy_and_drop(s: DirectTradeSupplierState) -> SequenceState:
     buy = BuyGoodState(ship=s.ship, good=s.good, at=s.market, units=s.units, max_unit_price=s.max_unit_price,
-                       stop_above=s.stop_above, paced=s.pace_above is not None, credit_floor=s.credit_floor,
-                       completes=s.completes, burn=s.burn, time_value=s.time_value)
+                       stop_above=s.stop_above, paced=s.pace_above is not None, budget=s.budget,
+                       burn=s.burn, time_value=s.time_value)
     drop = s.dropoff.model_copy(deep=True, update={"ship": s.ship, "good": s.good})
     return SequenceState(ship=s.ship, steps=[buy, drop])
 

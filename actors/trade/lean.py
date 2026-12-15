@@ -22,4 +22,4 @@ def lean_terms(credits: int | None, reserve: int, min_profit: int, margin: int |
 
 def terms(s) -> tuple[int, int]:
     """`lean_terms` of a TradeState."""
-    return lean_terms(s.credits, s.credit_reserve, s.min_profit, s.lean_margin)
+    return lean_terms(s.spendable, s.credit_reserve, s.min_profit, s.lean_margin)

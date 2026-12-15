@@ -14,7 +14,7 @@ def stored(*rules: Rule, rescan: float = 600) -> dict:
     return policy(*rules, rescan=rescan).model_dump(mode="json")
 
 
-CONTRACT = dict(roles=["COMMAND"], params={"credit_floor": 40_000})
+CONTRACT = dict(roles=["COMMAND"], params={})
 SCOUT = dict(frames=["FRAME_PROBE"])
 
 

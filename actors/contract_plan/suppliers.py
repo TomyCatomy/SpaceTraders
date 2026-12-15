@@ -11,6 +11,7 @@ from actors.supply import DirectTradeSupplierState, SupplierState
 from actors.travel import TravelState
 from models.systems.market import Market
 from runtime.actor import Call, Outcome, StepContext
+from runtime.budget import BudgetTag, ClaimKind
 
 
 def _go(s: ContractPlanState, dest: str) -> TravelState:
@@ -44,10 +45,15 @@ def build_suppliers(s: ContractPlanState) -> list[SupplierState]:
     return [supplier for good in goods if good in s.sellers for supplier in _trade_suppliers(s, good, limits.get(good))]
 
 
+def _tag(s: ContractPlanState) -> BudgetTag:
+    """The contract's goods are the budget's first claim (runtime/budget/ranking.py)."""
+    return BudgetTag(kind=ClaimKind.CONTRACT, ref=s.contract_id or "", reason=f"contract {s.contract_id} goods")
+
+
 def _trade_suppliers(s: ContractPlanState, good: str, limit: int | None) -> list[SupplierState]:
     market, hard = s.sellers[good], s.max_unit_price is not None  # an explicit limit replaces the payment's
     return [DirectTradeSupplierState(good=good, ship=ship, market=market, max_unit_price=s.max_unit_price,
-                                     pace_above=None if hard else limit, credit_floor=s.credit_floor,
+                                     pace_above=None if hard else limit, budget=_tag(s),
                                      init=_go(s, market), reset=_go(s, market), burn=s.burn, time_value=s.time_value,
                                      terminate=_sell(s))
             for ship in [s.ship, *s.buyers]]

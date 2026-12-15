@@ -48,6 +48,10 @@ class StartupConfig:
       from 1,270 to 2,003), so by default no cap: BuildGate pays at most the known price x 1.25 each round.
     """
     target_credits: int = 1_000_000  # spare cash to reach once the gate is complete (the CLI's --target-credits)
+    # The budget (docs/design/budget.md) ranks the spenders; these reserves are what each leaves untouched:
+    # `contract_reserve` is the `keep` of ship claims (a purchase never leaves fewer credits than this),
+    # `trade_reserve` is the budget's `working_cash` and the pool's credit_reserve, `gate_reserve` the gate's `keep`.
+    # A contract's goods are not behind any reserve: they are the first claim (a ship order waits for them).
     contract_reserve: int = 40_000  # ship purchases never leave fewer credits than this (justified above)
     trade_ships: int = 5  # cargo ships bought into the trade pool in the TRADE phase (0: no TRADE phase)
     cargo_type: str | None = None  # the cargo ship type to buy; None: the best credits/h per credit among those sold
@@ -84,7 +88,8 @@ class StartupConfig:
     gate_reserve: int = 100_000  # BuildGate never spends below this (BuildGate's default, as live)
     gate_max_unit_price: dict[str, int] | int | None = None  # None: known price x 1.25 per round (see above)
     earn_trade: bool = True  # after the gate, the gate's shuttles trade in a pool contracts borrow from
-    trade_reserve: int = 40_000  # credit_reserve of the pool's trades (as the purchases: little cash sits idle)
+    trade_reserve: int = 40_000  # credit_reserve of the pool's trades and the budget's working_cash (the cash trading
+    # compounds from while a contract's goods are not fully funded: as the purchases, little cash sits idle)
     buy_retry: float = 300.0  # seconds before a purchase of the same type is tried again
     gate_retry: float = 600.0  # seconds before BuildGate is started again after it ended with the gate unfinished
     fetch_retry: float = 60.0  # seconds before a one-off read (waypoints, shipyard, agent) is started again

@@ -71,6 +71,7 @@ class TradeState(BaseState):
     price: int | None = None  # the good's current purchase price (buying) or sell price (selling), estimated after
     trade_volume: int | None = None  # a transaction
     credits: int | None = None
+    cash: int | None = None  # what the budget leaves this trade of those credits (budget.py); None: the credits
 
     rounds_done: int = 0
     reason: str | None = None  # why the actor stopped or last dropped a plan
@@ -84,6 +85,10 @@ class TradeState(BaseState):
     profit: int = 0  # earned - spent
     round_start: RoundStart | None = None  # the books when this round's plan was chosen
     history: list[RoundRecord] = []  # the latest rounds: plan vs outcome (actors/trade/history.py)
+
+    @property
+    def spendable(self) -> int | None:
+        return self.credits if self.cash is None else self.cash
 
     def lendable(self) -> bool:
         """Nothing aboard (as last seen): lending the ship away loses at most a trip to a buy market."""

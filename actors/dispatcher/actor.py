@@ -24,6 +24,8 @@ async def plan(s: DispatcherState, ctx: StepContext) -> Outcome:
     if s.sub is not None:  # back from a scan
         _see_scan(s, finished_sub(s, FetchShipsState, allow_failed=True))
     _settle(s, supervisor, now)
+    if ctx.budget is not None:  # claims of actors that no longer run (a crash) give their credits back
+        ctx.budget.sweep({state.actor_id for state in supervisor.running()})
     _record_operations(s, supervisor, now)
     settle_targets(s, supervisor, now)
     if s.scan_error is None:

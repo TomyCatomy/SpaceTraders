@@ -1,4 +1,5 @@
 """BuyShips' steps: one API call or sub-actor each."""
+from actors.buy_ships.budget import ask_for_price, bought
 from actors.buy_ships.choose import _see_cache
 from actors.buy_ships.fleet_view import _see_fleet, _see_purchase
 from actors.buy_ships.plan import _skip, pick_presence, remaining
@@ -104,6 +105,7 @@ async def fetch_credits(s: BuyShipsState, ctx: StepContext) -> Outcome:
 
 async def saw_credits(s: BuyShipsState, ctx: StepContext) -> Outcome:
     s.credits = finished_sub(s, FetchAgentState).result.credits
+    ask_for_price(s, ctx)
     return _next(s)
 
 
@@ -112,6 +114,7 @@ async def buy(s: BuyShipsState, ctx: StepContext) -> Outcome:
     note_ship(ctx, result.ship)  # the new ship, whole
     note_response(ctx, None, result)  # the agent's credits
     _see_purchase(s, result)
+    bought(s, ctx, result.transaction.price)
     _after_purchase(ctx)
     return _next(s)
 

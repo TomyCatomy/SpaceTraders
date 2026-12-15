@@ -9,6 +9,7 @@ from hq.attention import attention
 from hq.services import HQServices
 from hq.stalled_schemas import DEFAULT_STALLED_MINUTES, StalledCounts
 from hq.usage_schemas import UsageTotalsView
+from runtime.budget import budget_view
 
 
 def compose(hq: HQServices) -> dict[str, Any]:
@@ -18,14 +19,19 @@ def compose(hq: HQServices) -> dict[str, Any]:
     operations = dispatcher.operations(finished=True)
     running = [o for o in operations if o["status"] not in ("done", "failed", "stopped")]
     ships = Counter(s["state"] for s in dispatcher.fleet_ships())
-    return {"credits": _credits(hq), "net_per_hour": _net_per_hour(hq),
+    return {"credits": credits_of(hq), "net_per_hour": _net_per_hour(hq),
             "ships_by_state": {k: ships[k] for k in SHIP_STATES},
             "operations_by_status": dict(Counter(o["status"] for o in running)),
             "operations": _operations(hq, running), "stalled": StalledCounts.of(stalled),
-            "attention": attention(stalled, operations, dispatcher.automation(), now), "api_load": _api_load(hq)}
+            "attention": attention(stalled, operations, dispatcher.automation(), now, _budget(hq)),
+            "api_load": _api_load(hq)}
 
 
-def _credits(hq: HQServices) -> int | None:
+def _budget(hq: HQServices):
+    return None if hq.budget is None else budget_view(hq.budget, credits_of(hq))
+
+
+def credits_of(hq: HQServices) -> int | None:
     cached = hq.cache.agent(hq.agent_symbol) if hq.cache is not None else None
     return cached.value.credits if cached is not None else None
 

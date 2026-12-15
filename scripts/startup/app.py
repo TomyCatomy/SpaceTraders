@@ -63,7 +63,8 @@ async def run_startup(options: StartupOptions, hooks: RunHooks | None = None) ->
     progress.config = options.config.as_dict()
     async with startup_runtime(token, store, initial_policy(options.config), clock=hooks.clock,
                                transport=hooks.transport, base_url=hooks.base_url,
-                               rate_limited=hooks.rate_limited) as rt:
+                               rate_limited=hooks.rate_limited,
+                               working_cash=options.config.trade_reserve) as rt:
         if rt.agent_symbol != options.symbol.upper():
             raise RegistrationError(f"{options.token_file} is the token of {rt.agent_symbol}, not {options.symbol}")
         controller = StartupController(rt, progress, options.config, options.report)

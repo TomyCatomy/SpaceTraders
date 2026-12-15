@@ -10,6 +10,7 @@ from actors.sell import SellCargoState
 from actors.supply import IMPACT_MEMORY, DirectTradeSupplierState, observed_step, units_under
 from actors.travel import TravelState
 from runtime.actor import StepContext
+from runtime.budget import BudgetTag, ClaimKind
 
 
 def choose_seller(s: BuildGateState, ctx: StepContext, good: str) -> tuple[str, int | None, int | None] | None:
@@ -105,6 +106,7 @@ def _batch(s: BuildGateState, batch: GateBatch, units: int, prepare: Prepare | N
         actor_id=uuid4().hex, good=batch.good, ship=batch.ship, market=batch.market, stop_above=batch.unit_price,
         units=units, pipeline=units, holds={batch.ship: s.holds.get(batch.ship, 0)}, dropoff=dropoff,
         prepare=prepare, init=_go(s, batch.market), reset=_go(s, batch.market), burn=s.burn, time_value=s.time_value,
+        budget=BudgetTag(kind=ClaimKind.GATE, ref=s.gate or "", keep=s.credit_reserve, reason=f"gate {batch.good}"),
         terminate=SellCargoState(ship="", burn=s.burn, time_value=s.time_value))
 
 

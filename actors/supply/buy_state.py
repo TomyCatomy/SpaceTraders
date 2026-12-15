@@ -3,6 +3,7 @@ from enum import StrEnum
 from typing import Literal
 
 from actors.supply.acquire import AcquireState
+from runtime.budget import BudgetTag
 from runtime.state import Status
 
 
@@ -52,9 +53,9 @@ class BuyGoodState(AcquireState):
     trading: bool = False  # holds the market's trade lease: its turn to read the price and buy
     credits: int | None = None  # the agent's credits as last seen (a read or a purchase response); None: read them
     recheck: bool = False  # credits must be read from the API: a purchase was refused or may have gone through unseen
-    # Credits it never spends below (a contract's buyers keep the trade reserve, actors/supply/credits.py); 0: none.
-    credit_floor: int = 0
-    completes: bool = False  # this batch finishes the contract: the floor is lifted for the lot that pays for all of it
+    # Asks the budget for every lot (actors/supply/credits.py); None: spends whatever the agent has.
+    budget: BudgetTag | None = None
+    budget_note: str | None = None  # why the budget holds less than the last lot needed
     waiting_credits: bool = False  # waiting for credits to afford one unit (actors/supply/credits.py)
 
     bought: int = 0  # bookkeeping (lost for a purchase whose response a crash lost)
@@ -66,7 +67,8 @@ class BuyGoodState(AcquireState):
     def parked(self) -> str | None:
         if not self.waiting_credits:
             return None
-        return f"{self.ship} waiting for credits to buy {self.good} at {self.at} (unit price {self.price_seen})"
+        why = f": {self.budget_note}" if self.budget_note else ""
+        return f"{self.ship} waiting for credits to buy {self.good} at {self.at} (unit price {self.price_seen}){why}"
 
     def claims(self) -> set[str]:
         claims = super().claims()
