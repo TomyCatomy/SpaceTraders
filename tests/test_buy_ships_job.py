@@ -35,7 +35,7 @@ async def test_buy_ships_job_declines_when_satisfied_or_another_order_runs():
     await _fetch(server, cache, FetchShipsState())
     job = buy_ships_job(probe, params, _context(server, cache))
     assert (job.ship, job.order, job.fleet_target, job.system, job.credit_reserve) == ("SHIP-2", {MINER: 1}, True,
-                                                                                       SYSTEM, 1_000)
+                                                                                       None, 1_000)  # anywhere
     assert buy_ships_job(probe, params, _context(server, cache, leases={BUY_SHIPS_LEASE: ["x"]})) is None
     assert buy_ships_job(probe, {**params, "system": "X1-OTHER"}, _context(server, cache)) is None
     assert buy_ships_job(probe, {**params, "shipyard": "X1-OTHER-Y9"}, _context(server, cache)) is None

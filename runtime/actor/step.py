@@ -10,6 +10,7 @@ from runtime.actor.registry import Actor, actor_for, backoff_seconds
 from runtime.actor.waits import _RunnerBase
 from runtime.leases import LeaseConflict
 from runtime.state import BaseState, ChildFailed, Status, running_children
+from runtime.state.progress import note_step
 
 if TYPE_CHECKING:
     from runtime.supervisor import Supervisor
@@ -68,6 +69,7 @@ class _RunnerSteps(_RunnerBase):
         if not self._lease(work, attempt.outcome):
             return
         self.state = work
+        note_step(work, self._ctx.clock.now())
         if isinstance(attempt.outcome, Spawn):
             # Parent and children are saved in one transaction: a crash can never leave children without the
             # parent knowing about them (or the reverse), so a resumed parent never spawns duplicates.
@@ -91,6 +93,7 @@ class _RunnerSteps(_RunnerBase):
         path = self.state.active_path()
         node = path[-1]
         _record_error(node, error)
+        self.state.idle_steps += 1  # a failed step gets nothing done (runtime/state/progress.py)
         log.warning("actor %s (%s) step %s failed (%d): %s", self.state.actor_id, node.kind, node.phase,
                     node.failures, node.last_error)
         if permanent or node.failures >= actor_for(node).max_failures:

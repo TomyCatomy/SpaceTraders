@@ -127,7 +127,8 @@ def test_openapi_documents_every_endpoint():
     assert {"/health", "/actors", "/actors/{actor_id}", "/actors/{actor_id}/pause", "/actors/{actor_id}/resume",
             "/actors/{actor_id}/cancel", "/commands", "/policy", "/jobs", "/dispatcher/rescan", "/ships", "/leases",
             "/agent", "/systems/{system}/markets", "/markets/{waypoint}", "/goods/{good}/prices",
-            "/events"} <= set(paths)
+            "/events", "/systems/{system}/shipyards", "/shipyards/{waypoint}", "/ship-types/{ship_type}/prices",
+            "/earnings", "/ledger", "/pools"} <= set(paths)
     assert {"get", "put"} <= set(paths["/policy"])
     assert "409" in paths["/actors/{actor_id}/pause"]["post"]["responses"]
 

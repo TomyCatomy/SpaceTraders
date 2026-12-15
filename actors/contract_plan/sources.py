@@ -14,6 +14,7 @@ def _see_contract(s: ContractPlanState, contract: Contract) -> None:
     s.accepted, s.fulfilled = contract.accepted, contract.fulfilled
     s.deliveries = contract.terms.deliver or []
     s.on_accepted = contract.terms.payment.onAccepted
+    s.on_fulfilled = contract.terms.payment.onFulfilled
 
 
 def _usable(contract: Contract, now) -> bool:

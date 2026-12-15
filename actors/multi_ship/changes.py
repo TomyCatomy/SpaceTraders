@@ -24,6 +24,7 @@ class _AddShips:
         self.check(s)
         _lease(self.supervisor, s, s.tree_claims() | {ship_lease(ship) for ship in self.ids})
         s.ships += self.ids
+        s.lent = [ship for ship in s.lent if ship not in self.ids]  # a lent ship given back
         if self.inits:
             s.inits.update({ship: init.model_copy(deep=True) for ship, init in self.inits.items()})
 
@@ -44,6 +45,7 @@ class _RemoveShips:
     supervisor: Supervisor
     pick: Callable[[MultiShipState], list[str]]
     allow_finish_task: bool
+    lend: bool = False  # the ships are lent out: the pool waits for them (`lent`) before it may end
     removed: list[str] = field(default_factory=list)
     copies: list[str] = field(default_factory=list)
 
@@ -54,4 +56,16 @@ class _RemoveShips:
         ships = self.pick(s)
         self.copies[:] = _drop(s, ships, self.allow_finish_task)
         self.removed[:] = ships
+        if self.lend:
+            s.lent += [ship for ship in ships if ship not in s.lent]
         _lease(self.supervisor, s, s.tree_claims())  # shrinks: never conflicts
+
+
+@dataclass
+class _Unlend:
+    """Stop waiting for lent ships that will not come back (`lent`); the pool may then end."""
+    ships: list[str]
+
+    def __call__(self, state: BaseState) -> None:
+        s = _pool(state)
+        s.lent = [ship for ship in s.lent if ship not in self.ships]

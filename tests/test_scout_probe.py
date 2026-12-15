@@ -1,7 +1,7 @@
 """Scouting: assigning markets to probes, and one ScoutProbe reading its markets."""
 from datetime import timedelta
 
-from support.scout import REFRESH, WAYPOINTS, market_get, shipyard_get, world, world_with_shipyard
+from support.scout import REFRESH, market_get, shipyard_get, world, world_with_shipyard
 
 from actors.scout import (
     ScoutProbe,
@@ -43,8 +43,8 @@ async def test_parked_probe_reads_its_market_once_per_refresh_and_nothing_else()
     probe = ScoutProbeState(ship="P1", system="X1-TEST", markets=["X1-TEST-M1"], refresh=REFRESH, max_rounds=4)
     final, _ = await run_actor(server, StateStore.in_memory(), probe)
     assert final.status is Status.DONE and final.reads == 4 and final.rounds == 4
-    # The first round finds the ship (already there: no navigation), later rounds are one market read each.
-    assert [c for _, c in log] == ["GET /my/ships/P1", "GET " + WAYPOINTS, *[market_get("X1-TEST-M1")] * 4]
+    # The first round finds the ship (already there: no trip), later rounds are one market read each.
+    assert [c for _, c in log] == ["GET /my/ships/P1", *[market_get("X1-TEST-M1")] * 4]
     reads = [t for t, c in log if c.endswith("/market")]
     margin = timedelta(seconds=1)  # StepContext.wait_margin
     assert reads == [timedelta(0), REFRESH + margin, 2 * REFRESH + margin, 3 * REFRESH + margin]  # no drift
@@ -59,10 +59,11 @@ async def test_rotating_probe_visits_its_markets_in_turn_and_starts_a_round_at_m
     final, _ = await run_actor(server, StateStore.in_memory(), probe)
     assert final.status is Status.DONE and final.reads == 6
     reads = [(t, c) for t, c in log if c.endswith("/market")]
-    assert [c for _, c in reads] == [market_get(m) for m in rotation * 2]
+    # The second round starts where the first ended (M3: never leave a waypoint unread), then the rotation's order.
+    assert [c for _, c in reads] == [market_get(m) for m in rotation + ["X1-TEST-M3", "X1-TEST-M1", "X1-TEST-M2"]]
     assert reads[3][0] >= REFRESH  # the first round's flights took less than REFRESH: the second waited
     assert reads[2][0] < REFRESH
-    assert server.ships["P1"].location == "X1-TEST-M3" and server.ships["P1"].status == "IN_ORBIT"  # never docks
+    assert server.ships["P1"].location == "X1-TEST-M2" and server.ships["P1"].status == "IN_ORBIT"  # never docks
 
 
 async def test_probe_requests_run_at_background_priority():
@@ -81,7 +82,8 @@ async def test_probe_skips_a_market_it_cannot_read_and_gives_up_after_repeated_f
     server.waypoints["X1-TEST-M2"].marketplace = False  # reads answer 4001 (permanent)
     probe = ScoutProbeState(ship="P1", system="X1-TEST", markets=["X1-TEST-M1", "X1-TEST-M2"], max_rounds=2)
     final, _ = await run_actor(server, StateStore.in_memory(), probe)
-    assert final.status is Status.DONE and final.reads == 2 and final.failures_in_row == 1
+    # Round 2 starts where round 1 ended (M2, failing again), then M1 reads fine.
+    assert final.status is Status.DONE and final.reads == 2 and final.failures_in_row == 0
     assert "X1-TEST-M2" in final.last_problem
 
     probe = ScoutProbeState(ship="P1", system="X1-TEST", markets=["X1-TEST-M2"])  # unbounded, but always failing

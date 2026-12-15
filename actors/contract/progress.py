@@ -76,8 +76,9 @@ def _spawn_batches(s: ContractState, ctx: StepContext, new: list[tuple[int, Supp
 
 
 def _poll(s: ContractState, ctx: StepContext) -> Outcome:
-    """Plan again when a batch finishes, or after `poll`; with no batch running, nothing can supply the rest."""
-    if not running_children(s):
+    """Plan again when a batch finishes, or after `poll`; with no batch running and nothing waiting for a lower
+    price, nothing can supply the rest."""
+    if not running_children(s) and not s.waiting:
         raise ContractError(f"cannot supply {s.remaining}: {'; '.join(s.problems[-3:]) or 'no idle supplier'}")
     s.busy_until = ctx.clock.now() + s.poll
     return ContractPhase.PLAN

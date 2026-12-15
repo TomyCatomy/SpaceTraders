@@ -31,6 +31,9 @@ class SurveyState(BaseState):
     target_valid: int | None = None  # stop once this many surveys of the waypoint (with a wanted good) are valid ...
     min_validity: timedelta = DEFAULT_MIN_VALIDITY  # ... for at least this much longer
     # Both None: survey until cancelled.
+    one_way: bool = False  # fly there keeping only the fuel to DRIFT out where no CRUISE escape fits (a far site)
+
+    trip_seconds: int | None = None  # the trip's planned flight time (the cost of a far site)
 
     # The ship, as last seen.
     system: str | None = None

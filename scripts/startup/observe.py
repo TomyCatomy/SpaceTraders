@@ -1,0 +1,99 @@
+"""What the controller sees each tick (`Observation`): read from the cache, the dispatcher and the supervisor only."""
+from dataclasses import dataclass, field
+from datetime import datetime
+
+from actors.jobs import ShipInfo
+from models.systems.waypoint import Waypoint
+from runtime.leases import ship_lease
+from runtime.state import BaseState
+from scripts.startup.fleet import by_class
+from scripts.startup.runtime import StartupRuntime
+
+
+@dataclass
+class Observation:
+    now: datetime
+    credits: int | None = None  # the cached agent's
+    agent_at: datetime | None = None  # when the cached agent was read
+    system: str | None = None  # the headquarters' system
+    hq: str | None = None
+    waypoints: list[Waypoint] | None = None  # the home system's complete list, if cached
+    yards: dict[str, list[str]] = field(default_factory=dict)  # cached shipyard -> ship types it sells
+    prices: dict[str, int] = field(default_factory=dict)  # ship type -> cheapest known price in the system
+    ships: dict[str, ShipInfo] = field(default_factory=dict)  # the dispatcher's last scan
+    scanned_at: datetime | None = None  # ... and when it was taken
+    leased: set[str] = field(default_factory=set)  # ships some actor holds
+    running: list[BaseState] = field(default_factory=list)  # top-level actors running
+    policy: dict = field(default_factory=dict)  # the dispatcher's current policy (JSON)
+    gate: str | None = None  # the home system's JUMP_GATE
+    gate_complete: bool | None = None  # None: not known yet
+    surveys: int = 0  # valid surveys cached in the system
+
+    def classes(self) -> dict[str, list[str]]:
+        return by_class(self.ships)
+
+    def free(self, ship_class: str) -> list[str]:
+        return [s for s in self.classes().get(ship_class, []) if s not in self.leased]
+
+    def running_kinds(self) -> set[str]:
+        return {state.kind for state in self.running}
+
+    def of_kind(self, kind: str) -> list[BaseState]:
+        return [state for state in self.running if state.kind == kind]
+
+    def parked(self) -> dict[str, str]:
+        """Shipyard -> the ship a `stay` actor keeps there (once it has arrived)."""
+        return {s.at: s.ship for s in self.of_kind("stay") if s.since is not None}
+
+    def shipyard_waypoints(self) -> list[str]:
+        return sorted(w.symbol for w in self.waypoints or [] if any(t.symbol == "SHIPYARD" for t in w.traits or []))
+
+    def coords(self) -> dict[str, tuple[int, int]]:
+        return {w.symbol: (w.x, w.y) for w in self.waypoints or []}
+
+
+def observe(rt: StartupRuntime) -> Observation:
+    reader, now = rt.cache.reader, rt.clock.now()
+    obs = Observation(now=now, ships=_scan(rt), running=[s for s in rt.supervisor.running() if s.parent_id is None],
+                      policy=rt.dispatcher.policy())
+    obs.scanned_at = getattr(rt.supervisor.get(rt.dispatcher.actor_id), "scanned_at", None)
+    leases = rt.supervisor.leases.snapshot()
+    obs.leased = {s for s in obs.ships if leases.get(ship_lease(s))}
+    agent = reader.agent(rt.agent_symbol)
+    if agent is None:
+        return obs
+    obs.credits, obs.agent_at, obs.hq = agent.value.credits, agent.fetched_at, agent.value.headquarters
+    obs.system = obs.hq.rsplit("-", 1)[0]
+    cached = reader.waypoints(obs.system)
+    obs.waypoints = cached.value if cached is not None else None
+    _shipyards(obs, reader)
+    _gate(obs, reader)
+    obs.surveys = reader.survey_count(system=obs.system, valid_at=now)
+    return obs
+
+
+def _scan(rt: StartupRuntime) -> dict[str, ShipInfo]:
+    return {entry["symbol"]: ShipInfo.model_validate(entry) for entry in rt.dispatcher.ships()}
+
+
+def _shipyards(obs: Observation, reader) -> None:
+    for yard in obs.shipyard_waypoints():
+        view = reader.shipyard(yard)
+        if view is not None:
+            obs.yards[yard] = [t.type for t in view.shipyard.shipTypes]
+    for ship_type in {t for types in obs.yards.values() for t in types}:
+        known = reader.ship_prices(ship_type, system=obs.system)
+        if known:
+            obs.prices[ship_type] = known[0].purchase_price
+
+
+def _gate(obs: Observation, reader) -> None:
+    gate = next((w for w in obs.waypoints or [] if w.type == "JUMP_GATE"), None)
+    if gate is None:
+        return
+    obs.gate = gate.symbol
+    construction = reader.construction(gate.symbol)
+    if construction is not None:
+        obs.gate_complete = construction.value.isComplete
+    elif gate.isUnderConstruction is False:
+        obs.gate_complete = True

@@ -7,7 +7,7 @@ from typing import Awaitable, Callable, Self
 import httpx
 
 from client.scheduler.limits import RateLimitInfo, _Pending, parse_rate_limit
-from client.scheduler.priority import _RETRY_PRIORITY, request_listener, request_priority
+from client.scheduler.priority import _RETRY_PRIORITY, request_listener, request_priority, request_source
 from client.scheduler.sync import _SchedulerBase
 from runtime.clock import sleep_until
 
@@ -44,8 +44,10 @@ class ApiScheduler(_SchedulerBase):
         if self._task is None:
             raise RuntimeError("ApiScheduler is not running; use `async with` or call start()")
         future = asyncio.get_running_loop().create_future()
-        self._queue.push(_Pending(request_priority.get(), self._queue.next_seq(), send, future, description,
-                                  self._clock.now()))
+        now = self._clock.now()
+        priority = request_priority.get()
+        self._queue.push(_Pending(priority, self._queue.next_seq(), send, future, description, now,
+                                  source=request_source.get(), asked_priority=priority, waiting_since=now))
         with _listened(description):
             return await future  # cancelling the caller cancels the future; the dispatcher then skips it
 
@@ -89,10 +91,12 @@ class ApiScheduler(_SchedulerBase):
             response = await item.send()
         except Exception as error:
             self._responded.set()
+            self._report(item, None)
             if not item.future.done():
                 item.future.set_exception(error)
             return
         self._responded.set()
+        self._report(item, response.status_code)
         self._answered(item, response)
 
     def _answered(self, item: _Pending, response: httpx.Response) -> None:
@@ -114,6 +118,7 @@ class ApiScheduler(_SchedulerBase):
         self._buckets.drain()
         item.attempts += 1
         item.priority = _RETRY_PRIORITY
+        item.waiting_since = self._clock.now()
         self._queue.push(item)
 
 

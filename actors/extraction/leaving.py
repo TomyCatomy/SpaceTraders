@@ -1,0 +1,59 @@
+"""Ships leaving the extraction (or moving to another site): once their leg has ended they go, in the RUN step."""
+from actors.extraction.sale import using
+from actors.extraction.site import TRANSPORT, SiteSpec
+from actors.extraction.stand import SiteRole
+from actors.extraction.state import ExtractionState
+from actors.extraction.transfers import drained_retirees, stand_node
+from runtime.actor import StepContext
+
+KEEP_RECORDS = 20
+
+
+def settle_leaving(s: ExtractionState) -> list[str]:
+    """Ships in `leaving` without a running leg: moved to their new site, or dropped from every role (their lease
+    goes with this step's commit). Returns the ships that left."""
+    left = []
+    for ship, target in [(x, t) for x, t in s.leaving.items() if x not in s.legs]:
+        del s.leaving[ship]
+        if target is None:
+            _drop(s, ship)
+            left.append(ship)
+        else:
+            _move(s, ship, target)
+    s.released = [*s.released, *left][-KEEP_RECORDS:]
+    return left
+
+
+def _drop(s: ExtractionState, ship: str) -> None:
+    s.transports = [t for t in s.transports if t != ship]
+    for site in s.sites:
+        _out_of(site, ship)
+    s.borrowed = [b for b in s.borrowed if b != ship]
+    for record in (s.cargo, s.heading, s.location, s.retry_at, s.ship_failures, s.capacity, s.speed):
+        record.pop(ship, None)
+
+
+def _out_of(site: SiteSpec, ship: str) -> None:
+    site.extractors = [e for e in site.extractors if e != ship]
+    site.retiring = [r for r in site.retiring if r != ship]
+    site.store = None if site.store == ship else site.store
+    site.surveyor = None if site.surveyor == ship else site.surveyor
+
+
+def _move(s: ExtractionState, ship: str, waypoint: str) -> None:
+    target = s.site_of(waypoint)
+    for site in s.sites:
+        if site is not target:
+            _out_of(site, ship)
+    if target is not None and ship not in target.extractors:
+        target.extractors = [*target.extractors, ship]
+
+
+def stand_bys_to_release(s: ExtractionState, ctx: StepContext) -> list[str]:
+    """Leaving transports still waiting to load (they go selling what they hold), retiring stores emptied, and
+    extractors waiting to be emptied at a site that no longer uses transports (they sell it in their next cycle)."""
+    takers = [t for t in s.transports if t in s.leaving and t in s.legs
+              and (n := stand_node(s, ctx, t, ready=False)) is not None and n.role is SiteRole.TAKE]
+    givers = [e for site in s.sites if using(s, site) != TRANSPORT for e in site.extractors
+              if (n := stand_node(s, ctx, e, ready=False)) is not None and n.role is SiteRole.GIVE]
+    return takers + givers + drained_retirees(s, ctx)

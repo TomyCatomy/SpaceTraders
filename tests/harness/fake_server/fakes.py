@@ -49,6 +49,8 @@ class FakeWaypoint:
     surveyed: int = 0  # surveys made here so far (seeds the next one)
     extracted: int = 0  # extractions without a survey made here so far (picks the next good)
     shipyard: dict[str, FakeShipType] = field(default_factory=dict)  # ship type -> spec; empty: no shipyard
+    connections: list[str] = field(default_factory=list)  # a JUMP_GATE's linked gates
+    materials: dict[str, tuple[int, int]] = field(default_factory=dict)  # gate construction: good -> (required, done)
 
 
 @dataclass

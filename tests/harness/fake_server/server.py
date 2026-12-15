@@ -5,11 +5,11 @@ from typing import Callable
 
 import httpx
 
-from harness.fake_server.contracts import _Contracts
+from harness.fake_server.register import _Register
 from harness.fake_server.responses import _error, _ok, _page
 
 
-class FakeServer(_Contracts):
+class FakeServer(_Register):
     """In-memory SpaceTraders (see the package docstring): serves the routes as an httpx transport."""
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -19,18 +19,21 @@ class FakeServer(_Contracts):
         if self.on_request is not None:
             self.on_request(self.calls[-1])
         body = json.loads(request.content) if request.content else {}
-        for route in (self._fleet_route, self._ship_route, self._contract_route, self._system_route):
+        for route in (self._fleet_route, self._ship_route, self._contract_route, self._supply_route,
+                      self._system_route):
             response = route(request, path, body)
             if response is not None:
                 return response
         return _error(404, 0, f"fake server has no route for {request.method} {path}")
 
     def _fleet_route(self, request: httpx.Request, path: str, body: dict) -> httpx.Response | None:
-        """The agent, the ship list, buying a ship, the contract list."""
+        """The agent (and registering one), the ship list, buying a ship, the contract list."""
         lists = {"/my/ships": lambda: [self._ship_json(ship) for ship in self.ships.values()],
                  "/my/contracts": lambda: [self._contract_json(c) for c in self.contracts.values()]}
         if request.method == "GET" and path == "/my/agent":
             return _ok(self._agent_json())
+        if request.method == "POST" and path == "/register":
+            return self._register(request, body)
         if request.method == "GET" and path in lists:
             return _page(request.url.params, lists[path]())
         return self._purchase_ship(body) if request.method == "POST" and path == "/my/ships" else None
@@ -53,9 +56,9 @@ class FakeServer(_Contracts):
         handler, match = _match(self._system_routes(), request.method, path)
         if handler is None:
             return None
-        if match.group(1) != self.system:
+        if match.group(1) not in self._systems():
             return _error(404, 0, "system not found")
-        return handler(request.url.params, *match.groups()[1:])
+        return handler(request.url.params, *match.groups()[1:] or match.groups())
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self.handle)
@@ -67,6 +70,7 @@ class FakeServer(_Contracts):
             ("POST", ship + "/orbit", self._orbit),
             ("POST", ship + "/dock", self._dock),
             ("POST", ship + "/navigate", self._navigate),
+            ("POST", ship + "/jump", self._jump),
             ("PATCH", ship + "/nav", self._set_flight_mode),
             ("POST", ship + "/refuel", self._refuel),
             ("GET", ship + "/cargo", lambda s, b: _ok(self._cargo_json(s))),
@@ -76,6 +80,7 @@ class FakeServer(_Contracts):
             ("POST", ship + "/survey", self._survey),
             ("POST", ship + "/extract", self._extract),
             ("POST", ship + "/extract/survey", self._extract_with_survey),
+            ("POST", ship + "/siphon", self._siphon),
             ("POST", ship + "/transfer", self._transfer),
             ("POST", ship + "/jettison", self._jettison),
             ("GET", ship + "/cooldown", self._cooldown),
@@ -96,6 +101,8 @@ class FakeServer(_Contracts):
             ("GET", waypoints, self._list_waypoints),
             ("GET", waypoints + r"/([^/]+)/market", self._market),
             ("GET", waypoints + r"/([^/]+)/shipyard", self._shipyard),
+            ("GET", waypoints + r"/([^/]+)/jump-gate", self._jump_gate),
+            ("GET", waypoints + r"/([^/]+)/construction", self._construction),
         ]
 
 

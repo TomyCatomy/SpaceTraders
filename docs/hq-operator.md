@@ -1,0 +1,130 @@
+# HQ operator cheat sheet
+
+Short recipes for driving a live agent through HQ (`python -m hq`, `localhost:8000`, docs at `/docs`). Prefer these
+routes over reading the cache database by hand.
+
+## Every check-in
+- `GET /actors/stalled` (`?minutes=20` by default; `/health`'s `stalled` has the counts): actors that keep running
+  steps without progress (e.g. a contract re-planning with `waiting` set, its reason in `reason`) and ships no actor
+  holds (held from the dispatcher or not), with where they are. Look at each entry; a long flight is never listed.
+  Idle ships count from HQ's start at most.
+
+## Ships
+- Where a ship is and what holds it: `GET /ships` (each entry's `dispatcher`: `waypoint`, `nav_status`, `arrival`,
+  `held_by` = actor ids holding its lease, `assignment.actor_id` / `assignment.job`). No need to search `/actors`.
+- Take a ship away from the dispatcher: `POST /ships/hold {"ships": [...]}`; give it back: `POST /ships/release`.
+- Start a job on a ship: `POST /ships/{ship}/assign {"job": ..., "params": {...}}` (the ship must be free).
+- Move a busy ship to another job in one call: add `"replace": true`. The actor holding it (a station, stay, scout
+  probe, contract or trade job of its own) is cancelled and the new job started, the ship held in between;
+  `cancelled` names the old actor. Ships in a pool or extraction are refused (409, the error names the
+  `.../ships/remove` route to use instead), as are ships of a ship order, ScoutMarkets or a multi-ship actor.
+- Trips: job `station` `{waypoint, dock, jump, then}` (another system needs `jump: true`). Without `then` the ship
+  is idle when the trip ends and the dispatcher may give it a job at once. With `then` (as for `/ships/buy`:
+  `{"job": ..., "params": {...}}` or `{"hold": true}`) it is handed to that job, or held, on arrival. E.g. send a
+  probe to a shipyard and keep it there: `{"job": "station", "params": {"waypoint": W, "then": {"job": "stay",
+  "params": {"waypoint": W}}}, "replace": true}`.
+
+## Buying ships
+- `POST /ships/buy {ship_type, count, shipyard, system, credit_reserve, max_price, then, delivery, deliver_to,
+  time_value}`; `then` = `{job, params}`,
+  `{hold: true}`, or a running pool / extraction role. The bought ships never sit idle in between.
+- Leave `ship` (the presence ship) out when one of our ships is already docked at the shipyard (e.g. a `stay` probe):
+  naming a ship another actor holds fails with a lease conflict.
+- Where: without `shipyard` and `system` the order buys at the **cheapest known yard in any system** (cached prices
+  under a day old; unpriced yards only if nothing is priced, then in the presence ship's / HQ system), jumping there
+  as needed (up to 3 jumps). `shipyard` buys exactly there; `system` keeps the choice within that system. Check
+  prices first: `GET /prospects/ships?ship_type=SHIP_PROBE`.
+- `delivery: true` ranks yards by price plus the trips: the presence ship's to the yard and the bought ship's to where
+  it is first needed (`deliver_to`, else `then`'s station waypoint / extraction site / pool system), with CRUISE fuel,
+  ANTIMATTER per jump and ship time at `time_value` credits/s (default 20; 0 counts only fuel and jumps). A ship bought
+  in another system than its target is sent there by a `station` job first, which then hands it to `then`.
+- Examples:
+  - Cheapest probe anywhere, kept for the operator: `POST /ships/buy {"ship_type": "SHIP_PROBE", "then": {"hold":
+    true}}`
+  - A drone for a siphon site, counting the trip there: `POST /ships/buy {"ship_type": "SHIP_SIPHON_DRONE",
+    "delivery": true, "then": {"actor": "<extraction id>", "role": "extractor", "site": "X1-DH7-B15E"}}`
+  - A hauler wanted at X1-AN9-A2, time valued low: `POST /ships/buy {"ship_type": "SHIP_LIGHT_HAULER",
+    "delivery": true, "deliver_to": "X1-AN9-A2", "time_value": 5}`
+  - Exactly as before (that yard only): `POST /ships/buy {"ship_type": "SHIP_PROBE", "shipyard": "X1-AN9-C3"}`
+- Progress: `GET /ships/orders` (`?finished=true` for done ones): phase, spent, each bought ship and where it went;
+  `yards` (the yard chosen per type) and `sources` (the best three: `price`, `presence` ship and `presence_trip`,
+  `delivery_trip` with `jumps`, `via`, `antimatter`, `fuel`, `seconds`, `time_credits`, and the ranked `total`).
+
+## Market and shipyard data
+- A good everywhere: `GET /goods/{good}/prices`. One market: `GET /markets/{waypoint}`; a system's:
+  `GET /systems/{s}/markets`. History: `GET /price-history?good=`.
+- Shipyards of a system (ship types even without a ship there): `GET /systems/{s}/shipyards`; one yard with prices
+  (only after a ship of ours docked there): `GET /shipyards/{waypoint}`; a type everywhere: `GET /ship-types/{t}/prices`.
+- Gates: `GET /systems/{s}/jump-gate` (connections, built or not, jump prices); unknown links: `POST /actors
+  {"kind": "fetch_jump_gate", "system", "waypoint", "max_age": null}` or `{"kind": "prospect", "system"}`.
+- Scouting progress: `GET /systems/{s}/scouting` (`first_read.complete`, unread markets and shipyards, probe shares).
+
+## Finding opportunities
+- `GET /prospects` (`?system=&kind=trade|extraction|ships&limit=20&max_age=<seconds>`): the best of every kind in one
+  list, by estimated credits per hour (trade routes, extraction sites per drone), then ship types whose dearest yard
+  asks over 3x the cheapest (`credits_per_trip` = the saving at the cheapest yard over the median). Each entry has
+  its systems, a description and `data_age_seconds` (its oldest price); `assumptions` names the ship and models.
+  Answer "any business opportunities?" from this, not from SQL.
+- Trade routes: `GET /prospects/trade?kind=intra|inter&system=` (inter: net of ANTIMATTER at cached jump prices,
+  `cooldown` seconds per jump as time, paths of up to `max_jumps` (2) jumps; the trade job's `cross_system` jumps
+  once only). The ship is our most common trader; override with `speed`, `cargo`, `fuel_capacity`.
+- Extraction: `GET /prospects/extraction?kind=MINE|SIPHON&system=`: per site `markets_here` (distance 0 =
+  co-located; their sell prices and trade volumes), `credits_per_hour` (hauled) and `here_credits_per_hour` (sold
+  on the spot) per drone, `rate_source` (measured by our running extraction there, else our drone, else defaults),
+  `drone` (nearest yard selling a mining / siphon drone, price) and `payback_hours`. `value_known: false`: survey
+  the asteroid first.
+- Ship prices: `GET /prospects/ships?kind=SHIP_PROBE&factor=3`: every yard's price, the cheapest, the median and
+  the outliers (`high` / `low`). Stale prices: scout the yards again (`GET /systems/{s}/scouting`).
+
+## Exploring other systems
+- Start it with probes: `POST /actors {"kind": "explore", "probes": ["P1"], "credit_reserve": 500000,
+  "max_probe_price": 60000, "max_systems": 30, "max_depth": 6}` (or `POST /ships/{ship}/assign {"job": "explore",
+  "params": {...}}`; `probes_per_system` fixes the number bought on arrival, default one per unclaimed neighbour up
+  to `max_probes` (4); `keep_scouting: false` ends it when nothing is left). One runs at a time; needs a cache and the
+  running Dispatcher (bought probes are held, then claimed by it).
+- What it does: a probe arriving in a system first buys probes there (a yard selling them at a normal price: not
+  over `max_probe_price` or 3x the cheapest known), then scouts it with the others until the first full read is complete;
+  the bought probes then go on to the nearest unclaimed neighbour (built gates only, one probe per system, never a
+  system another probe holds or heads to); the one that claimed a system stays and scouts it. Systems with no probe
+  yard get theirs from the nearest system that has one, through the gates. Nothing is bought below `credit_reserve`.
+- Progress: `GET /explore` (claimed systems with `first_read_complete`, each probe's `step` and `target`, the
+  `frontier`, `spent`, `problems`); the actor itself at `GET /actors/{id}`. Stop it with `POST /actors/{id}/cancel`;
+  the probes it bought stay held (`POST /ships/release`).
+
+## Money and load
+- Credits: `GET /agent`. Ledger: `GET /ledger`; per ship or job: `GET /earnings`, `GET /earnings/rates`.
+- API usage: `GET /requests/summary`; health and scheduler: `GET /health`.
+
+## Extraction
+- `GET /extractions/{id}`: sites, extractors with measured `rate_per_hour`, transports, `transports_needed`.
+- Add ships by role: `POST /extractions/{id}/ships {"role": extractor|store|surveyor|transport, "ships": [...],
+  "site"}`; remove (after their cycle): `.../ships/remove {ships, hold}`; move extractors: `.../ships/move`.
+- Sale modes per site (`sale`): `transport` (default: store and transports), `here` (a market at, or within 10
+  units of, the site buys what it yields: no store, no transport, each drone fills its hold, docks there, sells,
+  flies back), `auto` (here, or transports once they net 25% more per unit after their haul, e.g. when our own
+  selling has crashed the local price). Find such sites: `GET /systems/{s}/extraction-sites?mode=SIPHON`
+  (`market_here`, `sell_here_markets`).
+- Start one with N drones (the assigned ship must be one of them): `POST /ships/D1/assign {"job": "extraction",
+  "params": {"sites": [{"extractors": ["D1", "D2"], "mode": "SIPHON", "waypoint": "X1-DH7-B15E", "sale": "here"}]}}`
+  (422 if the cache knows no market there: scout it first).
+- Add a drone: `POST /extractions/{id}/ships {"role": "extractor", "ships": ["D3"], "site": "X1-DH7-B15E"}`. Move
+  drones there from a normal site (after their cycle): `.../ships/move {"ships": ["D4"], "waypoint":
+  "X1-DH7-B15E"}`; for a site the extraction does not have yet add `"mode": "SIPHON", "sale": "here"`.
+- Switch a running site (from each drone's next cycle, never mid-sale): `POST /extractions/{id}/sites/X1-DH7-B15E
+  {"sale": "transport"}` (or `"here"`, `"auto"`). Leaving `here`, use transports: add some (`.../ships` role
+  `transport`) or the extraction borrows one; until one comes the drones keep selling here (`no_transport` in
+  `GET /extractions/{id}`, which also shows per good the `here` and `transport` net values).
+- Far sites (farther from a FUEL seller than the tank holds): add / move take `"drift"` like the job's site: leave it
+  out and `access.py` decides per ship and site (FUEL carried in the hold, else DRIFT, set on the site for every
+  ship there; also when adding a surveyor or a new site); `false` refuses a site that needs drifting; `true` forces it.
+  A ship that cannot get there and away at all is refused (422). No need to cancel and restart the extraction.
+- Removing the last extractor of a site (`.../ships/remove` or moving it away) winds the site down: the store gives
+  its cargo to the transports, then store and surveyor go back to the dispatcher (held if `hold`) and the site
+  leaves `GET /extractions/{id}`. `POST /extractions/{id}/sites/{waypoint}/remove {"hold": true}` does the same for
+  a whole site (extractors, store, surveyor). An extraction left without sites ends DONE.
+- `"sale": "best"` makes the drones carry their own cargo to the best markets, extracting nothing meanwhile:
+  discouraged, never chosen automatically; only by explicit request, when there is no transport at all.
+
+## Deploying code (live runs)
+- `bash live/deploy_hq.sh` (holds the watchdog off, stops HQ cleanly, restarts it, prints health). Stored actors
+  resume.

@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Generic
 
+from pydantic import BaseModel, computed_field
+
 from models.fleet.survey import Survey
 from models.systems.market import Market
 from models.systems.shipyard import Shipyard
@@ -106,3 +108,19 @@ def survey_rank(view: SurveyView, good: str | None) -> tuple:
     """Sort key, best first: share of `good` (if given), then size, then the latest expiration, then signature."""
     share = view.share(good) if good is not None else 0.0
     return (-share, -SIZE_RANK.get(view.size, 0), -view.expiration.timestamp(), view.signature)
+
+
+class FirstRead(BaseModel):
+    """How far a system's first full read is: its marketplaces with prices, its shipyards with ship prices (both seen
+    only while a ship of ours is there). `complete` once nothing is left unread."""
+    markets: int
+    markets_priced: int
+    shipyards: int
+    shipyards_priced: int
+    unread_markets: list[str]
+    unread_shipyards: list[str]
+
+    @computed_field
+    @property
+    def complete(self) -> bool:
+        return not self.unread_markets and not self.unread_shipyards

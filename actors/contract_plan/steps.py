@@ -1,5 +1,6 @@
 """PlanContract's steps: one API call or sub-actor each."""
 from actors.contract import ContractError, ContractState
+from actors.contract_plan.loans import _take_offered
 from actors.contract_plan.sources import _see_contract, pick_contract
 from actors.contract_plan.state import ContractPlanState, PlanPhase, _remembers_infeasible
 from actors.contract_plan.suppliers import _learn_cached_prices, _next, _see_market
@@ -22,7 +23,8 @@ async def fetch_ship(s: ContractPlanState, ctx: StepContext) -> Outcome:
 
 
 async def saw_ship(s: ContractPlanState, ctx: StepContext) -> Outcome:
-    nav = finished_sub(s, FetchShipState).result.nav
+    ship = finished_sub(s, FetchShipState).result
+    nav, s.cargo_capacity = ship.nav, ship.cargo.capacity
     s.system, s.location, s.nav_status = nav.systemSymbol, nav.waypointSymbol, nav.status
     if nav.status == "IN_TRANSIT":
         s.location = nav.route.destination.symbol
@@ -106,6 +108,13 @@ async def accept(s: ContractPlanState, ctx: StepContext) -> Outcome:
     note_response(ctx, None, result)
     _see_contract(s, result.contract)
     s.earned += s.on_accepted
+    return _next(s, ctx)
+
+
+async def borrow(s: ContractPlanState, ctx: StepContext) -> Outcome:
+    """Woken by the lender's nudge or at BORROW_WAIT: go on with whatever was lent."""
+    if _take_offered(s, ctx):
+        return PlanPhase.BORROW
     return _next(s, ctx)
 
 

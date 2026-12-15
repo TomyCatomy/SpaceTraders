@@ -2,17 +2,18 @@
 import httpx
 
 from harness.fake_server.fakes import FakeGood, FakeShip, FakeShipType, FakeWaypoint
-from harness.fake_server.json_views import _Json
+from harness.fake_server.json_views import _Json, _system_of
 from harness.fake_server.responses import _error, _ok, _page, _parts_json, _refusal
 
 
 class _Markets(_Json):
     """Reading waypoints, markets and shipyards; buying ships."""
 
-    def _list_waypoints(self, params, *_) -> httpx.Response:
+    def _list_waypoints(self, params, system: str) -> httpx.Response:
         """Paginated like the real API: `page` from 1, `limit` 1-20 (default 10), optional `traits` filter."""
         wanted = params.get("traits")
-        matching = [wp for wp in self.waypoints.values() if wanted is None or wanted in self._traits(wp)]
+        matching = [wp for wp in self.waypoints.values()
+                    if (wanted is None or wanted in self._traits(wp)) and _system_of(wp.symbol) == system]
         return _page(params, [self._waypoint_json(wp) for wp in matching])
 
     def _market(self, params, symbol: str) -> httpx.Response:
@@ -61,17 +62,17 @@ class _Markets(_Json):
         self.credits -= spec.price
         ship = self._new_ship(symbol, spec)
         transaction = {"waypointSymbol": symbol, "shipSymbol": ship_type, "shipType": ship_type, "price": spec.price,
-                       "agentSymbol": "TESTER", "timestamp": self.clock.now().isoformat()}
+                       "agentSymbol": self.agent_symbol, "timestamp": self.clock.now().isoformat()}
         spec.price += spec.price_step
         return _ok({"agent": self._agent_json(), "ship": self._ship_json(ship), "transaction": transaction},
                    status=201)
 
     def _new_ship(self, waypoint: str, spec: FakeShipType) -> FakeShip:
-        """A docked ship of `spec` at `waypoint`, under the first free TESTER-n symbol."""
+        """A docked ship of `spec` at `waypoint`, under the first free <agent>-n symbol (TESTER-n by default)."""
         n = len(self.ships) + 1
-        while f"TESTER-{n}" in self.ships:
+        while f"{self.agent_symbol}-{n}" in self.ships:
             n += 1
-        return self.add_ship(f"TESTER-{n}", waypoint, status="DOCKED", fuel=spec.fuel_capacity,
+        return self.add_ship(f"{self.agent_symbol}-{n}", waypoint, status="DOCKED", fuel=spec.fuel_capacity,
                              fuel_capacity=spec.fuel_capacity, speed=spec.speed, role=spec.role, frame=spec.frame,
                              cargo_capacity=spec.cargo_capacity, reactor=spec.reactor, engine=spec.engine,
                              mounts=list(spec.mounts), modules=list(spec.modules))

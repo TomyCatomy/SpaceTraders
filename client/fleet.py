@@ -6,6 +6,7 @@ from models.fleet.actions import (
     FlightModeReq,
     JettisonReq,
     JettisonResponse,
+    JumpResponse,
     NavigateReq,
     NavigateResponse,
     NavResponse,
@@ -14,6 +15,7 @@ from models.fleet.actions import (
     PurchaseShipResponse,
     RefuelReq,
     RefuelResponse,
+    SiphonResponse,
     TradeCargoReq,
     TradeCargoResponse,
     TransferCargoReq,
@@ -50,6 +52,15 @@ class Fleet:
 
     async def navigate(self, ship_symbol: str, waypoint_symbol: str) -> NavigateResponse:
         return await self._client.post(NavigateResponse, url=f"/my/ships/{ship_symbol}/navigate",
+                                       req_data=NavigateReq(waypointSymbol=waypoint_symbol))
+
+    async def jump(self, ship_symbol: str, waypoint_symbol: str) -> JumpResponse:
+        """
+        Jump to a gate connected to the gate the ship orbits (both gates built). Not idempotent: each call buys one
+        ANTIMATTER at the origin gate's market (`response.transaction`) and starts the reactor cooldown
+        (`response.cooldown`; a jump during it answers 409 / 4000).
+        """
+        return await self._client.post(JumpResponse, url=f"/my/ships/{ship_symbol}/jump",
                                        req_data=NavigateReq(waypointSymbol=waypoint_symbol))
 
     async def refuel(self, ship_symbol: str, units: int | None = None,
@@ -108,6 +119,13 @@ class Fleet:
         """
         return await self._client.post(ExtractResponse, url=f"/my/ships/{ship_symbol}/extract/survey",
                                        req_data=survey.to_api())
+
+    async def siphon(self, ship_symbol: str) -> SiphonResponse:
+        """
+        Siphon the gas giant the ship orbits (needs gas siphon mounts and a gas processor). Like `extract`: not
+        idempotent, a yield per call (capped at the free room) and a reactor cooldown; no surveys.
+        """
+        return await self._client.post(SiphonResponse, url=f"/my/ships/{ship_symbol}/siphon")
 
     async def transfer(self, ship_symbol: str, trade_symbol: str, units: int, to_ship: str) -> TransferCargoResponse:
         """

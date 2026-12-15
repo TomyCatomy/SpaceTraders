@@ -1,0 +1,39 @@
+"""Explore with `keep_scouting`: settled probes scout for good; with a dispatcher, new probes are held, then claimed."""
+from support.explore import A, B, H, chain, fan, running, until
+
+from actors.explore import ExploreState, ScoutLegState, Step
+from runtime.state import Status
+
+
+def legs(supervisor) -> list[ScoutLegState]:
+    return [s for s in supervisor.running() if isinstance(s, ScoutLegState)]
+
+
+async def test_settled_probes_keep_scouting_and_a_supply_order_cancels_the_buyers_leg():
+    server = chain()
+    async with running(server) as (supervisor, _):
+        explore = ExploreState(probes=["P1"], handover=False)
+        supervisor.add(explore)
+        def settled() -> bool:
+            fleet = supervisor.get(explore.actor_id).fleet
+            return len(fleet) == 4 and all(p.step is Step.SETTLED and p.child for p in fleet.values())
+        await until(settled)
+        state = supervisor.get(explore.actor_id)
+        assert state.status is Status.RUNNING and sorted(state.systems) == [A, B, "X1-C", H]
+        assert sorted(leg.ship for leg in legs(supervisor)) == sorted(state.fleet) and all(leg.forever
+                                                                                           for leg in legs(supervisor))
+        await supervisor.cancel(explore.actor_id)
+        assert supervisor.get(explore.actor_id).status is Status.CANCELLED and legs(supervisor) == []
+
+
+async def test_bought_probes_are_held_for_explore_when_a_dispatcher_runs():
+    server = fan()
+    async with running(server, with_dispatcher=True) as (supervisor, dispatcher):
+        explore = ExploreState(probes=["P1"], keep_scouting=False)
+        supervisor.add(explore)
+        final = await supervisor.wait(explore.actor_id)
+        assert final.status is Status.DONE, final.last_error
+        bought = sorted(s for s in server.ships if s.startswith("TESTER"))
+        assert len(bought) == 3 and sorted(final.fleet) == ["P1", *bought]
+        held = dispatcher._dispatcher_state().held  # the dispatcher never gave them a job of its own
+        assert set(bought) <= set(held) and server.jumps and len(server.jumps) == 3

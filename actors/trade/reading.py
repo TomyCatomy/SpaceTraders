@@ -2,6 +2,7 @@
 import math
 from fractions import Fraction
 
+from actors.trade.impact import adjusted, ledger_flows, pending_flows
 from actors.trade.plan import TradePlan, plan_trades, trade_units
 from actors.trade.quotes import BUYABLE, TradeError
 from actors.trade.rounds import (
@@ -14,15 +15,27 @@ from actors.trade.rounds import (
     _start_selling,
 )
 from actors.trade.state import TradeState
+from actors.trade.systems import trade_coords, trade_links, trade_systems
 from models.systems.market import TradeGood
 from runtime.actor import Outcome, StepContext
 
 
 def _plans(s: TradeState, ctx: StepContext) -> list[TradePlan]:
-    quotes = _known_quotes(s, ctx, ctx.clock.now() - s.price_max_age)
-    return plan_trades(quotes, s.coords, s.location, free_cargo=_free(s), credits=s.credits, speed=s.speed,
+    since, reader = ctx.clock.now() - s.price_max_age, getattr(ctx.cache, "reader", None)
+    s.links = trade_links(reader, s.home or s.system, s.cross_system, s.jump_cooldown) or []
+    systems = trade_systems(s.system, s.links)
+    coords = trade_coords(reader, systems, s.coords) if s.cross_system else s.coords
+    quotes = adjusted(_known_quotes(s, ctx, since, systems), _flows(s, ctx, since), s.price_step)
+    return plan_trades(quotes, coords, s.location, free_cargo=_free(s), credits=s.credits, speed=s.speed,
                        fuel_capacity=s.fuel_capacity, credit_reserve=s.credit_reserve, min_profit=s.min_profit,
-                       max_batches=s.max_batches, price_step=s.price_step)
+                       max_batches=s.max_batches, price_step=s.price_step, burn=s.burn, jumps=s.links or None)
+
+
+def _flows(s: TradeState, ctx: StepContext, since):
+    """Our trades since `since` and the other trade actors' pending plans (actors/trade/impact.py)."""
+    running = ctx.supervisor.running() if ctx.supervisor is not None else []
+    nodes = [node for state in running for node in state.walk()]  # trade actors called by others too
+    return ledger_flows(getattr(ctx.cache, "reader", None), since) + pending_flows(nodes, s.actor_id)
 
 
 def _sale_price(s: TradeState, trade: TradeGood | None) -> Outcome:
@@ -53,7 +66,8 @@ def _still_pays(s: TradeState, trade: TradeGood) -> bool:
     plan = s.plan
     units, cost, revenue = trade_units(trade.purchasePrice, trade.tradeVolume, plan.sell_price, plan.sell_volume,
                                        s.target_units, math.inf, s.max_batches, s.price_step)
-    return revenue - cost - math.ceil(plan.fuel_cost * _share_of_second_leg(s, plan)) >= s.min_profit
+    rest = math.ceil(plan.fuel_cost * _share_of_second_leg(s, plan)) + plan.jump_costs[1]
+    return revenue - cost - rest >= s.min_profit
 
 
 def _bought(s: TradeState, result) -> None:

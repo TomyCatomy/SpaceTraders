@@ -13,6 +13,7 @@ from hq.app import create_app
 from hq.services import HQServices
 from hq.settings import HQSettings
 from runtime.actor import StepContext
+from runtime.api_usage import ApiUsageReader, ApiUsageRecorder
 from runtime.cache import SqlFetchCache
 from runtime.store import StateStore
 from runtime.supervisor import Supervisor
@@ -34,9 +35,11 @@ class HQ:
 
 @asynccontextmanager
 async def running_hq(server: FakeServer | None = None, policy: DispatcherPolicy | None = None,
-                     settings: HQSettings | None = None, with_scheduler: bool = False):
-    """The app with test services: its lifespan runs the dispatcher on the FakeServer; requests go in over ASGI."""
-    services = _TestServices(server or world(ships=2), policy or DispatcherPolicy(rescan_seconds=None), with_scheduler)
+                     settings: HQSettings | None = None, with_scheduler: bool = False, store: StateStore | None = None):
+    """The app with test services: its lifespan runs the dispatcher on the FakeServer; requests go in over ASGI.
+    With the scheduler, request usage is recorded into `store` (default: a new in-memory one), flushed on exit."""
+    services = _TestServices(server or world(ships=2), policy or DispatcherPolicy(rescan_seconds=None), with_scheduler,
+                             store)
     app = create_app(services=services.run, settings=settings)
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://hq") as http:
@@ -48,9 +51,10 @@ async def running_hq(server: FakeServer | None = None, policy: DispatcherPolicy 
 class _TestServices:
     """The HQ services factory over a FakeServer and an in-memory store; keeps the supervisor and dispatcher."""
 
-    def __init__(self, server: FakeServer, policy: DispatcherPolicy, with_scheduler: bool):
+    def __init__(self, server: FakeServer, policy: DispatcherPolicy, with_scheduler: bool, store: StateStore | None):
         self.server, self.policy, self.with_scheduler = server, policy, with_scheduler
-        self.store = StateStore.in_memory()
+        self.store = store or StateStore.in_memory()
+        self.usage = ApiUsageRecorder(self.store.engine) if with_scheduler else None
         self.cache = SqlFetchCache(self.store.engine)
 
     @asynccontextmanager
@@ -61,7 +65,8 @@ class _TestServices:
                 self.dispatcher = Dispatcher(self.supervisor, self.policy)
                 await self.dispatcher.start()
                 yield HQServices(dispatcher=self.dispatcher, cache=self.cache.reader, scheduler=scheduler,
-                                 clock=self.server.clock)
+                                 clock=self.server.clock,
+                                 api_usage=ApiUsageReader(self.store.engine, self.usage) if self.usage else None)
 
     @asynccontextmanager
     async def _scheduler(self):
@@ -69,8 +74,10 @@ class _TestServices:
             yield None
             return
         scheduler = ApiScheduler(clock=self.server.clock)
+        scheduler.add_observer(self.usage)
         scheduler.start()
         try:
             yield scheduler
         finally:
             await scheduler.aclose()
+            self.usage.flush()

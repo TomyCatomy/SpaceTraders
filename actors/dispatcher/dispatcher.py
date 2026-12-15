@@ -5,14 +5,26 @@ from pydantic import ValidationError
 
 from actors.dispatcher.assign import log
 from actors.dispatcher.policy import DispatcherPolicy, DispatcherState
-from actors.jobs import JOBS, JobRegistry, ShipInfo
-from runtime.control import CommandResult, Conflict, ErrorKind, SetPolicy, StartActor, SupervisorControl
-from runtime.leases import ship_lease
+from actors.dispatcher.pool_views import _ship_entry
+from actors.dispatcher.replace import _Replacing
+from actors.dispatcher.stalled import _StalledViews
+from actors.jobs import JOBS, JobRegistry
+from runtime.control import (
+    ALLOCATION_COMMANDS,
+    BUY_COMMANDS,
+    EXTRACTION_COMMANDS,
+    CommandResult,
+    Conflict,
+    ErrorKind,
+    SetPolicy,
+    StartActor,
+    SupervisorControl,
+)
 from runtime.state import BaseState, Status
 from runtime.supervisor import Supervisor
 
 
-class Dispatcher(SupervisorControl):
+class Dispatcher(_Replacing, _StalledViews, SupervisorControl):
     """
     The long-running dispatcher a front end holds and calls (`DispatcherControl`):
 
@@ -31,6 +43,10 @@ class Dispatcher(SupervisorControl):
         self._initial_policy = policy or DispatcherPolicy()
         self._jobs = jobs
         self.actor_id: str | None = None
+        self._init_manual()
+        self._init_lending()
+        self._init_handovers()
+        self._init_replacing()
 
     async def start(self) -> str:
         """Resume the stored actors and start (or find) the dispatcher actor. Returns its actor_id."""
@@ -38,6 +54,9 @@ class Dispatcher(SupervisorControl):
         stored = [s for s in self._supervisor.store.load(Status.RUNNING) if isinstance(s, DispatcherState)]
         self.actor_id = await self._adopt(stored) if stored else self._create()
         self._supervisor.add_finish_listener(self._on_finish)
+        self._start_lending()
+        self._in_background(self._settle_handovers())
+        self._in_background(self._settle_replacements())
         return self.actor_id
 
     async def _adopt(self, stored: list[DispatcherState]) -> str:
@@ -54,8 +73,10 @@ class Dispatcher(SupervisorControl):
         return state.actor_id
 
     def _on_finish(self, state: BaseState) -> None:
+        self._on_buyer_finished(state)  # first: its ships are held before the nudge below wakes the dispatcher
         if state.actor_id != self.actor_id and state.tree_claims():  # it held a ship, which may now be idle
             self._supervisor.nudge(self.actor_id)
+        self._on_borrower_finished(state)
 
     def rescan(self) -> None:
         """Scan the ships now (e.g. after buying one), instead of at the next event or rescan time."""
@@ -69,6 +90,10 @@ class Dispatcher(SupervisorControl):
                                  error_kind=ErrorKind.UNAVAILABLE)
         if isinstance(command, SetPolicy):
             return await self._set_policy(command)
+        if isinstance(command, ALLOCATION_COMMANDS + EXTRACTION_COMMANDS):
+            return await self._allocate(command)
+        if isinstance(command, BUY_COMMANDS):
+            return await self._order(command)
         if getattr(command, "actor_id", None) == self.actor_id and command.type == "cancel":
             return CommandResult(ok=False, actor_id=self.actor_id,
                                  error="the dispatcher cannot be cancelled; pause it or disable its policy",
@@ -115,16 +140,8 @@ def _policy_change(policy: DispatcherPolicy) -> Callable[[BaseState], None]:
     def apply(state: BaseState) -> None:
         if isinstance(state, DispatcherState) and not state.finished:
             state.policy = policy
-            state.held = []  # a new policy restates intent: cancelled ships may be assigned again
+            # A new policy restates intent: cancelled ships may be assigned again; ships being handed over or
+            # replaced stay held.
+            state.held = [ship for ship in state.held if ship in state.handovers or ship in state.replacements]
     return apply
 
-
-def _ship_entry(state: DispatcherState, holders: dict[str, list[str]], symbol: str, ship: ShipInfo) -> dict[str, Any]:
-    assignment = state.assignments.get(symbol)
-    retry_after = state.retry_after.get(symbol)
-    return {**ship.model_dump(mode="json"), "held_by": holders.get(ship_lease(symbol), []),
-            "assignment": assignment.model_dump(mode="json") if assignment else None,
-            "reserved": symbol in state.policy.reserved, "held": symbol in state.held,
-            "job_failures": state.job_failures.get(symbol, 0),
-            "retry_after": retry_after.isoformat() if retry_after is not None else None,
-            "last_outcome": state.last_outcome.get(symbol)}

@@ -56,18 +56,26 @@ def _choose(s: DispatcherState, supervisor: Supervisor, context: JobContext) -> 
     """The first idle ship that a rule gives a job: (ship, job kind, job state)."""
     if not s.policy.enabled:
         return None
-    idle = _idle(s, supervisor.leases.snapshot(), context.now)
+    idle = _idle(s, supervisor.leases.snapshot(), context.now, _unseen(s, supervisor.running()))
     context = dataclasses.replace(context, idle_ships=idle, running_states=supervisor.running)
     jobs = ((symbol, rule.job, _build(rule, ship, context)) for symbol, ship in idle.items()
             for rule in s.policy.rules if rule.matches(ship))
     return next((choice for choice in jobs if choice[2] is not None), None)
 
 
-def _idle(s: DispatcherState, leased: dict[str, list[str]], now: datetime) -> dict[str, ShipInfo]:
-    """Ships no actor holds, not assigned, reserved, held or backing off."""
+def _idle(s: DispatcherState, leased: dict[str, list[str]], now: datetime,
+          unseen: frozenset[str] = frozenset()) -> dict[str, ShipInfo]:
+    """Ships no actor holds, not assigned, reserved, held, backing off or perhaps just bought for someone."""
     return {symbol: ship for symbol, ship in sorted(s.ships.items())
             if not (ship_lease(symbol) in leased or symbol in s.assignments or symbol in s.policy.reserved
-                    or symbol in s.held or s.retry_after.get(symbol, now) > now)}
+                    or symbol in s.held or s.retry_after.get(symbol, now) > now or symbol in unseen)}
+
+
+def _unseen(s: DispatcherState, running: list[BaseState]) -> frozenset[str]:
+    """Ships a running actor may own without having seen them yet (`known_fleet`: a purchase for someone whose
+    response may be lost): left alone until it has listed them, and claimed them if they are its own."""
+    known = [fleet for state in running if (fleet := state.known_fleet()) is not None]
+    return frozenset(symbol for symbol in s.ships if any(symbol not in fleet for fleet in known))
 
 
 def _build(rule: JobRule, ship: ShipInfo, context: JobContext) -> BaseState | None:

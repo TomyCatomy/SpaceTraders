@@ -12,6 +12,8 @@ from runtime.cache.keys import waypoints_list_key
 from runtime.cache.store_fleet import _store_snapshot
 from runtime.cache.views import SurveyView, system_of
 from runtime.cache_tables import (
+    ConstructionRow,
+    JumpGateRow,
     SurveyDepositRow,
     SurveyRow,
     WaypointRow,
@@ -64,3 +66,17 @@ def _survey_view(row: SurveyRow) -> SurveyView:
     return SurveyView(survey=Survey.model_validate_json(row.data), waypoint=row.waypoint, system=row.system,
                       size=row.size, expiration=row.expiration, deposits=json.loads(row.deposits),
                       created_at=row.created_at)
+
+
+def _store_jump_gate(session: Session, request: Any) -> None:
+    session.merge(JumpGateRow(symbol=request.waypoint, system=request.system, data=request.result.model_dump_json(),
+                              fetched_at=request.fetched_at))
+
+
+def _store_construction(session: Session, construction: Any, at: datetime) -> None:
+    """Keep the newest view of a construction site (an older one is ignored)."""
+    row = session.get(ConstructionRow, construction.symbol)
+    if row is not None and row.fetched_at > at:
+        return
+    session.merge(ConstructionRow(symbol=construction.symbol, system=system_of(construction.symbol),
+                                  data=construction.model_dump_json(), fetched_at=at))

@@ -18,10 +18,11 @@ only if it returns normally, so a step that fails half way leaves no partial cha
 returns, so everything that must survive lives on the state by construction.
 """
 from runtime.actor.context import Call, Outcome, Spawn, StepContext
+from runtime.actor.current import current_actor
 from runtime.actor.registry import Actor, actor_for
 from runtime.actor.runner import ActorRunner
 from runtime.actor.waits import Change
 
 __all__ = [
-    "Actor", "ActorRunner", "Call", "Change", "Outcome", "Spawn", "StepContext", "actor_for",
+    "Actor", "ActorRunner", "Call", "Change", "Outcome", "Spawn", "StepContext", "actor_for", "current_actor",
 ]
