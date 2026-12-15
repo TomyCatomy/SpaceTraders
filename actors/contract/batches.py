@@ -57,7 +57,8 @@ def _new_batches(s: ContractState, good: str, uncovered: int, busy: set[str],
 
 def _idle_suppliers(s: ContractState, good: str, busy: set[str]) -> list[int]:
     """Suppliers of `good` that can start now, no two sharing a ship; lately failed ones last."""
-    candidates = [i for i, supplier in enumerate(s.suppliers) if supplier.good == good and i not in s.given_up]
+    candidates = [i for i, supplier in enumerate(s.suppliers)
+                  if supplier.good == good and i not in s.given_up and not s.out(i)]
     if not candidates and not any(info.good == good for info in s.batches.values()):
         why = f" (given up: {'; '.join(s.problems[-3:])})" if s.problems else ""
         raise ContractError(f"no supplier left for {good}{why}")
@@ -87,7 +88,7 @@ def _terminate(s: ContractState) -> Outcome:
     """Wind down: one TERMINATE batch per supplier that ran (each ship once; a supplier sharing a ship with an earlier
     one is left out), so every ship runs its `terminate` part. Then DONE."""
     batches, ships = [], set()
-    for index in s.started:
+    for index in [i for i in s.started if not s.out(i)]:
         template = s.suppliers[index]
         if not ships & set(template.ships()):
             ships |= set(template.ships())

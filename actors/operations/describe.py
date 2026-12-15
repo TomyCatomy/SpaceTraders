@@ -47,6 +47,9 @@ def params_of(state: BaseState) -> dict[str, Any]:
               and _plain(value := getattr(node, name))}
     if state.kind == "extraction":
         params["sites"] = [{"waypoint": s.waypoint, "mode": s.mode, "sale": s.sale} for s in state.sites]
+        params["diversions"] = [d.model_dump(mode="json") for d in state.diversions]
+    if state.kind == "contract_plan" and state.sourcing is not None:
+        params["sourcing"] = state.sourcing.model_dump(mode="json")  # which operations carry what, and why
     return params
 
 

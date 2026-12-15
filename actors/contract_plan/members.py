@@ -1,9 +1,11 @@
 """A contract plan's members protocol (runtime/state/protocol.py).
 
-Roles: `command` (the plan's own ship, fixed) and `buyer` (live): a buyer joins before the suppliers are built (the
+Roles: `command` (the plan's own ship, fixed) and `buyer` (live). A buyer joins before the suppliers are built (the
 plan builds one supplier per buyer) and while the haul runs (one supplier per bought good is added to the running
-FulfillContract, which sends it batches from its next round). A buyer leaves only before the haul starts. `miner` and
-`hauler` are fixed once the plan runs: a mining supplier's crew is built once, as one MultiStepSupplier."""
+FulfillContract, which sends it batches from its next round). A buyer leaves before the haul starts at once; during
+the haul it is `leaving` (ContractState.leaving): its supplier finishes the batch it is on (what it carries is
+delivered, nothing is stranded), starts no new one, and once the batch is taken over the ship is `gone`, its lease
+released; an idle buyer is gone at once. Ships lent by a pool (`borrowed`) go back with the loan, not through here."""
 from typing import Any
 
 from actors.contract import ContractState
@@ -20,13 +22,13 @@ class ContractMembers:
     """Mixed into ContractPlanState."""
 
     def members(self) -> list[Member]:
-        roles = [("buyer", self.buyers), ("miner", self.miners), ("hauler", self.haulers)]
-        return [Member(ship=self.ship, role="command")] + [Member(ship=x, role=r, lent=x in self.borrowed)
-                                                           for r, ships in roles for x in ships]
+        haul = self._haul()
+        leaving = [] if haul is None else [x for x in haul.leaving if x not in self.buyers]
+        buyers = [Member(ship=x, role="buyer", lent=x in self.borrowed) for x in [*self.buyers, *leaving]]
+        return [Member(ship=self.ship, role="command"), *buyers]
 
     def roles(self) -> dict[str, RoleSpec]:
-        return {"command": RoleSpec(live=False, min=1, max=1), "buyer": RoleSpec(prerequisites=_BUYER),
-                "miner": RoleSpec(live=False), "hauler": RoleSpec(live=False)}
+        return {"command": RoleSpec(live=False, min=1, max=1), "buyer": RoleSpec(prerequisites=_BUYER)}
 
     def _haul(self) -> ContractState | None:
         return self.sub if isinstance(self.sub, ContractState) and not self.sub.finished else None
@@ -51,14 +53,29 @@ class ContractMembers:
         templates = [s for s in haul.suppliers if isinstance(s, DirectTradeSupplierState) and s.ship == self.ship]
         for ship in ships:
             haul.holds[ship] = fleet[ship].cargo_capacity
+            if ship in haul.gone or ship in haul.leaving:  # back again: its suppliers are still there
+                haul.gone = [x for x in haul.gone if x != ship]
+                haul.leaving = [x for x in haul.leaving if x != ship]
+                continue
             haul.suppliers = [*haul.suppliers, *(with_ship(t, ship) for t in templates)]
 
     def remove_members(self, role=None, ships=None, count=None, *, finish_task=False, **kw: Any) -> Removal:
         picked = self.pick_members(role, ships, count)
-        if isinstance(self.sub, ContractState) or self.phase.value == "HAULED":
-            raise RoleNotLive(f"buyers cannot leave contract plan {self.actor_id} once its haul has started")
         fixed = sorted(set(picked) - set(self.buyers) | set(picked) & set(self.borrowed))
         if fixed:
-            raise RoleNotLive(f"only the plan's own buyers can leave, not {fixed} (miners, haulers, borrowed ships)")
+            raise RoleNotLive(f"only the plan's own buyers can leave, not {fixed} (the command ship, borrowed ships)")
         self.buyers = [ship for ship in self.buyers if ship not in picked]
-        return Removal(removed=picked)
+        haul = self._haul()
+        if haul is None:
+            return Removal(removed=picked)
+        finishing = _leave(haul, picked)
+        return Removal(removed=picked, finishing=finishing)
+
+
+def _leave(haul: ContractState, ships: list[str]) -> list[str]:
+    """Buyers out of the running haul: the ones in a batch finish it first (returned); the others are gone."""
+    busy = {ship for info in haul.batches.values() for ship in haul.suppliers[info.supplier].ships()}
+    finishing = [ship for ship in ships if ship in busy]
+    haul.leaving = [*haul.leaving, *finishing]
+    haul.gone = [*haul.gone, *(ship for ship in ships if ship not in busy)]
+    return finishing

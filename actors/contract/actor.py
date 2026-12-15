@@ -4,7 +4,7 @@ import math
 
 from actors.contract.batches import _cuts, _plan, _terminate
 from actors.contract.impact import note_pipeline
-from actors.contract.progress import CONTINUE, _absorb, _ending, _poll, _see_contract, _spawn_batches
+from actors.contract.progress import CONTINUE, _absorb, _ending, _poll, _see_contract, _spawn_batches, sample_diverted
 from actors.contract.state import ContractError, ContractPhase, ContractState, _remembers_infeasible
 from actors.fetch import FetchContractState, FetchShipsState
 from actors.supply import SupplierState
@@ -38,6 +38,7 @@ async def plan(s: ContractState, ctx: StepContext) -> Outcome:
         pipeline = live.pipeline if isinstance(live, SupplierState) and not live.finished else 0
         s.sampled[info.good] = s.sampled.get(info.good, 0) + pipeline
         note_pipeline(s, info, pipeline)
+    sample_diverted(s, ctx)
     return Call(FetchContractState(contract_id=s.contract_id), then=ContractPhase.SAW_CONTRACT)
 
 

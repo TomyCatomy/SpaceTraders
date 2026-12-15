@@ -1,7 +1,7 @@
 """PlanContract: picking the contract and a source per good."""
 from datetime import timedelta
 
-from support.contract_plan import ASTEROID, plan, run, ship_info, sql_cache, world
+from support.contract_plan import plan, run, ship_info, sql_cache, world
 
 from actors.contract_plan import contract_job
 from harness.crash import run_actor
@@ -29,7 +29,7 @@ async def test_reads_the_markets_accepts_and_hauls_from_the_nearest_seller():
     assert final.status is Status.DONE, final.last_error
     assert server.calls[:len(READ_MARKETS) + 3] == ["GET " + SHIP, "GET " + CONTRACT, *READ_MARKETS,
                                                      "POST " + CONTRACT + "/accept"]
-    assert final.sellers == {"IRON_ORE": "X1-TEST-S1"} and final.mines == {}
+    assert final.sellers == {"IRON_ORE": "X1-TEST-S1"}
     assert (final.delivered, final.acquired, final.earned) == (30, 30, 1_000 + 5_000)
     snap = server.snapshot()
     assert snap["credits"] == 100_000 + 1_000 - 30 * 40 + 5_000
@@ -73,29 +73,13 @@ async def test_no_contract_and_no_negotiating_fails_and_declines():
     assert contract_job(ship_info(), {"negotiate": False}) is None
 
 
-async def test_a_good_not_sold_fails_before_accepting_without_miners():
+async def test_a_good_not_sold_fails_before_accepting_without_a_running_extraction():
     server = world(good="GOLD_ORE")  # S2 only imports it
     final = await run(server, plan(contract_id="C1"))
     assert final.status is Status.FAILED and final.failed_permanently and final.failures == 1
     assert "GOLD_ORE is not sold in X1-TEST" in final.last_error
     assert server.calls == ["GET " + SHIP, "GET " + CONTRACT, *READ_MARKETS]
     assert server.snapshot()["contracts"]["C1"] == (False, False, [0])
-
-
-async def test_a_good_no_asteroid_is_known_to_hold_fails_before_accepting():
-    server = world(good="GOLD_ORE")  # B9's traits suggest common metals only
-    final = await run(server, plan(contract_id="C1", miners=["MINER-1"]))
-    assert final.status is Status.FAILED and "no asteroid there is known to hold it" in final.last_error
-    assert server.snapshot()["contracts"]["C1"] == (False, False, [0])
-
-
-async def test_a_good_no_market_sells_is_mined():
-    server = world(good="COPPER_ORE", units=20)
-    final = await run(server, plan(contract_id="C1", miners=["MINER-1"]))
-    assert final.status is Status.DONE, final.last_error
-    assert final.mines == {"COPPER_ORE": ASTEROID} and final.sellers == {}
-    assert final.delivered == 20 and "POST /my/ships/MINER-1/extract" in server.calls
-    assert server.snapshot()["contracts"]["C1"] == (True, True, [20])
 
 
 async def test_buyer_ships_buy_beside_the_ship():

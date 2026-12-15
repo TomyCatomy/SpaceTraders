@@ -69,9 +69,9 @@ def test_members_by_role():
     assert {(m.ship, m.role, m.site, m.lent) for m in members_of(extraction)} == {
         ("E1", "extractor", "X1-T-A", False), ("E2", "extractor", "X1-T-A", False), ("ST", "store", "X1-T-A", False),
         ("SU", "surveyor", "X1-T-A", False), ("H1", "transport", None, True)}
-    contract = ContractPlanState(ship="C1", buyers=["B1"], miners=["M1"], haulers=["H1"], borrowed=["B1"])
+    contract = ContractPlanState(ship="C1", buyers=["B1"], borrowed=["B1"])
     assert [(m.ship, m.role, m.lent) for m in members_of(contract)] == [
-        ("C1", "command", False), ("B1", "buyer", True), ("M1", "miner", False), ("H1", "hauler", False)]
+        ("C1", "command", False), ("B1", "buyer", True)]
     gate = BuildGateState(ship="G1", buyers=["G2"])
     assert [(m.ship, m.role) for m in members_of(gate)] == [("G1", "buyer"), ("G2", "buyer")]
     explore = ExploreState(probes=["P1"], fleet={"P2": ProbeRec(ship="P2", system="X1-T", role="stay")})
