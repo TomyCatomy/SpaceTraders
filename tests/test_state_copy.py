@@ -75,3 +75,14 @@ async def test_failed_step_leaves_stored_and_committed_state_untouched():
     assert final.status is Status.DONE
     assert store.get(final.actor_id).model_dump_json(exclude={"waiting_for"}) == final.model_dump_json(
         exclude={"waiting_for"})
+
+
+def test_frozen_models_are_shared():
+    from pydantic import BaseModel, ConfigDict
+
+    class Rec(BaseModel):
+        model_config = ConfigDict(frozen=True)
+        x: int = 1
+
+    rec = Rec()
+    assert copy_state({"a": rec})["a"] is rec

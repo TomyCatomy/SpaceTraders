@@ -23,8 +23,8 @@ def copy_state(value: Any) -> Any:
         return [copy_state(v) for v in value]
     if kind is dict:
         return {k: copy_state(v) for k, v in value.items()}
-    if isinstance(value, BaseModel):
-        return _copy_model(value)
+    if isinstance(value, BaseModel):  # frozen models (e.g. operation records) are shared, like other immutables
+        return value if value.model_config.get("frozen") else _copy_model(value)
     if kind is tuple:
         return tuple(copy_state(v) for v in value)
     if kind is set:
