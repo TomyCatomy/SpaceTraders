@@ -19,8 +19,6 @@ class Status(StrEnum):
 
 
 _STATE_TYPES: dict[str, type["BaseState"]] = {}
-
-
 S = TypeVar("S", bound="BaseState")
 
 
@@ -124,6 +122,9 @@ class BaseState(ShipHooks, BaseModel):
     def progress_marker(self) -> str:
         """A hash of what this tree has got done (runtime/state/progress.py); the same while it makes no progress."""
         return progress.tree_marker(self)
+
+    def parked(self) -> str | None:  # where this node waits by design (never stalled, listed under `parked`)
+        return None
 
     def progress_note(self) -> str | None:
         """Why this node is not getting on, in a few words, for the stalled view (e.g. what a contract waits for)."""

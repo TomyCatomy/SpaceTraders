@@ -2,6 +2,8 @@
 from support.hq import running_hq
 from support.stalled import LoopState, until_parked
 
+from actors.stay import StayState
+
 
 async def test_stalled_actor_and_idle_ships_show_up():
     async with running_hq() as hq:
@@ -21,13 +23,13 @@ async def test_stalled_actor_and_idle_ships_show_up():
         assert "held from the dispatcher" in ships["SHIP-2"]["reason"]
         assert ships["SHIP-2"]["location"]["waypoint"]
         health = (await hq.http.get("/health")).json()
-        assert health["stalled"] == {"minutes": 20, "actors": 1, "ships": 1}
+        assert health["stalled"] == {"minutes": 20, "actors": 1, "ships": 1, "parked": 0}
 
 
 async def test_nothing_is_stalled_below_the_threshold():
     async with running_hq() as hq:
         view = (await hq.http.get("/actors/stalled", params={"minutes": 5})).json()
-        assert view == {"minutes": 5, "actors": [], "ships": []}
+        assert view == {"minutes": 5, "actors": [], "parked": [], "ships": []}
         hq.server.clock.advance(6 * 60)
         ships = (await hq.http.get("/actors/stalled", params={"minutes": 5})).json()["ships"]
         assert {s["ship"] for s in ships} == {"SHIP-1", "SHIP-2"}
@@ -38,3 +40,15 @@ async def test_nothing_is_stalled_below_the_threshold():
 async def test_stalled_does_not_shadow_actor_routes():
     async with running_hq() as hq:
         assert (await hq.http.get("/actors/nope")).status_code == 404
+
+
+async def test_a_parked_stay_is_listed_under_parked_and_its_ship_is_not_idle():
+    async with running_hq() as hq:
+        stay = StayState(ship="SHIP-1", at="X1-TEST-B2")
+        assert (await hq.http.post("/actors", json=stay.model_dump(mode="json"))).status_code == 201
+        await until_parked(hq.supervisor, [stay.actor_id])
+        hq.server.clock.advance(5 * 3600)
+        view = (await hq.http.get("/actors/stalled")).json()
+        assert view["actors"] == [] and "SHIP-1" not in {s["ship"] for s in view["ships"]}
+        assert [(a["actor_id"], a["ships"]) for a in view["parked"]] == [(stay.actor_id, ["SHIP-1"])]
+        assert (await hq.http.get("/health")).json()["stalled"]["parked"] == 1

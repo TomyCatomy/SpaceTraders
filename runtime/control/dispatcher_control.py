@@ -26,7 +26,8 @@ class DispatcherControl(Protocol):
 
     def stalled(self, minutes: float) -> dict[str, Any]:
         """`minutes`, then `actors`: running unpaused actors that ran steps without progress for that long
-        (runtime/stalled.py), and `ships`: ships no actor has held for that long ([] without a dispatcher)."""
+        (runtime/stalled.py), `parked`: actors that wait by design (not stalled), and `ships`: ships no actor has
+        held for that long ([] without a dispatcher)."""
 
     def policy(self) -> dict[str, Any]:
         """The dispatcher's current policy ({} without a dispatcher)."""

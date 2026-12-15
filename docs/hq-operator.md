@@ -6,7 +6,9 @@ routes over reading the cache database by hand.
 ## Every check-in
 - `GET /actors/stalled` (`?minutes=20` by default; `/health`'s `stalled` has the counts): actors that keep running
   steps without progress (e.g. a contract re-planning with `waiting` set, its reason in `reason`) and ships no actor
-  holds (held from the dispatcher or not), with where they are. Look at each entry; a long flight is never listed.
+  holds (held from the dispatcher or not), with where they are. Look at each entry; a long flight is never listed. Actors that wait by design (a `stay` probe,
+  a station awaiting its handover, a scout probe between refreshes: `BaseState.parked()`) are not stalled; they are
+  under `parked` (count in `/health`'s `stalled.parked`) with where they are, and their ships are held, not idle.
   Idle ships count from HQ's start at most.
 
 ## Ships

@@ -44,6 +44,11 @@ class ScoutLegState(BaseState):
     def claims(self) -> set[str]:
         return {ship_lease(self.ship)}
 
+    def parked(self) -> str | None:
+        """A `forever` leg between rounds: the probe stays and re-scouts (a claim waiting on the other probes)."""
+        waiting = self.forever and self.phase is LegPhase.PLAN and self.busy_until is not None
+        return f"{self.ship} scouting {self.system} until cancelled" if waiting else None
+
 
 def _reader(ctx: StepContext):
     reader = getattr(ctx.cache, "reader", None)

@@ -71,3 +71,9 @@ class ScoutProbeState(BaseState):
 
     def claims(self) -> set[str]:
         return {ship_lease(self.ship)}
+
+    def parked(self) -> str | None:
+        """Between rounds: sleeping until the next refresh, at (or heading for) its first market."""
+        if self.busy_until is None or self.busy_until != self.round_started:
+            return None
+        return f"{self.ship} waiting until {self.busy_until.isoformat()} to re-read {self.current or self.system}"

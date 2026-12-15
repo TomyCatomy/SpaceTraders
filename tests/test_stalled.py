@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from support.control import supervisor_for, world
 from support.stalled import AdvanceState, LoopState, until_parked
 
+from actors.stay import StayState
 from runtime.clock import FakeClock
 from runtime.control import SupervisorControl
 from runtime.leases import LeaseTable, ship_lease
@@ -97,3 +98,20 @@ def test_lease_table_knows_since_when_a_ship_is_free():
     clock.advance(60)
     table.release("b")
     assert table.free_since(ship_lease("S1")) == minutes(11)
+
+
+async def test_a_stay_actor_parked_for_hours_is_parked_not_stalled():
+    server = world()
+    async with supervisor_for(server, StateStore.in_memory()) as supervisor:
+        stay, loop = StayState(ship="SHIP-1", at="X1-TEST-B2"), LoopState(ship="SHIP-2")
+        supervisor.add(stay)
+        supervisor.add(loop)
+        await until_parked(supervisor, [stay.actor_id, loop.actor_id])
+        for _ in range(3):  # nudged: a cycle of known states, so idle steps
+            supervisor.nudge(stay.actor_id)
+            await until_parked(supervisor, [stay.actor_id])
+        server.clock.advance(3 * 3600)
+        view = SupervisorControl(supervisor).stalled(20)
+    assert [a["actor_id"] for a in view["actors"]] == [loop.actor_id]
+    assert [(a["actor_id"], a["ships"]) for a in view["parked"]] == [(stay.actor_id, ["SHIP-1"])]
+    assert "kept at X1-TEST-B2" in view["parked"][0]["reason"]

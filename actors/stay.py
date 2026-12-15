@@ -45,6 +45,9 @@ class StayState(BaseState):
     def claims(self) -> set[str]:
         return {ship_lease(self.ship)}
 
+    def parked(self) -> str | None:
+        return f"{self.ship} kept at {self.at} until cancelled" if self.phase is StayPhase.STAY else None
+
 
 async def fetch_ship(s: StayState, ctx: StepContext) -> Outcome:
     return Call(FetchShipState(ship=s.ship), then=StayPhase.SAW_SHIP)

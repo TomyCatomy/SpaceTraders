@@ -7,7 +7,7 @@ from actors.dispatcher.policy import DispatcherState
 from actors.dispatcher.pool_views import _location
 from actors.jobs import ShipInfo
 from runtime.leases import ship_lease
-from runtime.stalled import stalled_actors
+from runtime.stalled import parked_actors, stalled_actors
 from runtime.supervisor import Supervisor
 
 
@@ -24,7 +24,8 @@ class _StalledViews:
         ships = [_idle_ship(state, info, since, now) for info in state.ships.values()
                  if (since := self._supervisor.leases.free_since(ship_lease(info.symbol))) is not None
                  and now - since >= minimum]
-        return {"minutes": minutes, "actors": stalled_actors(self._supervisor.running(), now, minimum),
+        running = self._supervisor.running()
+        return {"minutes": minutes, "actors": stalled_actors(running, now, minimum), "parked": parked_actors(running),
                 "ships": sorted(ships, key=lambda s: s["since"])}
 
 

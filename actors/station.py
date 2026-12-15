@@ -43,6 +43,9 @@ class StationState(BaseState):
     def claims(self) -> set[str]:
         return set() if self.released else {ship_lease(self.ship)}
 
+    def parked(self) -> str | None:
+        return f"{self.ship} at {self.dest} waiting for its handover" if self.arrived and self.handed is None else None
+
     def ship_handovers(self) -> list[ShipHandover]:
         if not self.arrived or self.released:
             return []

@@ -33,6 +33,7 @@ class IdleShipView(BaseModel):
 class StalledView(BaseModel):
     minutes: float
     actors: list[StalledActorView]
+    parked: list[StalledActorView] = []  # waiting by design (a stay, a handover, a probe between rounds): not stalled
     ships: list[IdleShipView]
 
 
@@ -40,7 +41,9 @@ class StalledCounts(BaseModel):
     minutes: float
     actors: int
     ships: int
+    parked: int = 0
 
     @classmethod
     def of(cls, view: dict[str, Any]) -> "StalledCounts":
-        return cls(minutes=view["minutes"], actors=len(view["actors"]), ships=len(view["ships"]))
+        return cls(minutes=view["minutes"], actors=len(view["actors"]), ships=len(view["ships"]),
+                   parked=len(view.get("parked", [])))

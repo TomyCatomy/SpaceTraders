@@ -18,7 +18,7 @@ from runtime.control.commands import (
 )
 from runtime.events import EventBus
 from runtime.leases import SHIP_PREFIX, LeaseConflict
-from runtime.stalled import stalled_actors
+from runtime.stalled import parked_actors, stalled_actors
 from runtime.state import BaseState, state_from_dict
 from runtime.supervisor import Supervisor
 
@@ -98,8 +98,9 @@ class SupervisorControl:
 
     def stalled(self, minutes: float) -> dict[str, Any]:
         now = self._supervisor.ctx.clock.now()
-        return {"minutes": minutes, "ships": [],
-                "actors": stalled_actors(self._supervisor.running(), now, timedelta(minutes=minutes))}
+        running = self._supervisor.running()
+        return {"minutes": minutes, "ships": [], "parked": parked_actors(running),
+                "actors": stalled_actors(running, now, timedelta(minutes=minutes))}
 
     def policy(self) -> dict[str, Any]:
         return {}
