@@ -10,6 +10,7 @@ from runtime.actor.registry import Actor, actor_for, backoff_seconds
 from runtime.actor.waits import _RunnerBase
 from runtime.leases import LeaseConflict
 from runtime.state import BaseState, ChildFailed, Status, running_children
+from runtime.state.copying import copy_state
 from runtime.state.progress import note_step
 
 if TYPE_CHECKING:
@@ -22,7 +23,7 @@ class _RunnerSteps(_RunnerBase):
     """Running one step on a copy of the state, and recording a failed one."""
 
     async def _step(self) -> None:
-        work = self.state.model_copy(deep=True)
+        work = copy_state(self.state)
         path = work.active_path()
         actor = actor_for(path[-1])
         try:

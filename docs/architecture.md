@@ -79,7 +79,7 @@ and staying observable.
 - An actor is `State` + `steps: {phase: step_fn}`. Defining the class fails unless `steps` covers every phase.
 - A step does one thing (normally one API call) and returns the next phase, `Call(child, then=phase)`, or `None`
   for done. The runner owns the loop, so step locals die by construction.
-- **Each step runs on a deep copy** of the state and is committed only if it returns, then saved. A step that
+- **Each step runs on a deep copy** of the state (`copy_state`, runtime/state/copying.py; no memo, so shared references become separate copies) and is committed only if it returns, then saved. A step that
   raises leaves no partial changes.
 - `busy_until` on a state makes the runner sleep before the next step (transit, cooldowns), with no polling. It
   sleeps `StepContext.wait_margin` (default 1 s) longer, because those times come from the server's clock and ours
