@@ -26,7 +26,7 @@ def _item(code: str, kind: str, subject: str | None, message: str, *fix: dict[st
 
 
 def _stop(actor_id: str) -> dict[str, Any]:
-    return request("stop it", "POST", f"/actors/{actor_id}/cancel")
+    return request("stop it", "DELETE", f"/operations/{actor_id}")
 
 
 def _stalled_actor(actor: dict[str, Any]) -> dict[str, Any]:

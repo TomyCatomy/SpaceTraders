@@ -60,7 +60,7 @@ async def test_a_working_ship_is_not_held_or_released_and_the_answer_names_the_f
             body = response.json()
             assert response.status_code == 409 and body["code"] == "ship_in_operation" and not body["ok"]
             assert body["ships"] == ["SHIP-1"] and pool in body["error"]
-            assert [f["path"] for f in body["fix"]] == [f"/pools/{pool}/ships/remove", f"/actors/{pool}/cancel"]
+            assert [f["path"] for f in body["fix"]] == [f"/operations/{pool}/ships/remove", f"/operations/{pool}"]
         assert (await ships(hq, state="idle")).keys() == {"SHIP-2"}  # nothing was held
         taken = await hq.http.post(body["fix"][0]["path"], json={"ships": ["SHIP-1"]})
         assert taken.status_code == 200, taken.text  # the offered fix works (and holds the ship)

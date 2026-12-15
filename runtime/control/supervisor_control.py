@@ -87,7 +87,7 @@ class SupervisorControl:
         holder = self._supervisor.get(getattr(error, "holder", None) or "")
         while holder is not None and holder.parent_id is not None:
             holder = self._supervisor.get(holder.parent_id)
-        return holder and [request("stop the actor holding it", "POST", f"/actors/{holder.actor_id}/cancel")]
+        return holder and [request("stop the actor holding it", "DELETE", f"/operations/{holder.actor_id}")]
 
     @property
     def events(self) -> EventBus:
@@ -142,6 +142,9 @@ class SupervisorControl:
         return None
 
     def refuse_ships(self, symbols: list[str], verb: str) -> CommandResult | None:
+        return None
+
+    def operation_sites(self, operation_id: str) -> list[dict[str, Any]] | None:
         return None
 
     def operation_kinds(self, internal: bool = False) -> list[dict[str, Any]]:

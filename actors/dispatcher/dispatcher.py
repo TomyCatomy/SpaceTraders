@@ -17,6 +17,7 @@ from runtime.control import (
     ALLOCATION_COMMANDS,
     BUY_COMMANDS,
     EXTRACTION_COMMANDS,
+    OPERATION_COMMANDS,
     CommandResult,
     Conflict,
     ErrorKind,
@@ -96,7 +97,7 @@ class Dispatcher(_Refusals, _Replacing, _StalledViews, _OperationViews, _FleetVi
             return failure("the dispatcher has not been started", ErrorKind.UNAVAILABLE, code="dispatcher_not_started")
         if isinstance(command, SetPolicy):
             return await self._set_policy(command)
-        if isinstance(command, ALLOCATION_COMMANDS + EXTRACTION_COMMANDS):
+        if isinstance(command, ALLOCATION_COMMANDS + EXTRACTION_COMMANDS + OPERATION_COMMANDS):
             return await self._allocate(command)
         if isinstance(command, BUY_COMMANDS):
             return await self._order(command)

@@ -56,6 +56,9 @@ class DispatcherControl(Protocol):
     def operation(self, operation_id: str) -> dict[str, Any] | None:
         """One operation with its params, history and loans, running or finished; None if unknown."""
 
+    def operation_sites(self, operation_id: str) -> list[dict[str, Any]] | None:
+        """The sites of an operation that has them (an extraction), as its own view shows them; None if it has none."""
+
     def operation_kinds(self, internal: bool = False) -> list[dict[str, Any]]:
         """The operation kinds: roles, limits, run mode ([] without a dispatcher)."""
 

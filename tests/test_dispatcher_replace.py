@@ -85,7 +85,7 @@ async def test_replace_refuses_a_pool_member_and_names_the_route():
         await quiet(supervisor, dispatcher)
         result = await dispatcher.execute(replace("SHIP-1", "stay", waypoint=B))
         assert result.error_kind is ErrorKind.CONFLICT and "NotReplaceable" in result.error
-        assert f"/pools/{pool}/ships/remove" in result.error and held(dispatcher) == []
+        assert f"/operations/{pool}/ships/remove" in result.error and held(dispatcher) == []
         assert "multi_ship" in holder_kinds(supervisor, "SHIP-1")
 
 
@@ -100,7 +100,7 @@ async def test_replace_refuses_an_extraction_member():
         state = extraction()
         supervisor.add(state)
         result = await dispatcher.execute(replace("T1", "stay", waypoint="X1-TEST-A1"))
-        assert result.error_kind is ErrorKind.CONFLICT and f"/extractions/{state.actor_id}/ships/remove" in result.error
+        assert result.error_kind is ErrorKind.CONFLICT and f"/operations/{state.actor_id}/ships/remove" in result.error
         assert supervisor.get(state.actor_id).status is Status.RUNNING
 
 

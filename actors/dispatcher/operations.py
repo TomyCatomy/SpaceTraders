@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Any
 
 from actors.dispatcher.policy import DispatcherState
+from actors.extraction import ExtractionState, extraction_view
 from actors.operations import KINDS, detail, is_operation, item, note, refresh
 from runtime.state import BaseState
 from runtime.supervisor import Supervisor
@@ -49,6 +50,11 @@ class _OperationViews:
                     for s in self._supervisor.running() if s.parent_id == operation_id]
         state = None if record.finished else self._supervisor.get(operation_id)
         return detail(record, state, loans, children)
+
+    def operation_sites(self, operation_id: str) -> list[dict[str, Any]] | None:
+        """The sites of a running extraction as its own view shows them; None for an operation without sites."""
+        state = self._supervisor.get(operation_id)
+        return extraction_view(state)["sites"] if isinstance(state, ExtractionState) else None
 
     def operation_kinds(self, internal: bool = False) -> list[dict[str, Any]]:
         return [k.view() for k in KINDS.values() if internal or not k.internal]

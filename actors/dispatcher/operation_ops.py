@@ -1,0 +1,84 @@
+"""The operation commands: add, remove, stop and edit (the move is in moves.py), whatever the kind."""
+from actors.dispatcher.members import _inits
+from actors.dispatcher.moves import _Moves
+from actors.dispatcher.policy import DispatcherState
+from actors.dispatcher.site_ops import _SiteOps
+from actors.operations import is_operation, note
+from runtime.control import (
+    AddMembers,
+    CommandResult,
+    ErrorKind,
+    RemoveMembers,
+    StopOperation,
+    UpdateOperation,
+    failure,
+)
+
+
+class _OperationOps(_SiteOps, _Moves):
+    """Dispatcher layer: AddMembers, RemoveMembers, StopOperation and UpdateOperation over the members protocol and
+    the supervisor. Ships taken out are held (`release`: left idle), so automation never sees them in between."""
+
+    async def _add_members(self, command: AddMembers) -> CommandResult:
+        await self._members_control().add(command.operation_id, command.role, command.ships, site=command.site,
+                                          mode=command.mode, sale=command.sale, drift=command.drift,
+                                          inits=_inits(command.inits) or None)
+        return await self._added(command.ships, command.operation_id)
+
+    async def _remove_members(self, command: RemoveMembers) -> CommandResult:
+        ships = self._members_control().pick(command.operation_id, command.role, command.ships, command.count)
+        removal = await self._remove_held(command.operation_id, ships, command.finish_task, not command.release)
+        return self._done(ships, command.operation_id, self._supervisor.get(command.operation_id),
+                          self._finishing(removal, ships))
+
+    async def _stop_operation(self, command: StopOperation) -> CommandResult:
+        record = self._records_by_id().get(command.operation_id)
+        if record is None:
+            return _unknown(command.operation_id)
+        state = None if record.finished else self._supervisor.get(command.operation_id)
+        if state is None or state.finished:
+            return self._done([], command.operation_id)  # already over: nothing to do
+        ships = [m.ship for m in state.members() if not m.lent]
+        held = [] if command.release else await self._hold(ships)
+        await self._supervisor.cancel(command.operation_id)
+        if command.release:
+            await self._unassign(command.operation_id)
+        self._supervisor.nudge(self.actor_id)
+        return self._done(held or ships, command.operation_id, self._supervisor.get(command.operation_id))
+
+    async def _unassign(self, operation_id: str) -> None:
+        """A stopped dispatcher job would hold its ship on the next scan (`_settle`): forget the assignment."""
+        def change(state: DispatcherState) -> None:
+            kept = {s: a for s, a in state.assignments.items() if a.actor_id != operation_id}
+            state.assignments = kept
+        await self._change_dispatcher(change)
+
+    async def _update_operation(self, command: UpdateOperation) -> CommandResult:
+        if command.params is not None:
+            return failure("no parameter of any operation kind can change while it runs yet", ErrorKind.INVALID,
+                           code="bad_params", actor_id=command.operation_id)
+        if command.target is not None:
+            return failure("targets come with automation (step 7)", ErrorKind.UNSUPPORTED, code="unsupported",
+                           actor_id=command.operation_id)
+        if command.operation_id not in self._records_by_id():
+            return _unknown(command.operation_id)
+        await self._change_dispatcher(_edit(command, self._supervisor.get, self._supervisor.ctx.clock.now()))
+        return self._done([], command.operation_id)
+
+
+def _unknown(operation_id: str) -> CommandResult:
+    return failure(f"unknown operation {operation_id}", ErrorKind.NOT_FOUND, code="unknown_operation",
+                   actor_id=operation_id)
+
+
+def _edit(command: UpdateOperation, lookup, now):
+    def change(state: DispatcherState) -> None:
+        record = state.operations.get(command.operation_id)
+        live = lookup(command.operation_id)
+        if record is None and live is not None and is_operation(live):
+            record = note(state.operations, live, now, adopted=True)
+        if record is None:
+            return
+        update = {k: v for k, v in (("title", command.title), ("labels", command.labels)) if v is not None}
+        state.operations[record.id] = record.model_copy(update=update)
+    return change

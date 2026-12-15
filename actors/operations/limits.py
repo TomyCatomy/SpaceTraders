@@ -20,7 +20,7 @@ def check_limits(state: BaseState, running: Iterable[BaseState]) -> None:
         same = [s.actor_id for s in others if _same(limit, state, s)]
         if same:
             raise LimitReached(f"a {kind} operation is already running ({', '.join(same)}): {limit['code']}",
-                               limit["code"], same, [request("stop it", "POST", f"/actors/{a}/cancel")
+                               limit["code"], same, [request("stop it", "DELETE", f"/operations/{a}")
                                                      for a in same])
 
 

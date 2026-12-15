@@ -48,7 +48,7 @@ async def test_membership_codes():
                       {"template": HOLD, "ships": ["SHIP-2"], "prerequisites": {"roles": ["HAULER"]}})
         await refused(hq, "bad_params", 422, "POST", f"/pools/{one}/ships/remove", {"count": 1, "ships": ["SHIP-1"]})
         r = await refused(hq, "ship_in_operation", 409, "POST", "/pools", {"template": HOLD, "ships": ["SHIP-1"]})
-        assert r["blocked_by"] == [one] and f"/actors/{one}/cancel" in [f["path"] for f in r["fix"]]
+        assert r["blocked_by"] == [one] and f"/operations/{one}" in [f["path"] for f in r["fix"]]
 
 
 async def test_a_ship_in_a_pool_is_refused_with_who_holds_it_and_the_requests_that_free_it():
@@ -58,7 +58,7 @@ async def test_a_ship_in_a_pool_is_refused_with_who_holds_it_and_the_requests_th
         other = await pool(hq, ["SHIP-2"])
         r = await refused(hq, "ship_in_operation", 409, "POST", f"/pools/{other}/ships", {"ships": ["SHIP-1"]})
         assert r["blocked_by"] == [one]
-        assert [f["path"] for f in r["fix"]] == [f"/pools/{one}/ships/remove", f"/actors/{one}/cancel"]
+        assert [f["path"] for f in r["fix"]] == [f"/operations/{one}/ships/remove", f"/operations/{one}"]
         r = await refused(hq, "ship_in_operation", 409, "POST", "/fleet/ships/hold", {"ships": ["SHIP-1"]})
         assert r["blocked_by"] == [one] and r["ships"] == ["SHIP-1"] and r["fix"][0]["method"] == "POST"
         await refused(hq, "unknown_ship", 404, "POST", "/fleet/ships/release", {"ships": ["NOPE"]})

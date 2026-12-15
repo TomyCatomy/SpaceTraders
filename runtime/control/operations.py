@@ -1,0 +1,85 @@
+"""The operation commands: ships into, out of and between operations by role, stopping, and editing one
+(design: docs/design/operations.md, step 5). They work on any operation through its members protocol."""
+from typing import Any, Literal, Self
+
+from pydantic import BaseModel, Field, model_validator
+
+from runtime.control.extraction import Sale
+
+
+class AddMembers(BaseModel):
+    """Add free ships to a running operation as `role` (default: its only live role), at `site` where the role has
+    one. A hold on them is lifted. `mode`, `sale` and `drift` describe a new extraction site; `inits` are a cyclical
+    pool's per-ship init actors."""
+    type: Literal["add_members"] = "add_members"
+    operation_id: str
+    ships: list[str] = Field(min_length=1)
+    role: str | None = None
+    site: str | None = None
+    mode: Literal["MINE", "SIPHON"] | None = None
+    sale: Sale | None = None
+    drift: bool | None = None
+    inits: dict[str, dict[str, Any]] = {}
+
+
+class _Selection(BaseModel):
+    """Which members: the given ships, or `count` of them as the operation picks (restricted to `role`)."""
+    role: str | None = None
+    ships: list[str] | None = None
+    count: int | None = Field(default=None, ge=0)
+    finish_task: bool = False  # a cyclical copy in the middle of its task ends it first
+
+    @model_validator(mode="after")
+    def _one_of(self) -> Self:
+        if (self.ships is None) == (self.count is None):
+            raise ValueError("give exactly one of `ships` and `count`")
+        return self
+
+
+class RemoveMembers(_Selection):
+    """Take ships out of a running operation. They are held (automation leaves them alone) unless `release`."""
+    type: Literal["remove_members"] = "remove_members"
+    operation_id: str
+    release: bool = False
+
+
+class MoveMembers(_Selection):
+    """Move members to another operation (`to`, as `to_role` at `site`), or, with no `to`, to another site of this
+    one (`site`). With `finish_task` the move to another operation completes in the background."""
+    type: Literal["move_members"] = "move_members"
+    operation_id: str
+    to: str | None = None
+    to_role: str | None = None
+    site: str | None = None
+    mode: Literal["MINE", "SIPHON"] | None = None
+    sale: Sale | None = None
+    drift: bool | None = None
+    inits: dict[str, dict[str, Any]] = {}
+
+
+class StopOperation(BaseModel):
+    """Stop an operation (cancel it and its spawned actors). Its ships are held, or idle with `release`; a loaned
+    ship goes back to its home. Idempotent on a finished operation."""
+    type: Literal["stop_operation"] = "stop_operation"
+    operation_id: str
+    release: bool = False
+
+
+class UpdateOperation(BaseModel):
+    """Change what may change while it runs: `title`, `labels`; `params` (live ones; none yet) and `target`
+    (automation, a later step) are refused."""
+    type: Literal["update_operation"] = "update_operation"
+    operation_id: str
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    labels: list[str] | None = None
+    params: dict[str, Any] | None = None
+    target: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def _something(self) -> Self:
+        if all(v is None for v in (self.title, self.labels, self.params, self.target)):
+            raise ValueError("nothing to change: give `title`, `labels`, `params` or `target`")
+        return self
+
+
+OPERATION_COMMANDS = (AddMembers, RemoveMembers, MoveMembers, StopOperation, UpdateOperation)

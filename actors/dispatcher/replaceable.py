@@ -37,14 +37,14 @@ def _check_dispatcher(d: DispatcherState, ship: str) -> None:
     if ship in d.loans:
         loan = d.loans[ship]
         raise NotReplaceable(f"{ship} is lent from pool {loan.pool} to {loan.borrower}: cancel the borrower, or take "
-                             f"it out of the pool (remove_ships, POST /pools/{loan.pool}/ships/remove)")
+                             f"it out of the pool (remove_ships, POST /operations/{loan.pool}/ships/remove)")
 
 
 def _inside(parent: BaseState | None, child: BaseState, ship: str) -> str:
     """Why a ship run by a spawned actor (a pool copy, a scout probe of ScoutMarkets, ...) is not replaced."""
     if isinstance(parent, MultiShipState):
-        return (f"{ship} is in pool {parent.actor_id}: take it out with remove_ships (POST /pools/{parent.actor_id}"
-                f"/ships/remove) or move it with move_ships (.../ships/move)")
+        return (f"{ship} is in pool {parent.actor_id}: take it out (POST /operations/{parent.actor_id}/ships/remove) "
+                f"or move it (.../ships/move)")
     what = f"{parent.kind} {parent.actor_id}" if parent is not None else f"actor {child.parent_id}"
     return f"{ship} is run by {child.kind} {child.actor_id}, part of {what}: cancel that actor instead"
 
@@ -52,10 +52,10 @@ def _inside(parent: BaseState | None, child: BaseState, ship: str) -> str:
 def _check_holder(supervisor: Supervisor, holder: BaseState, ship: str) -> None:
     name = f"{holder.kind} {holder.actor_id}"
     if isinstance(holder, MultiShipState):
-        raise NotReplaceable(f"{ship} is in pool {holder.actor_id}: remove_ships (POST /pools/{holder.actor_id}"
+        raise NotReplaceable(f"{ship} is in pool {holder.actor_id}: remove_ships (POST /operations/{holder.actor_id}"
                              f"/ships/remove)")
     if isinstance(holder, ExtractionState):
-        raise NotReplaceable(f"{ship} is in extraction {holder.actor_id}: remove_extraction_ships (POST /extractions/"
+        raise NotReplaceable(f"{ship} is in extraction {holder.actor_id}: remove_extraction_ships (POST /operations/"
                              f"{holder.actor_id}/ships/remove), after its cycle")
     if isinstance(holder, BuyShipsState):
         raise NotReplaceable(f"{ship} works for ship order {holder.actor_id}: wait for it, or cancel the order")

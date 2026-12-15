@@ -80,7 +80,7 @@ async def test_a_stalled_operation_is_listed_with_the_request_that_stops_it():
         [item] = [i for i in body["attention"] if i["code"] == "stalled_operation"]
         assert item["subject"] == {"kind": "operation", "id": loop.actor_id} and body["stalled"]["actors"] == 1
         [fix] = item["fix"]
-        assert (await hq.http.post(fix["path"])).status_code == 200
+        assert (await hq.http.request(fix["method"], fix["path"])).status_code == 200
         assert not [i for i in (await overview(hq))["attention"] if i["code"] == "stalled_operation"]
 
 
@@ -93,8 +93,8 @@ async def test_failures_and_long_waits_are_listed_until_they_age_out():
         hq.server.clock.advance(31 * 60)
         [waiting] = [i for i in (await overview(hq))["attention"] if i["code"] == "operation_waiting"]
         assert waiting["code"] == "operation_waiting" and waiting["subject"]["id"] == op
-        assert waiting["fix"][0]["path"] == f"/actors/{op}/cancel"
-        assert (await hq.http.post(waiting["fix"][0]["path"])).status_code == 200
+        assert waiting["fix"][0]["path"] == f"/operations/{op}"
+        assert (await hq.http.delete(waiting["fix"][0]["path"])).status_code == 200
         assert "operation_waiting" not in {i["code"] for i in (await overview(hq))["attention"]}  # stopped
 
 

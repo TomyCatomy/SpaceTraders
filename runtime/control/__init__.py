@@ -35,6 +35,8 @@ ships from the dispatcher or give them back (ships taken out of a pool are held 
 kind on a free ship by hand (with `replace`, cancelling the single-ship actor holding it first). Extraction
 (`extraction.py`): `AddExtractionShips` (by role), `RemoveExtractionShips` and `MoveExtractors` change a running
 extraction actor's ships, `SetExtractionSale` who sells a site's yield (actors/extraction, `ExtractionControl`).
+Operation commands (`operations.py`): `AddMembers`, `RemoveMembers`, `MoveMembers` (by role, any kind, through its
+members protocol), `StopOperation` (ships held, or idle with `release`) and `UpdateOperation` (title, labels).
 Ship orders (`buying.py`): `BuyShipsOrder` buys ships and hands each one, as it is bought, to a job, a hold, a pool or
 an extraction (`then`; actors/dispatcher/handover.py). `CommandResult.ships` / `finishing` report what moved. See
 docs/architecture.md, "Control seam".
@@ -77,9 +79,18 @@ from runtime.control.extraction import (
     RemoveExtractionSite,
     SetExtractionSale,
 )
+from runtime.control.operations import (
+    OPERATION_COMMANDS,
+    AddMembers,
+    MoveMembers,
+    RemoveMembers,
+    StopOperation,
+    UpdateOperation,
+)
 from runtime.control.supervisor_control import SupervisorControl
 
 __all__ = [
+    "OPERATION_COMMANDS", "AddMembers", "MoveMembers", "RemoveMembers", "StopOperation", "UpdateOperation",
     "Fix", "code_of", "failure", "request",
     "ALLOCATION_COMMANDS", "BUY_COMMANDS", "BuyShipsOrder", "AddExtractionShips", "AddShips", "EXTRACTION_COMMANDS",
     "MoveExtractors", "SetExtractionSale",

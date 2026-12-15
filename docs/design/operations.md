@@ -1,6 +1,6 @@
 # Operations: the operator-facing model (design, 2026-12-15, revised after review)
 
-Status: approved direction; steps 1-3 built (see "as built" below). Breaking changes are accepted. Basis: `docs/usability-review.md`,
+Status: approved direction; steps 1-5 built (see "as built" below). Breaking changes are accepted. Basis: `docs/usability-review.md`,
 `docs/hq-operator.md`, the roadmap's "Ship allocation by utility", and the code of `hq/routes/*`, `runtime/control/*`,
 `actors/dispatcher/*`, `actors/jobs/*`, `actors/multi_ship/*`, `actors/extraction/*`.
 
@@ -529,3 +529,41 @@ where the operator model appears.
   `needs_replace`, `ship_lent` (a lent ship surfaces as `ship_in_operation`). The `fix` of a membership error still points at
   the old routes; step 5 repoints it. Tests: `tests/test_hq_errors.py` (one assertion per code, `blocked_by` / `fix`
   contents), code assertions added to `tests/test_hq_actors.py`.
+
+
+### Step 5 as built (lifecycle and members routes)
+
+- Routes (`hq/routes/operation_lifecycle.py`, `operation_ships.py`, `operation_sites.py`; bodies in
+  `hq/operation_bodies.py`): `POST /operations/{id}/pause|resume`, `DELETE /operations/{id}?release=`, `PATCH
+  /operations/{id}`, `GET|POST /operations/{id}/ships`, `POST .../ships/remove|move`, `DELETE .../ships/{ship}`,
+  `GET /operations/{id}/sites`, `PATCH|DELETE .../sites/{waypoint}`. An unknown id is 404 `unknown_operation` on all of
+  them (the dispatcher's own actor and spawned actors are no operations); every refusal has the step 4 body.
+- New commands (`runtime/control/operations.py`, handled in `actors/dispatcher/operation_ops.py` and `moves.py`):
+  `AddMembers`, `RemoveMembers`, `MoveMembers`, `StopOperation`, `UpdateOperation`. They go through `MembersControl` and
+  the state's members protocol and never look at the kind (a role the state does not take is `role_not_live` /
+  `not_accepting_ships`). The old pool and extraction commands stay: `MoveShips` is converted to `MoveMembers`
+  (`moves.py` holds the one move implementation), the others are unchanged. Pause and resume are `PauseActor` /
+  `ResumeActor`; the sites routes are `SetExtractionSale` / `RemoveExtractionSite`.
+- Stop: the members that are not lent are held first (so automation never sees them), then the operation is cancelled;
+  `release=true` leaves them idle (it also forgets the dispatcher's assignment, whose `_settle` would hold a cancelled
+  job's ship). Idempotent on a finished operation (200, no ships). Add lifts a hold, remove holds (`release=true`:
+  idle), as the old routes did.
+- Every `fix` request now names the new routes: stop is `DELETE /operations/{id}`, taking a ship out is `POST
+  /operations/{id}/ships/remove` (offered for any ship whose role is live in its operation, asked of the state's
+  `roles()`: extraction ships get it too), also in the `ship_in_operation` refusals, `limit_*` limits, lease conflicts of
+  `POST /actors`, the overview's attention items and the `NotReplaceable` messages. Left on the old paths because they
+  are not operations: the dispatcher's `pause` fix (`/actors/{id}/pause`) and `PUT /policy` (step 7).
+- The old routes (`/pools*`, `/extractions*`, `/actors/{id}/pause|resume|cancel`, `/ships/hold|release|{ship}/assign`)
+  work as before; tests of both live side by side (`tests/test_hq_operation_routes.py`, `test_hq_operation_sites.py`,
+  the old `test_hq_pools.py`, `test_hq_extractions.py`).
+- Deviations: (1) `POST .../ships` takes the flat body `{ships, role?, site?, mode?, sale?, drift?}`, not the design's
+  `{ships: {role: [entry]}}` with `buy` entries (those come with the start door, step 6, which needs record-before-actor
+  anyway); the answer is the `CommandResult` (`ships`, `finishing`, `state`), not `{added, operation}`. (2) `PATCH`
+  changes `title` and `labels` and returns the operation; `params` is 422 `bad_params` (no kind has a params model with
+  `x-live` fields before step 6) and `target` is 501 `unsupported` (step 7). (3) `PATCH .../sites/{w}` takes `sale`
+  only (`drift` is set when the ships join; there is no live change for it), unknown fields are 422. (4) `POST
+  .../ships/move` without `to` moves ships to another `site` of the same operation (extractors, after their cycle).
+  (5) No `POST .../sites`: a site is made by adding extractors with a `site` (and `mode`). (6) `GET .../sites` is
+  the extraction's own site view (404 `no_sites` for a kind without them). (7) A stopped operation's `finishing`
+  is not reported (stop waits for the cancel).
+

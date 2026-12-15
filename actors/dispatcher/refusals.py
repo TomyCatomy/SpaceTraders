@@ -3,6 +3,7 @@ from collections.abc import Callable
 from typing import Any
 
 from runtime.control import CommandResult, ErrorKind, Fix, code_of, failure, request
+from runtime.supervisor import Supervisor
 
 _BUSY = ("working", "incoming")
 
@@ -10,9 +11,9 @@ _BUSY = ("working", "incoming")
 class _Refusals:
     """Dispatcher layer: `_refuse(error, command, kind)` (a command's failure) and `refuse_ships(symbols, verb)`
     (hold or release ships that cannot be). A ship in the way gets the requests that free it. Needs `fleet_ship`,
-    `pool`."""
+    `_supervisor`."""
+    _supervisor: Supervisor
     fleet_ship: Callable[[str], dict[str, Any] | None]
-    pool: Callable[[str], dict[str, Any] | None]
 
     def _refuse(self, error: BaseException, command: Any, kind: ErrorKind, **fields: Any) -> CommandResult:
         fix: list[Fix] | None = None
@@ -51,15 +52,21 @@ class _Refusals:
         fix = [f for v in views for f in self._ship_fix(v)]
         return fix, sorted({o for v in views if (o := v["operation_id"] or _buyer(v))})
 
+    def _live(self, ship: dict[str, Any]) -> bool:
+        """The ship's role in its operation takes members live (the operation's own members protocol says so)."""
+        state = self._supervisor.get(ship["operation_id"] or "")
+        spec = state.roles().get(ship["role"] or "") if state is not None else None
+        return spec is not None and spec.live
+
     def _ship_fix(self, ship: dict[str, Any]) -> list[Fix]:
         op = ship["operation_id"]
         if ship["state"] != "working":
             return []
         out = []
-        if self.pool(op) is not None and not ship["lent"]:
-            out.append(request("take it out of its operation", "POST", f"/pools/{op}/ships/remove",
+        if self._live(ship) and not ship["lent"]:
+            out.append(request("take it out of its operation", "POST", f"/operations/{op}/ships/remove",
                                {"ships": [ship["symbol"]]}))
-        return [*out, request("stop its operation", "POST", f"/actors/{op}/cancel")]
+        return [*out, request("stop its operation", "DELETE", f"/operations/{op}")]
 
 
 def _buyer(ship: dict[str, Any]) -> str | None:
