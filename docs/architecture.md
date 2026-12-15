@@ -1344,6 +1344,14 @@ A surveyor keeps `surveys` valid surveys cached.
   known to yield; with ores of 50+ that drops ICE_WATER (13) and QUARTZ_SAND (18). A unit of hold carries one unit
   whatever it is, and transports are the bottleneck, so cheap goods only displace better ones. Goods only listed (no
   known price) fall under the threshold too.
+- **Far sites and empty sites on a running extraction** (`reach.py`, `closing.py`): `add_extraction_ships` /
+  `move_extractors` take `drift` (None: `site_drift` asks `access.py` per ship and site from the dispatcher's scan and
+  the cache, True forces, False refuses; AllocationError if a ship cannot get there at all); the result is set on the
+  site (new or existing). A site left with no extractor and none on the way (`close_empty_sites`, in the RUN step)
+  retires its store (cargo given to the transports, which now leave for what is left, `departure.py`) and surveyor,
+  and is dropped once they and the transports heading there are gone; with no site left the extraction stops (DONE).
+  `remove_extraction_site` (HQ `POST /extractions/{id}/sites/{waypoint}/remove`) removes a site's extractors; the
+  rest follows. Removals that hold ships hold the stranded store and surveyor too (`stranded`).
 - **Growing a site** (`control.py`): `ExtractionControl` adds free ships to a running Extraction by role
   (extractor at a site, a new site made with a mode and no store; transport; store or surveyor, replacing the
   site's one, which retires: a retiring store gives its cargo to transports or the new store, then leaves), removes
@@ -1402,8 +1410,9 @@ A surveyor keeps `surveys` valid surveys cached.
 - **HQ:** `/systems/{s}/waypoints?type=`, `/surveys`, `/systems/{s}/extraction-sites` (with `extractor=`,
   `cooldown=`, `min_value_share=`: `credits_per_hour`), `/systems/{s}/survey-candidates`, `/earnings/rates` (net per
   hour per ship); `GET /extractions`, `GET /extractions/{id}` (sites, ships by role, rates, `transports_needed`),
-  `POST /extractions/{id}/ships` ({role, ships, site, mode, sale}), `.../ships/remove` ({ships, hold}),
-  `.../ships/move` ({ships, waypoint, mode, sale}), `POST /extractions/{id}/sites/{waypoint}` ({sale}).
+  `POST /extractions/{id}/ships` ({role, ships, site, mode, sale, drift}), `.../ships/remove` ({ships, hold}),
+  `.../ships/move` ({ships, waypoint, mode, sale, drift}), `POST /extractions/{id}/sites/{waypoint}` ({sale}),
+  `.../sites/{waypoint}/remove` ({hold}).
 - **FakeServer:** `siphon` (MOUNT_GAS_SIPHON_I/II/III: 4/7/10 per mount, 60/70/80 s cooldown, at a GAS_GIANT added
   with `add_gas_giant`).
 - **Not yet:** live checks of siphon yields and mount rules, and of the strength + 1 yield estimate for siphons;

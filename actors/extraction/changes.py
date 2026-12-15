@@ -33,9 +33,9 @@ def _look_now(s: ExtractionState) -> None:
 @dataclass
 class AddRole:
     """Lease `ships` for the extraction and give them `role` (at `site`; an extractor's new site is made with
-    `mode` and `sale` (default transport; here and auto sell at `sell_at`, found by the caller). A new store or
-    surveyor replaces the site's one, which retires: gives its cargo away, then leaves. An existing site keeps its
-    `sale` (SetSale changes it)."""
+    `mode` and `sale` (default transport; here and auto sell at `sell_at`, found by the caller) and `drift` (a far
+    site: set on the site, new or not). A new store or surveyor replaces the site's one, which retires: gives its
+    cargo away, then leaves. An existing site keeps its `sale` (SetSale changes it)."""
     leases: Callable[[ExtractionState, set[str]], None]
     role: str
     ships: list[str]
@@ -43,6 +43,7 @@ class AddRole:
     mode: str | None = None
     sale: str | None = None
     sell_at: list[str] = field(default_factory=list)
+    drift: bool = False  # the site's trips need it (reach.py); an existing site gets it too
 
     def __call__(self, state: BaseState) -> None:
         s = running_extraction(state)
@@ -73,7 +74,7 @@ class AddRole:
         if site is None and self.role != "extractor":
             raise AllocationError(f"no site {self.site} in extraction {s.actor_id} (add an extractor there first)")
         if site is None:
-            return new_site(self.site, _mode(self.mode or MINE), self.sale or TRANSPORT, self.sell_at)
+            return new_site(self.site, _mode(self.mode or MINE), self.sale or TRANSPORT, self.sell_at, self.drift)
         if self.mode is not None and _mode(self.mode) != site.mode:
             raise AllocationError(f"site {site.waypoint} is a {site.mode} site")
         if self.sale is not None and self.sale != site.sale:
@@ -85,6 +86,8 @@ class AddRole:
         return site
 
     def apply(self, s: ExtractionState, site: SiteSpec | None) -> None:
+        if site is not None:
+            site.drift = site.drift or self.drift
         if site is None:
             s.transports = [*s.transports, *self.ships]
         elif self.role == "extractor":
@@ -97,9 +100,10 @@ class AddRole:
             site.want_store = site.want_store or self.role == "store"
 
 
-def new_site(waypoint: str, mode: str, sale: str, sell_at: list[str]) -> SiteSpec:
+def new_site(waypoint: str, mode: str, sale: str, sell_at: list[str], drift: bool = False) -> SiteSpec:
     try:
-        return SiteSpec(waypoint=waypoint, mode=mode, want_store=False, sale=sale.lower(), sell_at=list(sell_at))
+        return SiteSpec(waypoint=waypoint, mode=mode, want_store=False, sale=sale.lower(), sell_at=list(sell_at),
+                        drift=drift)
     except ValueError as error:
         raise AllocationError(str(error)) from error
 

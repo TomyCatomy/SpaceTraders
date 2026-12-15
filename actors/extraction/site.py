@@ -49,6 +49,10 @@ class SiteSpec(BaseModel):
         return [*self.extractors, *([self.store] if self.store else []), *([self.surveyor] if self.surveyor else []),
                 *self.retiring]
 
+    def crew(self) -> list[str]:
+        """The ships that go when the site is wound down: extractors, store and surveyor (not the retiring)."""
+        return [*self.extractors, *([self.store] if self.store else []), *([self.surveyor] if self.surveyor else [])]
+
     def keep_above(self, values: dict[str, float], share: float) -> float:
         """The least net value per unit worth keeping: `min_value`, else `share` x the best good's value."""
         if self.min_value is not None:

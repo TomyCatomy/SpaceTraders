@@ -88,12 +88,14 @@ def expected(outlook: dict[str, float], seconds: float) -> tuple[float, bool]:
 
 def departs_for(s: ExtractionState, ctx: StepContext, ship: str, coords: dict) -> SiteSpec | None:
     """The site whose expected units on arrival fill the transport's free hold completely (or that will be full by
-    then, with no other transport heading there and something to take), most expected first."""
+    then, with no other transport heading there and something to take; or a site without extractors, being wound
+    down: whatever is left in its stores), most expected first."""
     room = s.capacity.get(ship, 0) - sum(s.cargo.get(ship, {}).values())
     due = []
     for site in [x for x in s.sites if using(s, x) == TRANSPORT]:  # others: the extractors sell themselves
         outlook, start = site_outlook(s, ctx, site), s.location.get(ship)
         units, full = expected(outlook, trip_seconds(s, coords, s.speed.get(ship, 1), start, site.waypoint))
-        if room > 0 and (units >= room or (full and not outlook["committed"] and outlook["held"] > 0)):
+        take_all = (full or not site.extractors) and not outlook["committed"] and outlook["held"] > 0
+        if room > 0 and (units >= room or take_all):
             due.append((units, site.waypoint, site))
     return max(due, key=lambda d: d[:2])[2] if due else None

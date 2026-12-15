@@ -61,7 +61,11 @@ Ships while running (`control.py`, `changes.py`, `leaving.py`): `ExtractionContr
 free ships by role (extractor at a site, a new site made with its mode and no store; transport; store or surveyor,
 replacing the site's one, which retires: a retiring store gives its cargo away, then leaves), removes ships (each
 finishes its cycle: a transport waiting to load is released and sells what it holds; then it leaves the actor and
-its lease) and moves extractors to another site after their cycle. `leaving`: ship -> its new site, or None. Every
+its lease) and moves extractors to another site after their cycle. `leaving`: ship -> its new site, or None.
+`reach.py`: `add_ships` / `move_extractors` `drift` (None: found per ship and site from `access.py`; AllocationError
+when unreachable). `closing.py`: a site without extractors (none on the way) retires its store and surveyor and is
+dropped once they and the transports heading there are gone; no site left: stopping, DONE. `RemoveSite` /
+`remove_site` empties a site. Every
 erroneous request raises an `AllocationError` and changes nothing (`moves.py`: MoveExtractors, and SetSale:
 `set_sale` switches a site's sale mode). The Dispatcher's
 AddExtractionShips / RemoveExtractionShips / MoveExtractors and HQ `/extractions/...` call it. `view.py`:
@@ -76,6 +80,7 @@ by gases; with `crafts`, per ship `access.py`: `site_access`, how it gets there 
 from actors.extraction.access import Craft, SiteAccess, craft_of, fuel_stations, site_access
 from actors.extraction.actor import Extraction
 from actors.extraction.candidates import DEFAULT_MAX_DISTANCE, survey_candidates
+from actors.extraction.closing import close_empty_sites, stranded
 from actors.extraction.control import ExtractionControl
 from actors.extraction.earnings import with_earnings
 from actors.extraction.job import extraction_job, survey_sites_job
@@ -90,7 +95,7 @@ from actors.extraction.view import extraction_view
 
 __all__ = [
     "DEFAULT_MIN_VALUE_SHARE", "DEFAULT_RATE", "market_here", "rate_of", "sale_values", "site_goods",
-    "with_earnings",
+    "with_earnings", "close_empty_sites", "stranded",
     "Craft", "DEFAULT_MAX_DISTANCE", "Extraction", "ExtractionControl", "ExtractionError", "ExtractionState",
     "HAUL_TIME_VALUE", "Hauler", "NoSaleMarket", "SELL_HERE_DISTANCE", "SIPHON_GOODS", "SiteAccess", "SiteRank",
     "SiteRole", "SiteSpec", "SiteStand", "SiteStandState", "craft_of", "extraction_job", "extraction_view",

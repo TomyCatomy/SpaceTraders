@@ -72,6 +72,7 @@ from runtime.control.extraction import (
     AddExtractionShips,
     MoveExtractors,
     RemoveExtractionShips,
+    RemoveExtractionSite,
     SetExtractionSale,
 )
 from runtime.control.supervisor_control import SupervisorControl
@@ -79,7 +80,7 @@ from runtime.control.supervisor_control import SupervisorControl
 __all__ = [
     "ALLOCATION_COMMANDS", "BUY_COMMANDS", "BuyShipsOrder", "AddExtractionShips", "AddShips", "EXTRACTION_COMMANDS",
     "MoveExtractors", "SetExtractionSale",
-    "RemoveExtractionShips", "AssignJob", "CancelActor", "Command", "CommandResult", "Conflict",
+    "RemoveExtractionShips", "RemoveExtractionSite", "AssignJob", "CancelActor", "Command", "CommandResult", "Conflict",
     "DispatcherControl", "ErrorKind", "HoldShips", "MoveShips", "PauseActor", "ReleaseShips", "RemoveShips",
     "ResumeActor", "SetPolicy", "ShipsOrCount", "StartActor", "StartPool", "SupervisorControl", "parse_command",
 ]

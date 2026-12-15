@@ -3,7 +3,9 @@ from collections.abc import Callable, Iterable, Mapping
 
 from actors.extract import MINE
 from actors.extraction.changes import AddRole, NotAnExtraction, Remove, running_extraction
-from actors.extraction.moves import MoveExtractors, SetSale
+from actors.extraction.closing import stranded
+from actors.extraction.moves import MoveExtractors, RemoveSite, SetSale
+from actors.extraction.reach import site_drift
 from actors.extraction.sell_here import resolve_sell_at
 from actors.extraction.site import AUTO, HERE
 from actors.extraction.state import ExtractionState
@@ -28,12 +30,14 @@ class ExtractionControl:
         self._fleet = fleet
 
     async def add_ships(self, actor_id: str, role: str, ships: str | Iterable[str], site: str | None = None,
-                        mode: str | None = None, sale: str | None = None) -> list[str]:
+                        mode: str | None = None, sale: str | None = None, drift: bool | None = None) -> list[str]:
         """Give `ships` `role` (at `site`, for every role but transport; a new site with `sale` here or auto only
-        where a market nearby buys what it yields: NoSaleMarket). Returns the ships."""
+        where a market nearby buys what it yields: NoSaleMarket). `drift`: a far site (reach.py: None finds out
+        for these ships, AllocationError if they cannot get there). Returns the ships."""
         ids = self._known(ships)
         sell_at = self._sell_at(actor_id, site, mode, sale)
-        await self._update(actor_id, AddRole(self._lease, role, ids, site, mode, sale, sell_at))
+        far = self._drift(actor_id, site, ids, drift, role)
+        await self._update(actor_id, AddRole(self._lease, role, ids, site, mode, sale, sell_at, far))
         return ids
 
     async def remove_ships(self, actor_id: str, ships: str | Iterable[str]) -> list[str]:
@@ -43,13 +47,25 @@ class ExtractionControl:
         return change.finishing
 
     async def move_extractors(self, actor_id: str, ships: str | Iterable[str], waypoint: str,
-                              mode: str | None = None, sale: str | None = None) -> list[str]:
-        """Extractors go on to the site at `waypoint` (a new site without a store if none; `sale` as for
-        add_ships) after their cycle."""
+                              mode: str | None = None, sale: str | None = None,
+                              drift: bool | None = None) -> list[str]:
+        """Extractors go on to the site at `waypoint` (a new site without a store if none; `sale` and `drift` as
+        for add_ships) after their cycle."""
         ids = _ids(ships)
         sell_at = self._sell_at(actor_id, waypoint, mode, sale)
-        await self._update(actor_id, MoveExtractors(ids, waypoint, mode, sale, sell_at))
+        far = self._drift(actor_id, waypoint, ids, drift, "extractor")
+        await self._update(actor_id, MoveExtractors(ids, waypoint, mode, sale, sell_at, far))
         return ids
+
+    async def remove_site(self, actor_id: str, waypoint: str) -> list[str]:
+        """Wind the site down (RemoveSite). Returns the ships that go with it (extractors, store, surveyor)."""
+        site = self.state(actor_id).site_of(waypoint)
+        await self._update(actor_id, RemoveSite(waypoint))
+        return [] if site is None else site.crew()
+
+    def stranded(self, actor_id: str, ships: str | Iterable[str]) -> list[str]:
+        """The stores and surveyors that would lose their site if `ships` were removed."""
+        return stranded(self.state(actor_id), _ids(ships))
 
     async def set_sale(self, actor_id: str, waypoint: str, sale: str) -> None:
         """Switch who sells the site's yield (SetSale: from each extractor's next cycle)."""
@@ -77,6 +93,14 @@ class ExtractionControl:
         ctx = self._supervisor.ctx
         return resolve_sell_at(getattr(ctx.cache, "reader", None), s.system or system_of(waypoint), waypoint,
                                (mode or MINE).upper(), ctx.clock.now())
+
+    def _drift(self, actor_id: str, site: str | None, ships: list[str], drift: bool | None, role: str) -> bool:
+        """Whether `site` needs drift for `ships` (reach.py); a transport has no site."""
+        if site is None or role == "transport":
+            return bool(drift)
+        s, fleet = self.state(actor_id), self._fleet()
+        reader = getattr(self._supervisor.ctx.cache, "reader", None)
+        return site_drift(reader, s.system or system_of(site), site, [fleet[x] for x in ships if x in fleet], drift)
 
     def _known(self, ships: str | Iterable[str]) -> list[str]:
         ids, fleet = _ids(ships), self._fleet()

@@ -20,11 +20,13 @@ class AddExtractionShips(BaseModel):
     site: str | None = None  # the site's waypoint (every role but transport)
     mode: Literal["MINE", "SIPHON"] | None = None  # a new site's mode (default MINE)
     sale: Sale | None = None  # a new site's sale mode (default transport); an existing site's must match
+    drift: bool | None = None  # a far site (null: found from the ships' tanks and the fuel stations; false: refuse one)
 
 
 class RemoveExtractionShips(BaseModel):
     """Take ships out of a running extraction: each finishes its cycle (a transport sells what it holds, a store gives
-    its cargo away), then leaves. They are held (the dispatcher leaves them alone) unless `hold` is false."""
+    its cargo away), then leaves. They are held (the dispatcher leaves them alone) unless `hold` is false. The last
+    extractor of a site takes the site with it: its store and surveyor leave too (and are held likewise)."""
     type: Literal["remove_extraction_ships"] = "remove_extraction_ships"
     actor_id: str
     ships: list[str] = Field(min_length=1)
@@ -40,6 +42,17 @@ class MoveExtractors(BaseModel):
     waypoint: str
     mode: Literal["MINE", "SIPHON"] | None = None
     sale: Sale | None = None  # as for AddExtractionShips
+    drift: bool | None = None  # as for AddExtractionShips
+
+
+class RemoveExtractionSite(BaseModel):
+    """Wind a site of a running extraction down: its extractors are removed (each finishes its cycle), the store gives
+    its cargo away, then store and surveyor go back to the dispatcher (held unless `hold` is false) and the site is
+    gone. An extraction left without sites ends."""
+    type: Literal["remove_extraction_site"] = "remove_extraction_site"
+    actor_id: str
+    site: str
+    hold: bool = True
 
 
 class SetExtractionSale(BaseModel):
@@ -51,4 +64,5 @@ class SetExtractionSale(BaseModel):
     sale: Sale
 
 
-EXTRACTION_COMMANDS = (AddExtractionShips, RemoveExtractionShips, MoveExtractors, SetExtractionSale)
+EXTRACTION_COMMANDS = (AddExtractionShips, RemoveExtractionShips, MoveExtractors, SetExtractionSale,
+                       RemoveExtractionSite)

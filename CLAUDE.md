@@ -159,7 +159,9 @@ starts the job in one command, refusing pool / extraction / multi-ship holders; 
   reaches a site, for the ranking and HQ `extraction-sites?ships=&drift=`; a transport leaves once the site will fill
   it on arrival (`departure.py`, from each extractor's measured `rates.py`); goods worth less than `min_value_share`
   x the site's best are jettisoned; `ExtractionControl` adds, removes (after their cycle) and moves ships of a
-  running extraction by role, like MultiShipControl; `sizing.py`: `transports_needed`; `earnings.py`: credits per
+  running extraction by role, like MultiShipControl, with `drift` for far sites (`reach.py`: found per ship and site
+  from `access.py` when not given); a site left without extractors winds down (`closing.py`: store and surveyor
+  released, site dropped, no site left: DONE; `remove_extraction_site`, HQ `POST /extractions/{id}/sites/{w}/remove`); `sizing.py`: `transports_needed`; `earnings.py`: credits per
   hour per extractor per site; `sale.py`: a site's `sale` mode, chosen per extractor cycle:
   `transport` (default), `here` (no store or transports: the extractors sell their own cargo at the markets within
   `SELL_HERE_DISTANCE` (10, `nearby.py`) that buy its goods, `SellCargo(markets=sell_at)`, checked when set:

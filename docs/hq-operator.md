@@ -114,6 +114,14 @@ routes over reading the cache database by hand.
   {"sale": "transport"}` (or `"here"`, `"auto"`). Leaving `here`, use transports: add some (`.../ships` role
   `transport`) or the extraction borrows one; until one comes the drones keep selling here (`no_transport` in
   `GET /extractions/{id}`, which also shows per good the `here` and `transport` net values).
+- Far sites (farther from a FUEL seller than the tank holds): add / move take `"drift"` like the job's site: leave it
+  out and `access.py` decides per ship and site (FUEL carried in the hold, else DRIFT, set on the site for every
+  ship there; also when adding a surveyor or a new site); `false` refuses a site that needs drifting; `true` forces it.
+  A ship that cannot get there and away at all is refused (422). No need to cancel and restart the extraction.
+- Removing the last extractor of a site (`.../ships/remove` or moving it away) winds the site down: the store gives
+  its cargo to the transports, then store and surveyor go back to the dispatcher (held if `hold`) and the site
+  leaves `GET /extractions/{id}`. `POST /extractions/{id}/sites/{waypoint}/remove {"hold": true}` does the same for
+  a whole site (extractors, store, surveyor). An extraction left without sites ends DONE.
 - `"sale": "best"` makes the drones carry their own cargo to the best markets, extracting nothing meanwhile:
   discouraged, never chosen automatically; only by explicit request, when there is no transport at all.
 

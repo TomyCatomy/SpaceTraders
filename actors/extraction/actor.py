@@ -2,6 +2,7 @@
 import asyncio
 from typing import Any
 
+from actors.extraction.closing import close_empty_sites
 from actors.extraction.dispatch import absorb, due_legs
 from actors.extraction.leaving import settle_leaving, stand_bys_to_release
 from actors.extraction.loans import take_offered
@@ -42,6 +43,7 @@ async def run(s: ExtractionState, ctx: StepContext) -> Outcome:
     if absorb(s, ctx) or not s.sizing:
         s.sizing = transport_sizing(s, ctx)  # rates or sale points may have changed
     settle_leaving(s)
+    close_empty_sites(s)
     if take_offered(s, ctx) or s.unread:
         return Call(FetchShipsState(), then=ExtractionPhase.SAW_SHIPS)  # the new ships' holds and speeds
     if s.stopping:

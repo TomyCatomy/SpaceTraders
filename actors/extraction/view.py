@@ -17,7 +17,7 @@ def extraction_view(s: ExtractionState) -> dict[str, Any]:
 def _site(s: ExtractionState, site) -> dict[str, Any]:
     return {"waypoint": site.waypoint, "mode": site.mode, "store": site.store, "want_store": site.want_store,
             "surveyor": site.surveyor, "retiring": list(site.retiring), "min_value": site.min_value,
-            "sell_at": list(site.sell_at), **sale_view(s, site),
+            "drift": site.drift, "sell_at": list(site.sell_at), **sale_view(s, site),
             "extractors": [_ship(s, e) | _rate(s, e) for e in site.extractors],
             "rate_per_hour": round(sum(rate_of(s.rates, e) for e in site.extractors if e not in s.leaving) * 3600, 1)}
 

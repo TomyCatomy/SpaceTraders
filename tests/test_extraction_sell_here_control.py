@@ -92,6 +92,6 @@ async def test_drones_join_leave_and_move_to_a_sell_here_site():
         supervisor.nudge(state.actor_id)
         final = await supervisor.wait(state.actor_id)
     assert final.status is Status.DONE, final.last_error
-    assert final.site_of(GAS).extractors == ["D2"] and final.site_of(GAS2).extractors == []
+    assert final.site_of(GAS).extractors == ["D2"] and final.site_of(GAS2) is None  # left empty: wound down
     assert {c.split("/")[3] for c in server.calls if c.endswith("/transfer")} <= {"D2"}  # at GAS2, before its move
     assert store.leases() == {}

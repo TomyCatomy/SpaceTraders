@@ -12,6 +12,7 @@ from runtime.control import (
     CommandResult,
     MoveExtractors,
     RemoveExtractionShips,
+    RemoveExtractionSite,
     SetExtractionSale,
 )
 from runtime.control.extraction import Sale
@@ -26,10 +27,15 @@ class AddExtractionShipsBody(BaseModel):
     site: str | None = None  # the site's waypoint (every role but transport)
     mode: Literal["MINE", "SIPHON"] | None = None  # a new site's mode (extractors only; default MINE)
     sale: Sale | None = None  # a new site's sale mode (default transport; existing sites keep theirs)
+    drift: bool | None = None  # a far site: null finds out from the ships' tanks, false refuses one needing it
 
 
 class SiteSaleBody(BaseModel):
     sale: Sale
+
+
+class RemoveSiteBody(BaseModel):
+    hold: bool = True
 
 
 class RemoveExtractionShipsBody(BaseModel):
@@ -42,6 +48,7 @@ class MoveExtractorsBody(BaseModel):
     waypoint: str
     mode: Literal["MINE", "SIPHON"] | None = None
     sale: Sale | None = None  # a new site's sale mode
+    drift: bool | None = None  # as for adding ships
 
 
 @router.get("/extractions")
@@ -88,4 +95,13 @@ async def set_site_sale(hq: Services, actor_id: str, site: str, body: SiteSaleBo
     market next to the site), `auto` (here, or transports once they net 25% more), `best` (the extractors carry
     their cargo to the best markets: manual only, discouraged)."""
     command = SetExtractionSale(actor_id=actor_id, site=site, sale=body.sale)
+    return command_response(await hq.dispatcher.execute(command))
+
+
+@router.post("/extractions/{actor_id}/sites/{site}/remove", **RESULT)
+async def remove_site(hq: Services, actor_id: str, site: str, body: RemoveSiteBody | None = None) -> JSONResponse:
+    """Wind a site down (RemoveExtractionSite): extractors finish their cycle, the store gives its cargo away, then
+    the extractors, store and surveyor are held (unless `hold` is false) and the site is gone; an extraction
+    without sites ends."""
+    command = RemoveExtractionSite(actor_id=actor_id, site=site, hold=(body or RemoveSiteBody()).hold)
     return command_response(await hq.dispatcher.execute(command))

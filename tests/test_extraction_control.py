@@ -94,8 +94,8 @@ async def test_ships_join_and_leave_a_running_extraction():
         await wait_until(lambda: "T1" in supervisor.get(state.actor_id).released)
         final = await supervisor.wait(state.actor_id)
         assert final.status is Status.DONE, final.last_error
-        assert set(final.released) == {"T1", "SV"} and final.transports == ["T2"]
-        assert final.sites[0].extractors == [] and final.site_of(AST2).extractors == ["M1"]
+        assert {"T1", "SV", "ST1"} <= set(final.released) and final.transports == ["T2"]
+        assert final.site_of(AST) is None and final.site_of(AST2).extractors == ["M1"]  # AST: no extractor left
         assert "T2" in {t["ship"] for t in final.trips} and server.ships["M1"].location == AST2
     with pytest.raises(NotAnExtraction):
         ExtractionControl(supervisor, lambda: {}).state(state.actor_id)
