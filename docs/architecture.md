@@ -566,7 +566,7 @@ initial policy; it nudges the actor whenever an actor that held a lease finishes
   states of the running top-level actors), for jobs that split work among ships without a shared parent. Built in:
   `station` (TravelTo `params.waypoint` unless there; with `params.then`, a `Station` actor, kind `station`,
   `actors/station.py`: the trip as a sub-actor, then the ship handed over as a bought ship's `then` says, by the same
-  handover machinery: a job or a hold, never idle; `then` is checked before it starts); `contract`, `trade`, `scout`, `survey`, `buy_ships` and
+  handover machinery: a job or a hold, never idle; `then` is checked before it starts); `contract`, `trade`, `scout`, `survey`, `buy_ships`, `explore` and
   `mine_contract` (a multi-ship job: see Mining) live with their actors.
 - The dispatcher refuses to be cancelled (pause it or set `enabled: false`) and to start a second dispatcher. It does
   not change fleet membership; whatever buys ships should `invalidate_list` the cache's ship list and may call
@@ -1223,6 +1223,30 @@ go nowhere.
   The FakeServer can drift prices (`add_good(..., drift=)`, per `drift_period`) so the tests see new prices land.
 - **Live** (one round, parked probe at X1-DG43-H55, SQL cache): 8 requests (ships; 5 waypoint pages; the probe's
   trip read the waypoints from the cache and found it already there, 1 ship GET; 1 market read with 3 priced goods).
+
+### Exploring through the gates: `Explore` (`actors/explore/`)
+Probe expansion across systems, the work done by hand until now; the package docstring has the loop. One top-level
+actor (`explore`, no ship of its own; `POST /actors {"kind": "explore", "probes": [...]}` or the `explore` job) whose
+state holds the **claims** (`systems`: one probe per system, so two probes never share a target), the probes (`fleet`:
+role `stay` = the one that claimed the system and stays, `onward` = bought there, goes on; `step`), what the gates showed
+(`gates`: built or under construction, links) and the purchase rules. It claims `explore`, so one runs at a time.
+Everything it commands is an existing actor, spawned per probe (`wait="any"`, one child per probe at a time): `TravelTo`
+(`allow_jump`, `via` = the gates of the path), `BuyShips` (presence ship = the probe, `system`, `credit_reserve`,
+`max_unit_price` from `max_probe_price` and 3x the cheapest known probe price, `then` = hold) and a `ScoutLeg`, a thin
+actor that `Call`s `ScoutProbe` (balanced shares of `actors/scout/`) one round at a time until
+`CacheReader.first_read(system)` is complete. Decisions are pure over the state and the cache (`decide.py`, `moves.py`,
+`graph.py`, `buying.py`); each reached system is mapped with fetch actors (waypoints, gate connections, the neighbours'
+waypoints: only built gates are claimed). Bought probes are held by the dispatcher (`HandHold`: a spawned BuyShips is
+served by the dispatcher too, `_serves`) and claimed by Explore from `bought`; `handover=False` skips that (tests).
+Systems without a probe yard are served by the nearest claimed one that sells probes at a normal price: a settled probe
+there has its `forever` leg cancelled (`Supervisor.cancel`, a step may; a crash leaves the cancelled leg to be absorbed
+as a settled probe whose leg ended) and buys for the unclaimed systems nobody is free for. Limits: `max_systems`,
+`max_depth`, `max_probes` per order; the credit floor is BuyShips' `credit_reserve` and a pre-check on known prices.
+Tests: `test_explore_*` (FakeServer chain and fan of systems, crash replay of a two-system run, `keep_scouting` with the
+cancelled buyer leg, a dispatcher holding the bought probes), `test_hq_explore`.
+Not built: reading a system's gate costs (ANTIMATTER) into the choice of target, probes that return to a system left
+without one, a stayer that is replaced by a bought probe, exploring beyond a gate under construction once it is built
+(the frontier is re-read only for systems Explore reaches), and ranking systems by what they hold.
 
 ### Surveys: `SurveyWaypoint` (`actors/survey/`)
 A survey (`POST /my/ships/{ship}/survey`, needs a surveyor mount, the ship in orbit at an asteroid-type waypoint) lists
