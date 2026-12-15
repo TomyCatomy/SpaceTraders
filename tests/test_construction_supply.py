@@ -79,7 +79,8 @@ async def test_resume_after_a_lost_supply_does_not_supply_twice():
 
 async def test_drop_off_is_crash_safe():
     report = await assert_crash_safe(lambda: world({"FAB_MATS": 40}), lambda: drop(max_units=25))
-    assert report.scenarios == 2 * report.reference_calls > 10
+    assert report.scenarios == report.expected_scenarios
+    assert report.reference_calls > 5
 
 
 def test_it_claims_only_its_ship():

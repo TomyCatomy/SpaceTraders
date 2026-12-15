@@ -134,4 +134,4 @@ def moving_cache(store: StateStore) -> SqlFetchCache:
 
 async def test_moving_an_extractor_is_crash_safe():
     report = await assert_crash_safe(moving_world, moving, cache=moving_cache)
-    assert report.scenarios == 2 * report.reference_calls
+    assert report.scenarios == report.expected_scenarios

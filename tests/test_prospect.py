@@ -81,7 +81,8 @@ def test_a_slower_ship_earns_less_per_hour_on_the_same_listings():
 
 async def test_prospect_is_crash_safe():
     report = await assert_crash_safe(gated_world, lambda: ProspectState(system="X1-TEST"), cache=home_cache)
-    assert report.scenarios == 2 * report.reference_calls > 10
+    assert report.scenarios == report.expected_scenarios
+    assert report.reference_calls > 5
 
 
 async def test_hq_serves_the_prospects():

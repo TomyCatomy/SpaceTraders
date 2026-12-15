@@ -118,4 +118,4 @@ def site_world() -> SiteWorld:
 
 async def test_a_site_is_crash_safe():
     report = await assert_crash_safe(site_world, extraction, cache=seeded_cache)
-    assert report.scenarios == 2 * report.reference_calls
+    assert report.scenarios == report.expected_scenarios

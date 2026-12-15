@@ -77,4 +77,4 @@ def test_a_sell_here_site_needs_no_transport():
 
 async def test_a_sell_here_cycle_is_crash_safe():
     report = await assert_crash_safe(sell_here_world, selling_here, cache=sell_here_cache)
-    assert report.scenarios == 2 * report.reference_calls
+    assert report.scenarios == report.expected_scenarios
