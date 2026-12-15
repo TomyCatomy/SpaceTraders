@@ -4,6 +4,7 @@ from typing import Any
 
 from actors.contract_plan.sourcing import BuyOption, ExtractOption
 from actors.contract_plan.state import ContractPlanState
+from actors.contract_plan.xsys import Route, lead_seconds, reachable_links, route_between
 from actors.extract import SIPHON
 from actors.extraction import SIPHON_GOODS, ExtractionState, Hauler, SiteSpec, good_values
 from actors.extraction.departure import active_extractors
@@ -27,22 +28,29 @@ def buy_option(s: ContractPlanState, good: str, dest: str) -> BuyOption | None:
 
 
 def extraction_options(s: ContractPlanState, ctx: StepContext, good: str, dest: str) -> list[ExtractOption]:
-    """The running extraction operations of the plan's system that yield `good`."""
+    """The running extraction operations that yield `good`: those of the plan's system, and those of other systems
+    the cached gate links join to it (their deliveries jump there and back, xsys.py)."""
     reader = getattr(ctx.cache, "reader", None)
     if s.extraction == "never" or reader is None or ctx.supervisor is None or dest not in (s.coords or {}):
         return []
-    ops = [op for op in ctx.supervisor.running() if _usable(op, s)]
-    found = (_option(op, s, ctx, reader, good, s.coords[dest]) for op in ops)
+    ops, links = [op for op in ctx.supervisor.running() if _usable(op, s)], None
+    found = []
+    for op in ops:
+        if op.system != s.system and links is None:
+            links = reachable_links(reader, s.system)
+        route = None if op.system == s.system else route_between(links, op.system, s.system)
+        if op.system == s.system or route is not None:
+            found.append(_option(op, s, ctx, reader, good, dest, route))
     return [option for option in found if option is not None]
 
 
 def _usable(op: Any, s: ContractPlanState) -> bool:
     return (isinstance(op, ExtractionState) and not op.finished and not op.paused and not op.stopping
-            and op.system == s.system and any(op.extractors()))
+            and op.system is not None and s.system is not None and any(op.extractors()))
 
 
 def _option(op: ExtractionState, s: ContractPlanState, ctx: StepContext, reader: Any, good: str,
-            dest: tuple[int, int]) -> ExtractOption | None:
+            dest: str, route: Route | None = None) -> ExtractOption | None:
     """The operation's yield of `good` and its normal profit, from its measured rates (per site: the kept units per
     second its extractors yield, split by the goods' shares), the net values of its goods at the best known markets
     (the transports' haul netted out, as the operation sells them), and the cached surveys."""
@@ -57,11 +65,13 @@ def _option(op: ExtractionState, s: ContractPlanState, ctx: StepContext, reader:
         if shares.get(good, 0.0) > 0 and total > 0:
             got = total * shares[good]
             rate, weighted = rate + got, weighted + got * max(0.0, values.get(good, 0.0))
-            lead = min(lead if lead is not None else float("inf"), _lead(op, s, site, dest, total))
+            lead = min(lead if lead is not None else float("inf"), _lead(op, s, site, dest, total, reader, route))
     if rate <= 0 or lead is None:
         return None
     return ExtractOption(op_id=op.actor_id, rate=rate, lead=lead, profit_per_s=profit, unit_value=weighted / rate,
-                         hold=_hauler(op).capacity)
+                         hold=_hauler(op).capacity,
+                         jump_cost=route.jump_cost if route else 0.0, via=tuple(route.via if route else ()),
+                         back=tuple(route.return_via if route else ()))
 
 
 def _shares(op: ExtractionState, site: SiteSpec, reader: Any, now) -> dict[str, float]:
@@ -87,10 +97,16 @@ def _hauler(op: ExtractionState) -> Hauler:
     return Hauler(op.speed.get(first, DEFAULT_SPEED), op.capacity.get(first, 40))
 
 
-def _lead(op: ExtractionState, s: ContractPlanState, site: SiteSpec, dest: tuple[int, int], rate: float) -> float:
+def _lead(op: ExtractionState, s: ContractPlanState, site: SiteSpec, dest: str, rate: float,
+          reader: Any = None, route: Route | None = None) -> float:
     """Seconds until the first units arrive: a transport fills its hold at the site's rate, then flies to the
-    contract (a site selling here fills an extractor's hold at its own rate)."""
+    contract (a site selling here fills an extractor's hold at its own rate); from another system it flies to
+    its gate, jumps (cooldowns) and flies on (xsys.py)."""
     hauler = _hauler(op)
+    if route is not None:
+        trip = lead_seconds(route, reader, op.system, site.waypoint, dest, s.coords or {}, hauler.speed)
+        return hauler.capacity / max(rate, 1e-6) + trip
+    dest = (s.coords or {})[dest]
     here = (s.coords or {}).get(site.waypoint)
     trip = travel_seconds(distance(here, dest), max(1, hauler.speed)) if here else 0
     return hauler.capacity / max(rate, 1e-6) + trip

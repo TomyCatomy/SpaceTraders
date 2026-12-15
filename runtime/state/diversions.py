@@ -12,6 +12,9 @@ class DiversionItem(BaseModel):
     units: int
     until: datetime
     seconds: int = 0
+    cross: bool = False  # the operation is in another system: deliveries jump there (via) and back (back)
+    via: list[str] = []
+    back: list[str] = []
 
 
 class DiversionRequest(BaseModel):

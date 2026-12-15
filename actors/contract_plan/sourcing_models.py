@@ -8,6 +8,9 @@ class Choice(BaseModel):
     units: int
     seconds: int
     opportunity_cost: int
+    cross: bool = False  # the operation is in another system: its transports jump to the contract and back
+    via: list[str] = []  # the gates it jumps to in turn on the way to the contract's system
+    back: list[str] = []  # and on the way back to its own
 
 
 class GoodSourcing(BaseModel):

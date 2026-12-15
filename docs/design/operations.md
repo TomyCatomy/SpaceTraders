@@ -584,6 +584,18 @@ no market sells, or that running operations yield cheaply, come from the extract
   lapse (window, ended holder) or `release_diversion`. The operation's legs deliver the good to the drop-off
   (DeliverContract) before selling the rest; no ship hands anything to a sibling. FulfillContract counts the claims'
   outstanding units as pipeline (`ContractState.diverted`).
+- **Operations in other systems** (`actors/contract_plan/xsys.py`): candidates are the running extraction operations
+  of the plan's system and of every system the cached gate links join to it (`reachable_links`: `known_links`, up to 3
+  jumps; `route_between`: `jump_path` there and back, so no cached built gates, no candidate). Such an option carries
+  `jump_cost` = the ANTIMATTER of a round trip, both ways, every jump (the rule's unchanged 2-way term, per delivery
+  trip of `hold` units), and its lead includes the flight to its gate, the jump cooldowns (as time) and the flight on
+  to the drop-off. The `Choice` / `DiversionItem` / `Diversion` carry `cross`, `via` (gates jumped to in turn) and
+  `back`; the operation still delivers itself: `DeliverContract` runs TravelTo `allow_jump` + `via`, delivers, then
+  (still `allow_jump`, `via=back`) returns to `home`, where it started (the site), before the leg sells the rest.
+  Escape fuel and cooldowns are TravelTo's / JumpTo's. The buy side stays in the plan's system (buyers do not jump;
+  `BuyOption.jump_cost` stays in the rule for a seller elsewhere). Budget: ANTIMATTER is bought by `JumpTo` as a plain
+  step purchase (ledger kind JUMP) and is not a budget spender (like fuel and trade working cash it is not claimed);
+  the rule already prices it into the comparison, so a dear jump keeps the operation out.
 - **Buyers leaving the haul**: `remove_members` during the haul marks the buyer `leaving`
   (`ContractState.leaving`); its supplier's batch finishes, then it is `gone` (lease released, no wind-down batch);
   an idle buyer is `gone` at once. `Removal.finishing` lists the ones still working.

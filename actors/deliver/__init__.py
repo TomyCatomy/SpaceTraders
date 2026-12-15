@@ -14,6 +14,11 @@ not aboard is not delivered. Suppliers `Call` it at the end of the line; the `de
 4. Deliver min(units held, units the term still needs, units the target still allows). The response's contract and
    cargo are taken over, and the next term is picked (step 2).
 
+With `allow_jump` (and `via`, the gates to jump to in turn) the trip to the drop-off may cross systems (TravelTo
+`allow_jump`); the position of the first read is kept as `home`, and after the last delivery a ship now in another
+system flies back there (`back`: the gates of the way back). Used by the diversions of extraction operations of
+another system (actors/contract_plan/xsys.py).
+
 It claims only the ship: the consumer that runs a contract holds the contract's lease, and several drop-offs may
 deliver to the same contract at once (the server counts each delivery).
 

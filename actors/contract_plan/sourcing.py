@@ -12,7 +12,8 @@ when the contract ends. The rule, per good (`decide`):
 2. An operation is used only if its opportunity cost for the units it would carry is LESS than what buying the same
    units would cost: `opportunity` = its normal profit over the time it would be diverted (profit per second x
    units / the good's yield rate; at least units x the good's normal net value per unit), plus the antimatter of
-   its deliveries' jumps (both ways) when its site is in another system.
+   its deliveries' jumps (both ways) when its site is in another system (candidates.py / xsys.py: the cached gate
+   links, up to 3 jumps; the jump cooldowns count as time in its lead).
 3. Extraction supplies at most what it can yield within the window, `WINDOW_FACTOR` (2) x the buy-only time (at
    least MIN_WINDOW): rate x (window - lead), lead being the first unit's haul to the contract. The operations with
    the lowest opportunity cost per unit come first. If they cover every unit within the window nothing is bought;
@@ -55,6 +56,8 @@ class ExtractOption:
     unit_value: float
     hold: int = 40
     jump_cost: float = 0.0
+    via: tuple[str, ...] = ()  # in another system: the gates its transports jump to in turn, there ...
+    back: tuple[str, ...] = ()  # ... and back (carried into the Choice for the delivery)
 
 
 def rounds(units: int, hold: int) -> int:
@@ -121,7 +124,8 @@ def decide(good: str, units: int, buy: BuyOption | None, options: list[ExtractOp
         n = min(left, _eligible(option, buy, left, window)) if left > 0 else 0
         if n > 0:
             choices.append(Choice(op_id=option.op_id, units=n, seconds=round(extraction_seconds(option, n)),
-                                  opportunity_cost=round(opportunity(option, n))))
+                                  opportunity_cost=round(opportunity(option, n)), cross=bool(option.via),
+                                  via=list(option.via), back=list(option.back)))
             left -= n
     return GoodSourcing(**base, buy_units=left, choices=choices, reason=_why(buy, choices, left))
 

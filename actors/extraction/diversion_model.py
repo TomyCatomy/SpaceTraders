@@ -13,6 +13,9 @@ class Diversion(BaseModel):
     units: int
     until: datetime
     delivered: int = 0
+    cross: bool = False  # the contract is in another system: its deliveries jump there (via) and back (back)
+    via: list[str] = []
+    back: list[str] = []
     reserved: dict[str, int] = {}  # ship -> units its running leg may deliver for this diversion
 
     def outstanding(self, now: datetime) -> int:
@@ -31,7 +34,8 @@ class ExtractionDiversions:
             return False
         if not any(d.holder == request.holder and d.good == item.good for d in self.diversions):
             self.diversions = [*self.diversions, Diversion(holder=request.holder, contract_id=request.contract_id,
-                                                           good=item.good, units=item.units, until=item.until)]
+                                                           good=item.good, units=item.units, until=item.until,
+                                                           cross=item.cross, via=item.via, back=item.back)]
         return True
 
     def diverted_outstanding(self, contract_id: str, now: datetime) -> dict[str, int]:

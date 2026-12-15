@@ -13,6 +13,9 @@ A contract plan (actors/contract_plan/) that decided to use this operation asks 
 - a diversion lapses (`lapse`, every RUN step) when its window is over (and no leg holds a reservation), or when its
   holder ended; `release_diversion` (the plan, when its haul ends) removes it at once. Legs already on the way
   deliver what they hold and then sell as usual.
+- a contract in another system (`Diversion.cross`, with the gates to jump to, `via`, and back, `back`: the plan's
+  route, actors/contract_plan/xsys.py): the DeliverContract flies with TravelTo `allow_jump` to the drop-off, delivers
+  and, still in the contract's system, returns to where it started (the site) before the leg goes on to sell;
 Everything is on the state, so a diversion survives a restart.
 """
 import asyncio
@@ -43,7 +46,8 @@ def deliver_for(s: ExtractionState, ship: str, d: Diversion | None) -> list[Deli
     if d is None:
         return []
     return [DeliverContractState(ship=ship, contract_id=d.contract_id, good=d.good, max_units=d.reserved[ship],
-                                 burn=s.burn, time_value=s.time_value)]
+                                 burn=s.burn, time_value=s.time_value, allow_jump=d.cross, via=d.via,
+                                 back=d.back)]
 
 
 def kept_goods(s: ExtractionState, now: datetime) -> list[str]:

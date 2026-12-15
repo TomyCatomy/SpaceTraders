@@ -82,7 +82,7 @@ may import each other's `_private` names; code outside a package imports from it
   DIVERT: `diversion_request()`, served by the dispatcher through `claim_diversion` like loans, the operation does
   every delivery itself: `actors/extraction/diversion.py`, a claim on its state that puts a DeliverContract before its
   sale, lapses with its window or when the plan ends; FulfillContract counts what the operations still owe as
-  pipeline, `ContractState.diverted`), then `Call`s FulfillContract; the `contract` job (there is no `mine_contract`
+  pipeline, `ContractState.diverted`), then `Call`s FulfillContract; operations of other systems count too when cached built gate links join them to the plan's system (`xsys.py`: route there and back, 2-way ANTIMATTER in `jump_cost`, cooldowns in the lead; the transport's DeliverContract jumps with `allow_jump` + `via`, delivers and returns to where it started; buyers and sellers stay in the plan's system; ANTIMATTER is not a budget spender); the `contract` job (there is no `mine_contract`
   and no miner/hauler role: mining a contract's good is the extraction operations' work); buyers may leave a
   running haul after their batch (`ContractState.leaving` / `gone`); its `burn` (job param, default true) and `time_value` (default `CONTRACT_TIME_VALUE`, 20
   credits/s, a documented constant) are passed into every supplier part and drop-off, so all of the contract's trips
@@ -106,7 +106,7 @@ may import each other's `_private` names; code outside a package imports from it
   `SequenceActor([BuyGood, drop-off])`), `multi_step/` (`MultiStepSupplier`: a list of steps of `CyclicalState`
   templates, one per ship; first-step tasks acquire then `OfferState` (stand by at the meeting point), later steps
   wait on a `ReceiveState` condition there; the last step's task ends with the drop-off; the supplier itself does
-  every transfer between ready legs and restarts haulers while their givers run), `deliver/` (`DeliverContract`, the contract drop-off; the
+  every transfer between ready legs and restarts haulers while their givers run), `deliver/` (`DeliverContract`, the contract drop-off, with `allow_jump` / `via` / `back`: a contract in another system, then back to `home`; the
   `deliver` job), `trade/` (`TradeRoute`: the pure planner `plan_trades` picks the best
   good/buy/sell route from cached prices (moved by our ledger trades since each read and by the other trade actors'
   pending plans: `impact.py`, against herding), each leg priced in CRUISE and (with `burn`, default true) BURN, then buys,

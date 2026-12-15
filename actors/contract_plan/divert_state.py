@@ -23,7 +23,8 @@ class ContractDiversions:
         d = self.diversion
         if self.finished or self.phase.value != "DIVERT" or d.asked_until is None or d.answered or d.done:
             return None
-        items = [DiversionItem(op_id=c.op_id, good=good, units=c.units, until=d.claim_until, seconds=c.seconds)
+        items = [DiversionItem(op_id=c.op_id, good=good, units=c.units, until=d.claim_until, seconds=c.seconds,
+                             cross=c.cross, via=c.via, back=c.back)
                  for good, c in self.sourcing.choices()]
         return DiversionRequest(holder=self.actor_id, contract_id=self.contract_id, items=items) if items else None
 
