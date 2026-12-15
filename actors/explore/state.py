@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from actors.explore.members import ExploreMembers
 from runtime.leases import ship_lease
 from runtime.state import BaseState
 
@@ -55,6 +56,7 @@ class ProbeRec(BaseModel):
     supply: int = 0  # probes to buy at this system for other systems' needs (not its own arrival order)
     failures: int = 0
     note: str | None = None
+    removed: bool = False  # taken out by hand: LOST once its running child ends
 
 
 class SystemRec(BaseModel):
@@ -72,7 +74,7 @@ class GateRec(BaseModel):
     links: dict[str, str] = {}  # connected system -> its gate (known once the system is mapped)
 
 
-class ExploreState(BaseState):
+class ExploreState(ExploreMembers, BaseState):
     kind: Literal["explore"] = "explore"
     phase: ExplorePhase = ExplorePhase.SHIPS
 

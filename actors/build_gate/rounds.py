@@ -29,7 +29,15 @@ def absorb(s: BuildGateState) -> int:
         info = s.batches.pop(batch.actor_id, None)
         if info is not None:
             _absorb_batch(s, batch, info)
+    _release_leaving(s)
     return len(finished)
+
+
+def _release_leaving(s: BuildGateState) -> None:
+    """Ships taken out while buying leave once their batch has been taken over."""
+    busy = {batch.ship for batch in s.batches.values()}
+    for ship in [ship for ship in s.leaving if ship not in busy]:
+        s.forget_ship(ship)
 
 
 def _absorb_batch(s: BuildGateState, batch: SupplierState, info: GateBatch) -> None:

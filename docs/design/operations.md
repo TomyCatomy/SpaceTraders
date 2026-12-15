@@ -1,6 +1,6 @@
 # Operations: the operator-facing model (design, 2026-12-15, revised after review)
 
-Status: approved direction, no code changed. Breaking changes are accepted. Basis: `docs/usability-review.md`,
+Status: approved direction; steps 1-3 built (see "as built" below). Breaking changes are accepted. Basis: `docs/usability-review.md`,
 `docs/hq-operator.md`, the roadmap's "Ship allocation by utility", and the code of `hq/routes/*`, `runtime/control/*`,
 `actors/dispatcher/*`, `actors/jobs/*`, `actors/multi_ship/*`, `actors/extraction/*`.
 
@@ -456,3 +456,47 @@ where the operator model appears.
   `top_opportunities` with prefilled `POST /operations` bodies (step 6), rules matching nothing and operations below
   their target (step 7), `net_per_hour` per operation in `/operations` (it is in `/overview` only).
 
+
+### Step 3 as built (members protocol)
+
+- Protocol: `BaseState` mixes in `MembersProtocol` (`runtime/state/protocol.py`; values and errors in
+  `runtime/state/members.py`): `members()`, `roles()` (`RoleSpec(live, min, max, site, prerequisites)`),
+  `check_add_members` (a dry run, also used for a handover receiver with no ships), `add_members`, `pick_members`,
+  `remove_members -> Removal(removed, copies, finishing)`, `move_members` (within an operation: extraction sites) and
+  `dependents` (members that lose their reason to stay: a site's store). They run inside a `Supervisor.update` change
+  and check before they mutate (a failed change still commits its copy). `check_add_members` is added to the design's
+  list because the dispatcher must refuse a move or an order before it takes anything out or buys anything; `pick_members` because a
+  removal by count is picked before the ships are held. The default `members()` is the ship leases as role
+  `member_role` (a class attribute: `probe` for scout, `surveyor` for survey), the default roles are none: such an
+  actor takes no ships. `describe.members_of` is now `state.members()`.
+- `MembersControl` (`actors/members/`) is the one runner: it calls the state's checks, pre-checks the lease table
+  (`ShipLeased`), changes the state, leases `tree_claims()`, nudges. `MultiShipControl` and `ExtractionControl` stay as
+  typed facades over it (their API and errors are unchanged); `release_copy` moved to `actors/members/release.py`.
+  Errors moved to `runtime/state/members.py` (re-exported by `actors.multi_ship`), each with a `code` attribute for
+  step 4; new: `RoleNotLive`, `UnknownReceiver`, `ReceiverRefuses`.
+- Dispatcher: `receiver_kind`, `extraction_ops.py`, `_pool_control` / `_extraction_control` in handover and the pool
+  branches of `allocation.py` are gone; `members.py` (add / remove / move commands, pool and extraction forms over the
+  one control) replaces them. `AddShips` and friends now work on any operation with one live role. A handover to an
+  actor resolves through `check_add_members` and `member_label()` (`Handed.to` is `pool`, `extraction`, or the new
+  `operation`; `HandActor.role` is any string, the receiver validates it). The site commands (`set_extraction_sale`,
+  `remove_extraction_site`) are not membership: they stay on `ExtractionControl` in `actors/dispatcher/site_ops.py`.
+  `lending.py` was split (`lending_back.py`: giving loans back).
+- Kinds: pool (`ship` / `probe`, live, the pool's prerequisites; `lend` and `finish_task` as before). Extraction
+  (roles by site; `move_members` is `move_extractors`; `mode`, `sale`, `drift` as keywords, the cache lookups for
+  `sell_at` and `drift` moved into the state's add). Contract plan: `buyer` is live (a ship joins before the
+  suppliers are built, or during the haul as one more supplier per bought good on the running FulfillContract, its
+  hold taken from the fleet), but leaves only before the haul starts (`RoleNotLive` after); `miner` and `hauler` are
+  fixed once the plan runs (the design said live: a mining supplier's crew is one `MultiStepSupplier` built once, so
+  the kind table now says `live: false`), `command` is fixed. Gate: every ship is a `buyer`, live; a ship leaving
+  mid-batch is `finishing` (`leaving`: no new batch, gone when its batch is taken over, no wind-down batch for it).
+  Explore: every ship is a `probe`, live; a joining probe is read in the next planning round (the plan steps back to
+  SHIPS), a leaving one is LOST at once (`removed`) and `finishing` while a trip, leg or order of its is running.
+  Borrowed (lent) ships of a contract, gate or extraction go back with the loan, not through the protocol.
+- Left out: `Member.doing` (no state tracks it), a move from an extraction into another operation in one command
+  (the source frees its ships after their cycle, so `move_ships` is for sources that free them at once or through
+  their copies), removing a contract buyer during the haul, `HandActor` for a record without an actor (step 6).
+- Tests: `tests/test_members_protocol.py` runs every kind (add, remove, count, `finish_task`, move, prerequisites,
+  claims equal members, receivers, restart: a second supervisor on the same store resumes with the same members and
+  leases); live-add tests in `test_contract_borrow.py`, `test_build_gate_borrow.py`, `test_explore_basic.py`.
+  `test_multi_ship_handover.py` and `test_dispatcher_allocation.py` already went through the dispatcher commands and now
+  take the generic path with no edit.

@@ -5,6 +5,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from runtime.state.members import Member
+
 HISTORY_LIMIT = 20  # lifecycle entries kept per record
 KEEP_FINISHED = 200  # finished operations kept in the dispatcher's state (the oldest are dropped)
 KEEP_FINISHED_INTERNAL = 20  # ... and of the actors that are no operator kind (a fetch, a travel)
@@ -21,14 +23,6 @@ class OperationStatus(StrEnum):
 
 
 FINISHED = frozenset({OperationStatus.DONE, OperationStatus.FAILED, OperationStatus.STOPPED})
-
-
-class Member(BaseModel):
-    """A ship in an operation with its role (and the site it works at, for kinds with sites)."""
-    ship: str
-    role: str
-    site: str | None = None
-    lent: bool = False  # on loan to or from another actor (borrowed buyer, lent pool ship)
 
 
 class Origin(BaseModel):

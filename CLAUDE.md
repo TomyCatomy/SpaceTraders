@@ -173,7 +173,7 @@ starts the job in one command, refusing pool / extraction / multi-ship holders; 
   only: extractors carry their cargo away; discouraged); job param / `add_extraction_ships` / `move_extractors` `sale`,
   switched live by `set_extraction_sale` (HQ `POST /extractions/{id}/sites/{w}`); HQ `extraction-sites`
   `market_here`). FakeServer: `add_gas_giant`.
-- `actors/operations/` – the operation read model (design: `docs/design/operations.md`, step 1): `Operation` records in `DispatcherState.operations` (id = top-level actor id; kind, title, members by role, params, origin, one status enum, lifecycle history; kept by the dispatcher's PLAN step, which also backfills from the stored actors; immutable, pruned), `kinds.py` (operation kinds, roles, limits), `describe.py` (status, members, params per state kind), `sync.py` (`note`, `adopt`, `refresh`), `views.py`; HQ `GET /operations`, `/operations/{id}`, `/operations/kinds`. Read only; the old routes work as before.
+- `actors/operations/` – the operation read model (design: `docs/design/operations.md`, step 1): `Operation` records in `DispatcherState.operations` (id = top-level actor id; kind, title, members by role, params, origin, one status enum, lifecycle history; kept by the dispatcher's PLAN step, which also backfills from the stored actors; immutable, pruned), `kinds.py` (operation kinds, roles, limits), `describe.py` (status, params per state kind; members come from `BaseState.members()`), `sync.py` (`note`, `adopt`, `refresh`), `views.py`; HQ `GET /operations`, `/operations/{id}`, `/operations/kinds`. Read only; the old routes work as before.
 - `hq/` – the headquarters HTTP API (FastAPI): `app.py` (`create_app(services=None, settings=None)`: lifespan and routers), `routes/` (the endpoints, one module per area: health, actors, events, dispatcher, pools (manual allocation: `/pools`, `/ships/hold`, `/ships/release`, `/ships/{ship}/assign`), cache (with `/earnings`, `/ledger` (`group=` actor_kind/kind/good/ship/actor_id/hour, repeatable, with `since`, `until`: grouped sums in SQL, `runtime/cache/ledger_groups.py`) and `/price-history`), shipyards (`/shipyards/{waypoint}`, `/ship-types/{type}/prices`), prospects (`/systems/{system}/prospects`, `/systems/{system}/jump-gate`), opportunities (`/prospects`: every kind ranked, `/prospects/trade`, `/prospects/extraction`, `/prospects/ships`; `system`, `kind`, `limit`, `max_age`), scouting (`/systems/{s}/scouting`), extraction (`/systems/{s}/waypoints?type=`, `/surveys`, `/systems/{s}/extraction-sites`, `/systems/{s}/survey-candidates`, `/earnings/rates`: net credits per hour per ship), extractions (`/extractions`, `/extractions/{id}`, `POST
 /extractions/{id}/ships` by role, `.../ships/remove`, `.../ships/move`), orders (`POST /ships/buy`, `GET /ships/orders`), explore (`GET /explore`), requests (`/requests`, `/requests/endpoints`, `/requests/summary`: API usage
 across restarts; `/health`'s `scheduler.recorded`), stalled (`GET /actors/stalled?minutes=`: running actors whose steps
@@ -217,6 +217,14 @@ Rate limiting: `client/scheduler/` defines `ApiScheduler`, a process-wide priori
   with a `SequenceActor`. Composite actors expose their parts with `BaseState.pending_parts()` / `done_parts()`;
   reach them with the helpers in `runtime/parts.py` (`for_each_part`, `apply_to_parts`, `history`), never by
   naming another composite's type.
+- **Members protocol:** every operation state says which ships it has and takes them live through `BaseState`
+  (`runtime/state/protocol.py`): `members()`, `roles()` (`RoleSpec`: live, site, prerequisites), `check_add_members`,
+  `add_members`, `pick_members`, `remove_members`, `move_members`, `dependents`. They run inside one
+  `Supervisor.update` change, check before they mutate, and are driven only by `MembersControl` (`actors/members/`),
+  which leases the result; the dispatcher's add / remove / move commands and handovers (`Handed.to` pool / extraction /
+  operation) go through it and never branch on the kind (`actors/dispatcher/members.py`). A new kind implements them on
+  its state (a mixin in its package, like `actors/contract_plan/members.py`), keeps `claims()` equal to its members, and
+  is added to `tests/test_members_protocol.py`. Design: `docs/design/operations.md`, 4.4 and "Step 3 as built".
 - **Ship allocation (the direction):** ships should move between jobs and actors by a utility score, through
   multi-ship actors (`actors/multi_ship/`); see the Roadmap's "Ship allocation by utility" in `docs/architecture.md`.
   The pool interface and manual allocation (dispatcher commands, HQ `/pools` routes, the earnings ledger) are built;

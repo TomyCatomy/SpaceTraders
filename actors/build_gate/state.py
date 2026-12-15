@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from actors.build_gate.members import GateMembers
 from actors.contract_plan import CONTRACT_TIME_VALUE
 from runtime.leases import ship_lease
 from runtime.state import BaseState, ShipRequest
@@ -40,7 +41,7 @@ class GateBatch(BaseModel):
     unit_price: int
 
 
-class BuildGateState(BaseState):
+class BuildGateState(GateMembers, BaseState):
     kind: Literal["build_gate"] = "build_gate"
     phase: GatePhase = GatePhase.WAYPOINTS
 
@@ -79,6 +80,7 @@ class BuildGateState(BaseState):
     last_batch: dict[str, GateBatch] = {}  # ship -> its latest batch (the wind-down needs one per ship)
     ship_failures: dict[str, int] = {}
     given_up: list[str] = []
+    leaving: list[str] = []  # ships taken out of the gate build while a batch of theirs runs: no new batch; then gone
     waiting: dict[str, str] = {}  # good -> why none of it is bought now
     problems: list[str] = []
     terminated: list[str] = []
@@ -92,6 +94,15 @@ class BuildGateState(BaseState):
 
     def all_ships(self) -> list[str]:
         return list(dict.fromkeys([*([self.ship] if self.ship else []), *self.buyers, *self.borrowed]))
+
+    def forget_ship(self, ship: str) -> None:
+        """A ship that leaves for good: out of every list (no wind-down batch for it)."""
+        if self.ship == ship:
+            self.ship = None
+        self.buyers = [x for x in self.buyers if x != ship]
+        self.leaving = [x for x in self.leaving if x != ship]
+        self.last_batch.pop(ship, None)
+        self.holds.pop(ship, None)
 
     def limit(self, good: str) -> int | None:
         if isinstance(self.max_unit_price, dict):

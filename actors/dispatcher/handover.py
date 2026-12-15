@@ -6,7 +6,7 @@ from actors.dispatcher.handover_records import _record, _settled
 from actors.dispatcher.holds import _assigned
 from actors.dispatcher.lending import _Lending
 from actors.dispatcher.policy import DispatcherState, Handover
-from actors.dispatcher.receivers import receiver_kind
+from actors.dispatcher.receivers import receiver_label
 from actors.jobs import ShipInfo
 from actors.multi_ship import AllocationError
 from actors.operations import Origin
@@ -79,7 +79,7 @@ class _Handovers(_Lending):
         if isinstance(then, HandJob):
             job = self._build_job(AssignJob(ship=info.symbol, job=then.job, params=then.params), info)
             return Handed(to="job", actor_id=job.actor_id, job=then.job), job
-        return Handed(to=receiver_kind(then, self._supervisor), actor_id=then.actor), None
+        return Handed(to=receiver_label(then, self._supervisor), actor_id=then.actor), None
 
     async def _let_go(self, buyer: str, ship: str, handed: Handed | None) -> None:
         """The buyer stops claiming `ship` (its live lease shrinks with the change) and learns where it went."""
@@ -106,12 +106,8 @@ class _Handovers(_Lending):
         handed, then = record.handed, record.then
         if handed.to == "job":
             return await self._start_handed_job(record)
-        fleet = self._fleet_with(record)
-        if handed.to == "pool":
-            await self._pool_control(fleet).add_ships(handed.actor_id, [record.ship])
-        else:
-            await self._extraction_control(fleet).add_ships(handed.actor_id, then.role, [record.ship], then.site,
-                                                            then.mode)
+        await self._members_control(self._fleet_with(record)).add(handed.actor_id, then.role, [record.ship],
+                                                                  site=then.site, mode=then.mode)
 
     async def _start_handed_job(self, record: Handover) -> None:
         """Start the job built for the ship (unless it was, before a crash) and record it as an assignment."""

@@ -1,21 +1,17 @@
-"""Checking a control request and applying it to a pool's state."""
+"""Checking a request to start a pool, and the lease change of a pool."""
 from collections.abc import Iterable, Mapping
 
 from actors.jobs import ShipInfo
-from actors.multi_ship.errors import AllocationError, NotAPool, PrerequisitesNotMet, ShipLeased, UnknownShip
-from actors.multi_ship.state import MultiShipState, ShipPrerequisites
-from runtime.actor import actor_for
+from actors.multi_ship.errors import AllocationError, NotAPool, ShipLeased
+from actors.multi_ship.members import _check_actor, _check_inits, _drop, _ids, removal_order
+from actors.multi_ship.prerequisites import ShipPrerequisites
+from actors.multi_ship.state import MultiShipState
 from runtime.leases import LeaseConflict
-from runtime.state import BaseState
+from runtime.state import BaseState, RoleSpec
+from runtime.state.protocol import check_fleet
 from runtime.supervisor import Supervisor
 
-
-def _ids(ships: str | Iterable[str]) -> list[str]:
-    ids = [ships] if isinstance(ships, str) else list(ships)
-    duplicates = sorted({ship for ship in ids if ids.count(ship) > 1})
-    if duplicates:
-        raise AllocationError(f"ships given more than once: {duplicates}")
-    return ids
+__all__ = ["_check_fleet", "_check_start", "_drop", "_ids", "_lease", "_pool", "removal_order"]
 
 
 def _check_start(state: MultiShipState, ships: str | Iterable[str], inits: Mapping[str, BaseState] | None) -> list[str]:
@@ -33,29 +29,7 @@ def _check_start(state: MultiShipState, ships: str | Iterable[str], inits: Mappi
 
 def _check_fleet(fleet: Mapping[str, ShipInfo], ids: list[str], prerequisites: ShipPrerequisites) -> None:
     """Every ship is in the fleet (as the caller knows it) and meets the pool's prerequisites."""
-    unknown = [ship for ship in ids if ship not in fleet]
-    if unknown:
-        raise UnknownShip(f"no such ship(s): {unknown}")
-    unfit = {ship: problems for ship in ids if (problems := prerequisites.problems(fleet[ship]))}
-    if unfit:
-        raise PrerequisitesNotMet("; ".join(f"{ship}: {', '.join(p)}" for ship, p in unfit.items()))
-
-
-def _check_inits(ids: list[str], inits: Mapping[str, BaseState] | None) -> None:
-    """Per-ship init actors must be for ships of the same call and be actor states."""
-    for ship, init in (inits or {}).items():
-        if ship not in ids:
-            raise AllocationError(f"an init for {ship}, which is not among the ships {ids}")
-        if not isinstance(init, BaseState):
-            raise AllocationError(f"the init for {ship} is not an actor state")
-        _check_actor(init)
-
-
-def _check_actor(state: BaseState) -> None:
-    try:
-        actor_for(state)
-    except LookupError as error:
-        raise AllocationError(str(error)) from error
+    check_fleet(fleet, ids, RoleSpec(prerequisites=prerequisites))
 
 
 def _pool(state: BaseState) -> MultiShipState:
@@ -71,23 +45,3 @@ def _lease(supervisor: Supervisor, s: MultiShipState, claims: set[str]) -> None:
         supervisor.leases.lease(s.actor_id, s.parent_id, claims)
     except LeaseConflict as error:
         raise ShipLeased(str(error)) from error
-
-
-def _drop(s: MultiShipState, ships: list[str], allow_finish_task: bool) -> list[str]:
-    """Take `ships` out of the pool's state; returns the ids of their running copies (to release)."""
-    copies = []
-    for ship in ships:
-        s.ships.remove(ship)
-        s.forget(ship)
-        copy = s.running.pop(ship, None)
-        if copy is not None:
-            s.dropped[copy] = allow_finish_task
-            copies.append(copy)
-    return copies
-
-
-def removal_order(s: MultiShipState) -> list[str]:
-    """Which ships `remove_ship_count` takes first: idle ones (their copy has ended), then the others, most recently
-    added first within each group."""
-    newest_first, idle = list(reversed(s.ships)), set(s.idle())
-    return [ship for ship in newest_first if ship in idle] + [ship for ship in newest_first if ship not in idle]

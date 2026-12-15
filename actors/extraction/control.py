@@ -1,18 +1,14 @@
 """ExtractionControl: ships into and out of a running Extraction, as MultiShipControl does for pools."""
 from collections.abc import Callable, Iterable, Mapping
 
-from actors.extract import MINE
-from actors.extraction.changes import AddRole, NotAnExtraction, Remove, running_extraction
+from actors.extraction.changes import NotAnExtraction, running_extraction
 from actors.extraction.closing import stranded
-from actors.extraction.moves import MoveExtractors, RemoveSite, SetSale
-from actors.extraction.reach import site_drift
-from actors.extraction.sell_here import resolve_sell_at
-from actors.extraction.site import AUTO, HERE
+from actors.extraction.members import sell_at_for
+from actors.extraction.moves import RemoveSite, SetSale
 from actors.extraction.state import ExtractionState
 from actors.jobs import ShipInfo
-from actors.multi_ship import AllocationError, ShipLeased, UnknownShip
-from runtime.cache import system_of
-from runtime.leases import LeaseConflict
+from actors.members import MembersControl
+from actors.multi_ship import AllocationError
 from runtime.state import BaseState
 from runtime.supervisor import Supervisor
 
@@ -34,17 +30,15 @@ class ExtractionControl:
         """Give `ships` `role` (at `site`, for every role but transport; a new site with `sale` here or auto only
         where a market nearby buys what it yields: NoSaleMarket). `drift`: a far site (reach.py: None finds out
         for these ships, AllocationError if they cannot get there). Returns the ships."""
-        ids = self._known(ships)
-        sell_at = self._sell_at(actor_id, site, mode, sale)
-        far = self._drift(actor_id, site, ids, drift, role)
-        await self._update(actor_id, AddRole(self._lease, role, ids, site, mode, sale, sell_at, far))
-        return ids
+        ids = _ids(ships)
+        self.state(actor_id)
+        return await self._members().add(actor_id, role, ids, site=site, mode=mode, sale=sale, drift=drift)
 
     async def remove_ships(self, actor_id: str, ships: str | Iterable[str]) -> list[str]:
         """Take ships out of every role. Returns those still finishing a cycle (leased until it ends)."""
-        change = Remove(_ids(ships))
-        await self._update(actor_id, change)
-        return change.finishing
+        ids = _ids(ships)
+        self.state(actor_id)
+        return (await self._members().remove(actor_id, ships=ids)).finishing
 
     async def move_extractors(self, actor_id: str, ships: str | Iterable[str], waypoint: str,
                               mode: str | None = None, sale: str | None = None,
@@ -52,10 +46,8 @@ class ExtractionControl:
         """Extractors go on to the site at `waypoint` (a new site without a store if none; `sale` and `drift` as
         for add_ships) after their cycle."""
         ids = _ids(ships)
-        sell_at = self._sell_at(actor_id, waypoint, mode, sale)
-        far = self._drift(actor_id, waypoint, ids, drift, "extractor")
-        await self._update(actor_id, MoveExtractors(ids, waypoint, mode, sale, sell_at, far))
-        return ids
+        self.state(actor_id)
+        return await self._members().move(actor_id, ids, waypoint, mode=mode, sale=sale, drift=drift)
 
     async def remove_site(self, actor_id: str, waypoint: str) -> list[str]:
         """Wind the site down (RemoveSite). Returns the ships that go with it (extractors, store, surveyor)."""
@@ -72,7 +64,7 @@ class ExtractionControl:
         s = self.state(actor_id)
         site = s.site_of(waypoint)
         mode = site.mode if site is not None else None
-        sell_at = self._sell_at(actor_id, waypoint, mode, sale, existing=True) if site and not site.sell_at else []
+        sell_at = self._sell_at(s, waypoint, mode, sale) if site and not site.sell_at else []
         await self._update(actor_id, SetSale(waypoint, sale, sell_at))
 
     def state(self, actor_id: str) -> ExtractionState:
@@ -83,37 +75,13 @@ class ExtractionControl:
             raise NotAnExtraction(f"actor {actor_id} is not running")
         return running_extraction(state)
 
-    def _sell_at(self, actor_id: str, waypoint: str | None, mode: str | None, sale: str | None,
-                 existing: bool = False) -> list[str]:
-        """The markets a new site selling here or auto sells at, from the cache (none for an existing site unless
-        `existing`)."""
-        s = self.state(actor_id)
-        if (sale or "").lower() not in (HERE, AUTO) or waypoint is None or (s.site_of(waypoint) and not existing):
-            return []
+    def _sell_at(self, s: ExtractionState, waypoint: str, mode: str | None, sale: str | None) -> list[str]:
+        """The markets an existing site switched to selling here or auto sells at, from the cache."""
         ctx = self._supervisor.ctx
-        return resolve_sell_at(getattr(ctx.cache, "reader", None), s.system or system_of(waypoint), waypoint,
-                               (mode or MINE).upper(), ctx.clock.now())
+        return sell_at_for(s, getattr(ctx.cache, "reader", None), ctx.clock.now(), waypoint, mode, sale, existing=True)
 
-    def _drift(self, actor_id: str, site: str | None, ships: list[str], drift: bool | None, role: str) -> bool:
-        """Whether `site` needs drift for `ships` (reach.py); a transport has no site."""
-        if site is None or role == "transport":
-            return bool(drift)
-        s, fleet = self.state(actor_id), self._fleet()
-        reader = getattr(self._supervisor.ctx.cache, "reader", None)
-        return site_drift(reader, s.system or system_of(site), site, [fleet[x] for x in ships if x in fleet], drift)
-
-    def _known(self, ships: str | Iterable[str]) -> list[str]:
-        ids, fleet = _ids(ships), self._fleet()
-        unknown = [ship for ship in ids if ship not in fleet]
-        if unknown:
-            raise UnknownShip(f"no such ship(s): {unknown}")
-        return ids
-
-    def _lease(self, s: ExtractionState, claims: set[str]) -> None:
-        try:
-            self._supervisor.leases.lease(s.actor_id, s.parent_id, claims)
-        except LeaseConflict as error:
-            raise ShipLeased(str(error)) from error
+    def _members(self) -> MembersControl:
+        return MembersControl(self._supervisor, self._fleet)
 
     async def _update(self, actor_id: str, change: Callable[[BaseState], None]) -> None:
         self.state(actor_id)  # only running extractions: an add edits the live lease table

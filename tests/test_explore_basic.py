@@ -1,7 +1,10 @@
 """Explore: probes buy more probes on arrival, claim systems one by one, and go on through the gates."""
-from support.explore import A, B, C, H, U, chain, explore, fan, gate
+from support.contract_plan import ship_info
+from support.explore import A, B, C, H, U, add_probe, chain, explore, fan, gate, running, until
 
-from actors.explore import ExploreState
+from actors.explore import ExploreState, Step
+from actors.members import MembersControl
+from runtime.leases import ship_lease
 from runtime.state import Status
 
 
@@ -48,3 +51,28 @@ async def test_max_depth_and_max_systems_limit_the_claims():
     assert set(final.systems) == {H, A}
     final, _ = await explore(fan(), state(max_systems=2))
     assert len(final.systems) == 2
+
+
+async def test_a_probe_added_while_exploring_is_read_and_used_and_one_taken_out_is_let_go():
+    server = chain()
+    add_probe(server, "P2", gate(A))
+    fleet = {p: ship_info(p) for p in ("P1", "P2")}
+    async with running(server) as (supervisor, _):
+        control = MembersControl(supervisor, lambda: fleet)
+        explorer = state()
+        supervisor.add(explorer)
+        await until(lambda: supervisor.get(explorer.actor_id).fleet)
+        await control.add(explorer.actor_id, "probe", ["P2"])
+        assert supervisor.leases.holders(ship_lease("P2")) == [explorer.actor_id]
+        final = await supervisor.wait(explorer.actor_id)
+        assert final.status is Status.DONE, final.last_error
+        assert "P2" in final.fleet and final.fleet["P2"].step is not Step.LOST
+    async with running(chain()) as (supervisor, _):
+        control = MembersControl(supervisor, lambda: fleet)
+        explorer = state()
+        supervisor.add(explorer)
+        await until(lambda: supervisor.get(explorer.actor_id).fleet)
+        removal = await control.remove(explorer.actor_id, ships=["P1"])
+        assert removal.removed == ["P1"] and supervisor.leases.holders(ship_lease("P1")) == []
+        final = await supervisor.wait(explorer.actor_id)
+        assert final.fleet["P1"].step is Step.LOST and final.fleet["P1"].removed and final.status is Status.DONE

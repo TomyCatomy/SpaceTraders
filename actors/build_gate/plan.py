@@ -45,7 +45,8 @@ def plan_batches(s: BuildGateState, ctx: StepContext) -> list[DirectTradeSupplie
     credits above the reserve. Sets `waiting` (why a material is not bought) and `borrow_wanted`."""
     budget = s.credits - s.credit_reserve - s.committed
     busy = {batch.ship for batch in s.batches.values()}
-    idle = [ship for ship in s.all_ships() if ship not in busy and ship not in s.given_up and s.holds.get(ship)]
+    idle = [ship for ship in s.all_ships() if ship not in busy and ship not in s.given_up and s.holds.get(ship)
+            and ship not in s.leaving]
     new, wanted, s.waiting = [], 0, {}
     for good, remaining in s.remaining.items():
         uncovered = remaining - s.sampled.get(good, 0)

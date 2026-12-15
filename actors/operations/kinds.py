@@ -9,7 +9,7 @@ from runtime.state import BaseState
 class RoleInfo:
     min: int = 0
     max: int | None = None
-    live: bool = False  # can change while running (the members protocol, step 3; None of it exists yet)
+    live: bool = False  # ships may join and leave while it runs (the members protocol, `BaseState.roles()`)
 
 
 @dataclass(frozen=True)
@@ -41,8 +41,7 @@ KINDS: dict[str, KindInfo] = {k.name: k for k in [
           {"extractor": RoleInfo(1, live=True), "store": RoleInfo(live=True), "surveyor": RoleInfo(live=True),
            "transport": RoleInfo(live=True)}),
     _kind("contract", "Negotiate, supply and fulfill procurement contracts.",
-          {"command": RoleInfo(1, 1), "buyer": RoleInfo(live=True), "miner": RoleInfo(live=True),
-           "hauler": RoleInfo(live=True)}, _ONE),
+          {"command": RoleInfo(1, 1), "buyer": RoleInfo(live=True), "miner": RoleInfo(), "hauler": RoleInfo()}, _ONE),
     _kind("gate", "Supply a jump gate's construction site.", {"buyer": RoleInfo(1, live=True)},
           {"code": "limit_one_per_site", "per": "params.gate"}),
     _kind("explore", "Expand through the jump gates with probes, buying more on arrival.",

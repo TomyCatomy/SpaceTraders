@@ -18,10 +18,11 @@ class HandHold(BaseModel):
 
 
 class HandActor(BaseModel):
-    """Add the ship to running actor `actor`: a pool (no role) or an extraction (`role`, with `site` / `mode`)."""
+    """Add the ship to running operation `actor` through its members protocol: a pool takes no role; others need
+    their `role` (an extraction's also a `site` / `mode`)."""
     model_config = ConfigDict(extra="forbid")
     actor: str
-    role: Literal["extractor", "transport", "store", "surveyor"] | None = None
+    role: str | None = None
     site: str | None = None
     mode: Literal["MINE", "SIPHON"] | None = None
 
@@ -30,9 +31,9 @@ Then = HandJob | HandHold | HandActor
 
 
 class Handed(BaseModel):
-    """Where a handed-over ship went: a job, a pool or an extraction (`actor_id`), or held (with the `reason` when it
-    was meant to go elsewhere)."""
-    to: Literal["job", "pool", "extraction", "held"]
+    """Where a handed-over ship went: a job, a pool, an extraction or another operation (`actor_id`), or held (with
+    the `reason` when it was meant to go elsewhere)."""
+    to: Literal["job", "pool", "extraction", "operation", "held"]
     actor_id: str | None = None
     job: str | None = None
     reason: str | None = None

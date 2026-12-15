@@ -1,7 +1,7 @@
 """SurveyWaypoint's state, and when it has enough valid surveys."""
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Literal
+from typing import ClassVar, Literal
 
 from actors.survey.pick import DEFAULT_MIN_VALIDITY
 from models.fleet.ship import ShipCooldown
@@ -21,6 +21,7 @@ class SurveyPhase(StrEnum):
 
 
 class SurveyState(BaseState):
+    member_role: ClassVar[str] = "surveyor"  # what its ship is in an operation (the members protocol)
     kind: Literal["survey"] = "survey"
     phase: SurveyPhase = SurveyPhase.SHIP
 

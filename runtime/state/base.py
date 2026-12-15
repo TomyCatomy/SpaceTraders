@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, SerializeAsAny, field_validator
 
 from runtime.state import progress
 from runtime.state.hooks import ShipHooks
+from runtime.state.protocol import MembersProtocol
 
 
 class Status(StrEnum):
@@ -22,7 +23,7 @@ _STATE_TYPES: dict[str, type["BaseState"]] = {}
 S = TypeVar("S", bound="BaseState")
 
 
-class BaseState(ShipHooks, BaseModel):
+class BaseState(ShipHooks, MembersProtocol, BaseModel):
     """
     Base for every actor state. Subclasses declare their own `kind` (a unique string literal, used to load the right
     class back from storage) and `phase` (a StrEnum of the steps it can be in):

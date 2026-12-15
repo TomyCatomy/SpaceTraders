@@ -2,17 +2,16 @@
 import asyncio
 import logging
 
-from actors.dispatcher.policy import DispatcherState, Loan
-from actors.dispatcher.waiting import _Waiting
+from actors.dispatcher.lending_back import _GivingBack
+from actors.dispatcher.policy import Loan
 from actors.multi_ship import AllocationError, MultiShipState
 from runtime.events import EventFilter, EventType
-from runtime.leases import ship_lease
 from runtime.state import BaseState, ShipRequest
 
 log = logging.getLogger(__name__)
 
 
-class _Lending(_Waiting):
+class _Lending(_GivingBack):
     """Dispatcher layer: whenever a running top-level actor asks for ships after a step, it lends idle pool ships (their
     copy ended, or waits for its rerun) and ships whose copy is `lendable()` (e.g. a trade round with nothing aboard),
     never a pool's last running copy. A loan is recorded on the dispatcher's state first, then the ship is lent out of
@@ -100,62 +99,6 @@ class _Lending(_Waiting):
         except AllocationError as error:
             log.info("cannot lend %s from pool %s: %s", ship, pool, error)
             return False
-
-    def _on_borrower_finished(self, state: BaseState) -> None:
-        if any(loan.borrower == state.actor_id for loan in self._dispatcher_state().loans.values()):
-            self._in_background(self._give_back_all(state.actor_id))
-
-    async def _give_back_all(self, borrower: str) -> None:
-        async with self._lend_lock:
-            for ship, loan in list(self._dispatcher_state().loans.items()):
-                if loan.borrower == borrower:
-                    await self._give_back(ship)
-
-    async def _give_back(self, ship: str) -> None:
-        """Back into its pool if that still runs (which lifts the hold), else just released to the dispatcher."""
-        loan = self._dispatcher_state().loans.get(ship)
-        pool = self._supervisor.get(loan.pool) if loan else None
-        if self._not_running_yet(loan.pool if loan else None):
-            self._loans_deferred = True  # stored but not resumed yet: the ship stays on loan until the pool runs
-            return
-        if isinstance(pool, MultiShipState) and not pool.finished and ship not in pool.ships:
-            try:
-                await self._pool_control().add_ships(pool.actor_id, [ship])
-            except AllocationError as error:
-                log.info("cannot give %s back to pool %s: %s", ship, pool.actor_id, error)
-                await self._unlend(pool.actor_id, [ship])
-        await self._release([ship])
-        await self._change_loans(lambda loans: loans.pop(ship, None))
-
-    async def _unlend(self, pool: str, ships: list[str]) -> None:
-        try:
-            await self._pool_control().unlend(pool, ships)
-        except AllocationError as error:  # the pool has ended meanwhile: nothing waits
-            log.info("pool %s: cannot stop waiting for %s: %s", pool, ships, error)
-
-    async def _settle_loans(self) -> None:
-        """At start: give back what ended borrowers held, forget stale `lent` ships, serve waiting asks."""
-        holders = self._supervisor.leases.snapshot()
-        async with self._lend_lock:
-            for ship, loan in list(self._dispatcher_state().loans.items()):
-                if loan.borrower not in holders.get(ship_lease(ship), []):
-                    await self._give_back(ship)
-            await self._forget_stale_lent()
-        await self._serve_waiting()
-
-    async def _forget_stale_lent(self) -> None:
-        """Pools waiting for lent ships that no loan holds (a crash between giving back and recording it)."""
-        loans = self._dispatcher_state().loans
-        for pool in [s for s in self._supervisor.running() if isinstance(s, MultiShipState) and not s.finished]:
-            stale = [ship for ship in pool.lent if ship not in loans or loans[ship].pool != pool.actor_id]
-            if stale:
-                await self._unlend(pool.actor_id, stale)
-
-    async def _change_loans(self, change) -> None:
-        def apply(state: BaseState) -> None:
-            if isinstance(state, DispatcherState):
-                change(state.loans)
-        await self._supervisor.update(self.actor_id, apply)
 
 
 def _fits(ship, request: ShipRequest) -> bool:

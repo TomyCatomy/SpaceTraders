@@ -18,6 +18,8 @@ def absorb(s: ExploreState, ctx: StepContext) -> int:
         if probe is not None:
             probe.child = None
             _HANDLERS[type(child)](s, ctx, probe, child)
+            if probe.removed:
+                probe.step = Step.LOST  # taken out by hand: nothing more for it, whatever the child said
     return len(finished)
 
 

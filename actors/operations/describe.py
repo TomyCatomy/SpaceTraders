@@ -1,9 +1,8 @@
 """Describing a top-level actor as an operation: status, members, title and params (pure; no kind is imported)."""
 from typing import Any
 
-from actors.operations.kinds import POOL_KINDS, kind_info, operation_kind
+from actors.operations.kinds import POOL_KINDS, operation_kind
 from actors.operations.record import Member, OperationStatus
-from runtime.leases import SHIP_PREFIX
 from runtime.stalled import parked_note
 from runtime.state import BaseState, Status
 
@@ -37,47 +36,8 @@ def outcome_reason(state: BaseState) -> str | None:
 
 
 def members_of(state: BaseState) -> list[Member]:
-    """The ships the operation works with, by role (kind-specific for the coordinated kinds, else its ship leases)."""
-    kind = operation_kind(state)
-    if state.kind in POOL_KINDS:
-        role = next(iter(kind_info(kind).roles), "ship")
-        return [Member(ship=s, role=role) for s in state.ships] + [Member(ship=s, role=role, lent=True)
-                                                                  for s in state.lent]
-    by_actor = {"extraction": _extraction, "contract_plan": _contract, "build_gate": _gate, "explore": _explore}
-    found = by_actor[state.kind](state) if state.kind in by_actor else _from_claims(state)
-    return list({(m.ship, m.role): m for m in found}.values())
-
-
-def _extraction(s: BaseState) -> list[Member]:
-    members = [Member(ship=t, role="transport", lent=t in s.borrowed) for t in s.transports]
-    for site in s.sites:
-        w = site.waypoint
-        members += [Member(ship=x, role="extractor", site=w) for x in site.extractors]
-        singles = (("store", site.store), ("surveyor", site.surveyor))
-        members += [Member(ship=x, role=role, site=w) for role, x in singles if x]
-        members += [Member(ship=x, role="retiring", site=w) for x in site.retiring]
-    return members
-
-
-def _contract(s: BaseState) -> list[Member]:
-    roles = [("buyer", s.buyers), ("miner", s.miners), ("hauler", s.haulers)]
-    return [Member(ship=s.ship, role="command")] + [Member(ship=x, role=r, lent=x in s.borrowed)
-                                                     for r, ships in roles for x in ships]
-
-
-def _gate(s: BaseState) -> list[Member]:
-    return [Member(ship=x, role="buyer", lent=x in s.borrowed) for x in s.all_ships()]
-
-
-def _explore(s: BaseState) -> list[Member]:
-    ships = [*s.probes, *(p.ship for p in s.fleet.values() if p.ship not in s.probes)]
-    return [Member(ship=x, role="probe") for x in ships]
-
-
-def _from_claims(state: BaseState) -> list[Member]:
-    role = next(iter(kind_info(operation_kind(state)).roles), "ship")
-    ships = sorted(c.removeprefix(SHIP_PREFIX) for c in state.tree_claims() if c.startswith(SHIP_PREFIX))
-    return [Member(ship=ship, role=role) for ship in ships]
+    """The ships the operation works with, by role: its members protocol (`BaseState.members`), one per ship+role."""
+    return list({(m.ship, m.role): m for m in state.members()}.values())
 
 
 def params_of(state: BaseState) -> dict[str, Any]:

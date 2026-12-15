@@ -49,7 +49,6 @@ a utility score. This module is the mechanism it will use; there is no allocator
 with the dispatcher's allocation commands (runtime/control/allocation.py, HQ's /pools routes), which call this.
 """
 from actors.multi_ship.actor import CyclicalMultiShipActor, MultiShipActor
-from actors.multi_ship.checks import removal_order
 from actors.multi_ship.control import MultiShipControl
 from actors.multi_ship.errors import (
     AllocationError,
@@ -61,7 +60,9 @@ from actors.multi_ship.errors import (
     ShipNotHeld,
     UnknownShip,
 )
-from actors.multi_ship.state import NO_WORK_RERUN, CyclicalMultiShipState, MultiShipState, ShipPrerequisites
+from actors.multi_ship.members import removal_order
+from actors.multi_ship.prerequisites import ShipPrerequisites
+from actors.multi_ship.state import NO_WORK_RERUN, CyclicalMultiShipState, MultiShipState
 
 __all__ = [
     "AllocationError", "CyclicalMultiShipActor", "CyclicalMultiShipState", "MultiShipActor", "MultiShipControl",

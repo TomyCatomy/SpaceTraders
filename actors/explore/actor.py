@@ -22,7 +22,7 @@ async def fetch_ships(s: ExploreState, ctx: StepContext) -> Outcome:
 
 async def saw_ships(s: ExploreState, ctx: StepContext) -> Outcome:
     ships = {ship.symbol: ship for ship in finished_sub(s, FetchShipsState).result}
-    for symbol in s.probes:
+    for symbol in [p for p in s.probes if p not in s.fleet]:  # the seed probes, and ones added since
         if symbol not in ships:
             raise ExploreError(f"no ship {symbol}")
         nav = ships[symbol].nav
@@ -42,6 +42,9 @@ def _start(s: ExploreState, ship: str, system: str) -> None:
 
 async def plan(s: ExploreState, ctx: StepContext) -> Outcome:
     absorb(s, ctx)
+    if any(probe not in s.fleet for probe in s.probes):  # probes added while running: read where they are
+        s.busy_until = ctx.clock.now()
+        return ExplorePhase.SHIPS
     if s.to_map or s.neighbour_todo:  # newly reached systems: their gates first, so the frontier is known
         return next_read(s, ctx)
     return Call(FetchAgentState(max_age=CREDITS_MAX_AGE), then=ExplorePhase.SAW_CREDITS)

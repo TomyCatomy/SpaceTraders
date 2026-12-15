@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import model_validator
 
 from actors.extract import MINE, SIPHON
+from actors.extraction.members import ExtractionMembers
 from actors.extraction.rank import HAUL_TIME_VALUE
 from actors.extraction.site import SiteSpec
 from runtime.leases import ship_lease
@@ -30,7 +31,7 @@ class ExtractionPhase(StrEnum):
     TRANSFER = "TRANSFER"
 
 
-class ExtractionState(BaseState):
+class ExtractionState(ExtractionMembers, BaseState):
     kind: Literal["extraction"] = "extraction"
     phase: ExtractionPhase = ExtractionPhase.SHIPS
 

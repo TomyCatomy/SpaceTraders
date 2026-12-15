@@ -2,17 +2,21 @@
 import asyncio
 from typing import Literal
 
+import pytest
 from support.allocation import quiet, start_pool
-from support.contract_plan import plan, run, world
+from support.contract_plan import plan, run, ship_info, world
 from support.dispatcher import policy, supervisor_for, wait_for
 from support.multi_ship import Hold, HoldState
 
+from actors.contract import ContractState
 from actors.contract_plan.loans import BORROW_WAIT
 from actors.contract_plan.state import PlanPhase
 from actors.dispatcher import Dispatcher
+from actors.members import MembersControl
 from harness.crash import assert_crash_safe
 from runtime.control import AssignJob
 from runtime.state import Status
+from runtime.state.members import RoleNotLive
 from runtime.store import StateStore
 
 
@@ -93,3 +97,26 @@ def _patient(clock) -> None:
 def _ended(supervisor, actor_id: str) -> bool:
     state = supervisor.get(actor_id)
     return state is None or state.finished
+
+
+async def test_a_buyer_added_before_the_plan_builds_its_suppliers_buys_too_and_one_added_during_the_haul_joins_it():
+    server = world(units=200)
+    server.add_ship("SHIP-2", "X1-TEST-A1")
+    fleet = {s: ship_info(s) for s in ("SHIP-1", "BUY-1", "SHIP-2")}
+    async with supervisor_for(server, StateStore.in_memory()) as supervisor:
+        control = MembersControl(supervisor, lambda: fleet)
+        state = plan(contract_id="C1", paused=True)
+        supervisor.add(state)
+        await control.add(state.actor_id, "buyer", ["BUY-1"])
+        assert supervisor.get(state.actor_id).buyers == ["BUY-1"]
+        await supervisor.resume(state.actor_id)
+        await wait_for(lambda: isinstance(supervisor.get(state.actor_id).sub, ContractState))
+        with pytest.raises(RoleNotLive):  # the suppliers are built: a buyer cannot leave any more
+            await control.remove(state.actor_id, ships=["BUY-1"])
+        await control.add(state.actor_id, "buyer", ["SHIP-2"])
+        haul = supervisor.get(state.actor_id).sub
+        assert {s.ship for s in haul.suppliers} == {"SHIP-1", "BUY-1", "SHIP-2"} and haul.holds["SHIP-2"] == 40
+        final = await supervisor.wait(state.actor_id)
+        assert final.status is Status.DONE and server.contracts["C1"].fulfilled
+        for buyer in ("BUY-1", "SHIP-2"):
+            assert f"POST /my/ships/{buyer}/purchase" in server.calls

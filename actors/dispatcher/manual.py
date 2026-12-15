@@ -4,8 +4,8 @@ import asyncio
 from pydantic import ValidationError
 
 from actors.dispatcher.allocation import _Allocation
-from actors.dispatcher.extraction_ops import _ExtractionOps
 from actors.dispatcher.pool_views import _PoolViews
+from actors.dispatcher.site_ops import _SiteOps
 from actors.multi_ship import (
     AllocationError,
     NotAPool,
@@ -16,11 +16,12 @@ from actors.multi_ship import (
     UnknownShip,
 )
 from runtime.control import CommandResult, ErrorKind
+from runtime.state.members import ReceiverRefuses, RoleNotLive
 
-_CONFLICTS = (NotAPool, NotEnoughShips, ShipAlreadyHeld, ShipLeased, ShipNotHeld)
+_CONFLICTS = (NotAPool, NotEnoughShips, ReceiverRefuses, RoleNotLive, ShipAlreadyHeld, ShipLeased, ShipNotHeld)
 
 
-class _Manual(_Allocation, _ExtractionOps, _PoolViews):
+class _Manual(_Allocation, _SiteOps, _PoolViews):
     """Dispatcher layer: `_allocate(command)` for every allocation and extraction command (runtime/control)."""
 
     def _init_manual(self) -> None:

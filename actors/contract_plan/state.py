@@ -7,13 +7,13 @@ from typing import Literal
 from pydantic import model_validator
 
 from actors.contract import ContractError, remember_infeasible
+from actors.contract_plan.members import ContractMembers
 from models.contracts.contract import ContractOrder
 from runtime.actor import Outcome, StepContext
 from runtime.leases import contract_lease, ship_lease
 from runtime.state import BaseState, ShipRequest
 
 PRICE_MAX_AGE = timedelta(hours=1)  # cached prices younger than this count as known when choosing a seller
-
 
 # The value of a contract ship's time, credits per second, for its trips' routes (TravelState.time_value): 20/s is
 # 72,000/h, about what a contract hauler earned live. A constant, not derived from the contract (its reward over an
@@ -45,7 +45,7 @@ class PlanPhase(StrEnum):
 MUTATING = frozenset({PlanPhase.NEGOTIATE_DOCK, PlanPhase.NEGOTIATE, PlanPhase.ACCEPT})
 
 
-class ContractPlanState(BaseState):
+class ContractPlanState(ContractMembers, BaseState):
     kind: Literal["contract_plan"] = "contract_plan"
     phase: PlanPhase = PlanPhase.SHIP
 

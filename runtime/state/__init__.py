@@ -8,6 +8,7 @@ and loaded as one document.
 from runtime.state.base import BaseState, Status, state_from_dict, state_from_json
 from runtime.state.handover import HandActor, Handed, HandHold, HandJob, ShipHandover, Then
 from runtime.state.loans import ShipRequest
+from runtime.state.members import Member, Removal, RoleSpec
 from runtime.state.tree import (
     ChildFailed,
     cancel_tree,
@@ -18,7 +19,7 @@ from runtime.state.tree import (
 )
 
 __all__ = [
-    "BaseState", "ChildFailed", "HandActor", "HandHold", "HandJob", "Handed", "ShipHandover", "ShipRequest", "Status",
-    "Then", "cancel_tree", "finished_children", "finished_sub", "newly_finished_children", "running_children",
-    "state_from_dict", "state_from_json",
+    "BaseState", "ChildFailed", "HandActor", "HandHold", "HandJob", "Handed", "Member", "Removal", "RoleSpec",
+    "ShipHandover", "ShipRequest", "Status", "Then", "cancel_tree", "finished_children", "finished_sub",
+    "newly_finished_children", "running_children", "state_from_dict", "state_from_json",
 ]

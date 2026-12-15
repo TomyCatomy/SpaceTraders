@@ -1,7 +1,7 @@
 """ScoutProbe's state."""
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 from pydantic import model_validator
 
@@ -26,6 +26,7 @@ class ProbePhase(StrEnum):
 
 
 class ScoutProbeState(BaseState):
+    member_role: ClassVar[str] = "probe"  # what its ship is in an operation (the members protocol)
     kind: Literal["scout_probe"] = "scout_probe"
     phase: ProbePhase = ProbePhase.TRAVEL
 
