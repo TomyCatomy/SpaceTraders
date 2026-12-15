@@ -1045,7 +1045,9 @@ one order runs at a time (two would count each other's ships).
   `dispatcher.ship_handed`. At start every record is settled (still leased by the buyer: served again; with its
   receiver: settled; with nobody: delivered again). An order that fails or is cancelled with ships it never let go
   of has them held. The order waits in phase HAND until every ship is handed; without a running Dispatcher nothing
-  hands them over. `then` is checked before anything is bought (unknown job kind, unknown actor, ended or not taking
+  hands them over. A receiver stored unfinished but not running yet (not resumed after a restart, or stopped by a
+  shutdown) is waited for (`actors/dispatcher/waiting.py`; retried on its STARTED event, also for ships on loan
+  rejoining a pool): only a finished, unknown or non-receiving actor makes the ship held. `then` is checked before anything is bought (unknown job kind, unknown actor, ended or not taking
   ships, bad role). A new policy keeps ships in `handovers` (and `replacements`) held. The `station` job's `then` uses
   the same hooks (`Station`: `ship_handovers()` once it has arrived; `planned_handovers()` lets a manual assign check
   `then` first).
@@ -1486,8 +1488,7 @@ credits. Run the same command again after a crash: it resumes.
   with `BuyShipsOrder(then=hold)` and starts the pool (`StartPool`, template `trade` with `rounds=None`,
   `credit_reserve=trade_reserve`); each later one is a `BuyShipsOrder` of one with `then` = the pool, at the cheapest
   known source (the order's default), whenever the credits above `contract_reserve` cover the price. The pool's ships
-  stay lendable (contracts and BuildGate borrow from it). A cargo ship no actor holds (a handover a restart cut short,
-  see below) is added to the pool. TRADE ends once `trade_ships` cargo ships exist, the pool runs and no order is
+  stay lendable (contracts and BuildGate borrow from it). TRADE ends once `trade_ships` cargo ships exist, the pool runs and no order is
   handing a ship over (milestones `trade_pool_started`, `trade_ships_ready`).
 - **The command ship: contracts or trading** (`choice.py`, `income.py`, `phases/command.py`; from TRADE on, every
   tick; a change is a logged Decision, the mode and the last measured contract rate are in the report and the
@@ -1511,9 +1512,8 @@ credits. Run the same command again after a crash: it resumes.
   JSON report (with milestones and credits over time; a markdown summary next to it). Decisions come from game state
   (fleet targets via BuyShips `fleet_target`, running actors, the cached construction), never from counters, so a
   resumed run neither buys twice nor starts a second operation (tested by killing a run at several points, TRADE
-  included: the pool, its ships and the choice are all read back from the database and the report). Known gap: a
-  restart can serve a recorded handover before the pool actor is running again (`ReceiverRefuses`), leaving the ship
-  held; TRADE adopts such a ship into the pool, other phases leave it held.
+  included: the pool, its ships and the choice are all read back from the database and the report). A handover served
+  before its pool runs again waits for it (see Buy and hand over).
 
 ## Verification
 

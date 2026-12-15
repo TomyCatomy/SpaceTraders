@@ -3,7 +3,7 @@ from support.startup import Y1, config
 from support.startup_obs import observation, parked, pool, progress
 
 from actors.buy_ships import BuyShipsState
-from runtime.control import AddShips, AssignJob, BuyShipsOrder, RemoveShips, StartPool
+from runtime.control import AssignJob, BuyShipsOrder, RemoveShips, StartPool
 from runtime.state import HandActor, HandHold
 from scripts.startup import cargo
 from scripts.startup.cargo import CargoOption
@@ -48,14 +48,6 @@ def test_with_the_target_trading_the_phase_ends_once_no_order_is_still_handing_a
     assert trade("FPHHH", running, BuyShipsState(order={"SHIP_LIGHT_SHUTTLE": 1}), trade_ships=3).waiting
     assert trade("FP", trade_ships=0).advance is Phase.FLEET
     assert trade("FP", cargo_type="SHIP_FANCY").advance is Phase.FLEET  # nothing sold that we could buy
-
-
-def test_a_cargo_ship_no_actor_holds_joins_the_pool_unless_an_order_is_still_handing_ships_over():
-    running = pool("A-3")
-    action = trade("FPHH", running)
-    assert isinstance(action.command, AddShips) and action.command.ships == ["A-4"]
-    assert action.command.actor_id == running.actor_id
-    assert trade("FPHH", running, BuyShipsState(order={"SHIP_LIGHT_SHUTTLE": 1})).waiting
 
 
 def options(*rows) -> dict[str, CargoOption]:

@@ -1,6 +1,6 @@
 """TRADE: buy cargo ships one at a time into one trade pool, up to `trade_ships`; then on to the extraction fleet."""
 from actors.trade import TradeState
-from runtime.control import AddShips, BuyShipsOrder, StartPool
+from runtime.control import BuyShipsOrder, StartPool
 from runtime.state import HandActor, HandHold
 from scripts.startup import cargo
 from scripts.startup.actions import Action, advance, wait
@@ -18,8 +18,7 @@ def trade(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Acti
     The pool starts with the first cargo ship (bought and held, then `StartPool`); each later one is bought with a
     `BuyShipsOrder` of one, whose `then` hands it to the pool, at the cheapest known shipyard (the order's default).
     One at a time, whenever the credits above `contract_reserve` cover the price. Ends once `trade_ships` cargo ships
-    exist, the pool runs, and no order is still handing one over; a cargo ship no actor holds (a handover a restart
-    cut short) is added to the pool. Nothing sold that trades: go on without.
+    exist, the pool runs, and no order is still handing one over. Nothing sold that trades: go on without.
     """
     if cfg.trade_ships <= 0:
         return [advance(Phase.FLEET, "trade_ships is 0: no trading ships")]
@@ -27,8 +26,6 @@ def trade(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Acti
     ship_type = cargo.choose(obs.cargo, cfg)
     if pool is None and obs.free(HAULERS):
         return [_start_pool(obs, cfg, obs.free(HAULERS)[0])]
-    if pool is not None and obs.free(HAULERS) and "buy_ships" not in obs.running_kinds():
-        return [_adopt(pool, obs.free(HAULERS))]
     if len(haulers) >= cfg.trade_ships and pool is not None and "buy_ships" not in obs.running_kinds():
         return [Action("trade", f"{len(haulers)} cargo ships trade in {pool.actor_id}", advance=Phase.FLEET,
                        milestone=TRADE_READY)]
@@ -37,13 +34,6 @@ def trade(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Acti
     if "buy_ships" in obs.running_kinds():
         return [wait("buy", "a ship purchase is running")]
     return [_buy(obs, progress, cfg, ship_type, pool, len(haulers))]
-
-
-def _adopt(pool, strays: list[str]) -> Action:
-    """Cargo ships no actor holds join the pool: a handover cut short by a restart leaves its ship held (the pool was
-    not running again yet when the dispatcher served the order)."""
-    return Action("pool:adopt", f"{strays} are held by no actor: add them to the trade pool {pool.actor_id}",
-                  AddShips(actor_id=pool.actor_id, ships=strays))
 
 
 def _sold(obs: Observation, ship_type: str) -> bool:
