@@ -7,6 +7,8 @@ import pytest
 from support.multi_ship import FLEET, HAULERS, HoldState, cycle, supervisor_for
 
 from actors.build_gate import BuildGateState
+from actors.contract import Batch, ContractState
+from actors.contract.progress import _release_leaving as release_leaving
 from actors.contract_plan import ContractPlanState
 from actors.dispatcher.receivers import receiver_label
 from actors.explore import ExploreState
@@ -24,6 +26,7 @@ from actors.multi_ship import (
 )
 from actors.operations import kind_info, operation_kind
 from actors.scout import ScoutProbeState
+from actors.supply import DirectTradeSupplierState
 from runtime.leases import SHIP_PREFIX, ship_lease
 from runtime.state import BaseState, HandActor
 from runtime.state.members import ReceiverRefuses, RoleNotLive
@@ -209,3 +212,19 @@ async def test_a_pool_that_lent_a_ship_shows_it_as_lent(world):
     await control.remove(actor_id, ships=[NEW], lend=True)
     assert [(m.ship, m.lent) for m in supervisor.get(actor_id).members()] == [("H1", False), (NEW, True)]
     assert NEW not in claimed(supervisor, actor_id)
+
+
+async def test_a_contract_buyer_may_leave_the_running_haul_and_goes_after_its_batch():
+    haul = ContractState(contract_id="C1", suppliers=[
+        DirectTradeSupplierState(good="IRON_ORE", ship=ship, market="X1-TEST-S1") for ship in ("H2", "H1")])
+    haul.batches = {"b1": Batch(supplier=1, good="IRON_ORE")}  # H1 is buying
+    async with supervisor_for() as supervisor:
+        state = ContractPlanState(ship="H2", buyers=["H1"], paused=True, sub=haul)
+        supervisor.add(state)
+        removal = await MembersControl(supervisor, lambda: FLEET).remove(state.actor_id, ships=["H1"])
+        assert (removal.removed, removal.finishing) == (["H1"], ["H1"])
+        assert ships_of(supervisor, state.actor_id) == claimed(supervisor, state.actor_id) == {"H1", "H2"}
+        haul = supervisor.get(state.actor_id).sub
+        haul.batches.clear()  # the batch was taken over
+        release_leaving(haul)
+        assert claimed(supervisor, state.actor_id) == {"H2"} and haul.gone == ["H1"]

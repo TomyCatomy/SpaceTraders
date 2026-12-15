@@ -4,6 +4,7 @@ from typing import Any
 
 from actors.extraction.closing import close_empty_sites
 from actors.extraction.dispatch import absorb, due_legs
+from actors.extraction.diversion import attach_to_waiting
 from actors.extraction.leaving import settle_leaving, stand_bys_to_release
 from actors.extraction.loans import take_offered
 from actors.extraction.sizing import transport_sizing
@@ -49,6 +50,7 @@ async def run(s: ExtractionState, ctx: StepContext) -> Outcome:
     if s.stopping:
         return await _wind_down(s, ctx)
     await _release(ctx, s, stand_bys_to_release(s, ctx))
+    await attach_to_waiting(ctx, s)  # a claim made while a transport waits for its load goes into its leg
     new = due_legs(s, ctx)
     s.awaiting_nudge = True  # a leg ready at the site nudges
     if new:

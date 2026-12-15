@@ -1,5 +1,5 @@
 """From ships by role to the params of the kind's job factory (pure): the factory takes one ship and the others by
-name in its params (`buyers`, `miners`, `probes`, `transports`, the sites' extractors), so a start is one state."""
+name in its params (`buyers`, `probes`, `transports`, the sites' extractors), so a start is one state."""
 from typing import Any
 
 from actors.operations.plan import Slot
@@ -15,8 +15,7 @@ def job_params(kind: str, params: dict[str, Any], slots: Slots) -> tuple[str, di
     if kind == "extraction":
         return _extraction(out, slots)
     if kind == "contract":
-        for role, key in (("buyer", "buyers"), ("miner", "miners"), ("hauler", "haulers")):
-            out[key] = [*params.get(key, []), *names.get(role, [])]
+        out["buyers"] = [*params.get("buyers", []), *names.get("buyer", [])]
         return names["command"][0], out
     for role, key in (("buyer", "buyers"), ("probe", "probes")):  # gate buyers, explore probes: the first leads
         if role in names and kind in ("gate", "explore"):

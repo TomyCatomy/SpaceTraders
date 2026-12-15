@@ -27,9 +27,9 @@ def test_kinds_without_live_params_declare_none():
 
 
 def test_ships_by_role_become_the_params_of_the_job():
-    slots = {"command": [Slot("C")], "buyer": [Slot("B1"), Slot("B2")], "miner": [Slot("M")], "hauler": [Slot("H")]}
+    slots = {"command": [Slot("C")], "buyer": [Slot("B1"), Slot("B2")]}
     assert job_params("contract", {"buyers": ["B0"]}, slots) == ("C", {
-        "buyers": ["B0", "B1", "B2"], "miners": ["M"], "haulers": ["H"]})
+        "buyers": ["B0", "B1", "B2"]})
     assert job_params("gate", {"burn": False}, {"buyer": [Slot("B1"), Slot("B2")]}) == (
         "B1", {"burn": False, "buyers": ["B2"]})
     assert job_params("explore", {}, {"probe": [Slot("P1"), Slot("P2")]}) == ("P1", {"probes": ["P2"]})

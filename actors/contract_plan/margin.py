@@ -1,9 +1,10 @@
 """The profit check before accepting: the contract's expected margin at the known prices.
 
 `expected_margin` = the payment (onAccepted + onFulfilled) less, for every unit still to deliver, its price at the
-chosen seller (`prices_seen`; a mined good costs nothing) and the CRUISE fuel of its trips: one round trip seller (or
-asteroid) -> destination per hold (`cargo_capacity`) at DEFAULT_FUEL_PRICE per FUEL unit. Rough on purpose (no price
-impact, no BURN, the ships' time not counted): it is for the operator (HQ `/actors/{id}`), not a decision rule.
+chosen seller (`prices_seen`; a good with none comes from extraction, counted at nothing here: see sourcing.py)
+and the CRUISE fuel of its trips: one round trip seller -> destination per hold (`cargo_capacity`) at
+DEFAULT_FUEL_PRICE per FUEL unit. Rough on purpose (no price impact, no BURN,
+the ships' time not counted): it is for the operator (HQ `/actors/{id}`), not a decision rule.
 
 A contract expected to lose money is accepted all the same (`accepted_at_loss`): the contract pipeline earns far more
 than one contract can lose, and the game offers no way to replace an offer at once. The API has no endpoint to
@@ -26,11 +27,11 @@ def expected_margin(s: ContractPlanState) -> int | None:
     cost = 0.0
     for term in _open_goods(s):
         good, units = term.tradeSymbol, term.unitsRequired - term.unitsFulfilled
-        source = s.mines.get(good) or s.sellers.get(good)
-        price = 0 if good in s.mines else s.prices_seen.get(source, {}).get(good)
-        if source is None or price is None:
+        source = s.sellers.get(good)
+        price = 0 if source is None else s.prices_seen.get(source, {}).get(good)
+        if price is None:
             return None
-        cost += units * price + _fuel(s, source, term.destinationSymbol, units)
+        cost += units * price + (0 if source is None else _fuel(s, source, term.destinationSymbol, units))
     return math.floor(s.on_accepted + s.on_fulfilled - cost)
 
 

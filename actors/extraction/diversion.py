@@ -1,0 +1,98 @@
+"""
+Diversions: units of a good the extraction carries to a contract instead of selling them.
+
+A contract plan (actors/contract_plan/) that decided to use this operation asks the dispatcher, which makes a
+`claim_diversion` change on the extraction state (`Diversion`: the holder, the contract, the good, `units`, and
+`until` when it lapses). The extraction does the rest itself, as with every transfer:
+- a leg that is built while a diversion has units not yet reserved (`reserve`) puts a `DeliverContract` for the good
+  before its sale: a transport (after loading) or, at a site sold here / best, an extractor (after extracting) flies
+  to the contract's drop-off and delivers what it holds of the good, at most the units reserved for the leg; the rest
+  is sold as usual. A reserved good is never jettisoned (`keep`);
+- units delivered are learned from the finished leg's DeliverContract (`learn_delivery`), the leg's reservation is
+  freed (`free`); `diverted_outstanding` is what the contract counts on (units less delivered, 0 once lapsed);
+- a diversion lapses (`lapse`, every RUN step) when its window is over (and no leg holds a reservation), or when its
+  holder ended; `release_diversion` (the plan, when its haul ends) removes it at once. Legs already on the way
+  deliver what they hold and then sell as usual.
+Everything is on the state, so a diversion survives a restart.
+"""
+import asyncio
+from datetime import datetime
+
+from actors.cyclical import CyclicalState
+from actors.deliver import DeliverContractState
+from actors.extraction.diversion_model import Diversion
+from actors.extraction.state import ExtractionState
+from actors.sell import SellCargoState
+from actors.sequence import SequenceState
+from runtime.actor import StepContext
+from runtime.state import BaseState
+
+
+def reserve(s: ExtractionState, ship: str, now: datetime) -> Diversion | None:
+    """The first diversion with units open for `ship`'s next leg, reserving up to its hold for it."""
+    for d in s.diversions:
+        n = min(d.open_units(now), s.capacity.get(ship, 0))
+        if n > 0:
+            d.reserved[ship] = n
+            return d
+    return None
+
+
+def deliver_for(s: ExtractionState, ship: str, d: Diversion | None) -> list[DeliverContractState]:
+    """The DeliverContract a leg runs before its sale (none without a diversion)."""
+    if d is None:
+        return []
+    return [DeliverContractState(ship=ship, contract_id=d.contract_id, good=d.good, max_units=d.reserved[ship],
+                                 burn=s.burn, time_value=s.time_value)]
+
+
+def kept_goods(s: ExtractionState, now: datetime) -> list[str]:
+    """Goods a diversion still wants: their extraction jettisons none of it."""
+    return sorted({d.good for d in s.diversions if d.outstanding(now) > 0})
+
+
+async def attach_to_waiting(ctx: StepContext, s: ExtractionState) -> None:
+    """A claim that arrives while a transport already waits for its load (its leg's task is not running yet) is put
+    into that leg too (its task becomes deliver, then sell), so the contract need not wait for the next trip. A leg
+    that has gone on to sell meanwhile keeps its task and the reservation is freed again."""
+    now = ctx.clock.now()
+    ships = [t for t in s.transports if t in s.legs and not any(t in d.reserved for d in s.diversions)]
+    waiting = [(ship, d) for ship in ships if (d := reserve(s, ship, now)) is not None]
+    applied = {ship: [] for ship, _ in waiting}
+    await asyncio.gather(*(ctx.supervisor.update(s.legs[ship], _wrap(deliver_for(s, ship, d)[0], applied[ship]))
+                           for ship, d in waiting))
+    for ship, d in waiting:
+        if not applied[ship]:
+            d.reserved.pop(ship, None)
+
+
+def _wrap(deliver: DeliverContractState, applied: list[bool]):
+    def change(leg: BaseState) -> None:
+        waiting = (isinstance(leg, CyclicalState) and not leg.finished and not leg.in_task() and not leg.ran_task
+                   and isinstance(leg.task, SellCargoState))
+        if waiting:
+            leg.task = SequenceState(ship=leg.ship, steps=[deliver, leg.task])
+            applied.append(True)
+    return change
+
+
+def free(s: ExtractionState, ship: str) -> None:
+    """A leg ended: its reservations are over."""
+    for d in s.diversions:
+        d.reserved.pop(ship, None)
+
+
+def learn_delivery(s: ExtractionState, node: DeliverContractState) -> None:
+    for d in s.diversions:
+        if d.contract_id == node.contract_id and d.good == node.good:
+            d.delivered += node.dropped
+
+
+def lapse(s: ExtractionState, ctx: StepContext) -> None:
+    """Drop diversions whose window is over (none reserved), or whose holder ended."""
+    now = ctx.clock.now()
+
+    def alive(d: Diversion) -> bool:
+        holder = ctx.supervisor.get(d.holder) if ctx.supervisor is not None else None
+        return (holder is not None and not holder.finished) and (now < d.until or bool(d.reserved))
+    s.diversions = [d for d in s.diversions if alive(d)]

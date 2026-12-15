@@ -21,7 +21,7 @@ def unit_limits(s: ContractPlanState) -> dict[str, int]:
     """good -> its buyers' pacing limit, for every bought good; empty if a price or the payment is unknown."""
     required: dict[str, int] = {}
     for term in s.deliveries:
-        if term.tradeSymbol in s.sellers and term.tradeSymbol not in s.mines:
+        if term.tradeSymbol in s.sellers:
             required[term.tradeSymbol] = required.get(term.tradeSymbol, 0) + term.unitsRequired
     prices = {good: s.prices_seen.get(s.sellers[good], {}).get(good) for good in required}
     if not required or s.on_fulfilled <= 0 or any(not price for price in prices.values()):

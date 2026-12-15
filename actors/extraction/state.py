@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import model_validator
 
 from actors.extract import MINE, SIPHON
+from actors.extraction.diversion_model import Diversion, ExtractionDiversions
 from actors.extraction.members import ExtractionMembers
 from actors.extraction.rank import HAUL_TIME_VALUE
 from actors.extraction.site import SiteSpec
@@ -31,7 +32,7 @@ class ExtractionPhase(StrEnum):
     TRANSFER = "TRANSFER"
 
 
-class ExtractionState(ExtractionMembers, BaseState):
+class ExtractionState(ExtractionMembers, ExtractionDiversions, BaseState):
     kind: Literal["extraction"] = "extraction"
     phase: ExtractionPhase = ExtractionPhase.SHIPS
 
@@ -46,6 +47,7 @@ class ExtractionState(ExtractionMembers, BaseState):
     leaving: dict[str, str | None] = {}  # ship -> the site it moves to once its leg ends (None: it leaves the actor)
     released: list[str] = []  # the latest ships that left (removed by a control command)
     unread: list[str] = []  # ships added while running, read before their first leg
+    diversions: list[Diversion] = []  # units carried to a contract instead of sold (diversion.py)
 
     system: str | None = None
     capacity: dict[str, int] = {}  # ship -> cargo capacity (from the fleet read)

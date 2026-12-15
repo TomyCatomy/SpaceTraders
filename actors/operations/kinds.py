@@ -63,8 +63,7 @@ OPERATION_KINDS: dict[str, KindInfo] = {k.name: k for k in [
           {"extractor": RoleInfo(1, live=True), "store": RoleInfo(live=True), "surveyor": RoleInfo(live=True),
            "transport": RoleInfo(live=True)}, params=ExtractionParams),
     _kind("contract", "Negotiate, supply and fulfill procurement contracts.",
-          {"command": RoleInfo(1, 1), "buyer": RoleInfo(live=True), "miner": RoleInfo(), "hauler": RoleInfo()}, _ONE,
-          params=ContractParams),
+          {"command": RoleInfo(1, 1), "buyer": RoleInfo(live=True)}, _ONE, params=ContractParams),
     _kind("gate", "Supply a jump gate's construction site.", {"buyer": RoleInfo(1, live=True)},
           {"code": "limit_one_per_site", "per": "params.gate"}, params=GateParams),
     _kind("explore", "Expand through the jump gates with probes, buying more on arrival.",
@@ -99,7 +98,7 @@ def kind_info(name: str) -> KindInfo:
     return KINDS.get(name) or KindInfo(name, f"actor of kind {name}", internal=True)
 
 
-_BY_JOB = {"mine_contract": "contract", "buy_ships": "purchase", "stay": "station", "survey_sites": "survey"}
+_BY_JOB = {"buy_ships": "purchase", "stay": "station", "survey_sites": "survey"}
 
 
 def job_kind(job: str) -> str | None:

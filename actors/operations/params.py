@@ -2,7 +2,7 @@
 /operations` validates against them, and `PATCH` may change those marked live (`x-live`: the state reads them again
 at its next decision, so a change applies at once). Defaults documented here are those of the kind's job factory;
 only what the operator gave is passed on (`model_dump(exclude_unset=True)`)."""
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -47,9 +47,8 @@ class ContractParams(_Params):
     negotiate: bool = True
     max_unit_price: int | None = None
     buyers: list[str] = []
-    miners: list[str] = []
-    haulers: list[str] = []
-    prefer_mining: bool = False
+    extraction: Literal["auto", "never"] = Field(default="auto", description="auto: running extraction operations "
+                                                 "may carry part of the goods; never: buy only")
     borrow: int = Field(default=3, ge=0)
     burn: bool = True
     time_value: float | None = Field(default=20, description="credits per second (null: the fastest route)")

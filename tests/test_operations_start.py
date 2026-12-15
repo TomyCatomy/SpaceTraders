@@ -93,8 +93,8 @@ async def test_bad_requests_are_refused_before_anything_starts():
         await refused(hq, {**station, "ships": {"ship": ["SHIP-1", {"ship": "SHIP-1"}]}}, "bad_params", 422)
         await refused(hq, {**station, "ships": {"ship": ["SHIP-9"]}}, "unknown_ship", 404)
         await refused(hq, {**station, "ships": {"ship": ["SHIP-1", "SHIP-2"]}}, "role_full", 409)
-        contract = {"kind": "contract", "ships": {"command": ["SHIP-1"], "miner": [{"buy": MINER}]}}
-        await refused(hq, contract, "role_not_live", 409)
+        contract = {"kind": "contract", "ships": {"command": ["SHIP-1", {"buy": MINER}]}}
+        await refused(hq, contract, "role_full", 409)  # `command` takes one ship, bought or not
         await refused(hq, {"kind": "trade", "ships": {"ship": ["SHIP-2"]}}, "prerequisites_not_met", 422)
         assert (await hq.http.get("/operations")).json() == []
 

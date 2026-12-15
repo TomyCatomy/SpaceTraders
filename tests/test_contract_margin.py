@@ -79,8 +79,8 @@ def test_the_margin_is_unknown_without_a_price():
     assert expected_margin(state) is None
     state.prices_seen = {S1: {"IRON_ORE": 20}}
     assert expected_margin(state) == 1_100 - 40 * 20 - 1 * 2 * 30  # 40 units left: one hold
-    state.mines = {"IRON_ORE": S1}  # mined: only the fuel
-    assert expected_margin(state) == 1_100 - 60
+    state.sellers = {}  # no seller (it comes from extraction): nothing to pay here, no trip to count
+    assert expected_margin(state) == 1_100
 
 
 def sizes(state, ctx) -> list[int]:

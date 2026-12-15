@@ -1,13 +1,17 @@
 """PlanContract's state."""
 import functools
 from datetime import datetime, timedelta
-from enum import StrEnum
 from typing import Literal
 
 from pydantic import model_validator
 
 from actors.contract import ContractError, remember_infeasible
+from actors.contract_plan.divert_state import ContractDiversions, DiversionState
 from actors.contract_plan.members import ContractMembers
+from actors.contract_plan.phase import MUTATING as MUTATING  # noqa: PLC0414
+from actors.contract_plan.phase import PlanPhase
+from actors.contract_plan.sourcing import EXTRACTION_MODES
+from actors.contract_plan.sourcing_models import Sourcing
 from models.contracts.contract import ContractOrder
 from runtime.actor import Outcome, StepContext
 from runtime.leases import contract_lease, ship_lease
@@ -26,26 +30,7 @@ CONTRACT_TIME_VALUE = 20.0
 DEFAULT_BORROW = 3  # the `contract` job borrows at most this many pool ships (a pool keeps one running copy)
 
 
-class PlanPhase(StrEnum):
-    SHIP = "SHIP"
-    SAW_SHIP = "SAW_SHIP"
-    SAW_CONTRACT = "SAW_CONTRACT"
-    SAW_CONTRACTS = "SAW_CONTRACTS"
-    NEGOTIATE_DOCK = "NEGOTIATE_DOCK"
-    NEGOTIATE = "NEGOTIATE"
-    WAYPOINTS = "WAYPOINTS"
-    SAW_WAYPOINTS = "SAW_WAYPOINTS"
-    MARKETS = "MARKETS"
-    SAW_MARKETS = "SAW_MARKETS"
-    BORROW = "BORROW"  # waiting (at most BORROW_WAIT) for the ships it asked to borrow
-    ACCEPT = "ACCEPT"
-    HAULED = "HAULED"
-
-
-MUTATING = frozenset({PlanPhase.NEGOTIATE_DOCK, PlanPhase.NEGOTIATE, PlanPhase.ACCEPT})
-
-
-class ContractPlanState(ContractMembers, BaseState):
+class ContractPlanState(ContractDiversions, ContractMembers, BaseState):
     kind: Literal["contract_plan"] = "contract_plan"
     phase: PlanPhase = PlanPhase.SHIP
 
@@ -56,9 +41,7 @@ class ContractPlanState(ContractMembers, BaseState):
     # Without it buyers never stop on price: the payment-based limit (limits.py) only paces them.
     price_max_age: timedelta = PRICE_MAX_AGE  # cached prices this young decide the seller
     buyers: list[str] = []  # more ships that buy at the sellers (the ship itself always does)
-    miners: list[str] = []  # ships with mining lasers, for goods no market sells
-    haulers: list[str] = []  # ships that carry what the miners extract (none: the miners deliver themselves)
-    prefer_mining: bool = False  # mine a good (when an asteroid is known for it) even if a market sells it
+    extraction: str = "auto"  # `auto`: running extractions may supply goods (sourcing.py); `never`: buy only
     burn: bool = True  # every trip of the contract's ships may fly BURN hops (the one switch; see build_suppliers)
     time_value: float | None = CONTRACT_TIME_VALUE  # those trips' value of time, credits/s; None: the fastest route
     borrow: int = 0  # at most this many more ships to borrow as buyers when the goods need more than one hold
@@ -93,10 +76,11 @@ class ContractPlanState(ContractMembers, BaseState):
     market_cursor: int = 0
     markets_read: bool = False
     sells: dict[str, dict[str, str]] = {}
-    asteroids: dict[str, list[str]] = {}
     prices_seen: dict[str, dict[str, int]] = {}  # market -> good -> purchase price, recent enough to trust
     sellers: dict[str, str] = {}  # good -> market it is bought at; fixed once chosen
-    mines: dict[str, str] = {}  # good -> asteroid it is mined at; fixed once chosen
+    speed: int = 0  # the hauler's engine speed (0: unknown; the sourcing rule then guesses)
+    sourcing: Sourcing | None = None  # the sourcing decision (sourcing.py), made once before accepting
+    diversion: DiversionState = DiversionState()  # asking running extractions to divert (divert.py)
 
     # Bookkeeping, from this plan and its haul.
     negotiated: bool = False
@@ -109,13 +93,12 @@ class ContractPlanState(ContractMembers, BaseState):
         ships = [self.ship, *self.buyers]
         if len(set(ships)) != len(ships):
             raise ValueError(f"the ship and the buyers must be different ships: {ships}")
-        crew = [*self.buyers, *self.miners, *self.haulers]  # the ship itself may also mine or haul
-        if len(set(crew)) != len(crew):
-            raise ValueError(f"buyers, miners and haulers must be different ships: {crew}")
+        if self.extraction not in EXTRACTION_MODES:
+            raise ValueError(f"extraction must be one of {EXTRACTION_MODES}, not {self.extraction!r}")
         return self
 
     def all_ships(self) -> list[str]:
-        return list(dict.fromkeys([self.ship, *self.buyers, *self.miners, *self.haulers]))
+        return list(dict.fromkeys([self.ship, *self.buyers]))
 
     def ship_request(self) -> ShipRequest | None:
         missing = self.borrow_wanted - len(self.offered) - len(self.borrowed)

@@ -567,7 +567,7 @@ initial policy; it nudges the actor whenever an actor that held a lease finishes
   `station` (TravelTo `params.waypoint` unless there; with `params.then`, a `Station` actor, kind `station`,
   `actors/station.py`: the trip as a sub-actor, then the ship handed over as a bought ship's `then` says, by the same
   handover machinery: a job or a hold, never idle; `then` is checked before it starts); `contract`, `trade`, `scout`, `survey`, `buy_ships`, `explore` and
-  `mine_contract` (a multi-ship job: see Mining) live with their actors.
+  live with their actors.
 - The dispatcher refuses to be cancelled (pause it or set `enabled: false`) and to start a second dispatcher. It does
   not change fleet membership; whatever buys ships should `invalidate_list` the cache's ship list and may call
   `dispatcher.rescan()`.
@@ -740,7 +740,7 @@ much flows from each source, and **suppliers** move a good from its source to th
   loss, so accepted contracts now never stall on price. Checked live (before this cap): three shuttles sent
   together after FAB_MATS (28 a lot, about +10 % a lot) under a price limit; the third arrived to a price above it.
 - **The planner** (`PlanContract`, kind `contract_plan`): `ContractPlanState(ship, contract_id=None, negotiate=True,
-  max_unit_price=None, price_max_age=1h, buyers=[], miners=[], haulers=[], prefer_mining=False, burn=True,
+  max_unit_price=None, price_max_age=1h, buyers=[], extraction="auto", burn=True,
   time_value=20.0)` picks
   the contract
   (the given one, else the first usable one, accepted first, else negotiates at the ship's waypoint), reads the
@@ -754,13 +754,37 @@ much flows from each source, and **suppliers** move a good from its source to th
   replaces it as the one, hard, limit: batches are sized by it, and a buyer that bought nothing under it fails (live,
   the minimum of both had kept a 330 limit stuck at the 276 known price). Before accepting
   the plan records `expected_margin` (`margin.py`: the payment less every unit still needed at its seller's known
-  price, mined goods free, and one CRUISE round trip of fuel per hold at DEFAULT_FUEL_PRICE; None when a price is
+  price, a good with no seller free, and one CRUISE round trip of fuel per hold at DEFAULT_FUEL_PRICE; None when a price is
   unknown) and accepts even when it is negative (`accepted_at_loss`): the API has no way to decline an offer, and
   negotiating is refused (4511) while any contract is unfulfilled, so the plan never waits or polls for a better
-  one. Both show on HQ `/actors/{id}`. A good no market sells (or any, with `prefer_mining`) gets an asteroid (best cached survey yield,
-  else deposit traits) and one MultiStepSupplier: the miners, then the haulers if any (else the miners deliver).
+  one. Both show on HQ `/actors/{id}`. A good no market sells needs a running extraction operation that yields it
+  (else the plan fails before accepting).
+  **Sourcing** (`sourcing.py`, `candidates.py`, `divert.py`; the contract no longer mines with ships of its own, the
+  former `mine_contract` job and the `miner`/`hauler` roles are gone). Once, before borrowing and accepting, a pure
+  rule decides per good: the buy-only plan costs units x the cheapest known price (+ the antimatter of a round trip's
+  jumps, both ways, per round when the seller is in another system) and takes rounds (units over the holds of the
+  plan's ship, its buyers and `borrow`) x the round trip; a running extraction operation of the system that yields the
+  good (its measured yield rates x the good's share of the site, from surveys, else the goods seen, else the gases)
+  is used only if its opportunity cost, max(its normal profit per second x units / the good's rate, units x the good's
+  net value per unit), plus 2-way jump antimatter per trip for a far site, is below the cost of buying the same
+  units; it supplies at most rate x (window - lead) units, the window being 2 x the buy-only time (at least 10 min),
+  the lead the first load's fill time plus its haul; the cheapest operations first; the rest is bought at once. No
+  known price: extraction only. `never`: buy only. The decision (`Sourcing`: per good choices with units, seconds and
+  opportunity cost, units to buy, the numbers compared, why) is on the plan state and HQ `/operations/{id}` `params`.
+  After accepting, with operations chosen, the plan waits in DIVERT (at most 60 s) while the dispatcher puts
+  `diversion_request()` to each (`Supervisor.update` of `claim_diversion`, idempotent, like `ship_request` /
+  `offer_ships`) and tells the plan (`diversions_granted`). The operation (`actors/extraction/diversion.py`) carries
+  the good itself: a leg built while units are open (and a transport waiting for its load, patched in place) delivers
+  the good (a DeliverContract before the sale: transports; extractors at a site selling here / best) up to the units
+  reserved for the leg, sells the rest as usual, never jettisons the good; delivered units are learned from the
+  finished leg. The claim lapses at the window's end, or when the plan ends (the operation checks its holder every
+  step), and the plan releases it after the haul. FulfillContract samples what the operations still owe as pipeline
+  (so it neither over-buys nor stops while they carry), and buys what is still missing once a claim has lapsed.
+  A buyer may leave the running haul (`remove_members`): idle, it is `gone` at once; buying, it is `leaving`: its
+  batch finishes (what it holds is delivered), no new batch, then it is `gone` and its lease released; no wind-down
+  batch for it.
   `burn` and `time_value` are the contract's travel settings: `build_suppliers` puts them into every part it builds
-  (init/reset trips, MineGood, SellCargo) and into the suppliers (`SupplierState.burn`/`time_value`: BuyGood, the
+  (init/reset trips, SellCargo) and into the suppliers (`SupplierState.burn`/`time_value`: BuyGood, the
   stand-bys), and the plan into FulfillContract (`ContractState`: the DeliverContract drop-offs); each turns them into
   `TravelState.allow_burn` and `TravelState.time_value`. `time_value` defaults to `CONTRACT_TIME_VALUE`, 20 credits/s
   (72k/h, about what a contract hauler earned live): a documented constant, not an estimate from the contract's
@@ -773,13 +797,9 @@ much flows from each source, and **suppliers** move a good from its source to th
   holds it writes after a transfer are `Supervisor.update` changes awaited before its step commits. A transfer lost
   to a crash or a failure makes both legs read their ships again; a reloaded leg reads its ship and nudges again, and
   a reloaded supplier looks at once. Every actor has a crash-replay test.
-- **Jobs.** `contract` (params `contract_id`, `negotiate`, `max_unit_price`, `buyers`, `miners`, `haulers`,
-  `prefer_mining`, `borrow` (default 3: pool ships it may borrow as extra buyers, see Dispatcher lending), `burn`
-  (default true), `time_value` (default 20 credits/s; null: the fastest route)) declines ships without a hold. `mine_contract` (`wants_context`; params `miners`, `haulers` counts, `contract_id`, `burn`,
-  `time_value`) starts a `contract` plan with `prefer_mining` and no negotiating once enough idle miners (laser and
-  hold) and haulers (hold, tank, no laser) of the system exist, the offered ship among them; it declines while a plan
-  or contract runs or the contract is leased. A contract that fails as infeasible (any `ContractError`) is remembered
-  in process memory for `INFEASIBLE_COOLDOWN` (1 h, `recently_infeasible()`), and both jobs decline meanwhile.
+- **Jobs.** `contract` (params `contract_id`, `negotiate`, `max_unit_price`, `buyers`, `extraction`, `borrow` (default 3: pool ships it may borrow as extra buyers, see Dispatcher lending), `burn`
+  (default true), `time_value` (default 20 credits/s; null: the fastest route)) declines ships without a hold. A contract that fails as infeasible (any `ContractError`) is remembered in process
+  memory for `INFEASIBLE_COOLDOWN` (1 h, `recently_infeasible()`), and the job declines meanwhile.
 - **Not yet:** selling or storing what is left aboard (`left`), a storage drop-off between mining and contracts,
   selling jettisoned ores, several asteroids, moving miners off an exhausted asteroid; the earlier `MineContract`
   sell mode (mine and sell at a market) is gone until a "sell" drop-off exists.
@@ -1302,8 +1322,10 @@ the cache; the survey must then be sent back verbatim (`POST .../extract/survey`
   fuel) with 10 fuel.
 
 ### Mining (`actors/mining/`, `actors/multi_step/`)
-Mining is a `MineGood` acquisition inside a MultiStepSupplier (see Contracts and suppliers): X miners stay at one
-asteroid, and the supplier moves the good from them into Y haulers in orbit there, which deliver it. The API and FakeServer details:
+`MineGood` is a mining acquisition inside a MultiStepSupplier (see Contracts and suppliers): X miners stay at one
+asteroid, and the supplier moves the good from them into Y haulers in orbit there. No contract uses it any more:
+a contract's mined goods come from running extraction operations (diversion, in Extraction sites below; the
+`mine_contract` job and the contract's miner/hauler roles are gone). The API and FakeServer details:
 - **Client and models:** `fleet.extract(ship)`, `fleet.extract_with_survey(ship, survey)` (body `survey.to_api()`;
   `InternalClient.post` sends a dict verbatim) -> `ExtractResponse(extraction.yield_ (alias "yield"), cooldown,
   cargo, modifiers, events)`; `fleet.transfer(ship, good, units, to_ship)` -> `TransferCargoResponse(cargo,
@@ -1330,6 +1352,15 @@ SIPHON at a gas giant) until free room is under one yield, then wait to be empti
 extractor -> store and store (or extractor) -> waiting transport. Transports then sell on a sale route planned per
 trip (`SellCargo(route=True)`: price, distance, time and our own price impact) and jettison only what no market buys.
 A surveyor keeps `surveys` valid surveys cached.
+**Diversions** (`diversion.py`, `diversion_model.py`; design in Contracts and suppliers, "Sourcing"): a contract plan
+may claim units of a good (`ExtractionState.diversions`: holder, contract, good, `units`, `until`, `delivered`,
+`reserved` per ship). A leg built while units are not reserved gets a DeliverContract before its sale (transports:
+after loading; extractors at a site selling here / best: after extracting) for at most the units reserved for it, the
+extractors never jettison the good (`keep`), and a transport already waiting for its load has its task patched in
+place (`attach_to_waiting`, a `Supervisor.update` of the leg). Delivered units are read off the finished leg
+(`learn_delivery`); `diverted_outstanding` is what the contract may count on (0 after `until`); a claim lapses when its
+window is over and no leg holds units, or when its holder ended (`lapse`, every RUN step); the plan's
+`release_diversion` removes it at once. HQ `/extractions/{id}` shows `diversions`.
 - **When a transport leaves** (live finding: leaving only for a full store left the siphon drone idle behind a full
   store, and leaving early wastes fuel): a free transport leaves for a site the moment the site will fill its free
   hold completely on arrival: held now (store, retiring stores, every extractor's hold) + the active extractors'
@@ -1636,7 +1667,7 @@ Then add a crash-replay test with `assert_crash_safe`.
   waypoint is exhausted or destabilized (4253 is retried with the runner's backoff today); siphoning gas (HYDROCARBON
   contracts) with `MOUNT_GAS_SIPHON`; refining; picking the miner/hauler split from yields and trip times; a separate
   surveyor actor feeding the miners (today a miner with a surveyor surveys only when no valid survey has the good);
-  the `mine_contract` job backs off only the offered ship after a failure. (Extraction sites now sell jettison-worthy ores, siphon gas and run
+  (Extraction sites now sell jettison-worthy ores, siphon gas and run
   a separate surveyor: see Extraction sites.)
 - **FakeClock:** `sleep` jumps the shared time for every sleeper, so parallel actors interleave step by step rather
   than in time order. A discrete-event clock (advance to the earliest pending deadline once every task is waiting)

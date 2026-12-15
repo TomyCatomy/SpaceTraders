@@ -66,9 +66,18 @@ starts the job in one command, refusing pool / extraction / multi-ship holders; 
   TERMINATE picks init or reset before the condition and task, or terminate instead of them, once no more work
   will come), `sell/` (`SellCargo`: sell what is aboard, each good at the best known market; the suppliers'
   `terminate` part), `contract_plan/` (`PlanContract`: picks or negotiates a PROCUREMENT
-  contract, finds a seller per good (cheapest known, else nearest) or an asteroid for `miners`, builds one supplier
-  per source, accepts, then `Call`s FulfillContract; the `contract` job, and `mine_contract`, which starts it with idle
-  miners and haulers; its `burn` (job param, default true) and `time_value` (default `CONTRACT_TIME_VALUE`, 20
+  contract, finds a seller per good (cheapest known, else nearest), decides per good once whether running
+  extraction operations carry part of it instead of or besides buying (`sourcing.py`: a pure documented rule, an
+  operation is used only if its opportunity cost, its normal profit over the time it would be diverted, is below
+  what buying the same units costs, and extraction supplies at most what it yields in twice the buy-only time, the
+  rest is bought; job param `extraction` `auto` (default) / `never`; recorded as `ContractPlanState.sourcing`, shown on
+  HQ `/operations`), builds one supplier per buying ship, accepts, asks the operations to carry their share (phase
+  DIVERT: `diversion_request()`, served by the dispatcher through `claim_diversion` like loans, the operation does
+  every delivery itself: `actors/extraction/diversion.py`, a claim on its state that puts a DeliverContract before its
+  sale, lapses with its window or when the plan ends; FulfillContract counts what the operations still owe as
+  pipeline, `ContractState.diverted`), then `Call`s FulfillContract; the `contract` job (there is no `mine_contract`
+  and no miner/hauler role: mining a contract's good is the extraction operations' work); buyers may leave a
+  running haul after their batch (`ContractState.leaving` / `gone`); its `burn` (job param, default true) and `time_value` (default `CONTRACT_TIME_VALUE`, 20
   credits/s, a documented constant) are passed into every supplier part and drop-off, so all of the contract's trips
   may BURN where it pays; with `borrow` (default 3) it asks the Dispatcher, before building suppliers, for up to that
   many pool ships as extra buyers when the bought goods need more holds (`BaseState.ship_request`/`offer_ships`,
@@ -172,8 +181,10 @@ starts the job in one command, refusing pool / extraction / multi-ship holders; 
   `NoSaleMarket`), `auto` (here, or transports once they net 25% more; never extractors travelling), `best` (manual
   only: extractors carry their cargo away; discouraged); job param / `add_extraction_ships` / `move_extractors` `sale`,
   switched live by `set_extraction_sale` (HQ `POST /extractions/{id}/sites/{w}`); HQ `extraction-sites`
-  `market_here`). FakeServer: `add_gas_giant`.
-- `actors/operations/` – the operation read model (design: `docs/design/operations.md`, step 1): `Operation` records in `DispatcherState.operations` (id = top-level actor id; kind, title, members by role, params, origin, one status enum, lifecycle history; kept by the dispatcher's PLAN step, which also backfills from the stored actors; immutable, pruned), `kinds.py` (operation kinds, roles, limits), `describe.py` (status, params per state kind; members come from `BaseState.members()`), `sync.py` (`note`, `adopt`, `refresh`), `views.py`; HQ `GET /operations`, `/operations/{id}`, `/operations/kinds`. Step 6 adds the start door: `OPERATION_KINDS` (`kinds.py`: roles, params models in `params.py` with `x-live`, `needs.py`,
+  `market_here`); `diversion.py`: a contract plan's claim on units of a good (`ExtractionState.diversions`), carried to
+  the contract by the transports (or the extractors of a sell-here site) before they sell the rest, lapsing with its
+  window or its holder. FakeServer: `add_gas_giant`.
+- `actors/operations/` – the operation read model (design: `docs/design/operations.md`, step 1): `Operation` records in `DispatcherState.operations` (id = top-level actor id; kind, title, members by role, params, origin, one status enum, lifecycle history; kept by the dispatcher's PLAN step, which also backfills from the stored actors; immutable, pruned), `kinds.py` (operation kinds, roles, limits), `describe.py` (status, params per state kind; members come from `BaseState.members()`), `sync.py` (`note`, `adopt`, `refresh`), `views.py`; HQ `GET /operations`, `/operations/{id}`, `/operations/kinds`. Read only; the old routes work as before. Step 6 adds the start door: `OPERATION_KINDS` (`kinds.py`: roles, params models in `params.py` with `x-live`, `needs.py`,
   limits), `POST /operations` (`StartOperation`, `actors/dispatcher/start*.py`: ships by role, `{buy}` entries through the
   handover machinery, an operation with only buy entries is a record plus `DispatcherState.starts` until its first ship
   builds the actor), `PATCH` of live params (`live.py`); trade and scout are pools, `station` with `stay` merges `stay`. The
