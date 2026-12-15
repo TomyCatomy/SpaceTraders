@@ -65,17 +65,25 @@ class StartOperation(BaseModel):
 
 class AddMembers(BaseModel):
     """Add free ships to a running operation as `role` (default: its only live role), at `site` where the role has
-    one. A hold on them is lifted. `mode`, `sale` and `drift` describe a new extraction site; `inits` are a cyclical
-    pool's per-ship init actors."""
+    one. A hold on them is lifted. `buy` entries are ships to buy into the operation (an order per entry, each ship
+    handed over when bought, as a `{buy}` entry of `StartOperation`). `mode`, `sale` and `drift` describe a new
+    extraction site; `inits` are a cyclical pool's per-ship init actors."""
     type: Literal["add_members"] = "add_members"
     operation_id: str
-    ships: list[str] = Field(min_length=1)
+    ships: list[str] = []
+    buy: list[BuyDetail] = []
     role: str | None = None
     site: str | None = None
     mode: Literal["MINE", "SIPHON"] | None = None
     sale: Sale | None = None
     drift: bool | None = None
     inits: dict[str, dict[str, Any]] = {}
+
+    @model_validator(mode="after")
+    def _something(self) -> Self:
+        if not self.ships and not self.buy:
+            raise ValueError("give `ships` or `buy` entries")
+        return self
 
 
 class _Selection(BaseModel):

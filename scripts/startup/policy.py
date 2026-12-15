@@ -1,4 +1,4 @@
-"""The dispatcher policy each phase wants: the idle-ship rules, built from the phase and what the controller sees."""
+"""The automation rules each phase wants: the idle-ship rules, built from the phase and what the controller sees."""
 from actors.dispatcher import DispatcherPolicy, JobRule
 from scripts.startup.buying import park_yards
 from scripts.startup.choice import CONTRACT
@@ -13,12 +13,14 @@ EXTRACTION_STARTED = "extraction_started"
 def contract_rule(cfg: StartupConfig) -> JobRule:
     """The command ship's contract rule: its buyers keep `trade_reserve` (the trade pool's reserve, the cash the
     pool compounds from) unless a purchase completes the contract; the pool's lean rounds (lean.py) refill it."""
-    return JobRule(job="contract", roles=["COMMAND"], params={"credit_floor": cfg.trade_reserve})
+    return JobRule(id="startup-contract", job="contract", roles=["COMMAND"],
+                   params={"credit_floor": cfg.trade_reserve})
 
 
 def desired_policy(phase: Phase, obs: Observation, progress: Progress, cfg: StartupConfig) -> DispatcherPolicy:
     """
-    Rules, in the order the dispatcher tries them:
+    Rules, in the order the dispatcher tries them (`rules.py` turns the difference to the stored rules into
+    AddRule / DeleteRule / OrderRules commands):
     1. `contract` for the command frigate (the income): always before TRADE, after it while the command ship's mode
        is contracts (`choice.py`); in trade mode it is left out, so the ship is not given a contract it would not
        choose (it trades in the pool).
@@ -32,15 +34,11 @@ def desired_policy(phase: Phase, obs: Observation, progress: Progress, cfg: Star
     if not phase.at_least(Phase.TRADE) or progress.command_mode == CONTRACT:
         rules.append(contract_rule(cfg))
     if phase.at_least(Phase.PROBES):
-        rules += [JobRule(job="stay", frames=["FRAME_PROBE"], params={"waypoint": yard, "unique": True})
-                  for yard in park_yards(obs, cfg)]
-        rules.append(JobRule(job="scout", frames=["FRAME_PROBE"]))
+        rules += [JobRule(id=f"startup-stay-{yard}", job="stay", frames=["FRAME_PROBE"],
+                          params={"waypoint": yard, "unique": True}) for yard in park_yards(obs, cfg)]
+        rules.append(JobRule(id="startup-scout", job="scout", frames=["FRAME_PROBE"]))
     surveyors = obs.classes().get(SURVEYORS, [])
     short = phase is Phase.FLEET or obs.surveys < cfg.min_surveys
     if phase.at_least(Phase.FLEET) and EXTRACTION_STARTED not in progress.milestones and surveyors and short:
-        rules.append(JobRule(job="survey_sites", ships=surveyors[:1]))
+        rules.append(JobRule(id="startup-survey", job="survey_sites", ships=surveyors[:1]))
     return DispatcherPolicy(rules=rules, rescan_seconds=cfg.rescan_seconds)
-
-
-def same_policy(a: DispatcherPolicy, current: dict) -> bool:
-    return a.model_dump(mode="json") == DispatcherPolicy.model_validate(current).model_dump(mode="json")

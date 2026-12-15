@@ -3,8 +3,7 @@ from support.startup import config
 from support.startup_obs import NOW, observation, pool, progress
 
 from actors.buy_ships import BuyShipsState
-from runtime.control import AddShips, BuyShipsOrder
-from runtime.state import HandActor
+from runtime.control import AddMembers
 from scripts.startup.actions import Action
 from scripts.startup.phases import decide
 from scripts.startup.progress import Phase
@@ -22,11 +21,11 @@ def test_a_ship_the_extraction_took_out_of_the_pool_is_bought_again_into_it():
     running = pool("A-3", "A-4", "A-5", "A-6")  # 5 trade ships wanted, one went to the extraction
     action = refill(Phase.EXTRACTION, "FPHHHHH", running, trade_ships=5)
     order = action.command
-    assert isinstance(order, BuyShipsOrder) and (order.ship_type, order.count) == ("SHIP_LIGHT_SHUTTLE", 1)
-    assert order.then == HandActor(actor=running.actor_id) and order.credit_reserve == 40_000
+    assert isinstance(order, AddMembers) and order.operation_id == running.actor_id and not order.ships
+    assert [(b.type, b.count, b.credit_reserve) for b in order.buy] == [("SHIP_LIGHT_SHUTTLE", 1, 40_000)]
     assert action.key.startswith("refill:") and "refill the trade pool" in action.text and "4 of 5" in action.text
     for phase in (Phase.GATE, Phase.EARN):
-        assert isinstance(refill(phase, "FPHHHHH", running, credits=300_000, trade_ships=5).command, BuyShipsOrder)
+        assert isinstance(refill(phase, "FPHHHHH", running, credits=300_000, trade_ships=5).command, AddMembers)
 
 
 def test_a_full_pool_buys_nothing_and_neither_does_a_phase_without_one():
@@ -45,12 +44,12 @@ def test_a_ship_on_loan_counts_as_a_member_and_buys_nothing():
     running.lent = ["A-7"]  # a contract or the gate borrowed it; it comes back
     assert refill(Phase.GATE, "FPHHHHH", running, trade_ships=5).waiting
     running.lent = []
-    assert isinstance(refill(Phase.GATE, "FPHHHHH", running, trade_ships=5).command, BuyShipsOrder)
+    assert isinstance(refill(Phase.GATE, "FPHHHHH", running, trade_ships=5).command, AddMembers)
 
 
 def test_a_lost_ship_is_not_a_member():
     running = pool("A-3", "A-4", "A-5", "A-6", "A-99")  # A-99 is gone from the fleet
-    assert isinstance(refill(Phase.GATE, "FPHHHH", running, trade_ships=5).command, BuyShipsOrder)
+    assert isinstance(refill(Phase.GATE, "FPHHHH", running, trade_ships=5).command, AddMembers)
 
 
 def test_one_order_at_a_time_and_only_with_the_credits_above_the_reserve():
@@ -65,7 +64,7 @@ def test_the_extraction_fleet_comes_before_the_refill():
     running = pool("A-3", "A-4", "A-5", "A-6")
     obs = observation("FPHHHH", running=[running], leased={"A-3", "A-4", "A-5", "A-6"})  # no drones bought yet
     actions = decide(Phase.FLEET, obs, progress(Phase.FLEET), config(trade_ships=5))
-    assert not any(isinstance(a.command, BuyShipsOrder) for a in actions)  # the fleet's purchase is a BuyShips actor
+    assert not any(isinstance(a.command, AddMembers) for a in actions)  # the fleet's purchase is a BuyShips actor
     assert any(a.key.startswith("buy:") for a in actions) and actions[-1].key == "refill" and actions[-1].waiting
     assert "extraction fleet comes first" in actions[-1].text
 
@@ -75,7 +74,7 @@ def test_in_the_gate_phase_the_refill_leaves_the_gates_reserve_untouched():
     kept = refill(Phase.GATE, "FPHHHHH", running, credits=159_999, trade_ships=5)
     assert kept.waiting and "reserve 100000" in kept.text  # 60,000 + gate_reserve 100,000
     bought = refill(Phase.GATE, "FPHHHHH", running, credits=160_000, trade_ships=5)
-    assert bought.command.credit_reserve == 100_000 and "the gate's reserve" in bought.text
+    assert bought.command.buy[0].credit_reserve == 100_000 and "the gate's reserve" in bought.text
 
 
 def test_a_cargo_ship_no_actor_holds_joins_the_pool_once_the_extraction_runs_instead_of_a_purchase():
@@ -83,7 +82,7 @@ def test_a_cargo_ship_no_actor_holds_joins_the_pool_once_the_extraction_runs_ins
     obs = observation("FPHHHHH", running=[running], leased={"A-3", "A-4", "A-5", "A-6"})  # A-7: a cut-short handover
     before = [a for a in decide(Phase.EXTRACTION, obs, progress(Phase.EXTRACTION), config(trade_ships=5))
               if a.key.startswith("refill")]
-    assert isinstance(before[-1].command, BuyShipsOrder)  # it may still be a store of the extraction to come
+    assert isinstance(before[-1].command, AddMembers) and before[-1].command.buy  # it may be a store to come
     started = progress(Phase.GATE, extraction_started=NOW)
     adopt = [a for a in decide(Phase.GATE, obs, started, config(trade_ships=5)) if a.key == "pool:adopt"]
-    assert isinstance(adopt[0].command, AddShips) and adopt[0].command.ships == ["A-7"]
+    assert isinstance(adopt[0].command, AddMembers) and adopt[0].command.ships == ["A-7"]

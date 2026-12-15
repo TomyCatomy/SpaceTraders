@@ -1499,15 +1499,22 @@ credits. Run the same command again after a crash: it resumes.
   commands HQ does (`Dispatcher.execute`). The database can be handed to HQ afterwards to keep the agent running.
 - **The controller** (`controller.py`) is a front end, not an actor: each tick (`waker.py`: when a top-level actor
   finishes, else every `tick_seconds` of the runtime's clock) it observes (`observe.py`: cached agent, waypoints,
-  shipyards, construction and surveys; the dispatcher's scan; running actors and leases), sets the policy the phase
-  wants (`policy.py`) and applies the phase's decisions (`phases/`, pure functions returning `Action`s).
+  shipyards, construction and surveys; the dispatcher's scan; running actors and leases; the operations and pending
+  starts), sets the automation rules the phase wants (`policy.py` builds them, `rules.py` turns the difference to the
+  stored rules into `AddRule` / `UpdateRule` / `DeleteRule` / `OrderRules` / `SetAutomation`: a rule equal to a stored
+  one keeps it whatever its id, so a resumed run does not churn the rules) and applies the phase's decisions
+  (`phases/`, pure functions returning `Action`s). It speaks the operations interface (operations design, "Step 8 as
+  built"): `StartOperation` (trade pool, extraction), `AddMembers` (with `buy` entries), `RemoveMembers`,
+  `StopOperation`, `UpdateOperation` (the `startup` labels); `StartActor` only for what is no operation (reads, the
+  fleet purchases, the borrowing gate).
 - **Phases**, forward only: BOOT (waypoints and shipyards read; contracts start) -> PROBES (one probe parked per
   shipyard we buy from with unique `stay` rules, plus `scout_probes` scouting) -> TRADE (`phases/trade.py`:
   `trade_ships` (5) cargo ships, one at a time, into one trade pool; below) -> FLEET (2 mining drones, surveyor,
   siphon drone, the stores and the transports the pool does not give, each only above `contract_reserve` (40k, it was
   100k: early income of 10-40k/h made that a wait of hours); the surveyor runs `survey_sites`) -> EXTRACTION (one
-  `extraction` job: the miners' site and the gas giant site, "auto" ranked; its `pool_transports` (1) transports are
-  taken out of the trade pool (`RemoveShips`, held; the job lifts the hold); the mining site dropped after half of
+  `extraction` operation (`StartOperation`, ships by role, each site named `auto` and told apart by its mode): the
+  miners' site and the gas giant site, "auto" ranked; its `pool_transports` (1) transports are taken out of the trade
+  pool (`RemoveMembers`, held; the start lifts the hold); the mining site dropped after half of
   `extraction_wait`, everything after all of it) -> GATE (BuildGate with no ship of its own, borrowing `gate_buyers`
   ships from the pool; without a pool the old way: shuttles bought, borrow 0) -> EARN (contracts and trading go on)
   -> DONE.
@@ -1516,14 +1523,16 @@ credits. Run the same command again after a crash: it resumes.
   per credit of price among the cached ship types with a hold, a tank and no extractor mounts (`cargo.py`: each
   type's spec from the shipyard reads, its best route per hour from `trade_prospects` for a ship of that hold and
   speed; no route pays: the cheapest hold per credit; nothing known: the light shuttle). The first ship is bought
-  with `BuyShipsOrder(then=hold)` and starts the pool (`StartPool`, template `trade` with `rounds=None`,
-  `credit_reserve=trade_reserve`); each later one is a `BuyShipsOrder` of one with `then` = the pool, at the cheapest
-  known source (the order's default), whenever the credits above `contract_reserve` cover the price. The pool's ships
+  as the buy entry of a `StartOperation` of kind `trade` (`credit_reserve=trade_reserve`; the operation is a record
+  until the ship arrives and its arrival builds the pool, never a held ship in between; a cargo ship an older run
+  bought held starts the pool at once; a pending pool nothing buys for is stopped after `buy_retry` and started
+  again); each later one is an `AddMembers` buy entry of one, at the cheapest known source (the order's default),
+  whenever the credits above `contract_reserve` cover the price. The pool's ships
   stay lendable (contracts and BuildGate borrow from it). TRADE ends once `trade_ships` cargo ships exist, the pool runs and no order is
   handing a ship over (milestones `trade_pool_started`, `trade_ships_ready`).
 - **Keeping the pool at `trade_ships`** (`phases/refill.py`, from FLEET to EARN; `pool_refill`, default on): a cargo
   ship that left the pool for good (the extraction's transport, a ship lost) is bought again the way TRADE buys:
-  one `BuyShipsOrder` of one at a time, `then` = the pool, cheapest source. Members are the pool's running ships plus
+  one `AddMembers` buy entry of one at a time, cheapest source. Members are the pool's running ships plus
   the ones lent out of it (`lent`), so a loan (contracts, BuildGate) never buys anything; a lost ship (gone from the
   fleet scan) is not counted; the command ship (not a hauler) is not counted. Priority, phase purchases first: FLEET
   waits while the extraction fleet is short; in GATE (gate incomplete) the order keeps `gate_reserve` (100k) untouched
@@ -1545,7 +1554,7 @@ credits. Run the same command again after a crash: it resumes.
   takes the contract; in contract mode it stays until one contract finished since it began, then leaves only when
   trading is `switch_ratio` (1.25) ahead; in trade mode it returns when the kept contract rate is that far ahead or
   `contract_retry` (2 h) after it was measured, for one measured contract. Contract mode: the dispatcher's `contract`
-  rule is on and the ship leaves the pool when empty (`RemoveShips`, not held); trade mode: the rule is off (policy
+  rule is on and the ship leaves the pool when empty (`RemoveMembers` with `release`); trade mode: the rule is off (policy
   is set after the decisions, so no new contract starts) and the ship joins the pool once no contract plan holds it.
   A running contract is never interrupted: no endpoint declines one, and the plan accepts at once. Before TRADE the
   ship does contracts only.

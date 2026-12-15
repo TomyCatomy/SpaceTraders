@@ -6,20 +6,24 @@ The startup script: register a new agent and run it, unattended, to a complete j
 
 Design. It runs on HQ's runtime **in this process** (`runtime.py`: the wiring of `hq/services.py` `live_services`:
 scheduler, client, store, SQL cache, Supervisor, Dispatcher), not by driving an HQ over HTTP: one process, no port,
-no second token holder, and the same commands HQ sends (`Dispatcher.execute`: SetPolicy, StartActor, AssignJob,
-CancelActor). Everything the actors do is in the run's database, so a restart (the same command) resumes every actor
-mid-step, as HQ does; the database can later be handed to HQ (`HQ_DB=<db> python -m hq`) to keep the agent running.
+no second token holder, and the same commands HQ sends (`Dispatcher.execute`) through the operations interface:
+`StartOperation` (the trade pool, the extraction; ships to buy are buy entries), `AddMembers` (also with `buy`),
+`RemoveMembers`, `StopOperation`, `UpdateOperation` (labels), the automation rule commands, and `StartActor` only
+for what is no operation: one-off reads, the fleet purchases and the gate, which borrows and has no ship to lead it.
+Everything the actors do is in the run's database, so a restart (the same command) resumes every actor mid-step, as
+HQ does (also a store the controller before step 8 wrote: `tests/test_startup_resume.py`); the database can later be
+handed to HQ (`HQ_DB=<db> python -m hq`) to keep the agent running.
 
 The controller (`controller.py`) is a front end, not an actor: each tick it observes (`observe.py`: cached agent,
 waypoints, shipyards, gate construction, surveys; the dispatcher's scan; running actors and leases), sets the
-dispatcher policy the phase wants (`policy.py`), and takes the phase's decisions (`phases.py`, pure functions):
+automation rules the phase wants (`policy.py`, `rules.py`), and takes the phase's decisions (`phases/`, pure functions):
 
 1. BOOT: read the home system's waypoints and shipyards (fetch actors). Contracts start at once (`contract` rule).
 2. PROBES: buy probes (BuyShips at a yard where a probe is parked) until one is parked at each shipyard we buy from
    (`stay` rules with `unique`, `buying.park_yards`) plus `scout_probes` scouting (`scout` rule).
-3. TRADE: buy `trade_ships` cargo ships, one at a time, into one trade pool (`BuyShipsOrder` with `then` = the pool;
-   the type by credits/h per credit, `cargo.py`). From here the command ship picks contracts or trading in the pool
-   by the measured net per hour (`choice.py`, `income.py`, `phases/command.py`).
+3. TRADE: buy `trade_ships` cargo ships, one at a time, into one trade pool (a `StartOperation` buy entry, then
+   `AddMembers` buy entries; the type by credits/h per credit, `cargo.py`). From here the command ship picks
+   contracts or trading in the pool by the measured net per hour (`choice.py`, `income.py`, `phases/command.py`).
 4. FLEET: buy the extraction fleet in order (2 mining drones, 1 surveyor, 1 siphon drone, the stores), each only
    above `contract_reserve`; the surveyor surveys candidate sites (`survey_sites` rule).
 5. EXTRACTION: one `extraction` operation (`crew.py`): the miners at the best surveyed asteroid with a store and the

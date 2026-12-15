@@ -1,5 +1,5 @@
 """The command ship, from TRADE on: contracts or trading in the pool, by the measured rates (`choice.py`)."""
-from runtime.control import AddShips, RemoveShips
+from runtime.control import AddMembers, RemoveMembers
 from scripts.startup.actions import Action, wait
 from scripts.startup.choice import CONTRACT, TRADE, choose_mode
 from scripts.startup.config import StartupConfig
@@ -35,12 +35,12 @@ def _join(obs: Observation, ship: str, pool) -> Action:
         return wait("command:join", "the command ship trades once the trade pool exists")
     if ship in obs.leased:
         return wait("command:join", f"{ship} finishes its contract before it trades in the pool")
-    return Action("command:join", f"{ship} joins the trade pool {pool.actor_id}", AddShips(actor_id=pool.actor_id,
-                                                                                         ships=[ship]))
+    return Action("command:join", f"{ship} joins the trade pool {pool.actor_id}", AddMembers(operation_id=pool.actor_id,
+                                                                                           ships=[ship]))
 
 
 def _leave(obs: Observation, ship: str, pool) -> Action:
     if obs.ships[ship].cargo_units > 0:
         return wait("command:leave", f"{ship} still holds cargo from trading; it leaves the pool when empty")
     return Action("command:leave", f"{ship} leaves the trade pool {pool.actor_id} for contracts",
-                  RemoveShips(actor_id=pool.actor_id, ships=[ship], hold=False))
+                  RemoveMembers(operation_id=pool.actor_id, ships=[ship], release=True))

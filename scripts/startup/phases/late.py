@@ -1,7 +1,6 @@
 """GATE and EARN: buy the gate's buyers and run BuildGate to completion; then earn until the target."""
 from actors.build_gate import BuildGateState
-from actors.trade import TradeState
-from runtime.control import StartPool
+from runtime.control import SlotEntry, StartOperation
 from scripts.startup.actions import Action, start, wait
 from scripts.startup.buying import owned, purchase
 from scripts.startup.config import SHUTTLE, StartupConfig
@@ -10,12 +9,15 @@ from scripts.startup.observe import Observation
 from scripts.startup.phases.common import GATE_COMPLETE, TARGET_REACHED, extracting
 from scripts.startup.progress import Phase, Progress
 
+LABELS = ["startup", "startup:EARN"]
+
 
 def gate(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Action]:
     """
     With a trade pool: (from `gate_start_credits`) one BuildGate with no ship of its own that borrows up to
-    `gate_buyers` pool ships (the pool keeps trading while they are not needed). Without one: shuttles bought up to
-    stores + transports + `gate_buyers`, and the free haulers as its buyers, borrowing none. Never below
+    `gate_buyers` pool ships (the pool keeps trading while they are not needed). It is the one operation still started
+    with `StartActor`: `StartOperation` needs a ship to lead a gate and this one has none. Without a pool: shuttles
+    bought up to stores + transports + `gate_buyers`, and the free haulers as its buyers, borrowing none. Never below
     `gate_reserve`; started again (after `gate_retry`) if it ends with the gate unfinished. Complete (as cached): EARN.
     """
     if obs.gate is None or obs.gate_complete:
@@ -53,11 +55,11 @@ def earn(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Actio
     waiting = wait("earn", f"earning: credits {obs.credits} of {cfg.target_credits}")
     traders = _free_haulers(obs)
     since = progress.since("pool", obs.now)
-    if not cfg.earn_trade or not traders or obs.of_kind("multi_ship") or (since is not None
-                                                                          and since < cfg.gate_retry):
+    if not cfg.earn_trade or not traders or obs.of_kind("multi_ship") or obs.pending("trade") or (
+            since is not None and since < cfg.gate_retry):
         return [waiting]
-    template = TradeState(ship=traders[0], rounds=None, credit_reserve=cfg.trade_reserve)
-    pool = StartPool(template=template.model_dump(mode="json"), ships=traders)
+    pool = StartOperation(kind="trade", ships={"ship": [SlotEntry(ship=s) for s in traders]}, labels=LABELS,
+                          params={"credit_reserve": cfg.trade_reserve})
     return [Action("pool", f"trade pool of {traders} (contracts borrow from it), reserve {cfg.trade_reserve}", pool),
             waiting]
 

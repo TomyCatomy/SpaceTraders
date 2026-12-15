@@ -6,7 +6,7 @@ from support.startup import config
 from support.startup_obs import NOW, observation, pool, progress
 
 from runtime.cache.reader_ledger import LedgerEntry
-from runtime.control import AddShips, RemoveShips
+from runtime.control import AddMembers, RemoveMembers
 from scripts.startup.choice import CONTRACT, TRADE, choose_mode
 from scripts.startup.income import Income, contract_rate, offer_margin, trade_rate
 from scripts.startup.phases import decide as decide_all
@@ -102,13 +102,13 @@ def test_the_command_ship_joins_the_pool_when_trading_and_leaves_it_for_contract
     trading = state(TRADE, rate=10_000, rate_minutes=-30)
     income = Income(trade_rate=20_000)
     join = decide(Phase.TRADE, observation("FPH", income=income, running=[running]), trading, cfg)
-    assert isinstance(join[0].command, AddShips) and join[0].command.ships == ["A-1"]
+    assert isinstance(join[0].command, AddMembers) and join[0].command.ships == ["A-1"]
     busy = observation("FPH", income=income, running=[running], leased={"A-1"})
     assert decide(Phase.TRADE, busy, trading, cfg)[0].waiting  # its contract plan still holds it
     switch = decide(Phase.TRADE, observation("FPH", income=Income(trade_rate=1_000), running=[pool("A-1", "A-3")]),
                     trading, cfg)
-    assert switch[0].mode == CONTRACT and isinstance(switch[1].command, RemoveShips)
-    assert switch[1].command.ships == ["A-1"] and switch[1].command.hold is False
+    assert switch[0].mode == CONTRACT and isinstance(switch[1].command, RemoveMembers)
+    assert switch[1].command.ships == ["A-1"] and switch[1].command.release is True
     full = observation("FPH", income=Income(trade_rate=1_000), running=[pool("A-1", "A-3")])
     full.ships["A-1"] = full.ships["A-1"].model_copy(update={"cargo_units": 5})
     assert decide(Phase.TRADE, full, trading, cfg)[1].waiting

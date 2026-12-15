@@ -1,6 +1,6 @@
 # Operations: the operator-facing model (design, 2026-12-15, revised after review)
 
-Status: approved direction; steps 1-7 built (see "as built" below). Breaking changes are accepted. Basis: `docs/usability-review.md`,
+Status: approved direction; steps 1-8 built (see "as built" below). Breaking changes are accepted. Basis: `docs/usability-review.md`,
 `docs/hq-operator.md`, the roadmap's "Ship allocation by utility", and the code of `hq/routes/*`, `runtime/control/*`,
 `actors/dispatcher/*`, `actors/jobs/*`, `actors/multi_ship/*`, `actors/extraction/*`.
 
@@ -698,3 +698,57 @@ no market sells, or that running operations yield cheaply, come from the extract
   second one. Tests: `tests/test_automation_rules.py` (one case per route and code), `test_automation_dispatch.py`,
   `test_rules_preview.py`, `test_targets.py`, `test_targets_crash.py` (a crash at every request while a target is
   filled by a purchase), the old-policy migration in `test_automation_rules.py`.
+
+
+### Step 8 as built (startup script)
+
+The controller (`scripts/startup/`) still is a front end that sends `Dispatcher.execute` commands; what it sends now:
+
+- **Trade pool**: the first cargo ship is the buy entry of `StartOperation(kind="trade", ships={"ship": [{buy}]},
+  params={credit_reserve: trade_reserve}, labels=[startup, startup:TRADE])`: a record plus `DispatcherState.starts`
+  until the ship arrives, no held ship between purchase and `StartPool`. Later ships: `AddMembers(buy=[...])`
+  (new, see below). A cargo ship no actor holds (an older run bought it held) starts the pool with
+  `StartOperation(ships={"ship": [ship]})`. A pending pool is waited for (`Observation.pending(kind)`: an operation
+  `starting` with no actor); one with no running order and no incoming ship after `buy_retry` is stopped
+  (`StopOperation` drops the record) and started again. The EARN pool is the same start over the free haulers.
+  `_adopt` (a cargo ship no actor holds joins the pool) stays, now as `AddMembers(ships)`.
+- **Extraction**: `StartOperation(kind="extraction")` with the crew by role (`crew.start_command`): every site named
+  `auto`, told apart by the entry's `mode` (`roles._spec`: with two specs of one waypoint the mode decides), the
+  transports as role `transport`. Crew ships still in the trade pool are taken out first with `RemoveMembers`
+  (held; the start lifts the hold); a survey tour in the way is stopped with `StopOperation`.
+- **Command ship**: `AddMembers` to join the pool, `RemoveMembers(release=True)` to leave it for contracts.
+- **Rules**: `policy.desired_policy` builds the wanted rules (ids `startup-contract`, `startup-stay-<yard>`,
+  `startup-scout`, `startup-survey`); `rules.rule_commands` diffs them against the stored policy and sends `AddRule`,
+  `UpdateRule`, `DeleteRule`, `OrderRules`, `SetAutomation(rescan_seconds)`. A wanted rule equal to a stored one (ids
+  and the empty name aside) keeps it, so rules stored by an older controller (`r1`, `r2`, ...) are not touched until
+  a phase really changes them; adds come before deletes. `contract` keeps `credit_floor = trade_reserve`; the trade
+  pool keeps `credit_reserve = trade_reserve` (lean rounds). No `hold` rules and no `reserved` (the script never used
+  it).
+- **Labels**: operations the run starts carry `startup` and `startup:<phase>`; the trade pool, extraction and gate
+  found without the label (an older run's, and the gate, started with `StartActor`) get it once
+  (`phases/labels.py`, `UpdateOperation`, quiet).
+- **New in the dispatcher**: `AddMembers.buy` (`BuyDetail` entries, `ships` optional but one of them is required):
+  one `BuyShipsOrder` per entry with `then = HandActor(operation, role, site, mode)`, recorded in `operation_orders`
+  (stopping the operation cancels them); the design's "buy into an existing operation" without the HQ route (the
+  route still takes ships only). `roles._spec` disambiguation by mode (above).
+- **Deviations**: (1) No `SetTarget` for the pool: a target counts a ship on loan as missing (`counts` skips `lent`
+  members) so every loan of a contract or the gate would buy a ship, and a target takes idle haulers (the extraction
+  fleet's stores, bought before the extraction starts); the refill stays the controller's, with its pacing
+  (`purchase_wait`: credits above the reserve, a scan after the last order, `buy_retry`), now through `AddMembers(buy)`.
+  (2) The gate is still `StartActor(BuildGateState)`: it has no ship of its own (it borrows), and `StartOperation`
+  needs a lead ship (its role `buyer` needs 1). (3) Probes, the fleet (`BuyShipsState(fleet_target)`) and the one-off
+  reads are `StartActor` too: `purchase` is not a startable kind and `grow` does not exist. (4) `obs.trade_pool()` still
+  finds the pool by its state, not by the `startup` label (an older run's pool has none until it is labelled).
+  (5) A rule edit does not clear `DispatcherState.held` as `SetPolicy` did; ships the script holds (crew taken from
+  the pool, a stopped survey tour) are released by the extraction start, or stay held when it is skipped.
+  (6) `StartOperation(trade)` is refused (`no_market_data`) while no market in the system has prices; the old
+  `StartPool` was not, so TRADE waits for the scouts' first read (the retry is paced by `buy_retry`).
+- **Resume**: no stored shape changed (`Progress`, pool and extraction states, handover and order records, the
+  policy). `tests/test_startup_resume.py` builds stores with a snapshot of the old controller
+  (`tests/support/old_startup/`: SetPolicy, StartPool, AssignJob, StartActor(BuildGate), BuyShipsOrder), kills it
+  at five points (a cargo ship bought held with no pool yet, a pool of two, the extraction started, BuildGate
+  running, a refill order running), rewrites the stored policy into the pre-rules form, and finishes the run with
+  the new controller: same fleet, one pool, one extraction, one gate, a complete gate, no failed decision. The
+  snapshot goes with the old commands in step 9.
+- Tests: `test_startup_{trade,refill,decisions,choice,run}.py` assert the new commands; `test_startup_rules.py`,
+  `test_operations_add_buy.py` (buy into a running operation, two `auto` sites).

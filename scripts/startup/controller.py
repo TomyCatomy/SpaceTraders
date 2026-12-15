@@ -3,13 +3,14 @@ import logging
 from datetime import datetime
 from pathlib import Path
 
-from runtime.control import CancelActor, CommandResult, ErrorKind, RemoveShips, SetPolicy
+from runtime.control import CommandResult, ErrorKind, RemoveMembers, StopOperation
 from scripts.startup.actions import Action
 from scripts.startup.config import StartupConfig
 from scripts.startup.observe import Observation, observe
 from scripts.startup.phases import decide
-from scripts.startup.policy import desired_policy, same_policy
+from scripts.startup.policy import desired_policy
 from scripts.startup.progress import Decision, Phase, Progress, save_progress
+from scripts.startup.rules import rule_actions
 from scripts.startup.runtime import StartupRuntime
 from scripts.startup.summary import write_summary
 from scripts.startup.waker import Waker
@@ -20,7 +21,8 @@ log = logging.getLogger("startup")
 class StartupController:
     """
     The front end of the runtime, as HQ is: it only reads (cache, dispatcher, supervisor) and sends the dispatcher
-    commands (SetPolicy, StartActor, AssignJob, CancelActor). Every action is logged as a `Decision` with its reason
+    commands (rules, StartOperation, AddMembers / RemoveMembers, StopOperation, StartActor for what is no operation:
+    reads, ship purchases, the borrowing gate). Every action is logged as a `Decision` with its reason
     and outcome; waiting reasons only when they change. `report` (a JSON file, plus a markdown summary next to it)
     is rewritten after every tick, so a restart continues from it.
     """
@@ -77,7 +79,7 @@ class StartupController:
             self.progress.reach(action.milestone, now)
         if action.mode is not None:
             self.progress.command_mode, self.progress.command_mode_at = action.mode, now
-        if isinstance(action.command, RemoveShips):
+        if isinstance(action.command, RemoveMembers):
             self.rt.dispatcher.rescan()  # a ship that left a pool is idle: have the dispatcher see it now
         if action.advance is not None and action.advance is not self.progress.phase:
             self.progress.phase = action.advance
@@ -85,10 +87,9 @@ class StartupController:
             self.progress.waits.clear()  # the last phase's reasons to wait are over
 
     async def _policy(self, obs: Observation) -> None:
-        policy = desired_policy(self.progress.phase, obs, self.progress, self.cfg)
-        if not same_policy(policy, obs.policy):
-            text = f"policy: {[(r.job, r.roles or r.frames or r.ships) for r in policy.rules]}"
-            await self.apply(Action("policy", text, SetPolicy(policy=policy.model_dump(mode="json"))), obs.now)
+        """The rules the phase wants, as the commands that change the stored ones (none when they already are)."""
+        for action in rule_actions(desired_policy(self.progress.phase, obs, self.progress, self.cfg), obs.policy):
+            await self.apply(action, obs.now)
 
     def _note_contract_rate(self, obs: Observation) -> None:
         """Keep the latest measured contract rate: it is the one trading is compared with once the window forgets it."""
@@ -123,5 +124,5 @@ class StartupController:
 
 
 def _ended_meanwhile(action: Action, result: CommandResult) -> bool:
-    """A cancel of an actor that finished between the look and the command did what it was for."""
-    return isinstance(action.command, CancelActor) and result.error_kind is ErrorKind.CONFLICT
+    """A stop of an operation that finished between the look and the command did what it was for."""
+    return isinstance(action.command, StopOperation) and result.error_kind is ErrorKind.CONFLICT

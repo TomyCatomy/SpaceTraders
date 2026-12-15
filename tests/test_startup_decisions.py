@@ -6,7 +6,7 @@ from support.startup import Y1, Y2, config
 from support.startup_obs import NOW, observation, parked, progress
 
 from actors.buy_ships import BuyShipsState
-from runtime.control import AssignJob, StartActor, StartPool
+from runtime.control import StartActor, StartOperation
 from scripts.startup.buying import park_yards, probes_wanted, purchase
 from scripts.startup.crew import extraction_crew
 from scripts.startup.phases import decide
@@ -65,7 +65,14 @@ def test_the_extraction_starts_once_surveys_are_cached_and_gives_up_after_its_wa
     cfg, obs = config(), observation("FPMMVSHHH", surveys=0)
     assert decide(Phase.EXTRACTION, obs, progress(Phase.EXTRACTION), cfg)[-1].waiting
     action = decide(Phase.EXTRACTION, observation("FPMMVSHHH", surveys=2), progress(Phase.EXTRACTION), cfg)[-1]
-    assert isinstance(action.command, AssignJob) and action.milestone == EXTRACTION_STARTED
+    start = action.command
+    assert isinstance(start, StartOperation) and start.kind == "extraction" and action.milestone == EXTRACTION_STARTED
+    assert start.labels == ["startup", "startup:EXTRACTION"] and start.params["sites"][0]["waypoint"] == "auto"
+    assert {r: [(e.ship, e.site, e.mode) if not isinstance(e, str) else e for e in es]
+            for r, es in start.ships.items()} == {
+        "extractor": [("A-3", "auto", "MINE"), ("A-4", "auto", "MINE"), ("A-6", "auto", "SIPHON")],
+        "store": [("A-7", "auto", "MINE"), ("A-8", "auto", "SIPHON")], "surveyor": [("A-5", "auto", "MINE")],
+        "transport": ["A-9"]}
     late = progress(Phase.EXTRACTION)
     late.milestones[Phase.EXTRACTION] = NOW - timedelta(seconds=cfg.extraction_wait + 1)
     assert decide(Phase.EXTRACTION, obs, late, cfg)[-1].advance is Phase.GATE
@@ -94,7 +101,8 @@ def test_without_surveys_the_mining_site_is_left_out_after_half_the_wait():
 
 def test_after_the_gate_free_haulers_trade_in_a_pool_contracts_can_borrow_from():
     actions = decide(Phase.EARN, observation("FPHH", credits=200_000), progress(Phase.EARN), config())
-    pool = next(a.command for a in actions if isinstance(a.command, StartPool))
-    assert pool.ships == ["A-3", "A-4"] and pool.template["kind"] == "trade" and pool.template["rounds"] is None
+    pool = next(a.command for a in actions if isinstance(a.command, StartOperation))
+    assert pool.kind == "trade" and [e.ship for e in pool.ships["ship"]] == ["A-3", "A-4"]
+    assert pool.params == {"credit_reserve": 40_000} and pool.labels == ["startup", "startup:EARN"]
     quiet = decide(Phase.EARN, observation("FPHH"), progress(Phase.EARN), config(earn_trade=False))
-    assert not [a for a in quiet if isinstance(a.command, StartPool)]
+    assert not [a for a in quiet if isinstance(a.command, StartOperation)]

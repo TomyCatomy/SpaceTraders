@@ -49,13 +49,16 @@ def _named(spec: dict[str, Any]) -> list[str]:
 
 
 def _spec(specs: list[dict[str, Any]], slot: Slot) -> dict[str, Any]:
-    """The site spec a ship belongs to: its `site`, or the only spec; a new one for a site nobody described."""
+    """The site spec a ship belongs to: its `site` (with several specs of one waypoint, such as two `auto` sites, its
+    `mode` tells them apart), or the only spec; a new one for a site nobody described."""
     if slot.site is None:
         if len(specs) != 1:
             raise AllocationError(f"{slot.ship} needs a `site`: the operation has {len(specs)} sites")
         return specs[0]
-    for spec in specs:
-        if spec.get("waypoint", "auto") == slot.site:
-            return spec
+    same = [spec for spec in specs if spec.get("waypoint", "auto") == slot.site]
+    if len(same) > 1 and slot.mode:
+        same = [spec for spec in same if spec.get("mode") == slot.mode] or same
+    if same:
+        return same[0]
     specs.append({"waypoint": slot.site, **({"mode": slot.mode} if slot.mode else {})})
     return specs[-1]

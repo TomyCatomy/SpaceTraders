@@ -202,11 +202,14 @@ make no progress (never one that waits by design: a state's `parked()` note puts
   through fixed phases BOOT -> PROBES -> TRADE -> FLEET -> EXTRACTION -> GATE -> EARN -> DONE (TRADE: `trade_ships`
   cargo ships bought one at a time into one trade pool; from there the command ship picks contracts or trading in
   the pool by measured net per hour, `choice.py`; extraction takes its transport from the pool and BuildGate
-  borrows its buyers from it); a controller (a front end like HQ, not an actor) observes, sets the dispatcher
-  policy and sends commands; every threshold is a
+  borrows its buyers from it); a controller (a front end like HQ, not an actor) observes, sets the automation rules
+  (`rules.py`: AddRule / DeleteRule / OrderRules, a rule equal to a stored one keeps it) and sends operation commands
+  (`StartOperation` with buy entries, `AddMembers` incl. `buy`, `RemoveMembers`, `StopOperation`; `StartActor` only for
+  reads, fleet purchases and the ship-less gate); every threshold is a
   `StartupConfig` field (`config.py`, justified by live numbers, `--config` JSON overrides); decisions, milestones
   and credits go to a JSON report (also its resume record) and a markdown summary. Tests: `tests/test_startup_*.py`
-  (FakeServer world in `tests/support/startup.py`, `POST /register` in the fake; kill-and-resume).
+  (FakeServer world in `tests/support/startup.py`, `POST /register` in the fake; kill-and-resume; `test_startup_resume.py`
+  resumes stores the pre-step-8 controller wrote, a snapshot in `tests/support/old_startup/`, removed in step 9).
 Tests share a harness in `tests/harness/` (`FakeServer`, a package of one mixin per area under `fake_server/`; waypoints
 of several systems (a waypoint's system comes from its symbol), jump gates with construction (`add_gate`), jumps
 (`jumps.py`: one ANTIMATTER and a cooldown each; `jumps` logs them); crash injection, `assert_crash_safe`), imported as `harness.*`. Helpers shared by test files live in `tests/support/<topic>.py` (imported as `support.<topic>`); test files never import each other. Every actor gets a crash-replay test, and `tests/test_step_lint.py` checks its steps.

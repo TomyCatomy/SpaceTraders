@@ -30,6 +30,8 @@ class Observation:
     leased: set[str] = field(default_factory=set)  # ships some actor holds
     running: list[BaseState] = field(default_factory=list)  # top-level actors running
     policy: dict = field(default_factory=dict)  # the dispatcher's current policy (JSON)
+    operations: dict[str, dict] = field(default_factory=dict)  # running operations by id (`Dispatcher.operations()`)
+    incoming: int = 0  # ships being handed over (bought, not yet delivered)
     gate: str | None = None  # the home system's JUMP_GATE
     gate_complete: bool | None = None  # None: not known yet
     surveys: int = 0  # valid surveys cached in the system
@@ -59,6 +61,12 @@ class Observation:
         haulers = set(self.classes().get(HAULERS, []))
         return [s for s in ([] if pool is None else [*pool.ships, *pool.lent]) if s in haulers]
 
+    def pending(self, kind: str) -> list[dict]:
+        """Operations of `kind` started with only ships to buy: a record, no actor yet (status `starting`)."""
+        running = {state.actor_id for state in self.running}
+        return [op for op in self.operations.values() if op["kind"] == kind and op["id"] not in running
+                and op["status"] == "starting"]
+
     def command_ship(self) -> str | None:
         return next(iter(self.classes().get(COMMAND, [])), None)
 
@@ -77,7 +85,9 @@ def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: Phase |
     """What the controller sees; with `cfg` and a `phase` from TRADE on also the income and cargo views."""
     reader, now = rt.cache.reader, rt.clock.now()
     obs = Observation(now=now, ships=_scan(rt), running=[s for s in rt.supervisor.running() if s.parent_id is None],
-                      policy=rt.dispatcher.policy())
+                      policy=rt.dispatcher.policy(),
+                      operations={op["id"]: op for op in rt.dispatcher.operations()},
+                      incoming=len(rt.dispatcher.fleet_ships(state="incoming")))
     obs.scanned_at = getattr(rt.supervisor.get(rt.dispatcher.actor_id), "scanned_at", None)
     leases = rt.supervisor.leases.snapshot()
     obs.leased = {s for s in obs.ships if leases.get(ship_lease(s))}

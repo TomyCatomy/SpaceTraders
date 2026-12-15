@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from typing import Any
 
+from runtime.control import SlotEntry, StartOperation
 from scripts.startup.config import StartupConfig
 from scripts.startup.fleet import HAULERS, MINERS, SIPHONS, SURVEYORS
 from scripts.startup.observe import Observation
@@ -17,6 +18,21 @@ class Crew:
     def first(self) -> str:
         """The ship the job is assigned on (it must be one of the named ships)."""
         return self.ships[0]
+
+
+def start_command(crew: Crew, labels: list[str]) -> StartOperation:
+    """The crew as a `StartOperation` of kind `extraction`: each site's ships by role, the site named `auto` (the job
+    ranks the sites) and told apart by its mode, the transports shared."""
+    ships: dict[str, list[SlotEntry | str]] = {}
+    for spec in crew.params["sites"]:
+        at = {"site": spec["waypoint"], "mode": spec["mode"]}
+        ships.setdefault("extractor", []).extend(SlotEntry(ship=s, **at) for s in spec["extractors"])
+        for role in ("store", "surveyor"):
+            if spec.get(role):
+                ships.setdefault(role, []).append(SlotEntry(ship=spec[role], **at))
+    ships["transport"] = list(crew.params["transports"])
+    sites = [{"waypoint": s["waypoint"], "mode": s["mode"], "drift": s["drift"]} for s in crew.params["sites"]]
+    return StartOperation(kind="extraction", ships=ships, params={"sites": sites}, labels=labels)
 
 
 def extraction_crew(obs: Observation, cfg: StartupConfig, mine: bool = True) -> Crew | None:

@@ -31,7 +31,12 @@ async def test_a_new_agent_runs_to_a_complete_gate_and_the_target(tmp_path):
     progress = await run_startup(run, hooks(server, store))
 
     assert progress.phase is Phase.DONE and server.credits >= 600_000
-    assert any(d.key == "pool" and d.ok for d in progress.decisions)  # the trade pool, started in TRADE
+    assert any(d.key.startswith("buy:") and "a new operation" in d.text and d.ok for d in progress.decisions)  # TRADE
+    pool = next(o for o in store.load() if o.kind == "multi_ship" and o.template.kind == "trade")
+    labelled = {i for i, r in next(s for s in store.load() if s.kind == "dispatcher").operations.items()
+                if "startup" in r.labels}
+    assert pool.template.credit_reserve == 40_000 and pool.actor_id in labelled  # the operations carry the label
+    assert {s.actor_id for s in store.load() if s.kind in ("extraction", "build_gate")} <= labelled
     assert any(d.key == "extraction:pool" and d.ok for d in progress.decisions)  # its transport went to the extraction
     assert progress.command_mode == "contract"  # contracts pay far more than trading here
     assert sorted(progress.milestones, key=progress.milestones.get) == ORDER
@@ -149,11 +154,16 @@ def _refilling(_, store) -> bool:
     return any(s.kind == "extraction" for s in kinds) and any(s.kind == "buy_ships" for s in kinds)
 
 
+def _refill_logged(run) -> bool:
+    decisions = load_progress(run.report).decisions if run.report.exists() else []
+    return any(d.key.startswith("refill:") and d.ok for d in decisions)
+
+
 async def test_the_trade_pool_is_refilled_after_the_extraction_and_a_kill_during_that_purchase_buys_no_extra(tmp_path):
     server, store = world(), StateStore.in_memory()
     run = options(tmp_path)
-    await _killed_when(_refilling, run, server, store)
-    assert any(d.key.startswith("refill:") and d.ok for d in load_progress(run.report).decisions)
+    await _killed_when(lambda s, st: _refilling(s, st) and _refill_logged(run), run, server, store)
+    assert _refill_logged(run)
     progress = await run_startup(run, hooks(server, store))
     assert progress.phase is Phase.DONE and progress.runs == 2 and _types(server) == FLEET
     pool = next(p for p in store.load() if p.kind == "multi_ship" and p.template.kind == "trade" and not p.finished)

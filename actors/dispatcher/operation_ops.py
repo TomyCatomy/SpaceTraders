@@ -4,7 +4,7 @@ from actors.dispatcher.moves import _Moves
 from actors.dispatcher.policy import DispatcherState
 from actors.dispatcher.site_ops import _SiteOps
 from actors.multi_ship import NotAPool
-from actors.operations import OperationStatus, is_operation, kind_info, note
+from actors.operations import Buy, OperationStatus, is_operation, kind_info, note
 from actors.operations.live import actors_to_change, checked, setter
 from runtime.control import (
     AddMembers,
@@ -22,10 +22,23 @@ class _OperationOps(_SiteOps, _Moves):
     the supervisor. Ships taken out are held (`release`: left idle), so automation never sees them in between."""
 
     async def _add_members(self, command: AddMembers) -> CommandResult:
-        await self._members_control().add(command.operation_id, command.role, command.ships, site=command.site,
-                                          mode=command.mode, sale=command.sale, drift=command.drift,
-                                          inits=_inits(command.inits) or None)
-        return await self._added(command.ships, command.operation_id)
+        if command.ships:
+            await self._members_control().add(command.operation_id, command.role, command.ships, site=command.site,
+                                              mode=command.mode, sale=command.sale, drift=command.drift,
+                                              inits=_inits(command.inits) or None)
+        added = await self._added(command.ships, command.operation_id)
+        return await self._buy_members(command, added) if command.buy else added
+
+    async def _buy_members(self, command: AddMembers, added: CommandResult) -> CommandResult:
+        """One order per `buy` entry with `then` = the operation (checked before anything is bought); a refusal
+        cancels the orders already started."""
+        buys = [Buy(command.role, d.model_copy(update={"site": d.site or command.site, "mode": d.mode or command.mode}))
+                for d in command.buy]
+        ordered = await self._order_buys(command.operation_id, buys)
+        if isinstance(ordered, CommandResult):
+            return ordered
+        await self._orders_recorded(command.operation_id, ordered)
+        return added.model_copy(update={"actor_ids": [command.operation_id, *ordered]})
 
     async def _remove_members(self, command: RemoveMembers) -> CommandResult:
         ships = self._members_control().pick(command.operation_id, command.role, command.ships, command.count)
