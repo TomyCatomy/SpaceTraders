@@ -1,0 +1,66 @@
+"""Operation views: the records in `DispatcherState.operations`, read live from the actors."""
+from collections import OrderedDict
+from collections.abc import Callable
+from datetime import datetime
+from typing import Any
+
+from actors.dispatcher.policy import DispatcherState
+from actors.operations import KINDS, detail, is_operation, item, note, refresh
+from runtime.state import BaseState
+from runtime.supervisor import Supervisor
+
+ENDED_KEPT = 200  # finished actors remembered until a scan records them
+
+
+class _OperationViews:
+    """
+    Dispatcher layer: `operations()`, `operation(id)`, `operation_kinds()` (DispatcherControl). The records are kept by
+    the dispatcher's steps (actors/dispatcher/actor.py: the backfill, then every scan) and by `assign_job`, never by
+    a command on its actor, which would wake it; a read brings a copy of them up to date with the actors instead, so
+    it is complete the moment an actor starts or ends. Needs `_supervisor`, `actor_id`.
+    """
+    _supervisor: Supervisor
+    actor_id: str | None
+    _dispatcher_state: Callable[[], DispatcherState]
+
+    def _init_operations(self) -> None:
+        self._ended: OrderedDict[str, tuple[BaseState, datetime]] = OrderedDict()
+
+    def _note_ended(self, state: BaseState) -> None:
+        """A top-level actor finished: remembered (in memory) so a read sees it before the next scan records it."""
+        self._ended[state.actor_id] = (state, self._supervisor.ctx.clock.now())
+        while len(self._ended) > ENDED_KEPT:
+            self._ended.popitem(last=False)
+
+    def operations(self, finished: bool = False, internal: bool = False) -> list[dict[str, Any]]:
+        """Running operations (paused and waiting ones too), with `finished` the finished ones as well, oldest first;
+        `internal` adds the actors that are no operator kind (a travel, a fetch)."""
+        records = self._records()
+        return [item(r, None if r.finished else self._supervisor.get(r.id)) for r in records
+                if (finished or not r.finished) and (internal or not r.internal)]
+
+    def operation(self, operation_id: str) -> dict[str, Any] | None:
+        record = self._records_by_id().get(operation_id)
+        if record is None:
+            return None
+        loans = [{"ship": ship, "pool": loan.pool, "borrower": loan.borrower}
+                 for ship, loan in self._dispatcher_state().loans.items() if operation_id in (loan.pool, loan.borrower)]
+        children = [{"id": s.actor_id, "kind": s.kind, "status": s.status.value}
+                    for s in self._supervisor.running() if s.parent_id == operation_id]
+        state = None if record.finished else self._supervisor.get(operation_id)
+        return detail(record, state, loans, children)
+
+    def operation_kinds(self, internal: bool = False) -> list[dict[str, Any]]:
+        return [k.view() for k in KINDS.values() if internal or not k.internal]
+
+    def _records_by_id(self) -> dict:
+        records = dict(self._dispatcher_state().operations)
+        now = self._supervisor.ctx.clock.now()
+        refresh(records, self._supervisor.running(), self._supervisor.get, now)
+        for state, at in self._ended.values():
+            if is_operation(state) and state.actor_id not in records:
+                note(records, state, now, adopted=True, at=at)
+        return records
+
+    def _records(self) -> list:
+        return sorted(self._records_by_id().values(), key=lambda r: (r.started_at is None, r.started_at, r.id))

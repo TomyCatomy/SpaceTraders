@@ -2,12 +2,14 @@
 import asyncio
 from typing import Callable
 
+from actors.dispatcher.handover_records import _record, _settled
 from actors.dispatcher.holds import _assigned
 from actors.dispatcher.lending import _Lending
 from actors.dispatcher.policy import DispatcherState, Handover
 from actors.dispatcher.receivers import receiver_kind
 from actors.jobs import ShipInfo
 from actors.multi_ship import AllocationError
+from actors.operations import Origin
 from runtime.control import AssignJob
 from runtime.events import EventType
 from runtime.leases import LeaseConflict
@@ -117,7 +119,8 @@ class _Handovers(_Lending):
         if self._supervisor.get(job.actor_id) is None:
             self._supervisor.add(job)
         assign = AssignJob(ship=record.ship, job=record.handed.job)
-        await self._supervisor.update(self.actor_id, _assigned(assign, job, self._supervisor.ctx.clock.now()))
+        await self._supervisor.update(self.actor_id, _assigned(assign, job, self._supervisor.ctx.clock.now(),
+                                                                  Origin(by="purchase")))
 
     def _fleet_with(self, record: Handover) -> Callable[[], dict[str, ShipInfo]]:
         """The last scan, plus the bought ship (the scan may not have seen it yet)."""
@@ -136,16 +139,3 @@ class _Handovers(_Lending):
             if isinstance(state, DispatcherState):
                 change(state)
         await self._supervisor.update(self.actor_id, apply)
-
-
-def _record(d: DispatcherState, record: Handover) -> None:
-    d.handovers[record.ship] = record
-    d.ships.setdefault(record.ship, record.info)
-    if record.ship not in d.held:
-        d.held.append(record.ship)
-
-
-def _settled(d: DispatcherState, ship: str, handed: Handed) -> None:
-    d.handovers.pop(ship, None)
-    if handed.to != "held":
-        d.held = [s for s in d.held if s != ship]

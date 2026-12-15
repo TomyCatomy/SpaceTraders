@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, SerializeAsAny, field_validator
 
 from actors.jobs import JobRegistry, ShipInfo
+from actors.operations.record import Operation
 from runtime.state import BaseState, Handed, Then, state_from_dict
 
 SCAN_RETRY = timedelta(seconds=60)  # after a failed scan
@@ -111,6 +112,8 @@ class DispatcherState(BaseState):
     handovers: dict[str, Handover] = {}  # ship -> a bought ship being handed to its receiver (held until it is)
     replacements: dict[str, Replacement] = {}  # ship -> a job replacing the actor that held it (held until started)
     last_outcome: dict[str, str] = {}  # ship -> "<job> <status>: <error>" of its last finished dispatcher job
+    operations: dict[str, Operation] = {}  # actor id -> its record (actors/operations); running and finished
+    operations_cursor: datetime | None = None  # finished actors saved before this are recorded (see assign.py)
 
     pending: SerializeAsAny[BaseState] | None = None  # the job chosen by PLAN, started by START
     pending_ship: str | None = None
