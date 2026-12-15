@@ -1469,16 +1469,49 @@ credits. Run the same command again after a crash: it resumes.
   shipyards, construction and surveys; the dispatcher's scan; running actors and leases), sets the policy the phase
   wants (`policy.py`) and applies the phase's decisions (`phases/`, pure functions returning `Action`s).
 - **Phases**, forward only: BOOT (waypoints and shipyards read; contracts start) -> PROBES (one probe parked per
-  shipyard we buy from with unique `stay` rules, plus `scout_probes` scouting) -> FLEET (2 mining drones, surveyor,
-  siphon drone, stores + transports, each only above `contract_reserve`; the surveyor runs `survey_sites`) ->
-  EXTRACTION (one `extraction` job: the miners' site and the gas giant site, "auto" ranked; the mining site dropped
-  after half of `extraction_wait`, everything after all of it) -> GATE (the gate's shuttles, then BuildGate with
-  them, borrow 0) -> EARN (contracts go on; the free shuttles trade in a pool that contracts borrow from) -> DONE.
+  shipyard we buy from with unique `stay` rules, plus `scout_probes` scouting) -> TRADE (`phases/trade.py`:
+  `trade_ships` (5) cargo ships, one at a time, into one trade pool; below) -> FLEET (2 mining drones, surveyor,
+  siphon drone, the stores and the transports the pool does not give, each only above `contract_reserve` (40k, it was
+  100k: early income of 10-40k/h made that a wait of hours); the surveyor runs `survey_sites`) -> EXTRACTION (one
+  `extraction` job: the miners' site and the gas giant site, "auto" ranked; its `pool_transports` (1) transports are
+  taken out of the trade pool (`RemoveShips`, held; the job lifts the hold); the mining site dropped after half of
+  `extraction_wait`, everything after all of it) -> GATE (BuildGate with no ship of its own, borrowing `gate_buyers`
+  ships from the pool; without a pool the old way: shuttles bought, borrow 0) -> EARN (contracts and trading go on)
+  -> DONE.
+- **TRADE** (a week of live numbers: contracts alone +10k/h net one week, 420k/h another; trading paid well while its
+  routes were fresh, then about 6k/h per shuttle). The cargo type is `cargo_type`, else the best credits per hour
+  per credit of price among the cached ship types with a hold, a tank and no extractor mounts (`cargo.py`: each
+  type's spec from the shipyard reads, its best route per hour from `trade_prospects` for a ship of that hold and
+  speed; no route pays: the cheapest hold per credit; nothing known: the light shuttle). The first ship is bought
+  with `BuyShipsOrder(then=hold)` and starts the pool (`StartPool`, template `trade` with `rounds=None`,
+  `credit_reserve=trade_reserve`); each later one is a `BuyShipsOrder` of one with `then` = the pool, at the cheapest
+  known source (the order's default), whenever the credits above `contract_reserve` cover the price. The pool's ships
+  stay lendable (contracts and BuildGate borrow from it). A cargo ship no actor holds (a handover a restart cut short,
+  see below) is added to the pool. TRADE ends once `trade_ships` cargo ships exist, the pool runs and no order is
+  handing a ship over (milestones `trade_pool_started`, `trade_ships_ready`).
+- **The command ship: contracts or trading** (`choice.py`, `income.py`, `phases/command.py`; from TRADE on, every
+  tick; a change is a logged Decision, the mode and the last measured contract rate are in the report and the
+  summary). Rates are net credits per hour from the ledger (`observe_trade.py`): contracts = everything the
+  `contract_plan` actors earned and spent from the window's first entry to the last payment of a contract paid twice
+  (so unfinished goods bought for the next one are not counted); trading = the pool's net per ship-hour over the
+  ships' own measured time, until `min_rate_span`, then the planner's best route for the command ship's hold x
+  `trade_quote_factor` (0.5: routes wear down as our trades move prices). Rule: a contract's `expected_margin` (the
+  running plan's, else a cached open offer's from cheapest cached prices) above trading's rate x `contract_hours`
+  takes the contract; in contract mode it stays until one contract finished since it began, then leaves only when
+  trading is `switch_ratio` (1.25) ahead; in trade mode it returns when the kept contract rate is that far ahead or
+  `contract_retry` (2 h) after it was measured, for one measured contract. Contract mode: the dispatcher's `contract`
+  rule is on and the ship leaves the pool when empty (`RemoveShips`, not held); trade mode: the rule is off (policy
+  is set after the decisions, so no new contract starts) and the ship joins the pool once no contract plan holds it.
+  A running contract is never interrupted: no endpoint declines one, and the plan accepts at once. Before TRADE the
+  ship does contracts only.
 - **Determinism and resumability:** every threshold is a `StartupConfig` field documented with the live number
   behind it (`--config` overrides any as JSON); every action and every new reason to wait is a `Decision` in the
   JSON report (with milestones and credits over time; a markdown summary next to it). Decisions come from game state
   (fleet targets via BuyShips `fleet_target`, running actors, the cached construction), never from counters, so a
-  resumed run neither buys twice nor starts a second operation (tested by killing a run at several points).
+  resumed run neither buys twice nor starts a second operation (tested by killing a run at several points, TRADE
+  included: the pool, its ships and the choice are all read back from the database and the report). Known gap: a
+  restart can serve a recorded handover before the pool actor is running again (`ReceiverRefuses`), leaving the ship
+  held; TRADE adopts such a ship into the pool, other phases leave it held.
 
 ## Verification
 

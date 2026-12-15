@@ -17,12 +17,17 @@ dispatcher policy the phase wants (`policy.py`), and takes the phase's decisions
 1. BOOT: read the home system's waypoints and shipyards (fetch actors). Contracts start at once (`contract` rule).
 2. PROBES: buy probes (BuyShips at a yard where a probe is parked) until one is parked at each shipyard we buy from
    (`stay` rules with `unique`, `buying.park_yards`) plus `scout_probes` scouting (`scout` rule).
-3. FLEET: buy the extraction fleet in order (2 mining drones, 1 surveyor, 1 siphon drone, stores + transports), each
-   only above `contract_reserve`; the surveyor surveys candidate sites (`survey_sites` rule).
-4. EXTRACTION: one `extraction` operation (`crew.py`): the miners at the best surveyed asteroid with a store and the
-   surveyor, the siphon at the best gas giant with a store, the transports shared.
-5. GATE: buy the gate's buyers (shuttles), then BuildGate (borrow 0, `gate_reserve`) until the gate is complete.
-6. EARN: contracts go on (and the gate's shuttles trade) until the credits reach the target. 7. DONE.
+3. TRADE: buy `trade_ships` cargo ships, one at a time, into one trade pool (`BuyShipsOrder` with `then` = the pool;
+   the type by credits/h per credit, `cargo.py`). From here the command ship picks contracts or trading in the pool
+   by the measured net per hour (`choice.py`, `income.py`, `phases/command.py`).
+4. FLEET: buy the extraction fleet in order (2 mining drones, 1 surveyor, 1 siphon drone, the stores), each only
+   above `contract_reserve`; the surveyor surveys candidate sites (`survey_sites` rule).
+5. EXTRACTION: one `extraction` operation (`crew.py`): the miners at the best surveyed asteroid with a store and the
+   surveyor, the siphon at the best gas giant with a store, the transports shared (`pool_transports` of them taken
+   out of the trade pool).
+6. GATE: BuildGate (no ship of its own, borrowing `gate_buyers` pool ships, `gate_reserve`) until the gate is
+   complete; without a pool its own shuttles are bought.
+7. EARN: contracts and trading go on until the credits reach the target. 8. DONE.
 
 Phases only go forward; every action and every new reason to wait is a `Decision` in the report (`progress.py`),
 with the constants it used (`config.py`, each justified by a live number). The decisions are taken from game state,

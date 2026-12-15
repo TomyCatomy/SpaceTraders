@@ -1,6 +1,7 @@
 """The dispatcher policy each phase wants: the idle-ship rules, built from the phase and what the controller sees."""
 from actors.dispatcher import DispatcherPolicy, JobRule
 from scripts.startup.buying import park_yards
+from scripts.startup.choice import CONTRACT
 from scripts.startup.config import StartupConfig
 from scripts.startup.fleet import SURVEYORS
 from scripts.startup.observe import Observation
@@ -12,14 +13,18 @@ EXTRACTION_STARTED = "extraction_started"
 def desired_policy(phase: Phase, obs: Observation, progress: Progress, cfg: StartupConfig) -> DispatcherPolicy:
     """
     Rules, in the order the dispatcher tries them:
-    1. `contract` for the command frigate, from the start to the end (the income).
+    1. `contract` for the command frigate (the income): always before TRADE, after it while the command ship's mode
+       is contracts (`choice.py`); in trade mode it is left out, so the ship is not given a contract it would not
+       choose (it trades in the pool).
     2. From PROBES: one `stay` rule per parked shipyard (`unique`: one probe each), then `scout` for other probes.
     3. From FLEET until the extraction starts: `survey_sites` for the surveyor (the mining site is chosen from
        surveys; the job declines once every candidate has a valid survey). In EXTRACTION only while fewer than
        `min_surveys` are cached, so the tour can be ended and the surveyor join the operation.
     (The gate's buyers trade in a pool in EARN: phases/late.py, so that contracts can borrow them.)
     """
-    rules = [JobRule(job="contract", roles=["COMMAND"])]
+    rules = []
+    if not phase.at_least(Phase.TRADE) or progress.command_mode == CONTRACT:
+        rules.append(JobRule(job="contract", roles=["COMMAND"]))
     if phase.at_least(Phase.PROBES):
         rules += [JobRule(job="stay", frames=["FRAME_PROBE"], params={"waypoint": yard, "unique": True})
                   for yard in park_yards(obs, cfg)]

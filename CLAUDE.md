@@ -178,8 +178,11 @@ make no progress (`runtime/state/progress.py`: `progress_at`, `idle_steps`, `pro
 
 - `scripts/startup/` – the startup script (docstring in its `__init__`; `docs/architecture.md` "Startup script"):
   registers an agent (token to a 0600 file, never printed) and runs it on HQ's runtime in-process (`runtime.py`)
-  through fixed phases BOOT -> PROBES -> FLEET -> EXTRACTION -> GATE -> EARN -> DONE; a controller (a front end
-  like HQ, not an actor) observes, sets the dispatcher policy and sends commands; every threshold is a
+  through fixed phases BOOT -> PROBES -> TRADE -> FLEET -> EXTRACTION -> GATE -> EARN -> DONE (TRADE: `trade_ships`
+  cargo ships bought one at a time into one trade pool; from there the command ship picks contracts or trading in
+  the pool by measured net per hour, `choice.py`; extraction takes its transport from the pool and BuildGate
+  borrows its buyers from it); a controller (a front end like HQ, not an actor) observes, sets the dispatcher
+  policy and sends commands; every threshold is a
   `StartupConfig` field (`config.py`, justified by live numbers, `--config` JSON overrides); decisions, milestones
   and credits go to a JSON report (also its resume record) and a markdown summary. Tests: `tests/test_startup_*.py`
   (FakeServer world in `tests/support/startup.py`, `POST /register` in the fake; kill-and-resume).

@@ -14,6 +14,13 @@ def _elapsed(start: datetime | None, at: datetime) -> str:
     return f"{minutes // 60}h{minutes % 60:02d}"
 
 
+def _command(progress: Progress) -> str:
+    """What the command ship does (contracts or trading, choice.py) and the contract rate that choice last measured."""
+    rate = "not measured" if progress.contract_rate is None else f"{progress.contract_rate:,.0f}/h net"
+    since = "" if progress.command_mode_at is None else f" since {progress.command_mode_at:%H:%M}"
+    return f"- Command ship: **{progress.command_mode}**{since}; contracts last measured {rate}"
+
+
 def summary(progress: Progress) -> str:
     start = progress.started_at
     lines = [f"# Startup run: {progress.agent}", "",
@@ -21,7 +28,8 @@ def summary(progress: Progress) -> str:
              f" process starts {progress.runs}",
              f"- Started {start}; finished {progress.finished_at or '-'}"
              + (f" (after {_elapsed(start, progress.finished_at)})" if progress.finished_at else ""),
-             f"- Token file {progress.token_file}; database {progress.db}", "",
+             f"- Token file {progress.token_file}; database {progress.db}",
+             _command(progress), "",
              "## Milestones", "", "| Milestone | At | Since start |", "|---|---|---|"]
     lines += [f"| {name} | {at:%Y-%m-%d %H:%M:%S} | {_elapsed(start, at)} |"
               for name, at in sorted(progress.milestones.items(), key=lambda item: item[1])]

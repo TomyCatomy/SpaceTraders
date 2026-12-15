@@ -1,5 +1,5 @@
 """EXTRACTION: start the one extraction operation (assign the `extraction` job), or go on without it."""
-from runtime.control import AssignJob, CancelActor
+from runtime.control import AssignJob, CancelActor, RemoveShips
 from scripts.startup.actions import Action, wait
 from scripts.startup.config import StartupConfig
 from scripts.startup.crew import Crew, extraction_crew
@@ -28,7 +28,7 @@ def extraction(obs: Observation, progress: Progress, cfg: StartupConfig) -> list
         return [wait("extraction", f"waiting for surveys: {obs.surveys} of {cfg.min_surveys} cached")]
     busy = [s for s in crew.ships if s in obs.leased]
     if busy:
-        return _free(obs, busy)
+        return _free(obs, busy, crew)
     since = progress.since("extraction", obs.now)
     if since is not None and since < cfg.fetch_retry:
         return [wait("extraction", f"the extraction job declined {since:.0f} s ago; trying again")]
@@ -41,8 +41,14 @@ def _assign(crew: Crew, mining: bool) -> Action:
                   milestone=EXTRACTION_STARTED)
 
 
-def _free(obs: Observation, busy: list[str]) -> list[Action]:
-    """The surveyor's survey tour ends once enough surveys are cached; other busy crew is waited for."""
+def _free(obs: Observation, busy: list[str], crew: Crew) -> list[Action]:
+    """The surveyor's survey tour ends once enough surveys are cached; crew ships the trade pool still holds are
+    taken out of it (held; the job lifts the hold); other busy crew is waited for."""
+    pool, in_pool = obs.trade_pool(), [s for s in busy if s in crew.from_pool]
+    if pool is not None and any(s in pool.ships for s in in_pool):
+        ships = [s for s in in_pool if s in pool.ships]
+        return [Action("extraction:pool", f"take {ships} out of the trade pool {pool.actor_id} for the extraction",
+                       RemoveShips(actor_id=pool.actor_id, ships=ships, hold=True))]
     tours = [s for s in obs.of_kind("sequence") if getattr(s, "ship", None) in busy]
     if tours:
         return [Action(f"cancel:{s.actor_id}", f"enough surveys: end the survey tour of {s.ship}",

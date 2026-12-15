@@ -4,6 +4,7 @@ from typing import Any
 
 PROBE, MINER, SURVEYOR = "SHIP_PROBE", "SHIP_MINING_DRONE", "SHIP_SURVEYOR"
 SIPHON, SHUTTLE = "SHIP_SIPHON_DRONE", "SHIP_LIGHT_SHUTTLE"
+HAULER = "SHIP_LIGHT_HAULER"
 
 # What a ship of each type cost live (journal docs/live-runs/clbr234646.md, and the BuyShips check in X1-DG43): used
 # only until a shipyard read puts a real price in the cache. Each purchase raises the price a little.
@@ -13,7 +14,12 @@ PRICE_ESTIMATES = {
     SURVEYOR: 27_000,  # 26,811
     SIPHON: 44_000,  # about a mining drone's
     SHUTTLE: 110_000,  # 105,000-110,000 (109,252); 40 cargo, the best cargo per credit
+    HAULER: 300_000,  # a guess: about 80 cargo; only used if a shipyard that sells it was never read priced
 }
+
+# The hold of each cargo ship type, for shipyard reads that do not show module capacities (the shuttle's 40 is
+# measured live; the hauler's is a guess, replaced by the module capacities whenever the read shows them).
+CARGO_ESTIMATES = {SHUTTLE: 40, HAULER: 80}
 
 
 @dataclass(frozen=True)
@@ -23,8 +29,15 @@ class StartupConfig:
 
     - Contracts with the command frigate alone earned about 330-420k credits/h (net +177,875 in the first 37 min);
       they are the income everything else is bought from, so they start at once and are never interrupted.
-    - A fresh agent starts with about 175-180k credits. `contract_reserve` (100k) stays untouched by ship purchases:
-      a contract buys its goods up front (the FOOD contract netted +104,544 on a few tens of thousands spent).
+    - A fresh agent starts with about 175-180k credits. `contract_reserve` (40k) stays untouched by ship purchases:
+      a contract buys its goods up front (the FOOD contract netted +104,544 on a few tens of thousands spent). It
+      was 100k, which stalled purchases for hours: early income is only about 10-40k/h (a bad week's contracts:
+      19.7k in 40 min, +10k/h net), so a 100k reserve is a 3-10 h wait for the next ship. 40k still covers one
+      contract's goods up front.
+    - Trading (the TRADE phase): contracts alone paid little some weeks (+10k/h net), while trading earned well while
+      its routes were fresh and then wore down (3-4 shuttles made about 20-25k/h together once worn down, so about
+      6k/h per shuttle). `trade_ships` (5) cargo ships trade in one pool from early on, and the command ship goes
+      where the measured net per hour is higher (`choice.py`): contracts were 420k/h another week.
     - Probes are cheap (23-27k) and make purchases immediate: one parked at each shipyard we buy from (`stay`; at most
       `parked_probes_max`, X1-AN9 had 3 yards), plus `scout_probes` keeping prices fresh (`scout`).
     - Extraction fleet (the shape running live): 2 mining drones in one operation, 1 siphon drone, 1 surveyor, a
@@ -35,7 +48,18 @@ class StartupConfig:
       from 1,270 to 2,003), so by default no cap: BuildGate pays at most the known price x 1.25 each round.
     """
     target_credits: int = 1_000_000  # spare cash to reach once the gate is complete (the CLI's --target-credits)
-    contract_reserve: int = 100_000  # ship purchases never leave fewer credits than this
+    contract_reserve: int = 40_000  # ship purchases never leave fewer credits than this (justified above)
+    trade_ships: int = 5  # cargo ships bought into the trade pool in the TRADE phase (0: no TRADE phase)
+    cargo_type: str | None = None  # the cargo ship type to buy; None: the best credits/h per credit among those sold
+    cargo_estimates: dict[str, int] = field(default_factory=lambda: dict(CARGO_ESTIMATES))
+    pool_transports: int = 1  # transports the extraction takes out of the trade pool (its other ships are bought)
+    # Contracts or trading for the command ship (choice.py). Rates are net credits per hour.
+    choice_window: float = 7200.0  # seconds of ledger the measured rates look back over (live contracts: ~15 min each)
+    min_rate_span: float = 1800.0  # a measured rate counts only over at least this many (ship-)seconds
+    trade_quote_factor: float = 0.5  # trading's quote before any pool earnings exist: the planner's best route x this
+    contract_hours: float = 0.25  # how long one contract is assumed to take: its expected_margin / this = its rate
+    switch_ratio: float = 1.25  # the other choice must be ahead by this factor to switch (no flapping)
+    contract_retry: float = 7200.0  # seconds of trading before one contract is tried again (they vary week to week)
     parked_probes_max: int = 3  # shipyards that get a parked probe
     scout_probes: int = 1  # probes that scout markets besides the parked ones
     miners: int = 2  # SHIP_MINING_DRONE, both extractors of one mining site
@@ -46,12 +70,12 @@ class StartupConfig:
     transports: int = 1  # SHIP_LIGHT_SHUTTLE carrying the sites' output to market
     extraction_drift: bool = False  # sites farther than the tank from fuel: fly there keeping only DRIFT fuel
     extraction_wait: float = 3600.0  # seconds to try starting the extraction before going on without it
-    gate_buyers: int = 2  # SHIP_LIGHT_SHUTTLE bought for the gate (BuildGate's buyers; live 3 shuttles, about 2 h)
+    gate_buyers: int = 2  # buyers of the gate: shuttles bought for it (live 3, about 2 h), or borrowed from the pool
     gate_start_credits: int = 400_000  # start BuildGate at this many credits (it spends only above gate_reserve)
     gate_reserve: int = 100_000  # BuildGate never spends below this (BuildGate's default, as live)
     gate_max_unit_price: dict[str, int] | int | None = None  # None: known price x 1.25 per round (see above)
     earn_trade: bool = True  # after the gate, the gate's shuttles trade in a pool contracts borrow from
-    trade_reserve: int = 100_000  # credit_reserve of those trades
+    trade_reserve: int = 40_000  # credit_reserve of the pool's trades (as the purchases: little cash sits idle)
     buy_retry: float = 300.0  # seconds before a purchase of the same type is tried again
     gate_retry: float = 600.0  # seconds before BuildGate is started again after it ended with the gate unfinished
     fetch_retry: float = 60.0  # seconds before a one-off read (waypoints, shipyard, agent) is started again
@@ -61,13 +85,19 @@ class StartupConfig:
     rescan_seconds: float = 600.0  # the dispatcher's rescan period
     price_estimates: dict[str, int] = field(default_factory=lambda: dict(PRICE_ESTIMATES))
 
-    def extraction_fleet(self) -> list[tuple[str, int]]:
-        """What the FLEET phase buys, in this order (the order is the priority when money runs short)."""
+    def extraction_fleet(self, pooled: bool = True) -> list[tuple[str, int]]:
+        """What the FLEET phase buys, in this order (the order is the priority when money runs short). Shuttles: the
+        stores and the transports a trade pool does not give (`pool_share`; `pooled`: whether one trades)."""
         return [(MINER, self.miners), (SURVEYOR, self.surveyors), (SIPHON, self.siphons),
-                (SHUTTLE, self.stores + self.transports)]
+                (SHUTTLE, self.stores + self.transports - self.pool_share(pooled))]
+
+    def pool_share(self, pooled: bool = True) -> int:
+        """Transports the extraction takes from the trade pool (none when nothing trades)."""
+        return min(self.transports, self.pool_transports) if pooled and self.trade_ships > 0 else 0
 
     def wanted_types(self) -> set[str]:
-        return {PROBE, SHUTTLE} | {t for t, n in self.extraction_fleet() if n > 0}
+        cargo = {self.cargo_type} if self.cargo_type else set()
+        return {PROBE, SHUTTLE} | cargo | {t for t, n in self.extraction_fleet() if n > 0}
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)

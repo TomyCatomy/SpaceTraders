@@ -3,7 +3,7 @@ import logging
 from datetime import datetime
 from pathlib import Path
 
-from runtime.control import CancelActor, CommandResult, ErrorKind, SetPolicy
+from runtime.control import CancelActor, CommandResult, ErrorKind, RemoveShips, SetPolicy
 from scripts.startup.actions import Action
 from scripts.startup.config import StartupConfig
 from scripts.startup.observe import Observation, observe
@@ -34,6 +34,7 @@ class StartupController:
         now = self.rt.clock.now()
         self.progress.started_at = self.progress.started_at or now
         self.progress.runs += 1
+        self.progress.command_mode_at = self.progress.command_mode_at or now
         self.progress.reach(self.progress.phase, now)
         with Waker(self.rt, self.cfg.tick_seconds, idle_seconds or self.cfg.tick_seconds) as waker:
             while not await self.tick():
@@ -42,12 +43,13 @@ class StartupController:
 
     async def tick(self) -> bool:
         """One look and the decisions it leads to. True once DONE."""
-        obs = observe(self.rt)
+        obs = observe(self.rt, self.cfg, self.progress.phase)
         self._rescan_after_orders(obs)
         self._sample(obs)
-        await self._policy(obs)
+        self._note_contract_rate(obs)
         for action in decide(self.progress.phase, obs, self.progress, self.cfg):
             await self.apply(action, obs.now)
+        await self._policy(obs)  # after the decisions: a change of phase or of the command ship's mode counts now
         self.progress.fleet = obs.classes()
         if self.progress.phase is Phase.DONE and self.progress.finished_at is None:
             self.progress.finished_at = obs.now
@@ -73,6 +75,10 @@ class StartupController:
             return
         if action.milestone:
             self.progress.reach(action.milestone, now)
+        if action.mode is not None:
+            self.progress.command_mode, self.progress.command_mode_at = action.mode, now
+        if isinstance(action.command, RemoveShips):
+            self.rt.dispatcher.rescan()  # a ship that left a pool is idle: have the dispatcher see it now
         if action.advance is not None and action.advance is not self.progress.phase:
             self.progress.phase = action.advance
             self.progress.reach(action.advance, now)
@@ -83,6 +89,12 @@ class StartupController:
         if not same_policy(policy, obs.policy):
             text = f"policy: {[(r.job, r.roles or r.frames or r.ships) for r in policy.rules]}"
             await self.apply(Action("policy", text, SetPolicy(policy=policy.model_dump(mode="json"))), obs.now)
+
+    def _note_contract_rate(self, obs: Observation) -> None:
+        """Keep the latest measured contract rate: it is the one trading is compared with once the window forgets it."""
+        income = obs.income
+        if income.contract_rate is not None:
+            self.progress.contract_rate, self.progress.contract_rate_at = income.contract_rate, income.contract_at
 
     def _rescan_after_orders(self, obs: Observation) -> None:
         """An order that ended changed the fleet: have the dispatcher list it now (its own nudge may be missed while
