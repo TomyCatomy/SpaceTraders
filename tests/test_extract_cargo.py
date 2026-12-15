@@ -90,7 +90,7 @@ def _survey(server, cache, deposits: list[str], size: str) -> str:
 @pytest.mark.parametrize("cache", [None, seeded_cache], ids=["no-cache", "sql-cache"])
 async def test_extracting_is_crash_safe(cache):
     report = await assert_crash_safe(world, lambda: order(min_room=4), cache=cache)
-    assert report.scenarios == 2 * report.reference_calls
+    assert report.scenarios == report.expected_scenarios
 
 
 def test_values_of_surveys():

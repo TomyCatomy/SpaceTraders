@@ -125,7 +125,8 @@ def test_at_the_known_price_with_our_own_lot_on_top_a_contract_still_buys():
 
 async def test_buying_above_the_old_cap_is_crash_safe():
     report = await assert_crash_safe(thin_world, lambda: plan(contract_id="C1"), cache=priced(thin_world))
-    assert report.scenarios == 2 * report.reference_calls > 40
+    assert report.scenarios == report.expected_scenarios
+    assert report.reference_calls > 20
 
 
 async def test_accepting_an_unprofitable_offer_is_crash_safe():

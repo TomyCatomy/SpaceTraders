@@ -119,7 +119,8 @@ async def test_without_ships_or_loans_it_fails():
 
 async def test_build_gate_is_crash_safe():
     report = await assert_crash_safe(lambda: gate_world(fab=(60, 40)), lambda: build(), cache=priced_cache)
-    assert report.scenarios == 2 * report.reference_calls > 30
+    assert report.scenarios == report.expected_scenarios
+    assert report.reference_calls > 15
 
 
 def ship_info(symbol: str = "SHIP-1", cargo: int = 40) -> ShipInfo:

@@ -74,7 +74,8 @@ def chore_world() -> FakeServer:
 
 async def test_a_pool_rerunning_copies_out_of_work_is_crash_safe():
     report = await assert_crash_safe(chore_world, lambda: MultiShipState(template=ChoreState(), ships=["H1", "H2"]))
-    assert report.scenarios == 2 * report.reference_calls > 0
+    assert report.scenarios == report.expected_scenarios
+    assert report.reference_calls > 0
 
 
 async def test_the_rerun_did_the_work_after_the_first_copy_found_none():

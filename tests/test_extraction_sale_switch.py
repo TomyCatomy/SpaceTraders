@@ -115,4 +115,4 @@ def switched_world():
 
 async def test_the_first_cycle_after_a_switch_is_crash_safe():
     report = await assert_crash_safe(switched_world, switched, cache=cheap_cache)
-    assert report.scenarios == 2 * report.reference_calls
+    assert report.scenarios == report.expected_scenarios

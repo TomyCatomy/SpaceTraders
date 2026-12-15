@@ -85,7 +85,8 @@ async def test_a_climbing_price_sends_no_ship_in_vain_and_the_rest_waits_for_it_
 async def test_limited_buying_is_crash_safe():
     report = await assert_crash_safe(lambda: world(units=45), lambda: limited(0, ships=SHIPS[:2]),
                                      cache=priced_cache)
-    assert report.scenarios == 2 * report.reference_calls > 40
+    assert report.scenarios == report.expected_scenarios
+    assert report.reference_calls > 20
 
 
 def test_contract_buyers_are_paced_by_the_payment_per_unit():

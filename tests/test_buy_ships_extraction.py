@@ -36,4 +36,4 @@ async def test_the_three_extraction_ships_are_bought_where_probes_are_parked():
 
 async def test_buying_them_is_crash_safe():
     report = await assert_crash_safe(parked_world, order, cache=sql_cache)
-    assert report.scenarios == 2 * report.reference_calls
+    assert report.scenarios == report.expected_scenarios

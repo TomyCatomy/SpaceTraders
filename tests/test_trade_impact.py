@@ -102,4 +102,5 @@ async def test_trade_with_earlier_trades_in_the_ledger_is_crash_safe():
         return c
 
     report = await assert_crash_safe(lambda: world(price_step=1, sell_step=1), lambda: order(rounds=2), cache=cache)
-    assert report.scenarios == 2 * report.reference_calls > 20
+    assert report.scenarios == report.expected_scenarios
+    assert report.reference_calls > 10

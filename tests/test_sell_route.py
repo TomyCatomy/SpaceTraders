@@ -90,4 +90,4 @@ async def test_our_recent_sales_lower_the_quote():
 
 async def test_a_route_sale_is_crash_safe():
     report = await assert_crash_safe(loaded(), route_order, cache=seeded_cache)
-    assert report.scenarios == 2 * report.reference_calls
+    assert report.scenarios == report.expected_scenarios
