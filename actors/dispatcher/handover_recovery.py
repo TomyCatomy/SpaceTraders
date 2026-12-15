@@ -1,5 +1,6 @@
 """Handovers cut short: by a restart (settled at start), or by a buyer that ended before letting go (held)."""
-from actors.dispatcher.handover import _Handovers, _record
+from actors.dispatcher.handover import _Handovers
+from actors.dispatcher.handover_records import _record
 from actors.dispatcher.policy import Handover
 from runtime.leases import ship_lease
 from runtime.state import BaseState

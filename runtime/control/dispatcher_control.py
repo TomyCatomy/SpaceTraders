@@ -48,3 +48,13 @@ class DispatcherControl(Protocol):
 
     def rescan(self) -> None:
         """Ask the dispatcher to scan the ships now (no-op without a dispatcher)."""
+
+    def operations(self, finished: bool = False, internal: bool = False) -> list[dict[str, Any]]:
+        """Operations (actors/operations): the running top-level actors as an operator sees them, with `finished`
+        the finished ones too, `internal` the actors that are no operator kind ([] without a dispatcher)."""
+
+    def operation(self, operation_id: str) -> dict[str, Any] | None:
+        """One operation with its params, history and loans, running or finished; None if unknown."""
+
+    def operation_kinds(self, internal: bool = False) -> list[dict[str, Any]]:
+        """The operation kinds: roles, limits, run mode ([] without a dispatcher)."""

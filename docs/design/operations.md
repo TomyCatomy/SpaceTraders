@@ -397,11 +397,29 @@ Each step merges alone and keeps tests green; old routes work until step 9. Size
 Steps 1-2 are additive and enough for a read-only UI; 3 is the structural change (no visible behaviour change); 5-7 are
 where the operator model appears.
 
-## 8. Open questions
+## 8. Open questions (all resolved, 2026-12-15)
 
-1. **Contract `command` role live?** It leads the plan and holds the contract lease; replacing it live means re-planning.
-   I propose fixed (stop and restart), the other roles live. Agree?
-2. **Gate "one per site": key.** I key the limit on `params.gate` (the gate waypoint, default our system's). Several gates
-   (other systems) would then run at once; correct?
-3. **Target with `buy`: spending guard.** A target that buys spends money unattended. Proposal: it needs `credit_reserve`
-   (required field) and `max_price`, and shows up in `/overview` `attention` while buying. Anything else (a per-day cap)?
+1. **Contract `command` role live?** Resolved: fixed (stop and restart); `buyer`, `miner`, `hauler` are live.
+2. **Gate "one per site": key.** Resolved: keyed on the gate waypoint, `params.gate` (default: our system's gate), so
+   gates in other systems may run at once.
+3. **Target with `buy`: spending guard.** Resolved: a buying target needs `credit_reserve` (required), `max_price`, and
+   shows as an `attention` item in `/overview` while it buys. No per-day cap for now.
+
+### Step 1 as built (read model)
+
+- Records: `DispatcherState.operations` (`actors/operations/`; immutable, shared by the dispatcher's state copies, the
+  oldest finished ones dropped beyond 200, and 20 for internal actors). Made by the dispatcher's START step (origin
+  `rule`), `assign_job` (`operator`) and the handover job start (`purchase`), and by every PLAN step: first all
+  finished top-level actors in the store (the backfill; `operations_cursor` then asks only for newer ones; finished
+  ones get `started_at` unknown, `finished_at` = last save, history entry `adopted`), then each running actor that
+  has none (origin `operator`, also `adopted`) and the changes of unfinished records. Nothing sends a command to the
+  dispatcher actor for this: a change on it wakes it and costs a rescan, which changed live timing. So a pause that
+  is resumed before any scan is not in the history, and an operator-started actor has no `started_at`. A read brings
+  a copy of the records up to date (and sees actors that ended since the last scan), so it is always current.
+- Stored `status` is the lifecycle (running, paused, done, failed, stopped); `starting` (no step committed yet) and
+  `waiting` (parked by design, or a pool whose ships all wait out of work) are read live. History holds lifecycle
+  entries only.
+- Read routes: `GET /operations/kinds[/{kind}]` (roles, limits, run mode; no `params_schema`/`needs` yet),
+  `GET /operations` (`status`, `kind`, `ship`, `finished`, `include=internal`), `GET /operations/{id}`. Actors that are
+  no operator kind (a travel, a fetch) are internal. `net_per_hour`, `earned`, `spent`, `attention`, `actions`,
+  `target` and `/overview` come with later steps.

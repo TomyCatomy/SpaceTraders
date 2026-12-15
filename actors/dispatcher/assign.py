@@ -5,10 +5,12 @@ from datetime import datetime, timedelta
 
 from actors.dispatcher.policy import SCAN_RETRY, Assignment, DispatcherState, JobRule, job_backoff
 from actors.jobs import JOBS, JobContext, ShipInfo
+from actors.operations import adopt, refresh
 from runtime.actor import StepContext, actor_for
 from runtime.events import EventType
 from runtime.leases import ship_lease
 from runtime.state import BaseState, Status
+from runtime.store_queries import finished_since
 from runtime.supervisor import Supervisor
 
 log = logging.getLogger(__name__)
@@ -28,6 +30,14 @@ def _settle(s: DispatcherState, supervisor: Supervisor, now: datetime) -> None:
             del s.assignments[ship]
         if job is not None and job.finished:  # None: deleted with Supervisor.remove()
             _learn_outcome(s, supervisor, ship, assignment, job, now)
+
+
+def _record_operations(s: DispatcherState, supervisor: Supervisor, now: datetime) -> None:
+    """Keep the operation records current: one for every finished top-level actor saved since the last scan (all of
+    them at the first, which backfills), one for each running actor that has none, and the unfinished ones' changes."""
+    finished, s.operations_cursor = finished_since(supervisor.store.engine, s.operations_cursor)
+    adopt(s.operations, [state for state, _ in finished], now, {state.actor_id: at for state, at in finished})
+    refresh(s.operations, supervisor.running(), supervisor.get, now)
 
 
 def _learn_outcome(s: DispatcherState, supervisor: Supervisor, ship: str, assignment: Assignment, job: BaseState,

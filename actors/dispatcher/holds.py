@@ -5,6 +5,7 @@ from actors.dispatcher.policy import Assignment, DispatcherState
 from actors.dispatcher.receivers import check_then
 from actors.jobs import JobContext, JobRegistry, ShipInfo
 from actors.multi_ship import AllocationError, ShipLeased, UnknownShip
+from actors.operations import Origin, note
 from runtime.control import AssignJob, CommandResult
 from runtime.events import EventType
 from runtime.leases import LeaseConflict, ship_lease
@@ -97,11 +98,12 @@ class _Holds:
                              finishing=finishing or [], state=state.model_dump(mode="json") if state else None)
 
 
-def _assigned(command: AssignJob, job: BaseState, now) -> Callable[[BaseState], None]:
+def _assigned(command: AssignJob, job: BaseState, now, origin: Origin | None = None) -> Callable[[BaseState], None]:
     def change(state: BaseState) -> None:
         if isinstance(state, DispatcherState):
             state.assignments[command.ship] = Assignment(actor_id=job.actor_id, job=command.job, started_at=now)
             state.held = [ship for ship in state.held if ship != command.ship]
             state.retry_after.pop(command.ship, None)
             state.replacements.pop(command.ship, None)
+            note(state.operations, job, now, origin=origin, job=command.job)
     return change

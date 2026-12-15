@@ -1,8 +1,9 @@
 """DispatcherActor: scan the fleet, plan the assignments, start them."""
-from actors.dispatcher.assign import _choose, _park, _settle, _supervisor, log
+from actors.dispatcher.assign import _choose, _park, _record_operations, _settle, _supervisor, log
 from actors.dispatcher.policy import Assignment, DispatcherPhase, DispatcherState
 from actors.fetch import FetchShipsState
 from actors.jobs import JobContext, ShipInfo
+from actors.operations import Origin, note
 from client.scheduler import Priority
 from runtime.actor import Actor, Call, Outcome, StepContext
 from runtime.events import EventType
@@ -20,6 +21,7 @@ async def plan(s: DispatcherState, ctx: StepContext) -> Outcome:
     if s.sub is not None:  # back from a scan
         _see_scan(s, finished_sub(s, FetchShipsState, allow_failed=True))
     _settle(s, supervisor, now)
+    _record_operations(s, supervisor, now)
     if s.scan_error is None:
         choice = _choose(s, supervisor, JobContext(now=now, cache=ctx.cache, leases=supervisor.leases.snapshot()))
         if choice is not None:
@@ -40,7 +42,9 @@ def _see_scan(s: DispatcherState, fetch: FetchShipsState) -> None:
 async def start(s: DispatcherState, ctx: StepContext) -> Outcome:
     job, ship = s.pending, s.pending_ship
     if _started(s, _supervisor(ctx), job, ship):
-        s.assignments[ship] = Assignment(actor_id=job.actor_id, job=s.pending_job, started_at=ctx.clock.now())
+        now = ctx.clock.now()
+        s.assignments[ship] = Assignment(actor_id=job.actor_id, job=s.pending_job, started_at=now)
+        note(s.operations, job, now, origin=Origin(by="rule"), job=s.pending_job)
     s.pending = s.pending_ship = s.pending_job = None
     return DispatcherPhase.PLAN
 
