@@ -11,7 +11,7 @@ from scripts.startup.progress import Phase
 class Action:
     key: str  # what it is about; also the retry-pacing key of its command
     text: str  # the decision and why, for the report
-    command: Any = None  # a runtime.control command for `Dispatcher.execute` (HQ's POST /commands)
+    command: Any = None  # a runtime.control command for `Dispatcher.execute` (what HQ's operation routes send)
     advance: Phase | None = None  # go on to this phase (after the command, if it succeeded)
     milestone: str | None = None  # record this milestone (after the command, if it succeeded)
     mode: str | None = None  # the command ship's new mode (choice.py), recorded after the command, if it succeeded

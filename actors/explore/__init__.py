@@ -35,7 +35,7 @@ actors or decides, nothing else):
 
 It ends DONE when nothing runs and nothing waits (with `keep_scouting` the settled probes' legs run until it is
 cancelled). Bought probes stay held by the dispatcher (`HandHold`) after Explore ends: release them (`POST
-/ships/release`) when done. Without a running Dispatcher nothing hands them over: `handover=False` (tests).
+/fleet/ships/release`) when done. Without a running Dispatcher nothing hands them over: `handover=False` (tests).
 HQ `GET /explore` (`view.py`) shows claims, probes and first-read progress.
 """
 from actors.explore.actor import Explore

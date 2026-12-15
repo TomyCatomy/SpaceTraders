@@ -2,7 +2,19 @@
 import asyncio
 
 import httpx
-from support.dispatcher import STATION_B, A, B, jobs_in, policy, settle, supervisor_for, wait_for, where, world
+from support.dispatcher import (
+    STATION_B,
+    STATION_B_RULE,
+    A,
+    B,
+    jobs_in,
+    policy,
+    settle,
+    supervisor_for,
+    wait_for,
+    where,
+    world,
+)
 
 from actors.dispatcher import Dispatcher, DispatcherPhase, DispatcherState
 from actors.fetch import FetchShipsState
@@ -10,7 +22,7 @@ from actors.jobs import JOBS, ShipInfo
 from actors.travel import TravelState
 from harness.crash import Crash, CrashingTransport, run_actor, stored_claims
 from harness.fake_server import FakeServer
-from runtime.control import CancelActor, PauseActor, ResumeActor, SetPolicy, StartActor
+from runtime.control import AddRule, CancelActor, PauseActor, ResumeActor, StartActor
 from runtime.leases import ship_lease
 from runtime.state import Status
 from runtime.store import StateStore
@@ -30,7 +42,7 @@ async def test_dispatcher_commands_and_guards():
 
         # A paused dispatcher assigns nothing, even when nudged; on resume it reconciles and scans.
         assert (await dispatcher.execute(PauseActor(actor_id=dispatcher.actor_id))).ok
-        assert (await dispatcher.execute(SetPolicy(policy={"rules": [STATION_B], "rescan_seconds": None}))).ok
+        assert (await dispatcher.execute(AddRule(rule=STATION_B_RULE))).ok
         await asyncio.sleep(0)
         assert jobs_in(store) == []
         assert (await dispatcher.execute(ResumeActor(actor_id=dispatcher.actor_id))).ok
@@ -55,7 +67,7 @@ async def test_policy_and_assignments_survive_a_restart():
     async with supervisor_for(server, store) as supervisor:
         dispatcher = Dispatcher(supervisor, policy())  # the stored policy wins
         assert await dispatcher.start() == first_id
-        assert dispatcher.policy()["rules"][0]["do"]["start"]["kind"] == "station"
+        assert supervisor.get(first_id).policy.rules[0].do.start.kind == "station"
         assert supervisor.get(first_id).assignments["SHIP-1"].actor_id == job_id
         await settle(supervisor, dispatcher)
         assert [j.actor_id for j in jobs_in(store)] == [job_id] and where(server) == {"SHIP-1": ("DOCKED", B)}

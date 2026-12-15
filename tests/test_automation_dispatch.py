@@ -7,11 +7,11 @@ from support.dispatcher import B, wait_for
 import actors.stay  # noqa: F401  (registers the stay job)
 from actors.dispatcher import DispatcherPhase
 from actors.dispatcher.policy import JoinChoice
-from actors.operations import KINDS
+from actors.operations import OPERATION_KINDS
 from runtime.control import AddRule, SetAutomation
 from runtime.leases import ship_lease
 
-STAY = {"kind": "stay", "params": {"waypoint": B}}
+STAY = {"kind": "station", "params": {"waypoint": B, "stay": True}}
 
 
 def rule(**fields) -> AddRule:
@@ -71,8 +71,8 @@ async def test_start_limits_of_the_rule_and_the_disabled_switch():
 
 
 async def test_a_rule_start_obeys_the_kind_limits_like_post_operations(monkeypatch):
-    limited = dataclasses.replace(KINDS["station"], limits=({"code": "limit_one_running"},))
-    monkeypatch.setitem(KINDS, "station", limited)
+    limited = dataclasses.replace(OPERATION_KINDS["station"], limits=({"code": "limit_one_running"},))
+    monkeypatch.setitem(OPERATION_KINDS, "station", limited)
     async with allocation_world() as (supervisor, dispatcher):
         await dispatcher.execute(rule(do={"start": STAY}))
         await wait_for(lambda: any(s == "working" for s in states(dispatcher).values()))

@@ -85,10 +85,10 @@ def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: Phase |
     """What the controller sees; with `cfg` and a `phase` from TRADE on also the income and cargo views."""
     reader, now = rt.cache.reader, rt.clock.now()
     obs = Observation(now=now, ships=_scan(rt), running=[s for s in rt.supervisor.running() if s.parent_id is None],
-                      policy=rt.dispatcher.policy(),
+                      policy=_dispatcher(rt).policy.model_dump(mode="json"),
                       operations={op["id"]: op for op in rt.dispatcher.operations()},
                       incoming=len(rt.dispatcher.fleet_ships(state="incoming")))
-    obs.scanned_at = getattr(rt.supervisor.get(rt.dispatcher.actor_id), "scanned_at", None)
+    obs.scanned_at = _dispatcher(rt).scanned_at
     leases = rt.supervisor.leases.snapshot()
     obs.leased = {s for s in obs.ships if leases.get(ship_lease(s))}
     agent = reader.agent(rt.agent_symbol)
@@ -106,8 +106,13 @@ def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: Phase |
     return obs
 
 
+def _dispatcher(rt: StartupRuntime):
+    """The dispatcher actor's state (its policy and its last scan of the ships)."""
+    return rt.supervisor.get(rt.dispatcher.actor_id)
+
+
 def _scan(rt: StartupRuntime) -> dict[str, ShipInfo]:
-    return {entry["symbol"]: ShipInfo.model_validate(entry) for entry in rt.dispatcher.ships()}
+    return dict(_dispatcher(rt).ships)
 
 
 def _shipyards(obs: Observation, reader) -> None:

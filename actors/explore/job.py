@@ -15,7 +15,7 @@ def explore_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> 
     Explore with this probe (and `params["probes"]`, more of ours): see `ExploreState` for the params
     (`credit_reserve` 500,000, `max_probe_price`, `probes_per_system`, `max_probes`, `max_systems`, `max_depth`,
     `keep_scouting`; `poll` in seconds). Takes only probes, and declines while another Explore runs (its lease) or
-    without a cache reader. Better started by hand (`POST /actors`, or `POST /ships/{ship}/assign`) than by a rule:
+    without a cache reader. Better started by hand (`POST /operations` with kind `explore`) than by a rule:
     a rule would start it on the first idle probe.
     """
     if not is_probe(ship) or EXPLORE_LEASE in context.leases or getattr(context.cache, "reader", None) is None:

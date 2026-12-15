@@ -3,15 +3,19 @@ from typing import Any
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
 from hq.deps import COMMAND_ERRORS, Services, command_response
 from hq.errors import HQError
 from hq.fleet_schemas import FleetShip
-from hq.pool_schemas import ShipsBody
 from runtime.control import CommandResult, HoldShips, ReleaseShips
 
 router = APIRouter(prefix="/fleet", tags=["fleet"])
 RESULT: dict[str, Any] = {"response_model": CommandResult, "responses": COMMAND_ERRORS}
+
+
+class ShipsBody(BaseModel):
+    ships: list[str] = Field(min_length=1)
 
 
 @router.get("/ships", response_model=list[FleetShip])

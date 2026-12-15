@@ -4,7 +4,6 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from actors.dispatcher.policy import DispatcherState
-from actors.dispatcher.pool_views import _location
 from actors.jobs import ShipInfo
 from runtime.leases import ship_lease
 from runtime.stalled import parked_actors, stalled_actors
@@ -36,12 +35,16 @@ def _idle_ship(state: DispatcherState, info: ShipInfo, since: datetime, now: dat
 
 def _why_idle(state: DispatcherState, ship: str, now: datetime) -> str:
     retry_after = state.retry_after.get(ship)
-    if ship in state.handovers or ship in state.replacements:
-        return "being handed over or replaced"
+    if ship in state.handovers:
+        return "being handed over"
     if ship in state.held:
-        return "held from the dispatcher (/ships/hold) with no actor"
-    if ship in state.policy.reserved:
-        return "reserved in the policy"
+        return "held from automation (POST /fleet/ships/hold) with no actor"
     if retry_after is not None and retry_after > now:
         return f"backing off until {retry_after.isoformat()}: {state.last_outcome.get(ship)}"
     return f"no job for it in the policy (last: {state.last_outcome.get(ship) or 'none'})"
+
+
+def _location(info: ShipInfo) -> dict[str, Any]:
+    return {"system": info.system, "waypoint": info.waypoint, "nav_status": info.nav_status,
+            "arrival": info.arrival.isoformat() if info.arrival else None,
+            "cargo": f"{info.cargo_units}/{info.cargo_capacity}", "fuel": f"{info.fuel}/{info.fuel_capacity}"}

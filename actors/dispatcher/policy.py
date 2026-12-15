@@ -23,10 +23,9 @@ def job_backoff(failures: int) -> timedelta:
 
 
 class DispatcherPolicy(BaseModel):
-    """What the dispatcher does; set with the SetPolicy command (the whole policy each time)."""
+    """What the dispatcher does; edited rule by rule (`/automation`)."""
     enabled: bool = True  # False: start no jobs (running ones go on)
-    rules: list[Rule] = []  # tried in order for each idle ship (automation rules; the old JobRule form migrates)
-    reserved: list[str] = []  # ships the dispatcher never assigns (left for manual commands)
+    rules: list[Rule] = []  # tried in order for each idle ship (a ship's first matching rule decides)
     rescan_seconds: float | None = Field(default=600, gt=0)  # also rescan this often; None: only on events
 
     @model_validator(mode="after")
@@ -87,20 +86,6 @@ class Handover(BaseModel):
         return state_from_dict(value) if isinstance(value, dict) else value
 
 
-class Replacement(BaseModel):
-    """`assign_job` with `replace` (replace.py): cancel `cancel` (the actor that held the ship), then start the job,
-    built once the cancel is through (`job_state`); the dispatcher holds the ship meanwhile."""
-    cancel: str
-    job: str
-    params: dict[str, Any] = {}
-    job_state: SerializeAsAny[BaseState] | None = None
-
-    @field_validator("job_state", mode="before")
-    @classmethod
-    def _load_job(cls, value: Any) -> Any:
-        return state_from_dict(value) if isinstance(value, dict) else value
-
-
 class DispatcherPhase(StrEnum):
     SCAN = "SCAN"  # fetch every ship (parked here between rounds)
     PLAN = "PLAN"  # read them; settle finished jobs; choose the next job, if any
@@ -119,12 +104,11 @@ class DispatcherState(BaseState):
     assignments: dict[str, Assignment] = {}  # ship -> the job the dispatcher started for it, until it finishes
     job_failures: dict[str, int] = {}  # ship -> consecutive failed jobs
     retry_after: dict[str, datetime] = {}  # ship -> no new job before then (after a failed job)
-    # Ships kept for manual commands, not assigned until released (release_ships, assign_job) or the next SetPolicy:
-    # their dispatcher job was cancelled, they were taken out of a pool by a command, or held with hold_ships.
+    # Ships kept from automation until released (release_ships): their job was cancelled, they were taken out of an
+    # operation by a command (or are on their way between two), or held with hold_ships.
     held: list[str] = []
     loans: dict[str, Loan] = {}  # ship -> where it was lent from and to (kept across policies)
     handovers: dict[str, Handover] = {}  # ship -> a bought ship being handed to its receiver (held until it is)
-    replacements: dict[str, Replacement] = {}  # ship -> a job replacing the actor that held it (held until started)
     last_outcome: dict[str, str] = {}  # ship -> "<job> <status>: <error>" of its last finished dispatcher job
     operations: dict[str, Operation] = {}  # actor id -> its record (actors/operations); running and finished
     operations_cursor: datetime | None = None  # finished actors saved before this are recorded (see assign.py)

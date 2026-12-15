@@ -6,13 +6,13 @@ WAITING_TOO_LONG = timedelta(minutes=30)  # an operation waiting this long is wo
 FAILURE_WINDOW = timedelta(hours=24)  # a failed operation stays listed this long
 
 
-def attention(stalled: dict[str, Any], operations: list[dict[str, Any]], policy: dict[str, Any],
+def attention(stalled: dict[str, Any], operations: list[dict[str, Any]], automation: dict[str, Any],
               now: datetime) -> list[dict[str, Any]]:
     """Stalled actors and idle ships (the stalled view), recent failures, long-waiting operations, and idle ships
     with automation off, operations below their target (while a purchase is open, stuck on one, or with no idle ship
     that fits). Still to come: rules matching nothing."""
     items = [_stalled_actor(a) for a in stalled["actors"]]
-    items += _idle_ships(stalled["ships"], policy)
+    items += _idle_ships(stalled["ships"], automation)
     items += [_failed(o) for o in operations if _recent_failure(o, now)]
     items += [_waiting(o) for o in operations if _waiting_long(o, now)]
     items += [_below_target(o) for o in operations if (o.get("target") or {}).get("shortfall")]
@@ -38,9 +38,9 @@ def _stalled_actor(actor: dict[str, Any]) -> dict[str, Any]:
                  _stop(actor["actor_id"]))
 
 
-def _idle_ships(ships: list[dict[str, Any]], policy: dict[str, Any]) -> list[dict[str, Any]]:
+def _idle_ships(ships: list[dict[str, Any]], automation: dict[str, Any]) -> list[dict[str, Any]]:
     idle = [s for s in ships if not s["held"]]  # a held ship is idle on purpose
-    if idle and not policy.get("enabled", True):
+    if idle and not automation.get("enabled", True):
         names = ", ".join(s["ship"] for s in idle)
         return [_item("automation_off", "automation", None, f"automation is off and {names} sit idle",
                       request("turn automation on", "PATCH", "/automation", {"enabled": True}))]

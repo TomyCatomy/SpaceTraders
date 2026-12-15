@@ -22,7 +22,7 @@ def compose(hq: HQServices) -> dict[str, Any]:
             "ships_by_state": {k: ships[k] for k in SHIP_STATES},
             "operations_by_status": dict(Counter(o["status"] for o in running)),
             "operations": _operations(hq, running), "stalled": StalledCounts.of(stalled),
-            "attention": attention(stalled, operations, dispatcher.policy(), now), "api_load": _api_load(hq)}
+            "attention": attention(stalled, operations, dispatcher.automation(), now), "api_load": _api_load(hq)}
 
 
 def _credits(hq: HQServices) -> int | None:

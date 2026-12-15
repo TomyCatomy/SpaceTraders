@@ -119,5 +119,5 @@ def test_the_commands_contract_rule_is_left_out_while_it_trades():
     assert rules(progress(Phase.TRADE))[0] == "contract"
     trading = progress(Phase.TRADE)
     trading.command_mode = "trade"
-    assert "contract" not in rules(trading) and rules(trading)[0] == "stay"
+    assert "contract" not in rules(trading) and rules(trading)[0] == "station"
     assert desired_policy(Phase.PROBES, obs, trading, cfg).rules[0].job == "contract"  # before TRADE: always

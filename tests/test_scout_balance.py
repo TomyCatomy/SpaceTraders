@@ -7,7 +7,8 @@ from typing import Callable
 
 from support.scout import GRID, add_probe, grid_coords, grid_world, world
 
-from actors.dispatcher import Dispatcher, DispatcherPolicy, JobRule
+from actors.automation import Rule
+from actors.dispatcher import Dispatcher, DispatcherPolicy
 from actors.fetch import FetchWaypointsState
 from actors.scout import ScoutProbeState
 from harness.crash import assert_crash_safe, make_api, run_actor
@@ -53,7 +54,7 @@ async def scouting(server: FakeServer):
     assert final.status is Status.DONE
     ctx = StepContext(make_api(server.transport()), server.clock, cache=cache)
     async with Supervisor(ctx, store) as supervisor:
-        dispatcher = Dispatcher(supervisor, DispatcherPolicy(rules=[JobRule(job="scout")], rescan_seconds=None))
+        dispatcher = Dispatcher(supervisor, DispatcherPolicy(rules=[Rule.starting("scout")], rescan_seconds=None))
         await dispatcher.start()
         yield Scouting(server, supervisor, dispatcher, cache)
 

@@ -4,20 +4,13 @@ import asyncio
 from actors.dispatcher.holds import _Holds
 from actors.members import MembersControl
 from actors.multi_ship import AllocationError
-from runtime.control import (
-    AddExtractionShips,
-    AddShips,
-    MoveExtractors,
-    RemoveExtractionShips,
-    RemoveShips,
-)
 from runtime.leases import ship_lease
 from runtime.parts import load_state
 from runtime.state.members import Removal
 
 
 class _Members(_Holds):
-    """Dispatcher layer: the add, remove and move commands (pool and extraction forms alike), over `MembersControl`
+    """Dispatcher layer: the add, remove and move commands (any kind), over `MembersControl`
     with the dispatcher's last scan as the fleet. Ships taken out are held while they are moved, so the dispatcher
     never assigns them in between."""
     _moves: set[asyncio.Task]
@@ -26,35 +19,9 @@ class _Members(_Holds):
         """Over the dispatcher's last scan, or the given `fleet` function."""
         return MembersControl(self._supervisor, fleet or (lambda: self._dispatcher_state().ships))
 
-    async def _add_ships(self, command: AddShips):
-        await self._members_control().add(command.actor_id, None, command.ships, inits=_inits(command.inits) or None)
-        return await self._added(command.ships, command.actor_id)
-
-    async def _add_extraction_ships(self, command: AddExtractionShips):
-        await self._members_control().add(command.actor_id, command.role, command.ships, site=command.site,
-                                          mode=command.mode, sale=command.sale, drift=command.drift)
-        return await self._added(command.ships, command.actor_id)
-
     async def _added(self, ships: list[str], actor_id: str):
         await self._release(ships)
         return self._done(ships, actor_id, self._supervisor.get(actor_id))
-
-    async def _move_extractors(self, command: MoveExtractors):
-        await self._members_control().move(command.actor_id, command.ships, command.waypoint, mode=command.mode,
-                                           sale=command.sale, drift=command.drift)
-        return self._done(command.ships, command.actor_id, self._supervisor.get(command.actor_id))
-
-    async def _remove_ships(self, command: RemoveShips):
-        ships = self._members_control().pick(command.actor_id, ships=command.ships, count=command.count)
-        removal = await self._remove_held(command.actor_id, ships, command.allow_finish_task, command.hold)
-        return self._done(ships, command.actor_id, self._supervisor.get(command.actor_id),
-                          self._finishing(removal, ships))
-
-    async def _remove_extraction_ships(self, command: RemoveExtractionShips):
-        self._known(command.ships)
-        removal = await self._remove_held(command.actor_id, command.ships, False, command.hold)
-        return self._done(command.ships, command.actor_id, self._supervisor.get(command.actor_id),
-                          self._finishing(removal, command.ships))
 
     async def _remove_held(self, actor_id: str, ships: list[str], allow_finish_task: bool, hold: bool = True,
                            lend: bool = False) -> Removal:

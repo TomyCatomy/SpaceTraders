@@ -48,6 +48,18 @@ async def running_hq(server: FakeServer | None = None, policy: DispatcherPolicy 
             yield hq
 
 
+async def start_operation(hq: HQ, kind: str, ships: dict[str, list], params: dict | None = None) -> str:
+    """`POST /operations` (expecting 201); the new operation's id."""
+    response = await hq.http.post("/operations", json={"kind": kind, "ships": ships, "params": params or {}})
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+async def park(hq: HQ, ship: str, waypoint: str, **params: Any) -> str:
+    """A `station` operation that keeps `ship` at `waypoint` until stopped; its id."""
+    return await start_operation(hq, "station", {"ship": [ship]}, {"waypoint": waypoint, "stay": True, **params})
+
+
 class _TestServices:
     """The HQ services factory over a FakeServer and an in-memory store; keeps the supervisor and dispatcher."""
 

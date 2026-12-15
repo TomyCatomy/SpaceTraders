@@ -25,7 +25,7 @@ class IdleShipView(BaseModel):
     ship: str
     role: str
     since: datetime
-    held: bool  # held from the dispatcher (`/ships/hold`)
+    held: bool  # held from the dispatcher (`/fleet/ships/hold`)
     reason: str
     location: dict[str, Any] | None
 

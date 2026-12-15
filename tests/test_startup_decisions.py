@@ -42,7 +42,7 @@ def test_the_policy_of_each_phase():
     cfg = config()
     jobs = lambda phase, obs, p=None: [r.job for r in desired_policy(phase, obs, p or progress(phase), cfg).rules]  # noqa: E731
     assert jobs(Phase.BOOT, observation()) == ["contract"]
-    assert jobs(Phase.PROBES, observation()) == ["contract", "stay", "stay", "scout"]
+    assert jobs(Phase.PROBES, observation()) == ["contract", "station", "station", "scout"]
     assert jobs(Phase.FLEET, observation("FPV", surveys=5))[-1] == "survey_sites"
     assert jobs(Phase.EXTRACTION, observation("FPV", surveys=5))[-1] == "scout"  # enough surveys: none more
     started = progress(Phase.GATE, **{EXTRACTION_STARTED: NOW})

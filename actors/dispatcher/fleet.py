@@ -71,7 +71,7 @@ def _actions(symbol: str, state: str, derived: dict[str, Any]) -> list[dict[str,
     """The requests that make sense for the ship now (hold an idle one, release a held one that nothing is changing)."""
     if state == "idle":
         return [_request("hold it", "hold", symbol)]
-    if state == "held" and derived["replacement"] is None:
+    if state == "held":
         return [_request("release it", "release", symbol)]
     return []
 

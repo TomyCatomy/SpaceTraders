@@ -4,24 +4,10 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, TypeAdapter
 
-from runtime.control.allocation import (
-    AddShips,
-    AssignJob,
-    HoldShips,
-    MoveShips,
-    ReleaseShips,
-    RemoveShips,
-    StartPool,
-)
+from runtime.control.allocation import HoldShips, ReleaseShips
 from runtime.control.automation import AddRule, DeleteRule, OrderRules, SetAutomation, UpdateRule
 from runtime.control.buying import BuyShipsOrder
-from runtime.control.extraction import (
-    AddExtractionShips,
-    MoveExtractors,
-    RemoveExtractionShips,
-    RemoveExtractionSite,
-    SetExtractionSale,
-)
+from runtime.control.extraction import RemoveExtractionSite, SetExtractionSale
 from runtime.control.operations import (
     AddMembers,
     MoveMembers,
@@ -52,14 +38,8 @@ class CancelActor(BaseModel):
     actor_id: str
 
 
-class SetPolicy(BaseModel):
-    type: Literal["set_policy"] = "set_policy"
-    policy: dict[str, Any]
-
-
-Command = Annotated[StartActor | PauseActor | ResumeActor | CancelActor | SetPolicy | StartPool | AddShips | RemoveShips
-                    | MoveShips | HoldShips | ReleaseShips | AssignJob | AddExtractionShips | RemoveExtractionShips
-                    | MoveExtractors | SetExtractionSale | RemoveExtractionSite
+Command = Annotated[StartActor | PauseActor | ResumeActor | CancelActor | HoldShips | ReleaseShips
+                    | SetExtractionSale | RemoveExtractionSite
                     | StartOperation | AddMembers | RemoveMembers | MoveMembers | StopOperation | UpdateOperation
                     | AddRule | UpdateRule | DeleteRule | OrderRules | SetAutomation
                     | BuyShipsOrder, Field(discriminator="type")]
@@ -79,9 +59,9 @@ class ErrorKind(StrEnum):
     """Why a command failed, for front ends to act on (e.g. HTTP 404 / 409 / 422 / 503 / 501)."""
     NOT_FOUND = "not_found"  # no such actor (or ship)
     CONFLICT = "conflict"  # the actor or a resource is not in a state that allows it (lease held, finished, exists)
-    INVALID = "invalid"  # the request itself is wrong (unknown kind or job, state or policy does not validate)
+    INVALID = "invalid"  # the request itself is wrong (unknown kind or job, state or rule does not validate)
     UNAVAILABLE = "unavailable"  # the dispatcher has not been started
-    UNSUPPORTED = "unsupported"  # not offered by this control object (SetPolicy without a dispatcher)
+    UNSUPPORTED = "unsupported"  # not offered by this control object (an operation command without a dispatcher)
 
 
 class Fix(BaseModel):

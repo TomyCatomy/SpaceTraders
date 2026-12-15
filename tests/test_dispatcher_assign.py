@@ -1,10 +1,24 @@
 """The dispatcher assigning jobs: rules, freed ships, policy changes, cancelled and failed jobs."""
-from support.dispatcher import FAR, STATION_B, A, B, C, jobs_in, policy, settle, supervisor_for, wait_for, where, world
+from support.dispatcher import (
+    FAR,
+    STATION_B,
+    STATION_B_RULE,
+    A,
+    B,
+    C,
+    jobs_in,
+    policy,
+    settle,
+    supervisor_for,
+    wait_for,
+    where,
+    world,
+)
 
-from actors.dispatcher import Dispatcher, DispatcherPhase
-from actors.jobs import JOBS
+from actors.automation import Do, Match, Rule
+from actors.dispatcher import Dispatcher, DispatcherPhase, DispatcherPolicy
 from actors.travel import TravelState
-from runtime.control import CancelActor, SetPolicy, parse_command
+from runtime.control import AddRule, CancelActor, ReleaseShips, SetAutomation
 from runtime.state import Status
 from runtime.store import StateStore
 
@@ -15,19 +29,21 @@ async def test_assigns_idle_ships_by_rule_then_parks():
     server.ships["SHIP-4"].location = server.ships["SHIP-4"].origin = server.ships["SHIP-4"].destination = B
     store = StateStore.in_memory()
     async with supervisor_for(server, store) as supervisor:
-        dispatcher = Dispatcher(supervisor, policy({**STATION_B, "roles": ["COMMAND"]}, reserved=["SHIP-3"]))
+        hold = Rule(id="hold", match=Match(ships=["SHIP-3"]), do=Do(hold=True))
+        rules = [hold, Rule.starting("station", roles=["COMMAND"], params={"waypoint": B})]
+        dispatcher = Dispatcher(supervisor, DispatcherPolicy(rules=rules, rescan_seconds=None))
         await dispatcher.start()
         await settle(supervisor, dispatcher)
         assert where(server) == {"SHIP-1": ("DOCKED", B), "SHIP-2": ("DOCKED", A), "SHIP-3": ("DOCKED", A),
                                  "SHIP-4": ("DOCKED", B)}
         assert [j.ship for j in jobs_in(store)] == ["SHIP-1"]
-        ships = {s["symbol"]: s for s in dispatcher.ships()}
-        assert ships["SHIP-1"]["last_outcome"] == "station DONE" and ships["SHIP-3"]["reserved"]
-        assert ships["SHIP-2"]["role"] == "SATELLITE" and ships["SHIP-1"]["assignment"] is None
+        ships = {s["symbol"]: s for s in dispatcher.fleet_ships()}
+        assert ships["SHIP-1"]["last_outcome"] == "station DONE" and ships["SHIP-3"]["state"] == "held"
+        assert ships["SHIP-3"]["held_reason"] == "hold rule"
+        assert ships["SHIP-2"]["registration_role"] == "SATELLITE"
         state = supervisor.get(dispatcher.actor_id)
         assert state.phase is DispatcherPhase.SCAN and state.awaiting_nudge and state.busy_until is None
-        assert dispatcher.leases() == [] and dispatcher.policy()["reserved"] == ["SHIP-3"]
-        assert {"name": "station", "description": JOBS.get("station").description} in dispatcher.jobs()
+        assert dispatcher.leases() == []
         # Scans: the first, then one per finished job (the ship it freed may need a new job).
         assert server.calls.count("GET /my/ships") == 2
 
@@ -47,7 +63,7 @@ async def test_ship_freed_by_a_manual_actor_is_picked_up():
         assert where(server) == {"SHIP-1": ("DOCKED", B)}
 
 
-async def test_set_policy_is_validated_persisted_and_applied_at_once():
+async def test_a_rule_is_validated_persisted_and_applied_at_once():
     server = world(ships=2)
     store = StateStore.in_memory()
     async with supervisor_for(server, store) as supervisor:
@@ -55,19 +71,19 @@ async def test_set_policy_is_validated_persisted_and_applied_at_once():
         await dispatcher.start()
         await settle(supervisor, dispatcher)
         assert jobs_in(store) == []
-        bad = await dispatcher.execute(SetPolicy(policy={"rules": [{"job": "no_such_job"}]}))
+        bad = await dispatcher.execute(AddRule(rule={"do": {"start": {"kind": "no_such_job"}}}))
         assert not bad.ok and "no_such_job" in bad.error
-        invalid = await dispatcher.execute(parse_command({"type": "set_policy", "policy": {"rescan_seconds": -1}}))
-        assert not invalid.ok and "ValidationError" in invalid.error
+        invalid = await dispatcher.execute(SetAutomation(changes={"rescan_seconds": -1}))
+        assert not invalid.ok
 
-        result = await dispatcher.execute(SetPolicy(policy={"rules": [STATION_B], "rescan_seconds": None}))
-        assert result.ok and result.state["policy"]["rules"][0]["do"]["start"]["params"] == {"waypoint": B}
+        result = await dispatcher.execute(AddRule(rule=STATION_B_RULE))
+        assert result.ok and supervisor.get(dispatcher.actor_id).policy.rules[0].params == {"waypoint": B}
         assert store.get(dispatcher.actor_id).policy.rules[0].job == "station"  # saved
         await settle(supervisor, dispatcher)
         assert where(server) == {"SHIP-1": ("DOCKED", B), "SHIP-2": ("DOCKED", B)}
 
 
-async def test_cancelled_job_holds_the_ship_until_the_next_policy():
+async def test_cancelled_job_holds_the_ship_until_it_is_released():
     server = world(ships=1)
     store = StateStore.in_memory()
     async with supervisor_for(server, store) as supervisor:
@@ -78,10 +94,10 @@ async def test_cancelled_job_holds_the_ship_until_the_next_policy():
         assert (await dispatcher.execute(CancelActor(actor_id=job.actor_id))).ok
         await settle(supervisor, dispatcher)
         assert store.get(job.actor_id).status is Status.CANCELLED and len(jobs_in(store)) == 1
-        [ship] = dispatcher.ships()
-        assert ship["held"] and ship["last_outcome"].startswith("station CANCELLED")
+        [ship] = dispatcher.fleet_ships()
+        assert ship["state"] == "held" and ship["last_outcome"].startswith("station CANCELLED")
 
-        assert (await dispatcher.execute(SetPolicy(policy=dispatcher.policy()))).ok
+        assert (await dispatcher.execute(ReleaseShips(ships=["SHIP-1"]))).ok
         await settle(supervisor, dispatcher)
         assert len(jobs_in(store)) == 2 and where(server) == {"SHIP-1": ("DOCKED", C)}
 

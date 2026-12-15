@@ -1,5 +1,6 @@
 """The automation rules each phase wants: the idle-ship rules, built from the phase and what the controller sees."""
-from actors.dispatcher import DispatcherPolicy, JobRule
+from actors.automation import Do, Match, Rule, Start
+from actors.dispatcher import DispatcherPolicy
 from scripts.startup.buying import park_yards
 from scripts.startup.choice import CONTRACT
 from scripts.startup.config import StartupConfig
@@ -10,11 +11,14 @@ from scripts.startup.progress import Phase, Progress
 EXTRACTION_STARTED = "extraction_started"
 
 
-def contract_rule(cfg: StartupConfig) -> JobRule:
+def _rule(rule_id: str, kind: str, match: Match, params: dict | None = None) -> Rule:
+    return Rule(id=rule_id, match=match, do=Do(start=Start(kind=kind, params=params or {})))
+
+
+def contract_rule(cfg: StartupConfig) -> Rule:
     """The command ship's contract rule: its buyers keep `trade_reserve` (the trade pool's reserve, the cash the
     pool compounds from) unless a purchase completes the contract; the pool's lean rounds (lean.py) refill it."""
-    return JobRule(id="startup-contract", job="contract", roles=["COMMAND"],
-                   params={"credit_floor": cfg.trade_reserve})
+    return _rule("startup-contract", "contract", Match(roles=["COMMAND"]), {"credit_floor": cfg.trade_reserve})
 
 
 def desired_policy(phase: Phase, obs: Observation, progress: Progress, cfg: StartupConfig) -> DispatcherPolicy:
@@ -24,7 +28,8 @@ def desired_policy(phase: Phase, obs: Observation, progress: Progress, cfg: Star
     1. `contract` for the command frigate (the income): always before TRADE, after it while the command ship's mode
        is contracts (`choice.py`); in trade mode it is left out, so the ship is not given a contract it would not
        choose (it trades in the pool).
-    2. From PROBES: one `stay` rule per parked shipyard (`unique`: one probe each), then `scout` for other probes.
+    2. From PROBES: one `station` rule with `stay` per parked shipyard (`unique`: one probe each),
+       then `scout` for other probes.
     3. From FLEET until the extraction starts: `survey_sites` for the surveyor (the mining site is chosen from
        surveys; the job declines once every candidate has a valid survey). In EXTRACTION only while fewer than
        `min_surveys` are cached, so the tour can be ended and the surveyor join the operation.
@@ -34,11 +39,11 @@ def desired_policy(phase: Phase, obs: Observation, progress: Progress, cfg: Star
     if not phase.at_least(Phase.TRADE) or progress.command_mode == CONTRACT:
         rules.append(contract_rule(cfg))
     if phase.at_least(Phase.PROBES):
-        rules += [JobRule(id=f"startup-stay-{yard}", job="stay", frames=["FRAME_PROBE"],
-                          params={"waypoint": yard, "unique": True}) for yard in park_yards(obs, cfg)]
-        rules.append(JobRule(id="startup-scout", job="scout", frames=["FRAME_PROBE"]))
+        rules += [_rule(f"startup-stay-{yard}", "station", Match(frames=["FRAME_PROBE"]),
+                        {"waypoint": yard, "stay": True, "unique": True}) for yard in park_yards(obs, cfg)]
+        rules.append(_rule("startup-scout", "scout", Match(frames=["FRAME_PROBE"])))
     surveyors = obs.classes().get(SURVEYORS, [])
     short = phase is Phase.FLEET or obs.surveys < cfg.min_surveys
     if phase.at_least(Phase.FLEET) and EXTRACTION_STARTED not in progress.milestones and surveyors and short:
-        rules.append(JobRule(id="startup-survey", job="survey_sites", ships=surveyors[:1]))
+        rules.append(_rule("startup-survey", "survey_sites", Match(ships=surveyors[:1])))
     return DispatcherPolicy(rules=rules, rescan_seconds=cfg.rescan_seconds)

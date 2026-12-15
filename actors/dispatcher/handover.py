@@ -10,7 +10,6 @@ from actors.dispatcher.starts import _Starts
 from actors.jobs import ShipInfo
 from actors.multi_ship import AllocationError
 from actors.operations import Origin
-from runtime.control import AssignJob
 from runtime.events import EventType
 from runtime.leases import LeaseConflict
 from runtime.state import BaseState, Handed, HandHold, HandJob, ShipHandover
@@ -77,7 +76,7 @@ class _Handovers(_Starts):
         if isinstance(then, HandHold):
             return Handed(to="held"), None
         if isinstance(then, HandJob):
-            job = self._build_job(AssignJob(ship=info.symbol, job=then.job, params=then.params), info)
+            job = self._build_job(then.job, then.params, info)
             return Handed(to="job", actor_id=job.actor_id, job=then.job), job
         if self._pending_start(then.actor):  # no actor yet: this first ship makes it
             job = self._first_delivery(then, info)
@@ -119,8 +118,8 @@ class _Handovers(_Starts):
             self._supervisor.add(job)
         if record.handed.to == "operation":  # the first ship of an operation bought before it existed
             return await self._change_dispatcher(lambda d: _first_started(d, job, now))
-        assign = AssignJob(ship=record.ship, job=record.handed.job)
-        await self._supervisor.update(self.actor_id, _assigned(assign, job, now, Origin(by="purchase")))
+        await self._supervisor.update(
+            self.actor_id, _assigned(record.ship, record.handed.job, job, now, Origin(by="purchase")))
 
     def _fleet_with(self, record: Handover) -> Callable[[], dict[str, ShipInfo]]:
         """The last scan, plus the bought ship (the scan may not have seen it yet)."""

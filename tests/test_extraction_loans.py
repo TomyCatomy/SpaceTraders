@@ -9,7 +9,7 @@ from support.multi_ship import Hold, HoldState
 from actors.dispatcher import Dispatcher
 from harness.crash import make_api
 from runtime.actor import StepContext
-from runtime.control import AssignJob
+from runtime.control import StartOperation
 from runtime.state import Status
 from runtime.store import StateStore
 from runtime.supervisor import Supervisor
@@ -39,8 +39,9 @@ async def test_the_site_borrows_a_store_and_a_transport_and_gives_them_back():
         await quiet(supervisor, dispatcher)
         pool = await start_pool(dispatcher, ["P1", "P2", "P3"], template=SpareHoldState().model_dump(mode="json"))
         await quiet(supervisor, dispatcher)
-        params = {"sites": [{"extractor": "M1", "waypoint": AST}], "transports_wanted": 1, "max_trips": 1}
-        result = await dispatcher.execute(AssignJob(ship="M1", job="extraction", params=params))
+        params = {"transports_wanted": 1, "max_trips": 1}
+        result = await dispatcher.execute(StartOperation(
+            kind="extraction", ships={"extractor": [{"ship": "M1", "site": AST}]}, params=params))
         assert result.ok, result.error
         await wait_for(lambda: (s := supervisor.get(result.actor_id)) is None or s.finished, limit=200_000)
         await quiet(supervisor, dispatcher)

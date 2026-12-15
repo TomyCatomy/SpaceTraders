@@ -1,24 +1,21 @@
-"""HQ operation routes on an extraction: members by role and site, and the sites sub-resource; the old
+"""HQ operation routes on an extraction: members by role and site, and the sites sub-resource."""
 import support.multi_ship  # noqa: F401  (registers the test_pool_hold actor)
-`/extractions` routes keep working beside them."""
-from support.allocation import HOLD
+from support.allocation import start_pool
 from support.dispatcher import wait_for
 from support.extraction import AST, FAR, seed, world
-from support.hq import running_hq
+from support.hq import running_hq, start_operation
 
-PARAMS = {"sites": [{"extractor": "M1", "waypoint": AST, "store": "ST1"}], "transports": ["T1"]}
+CREW = {"extractor": [{"ship": "M1", "site": AST}], "store": [{"ship": "ST1", "site": AST}], "transport": ["T1"]}
 
 
 async def start(hq) -> str:
     seed(hq.cache)
-    response = await hq.http.post("/ships/M1/assign", json={"job": "extraction", "params": PARAMS})
-    assert response.status_code == 201, response.text
-    actor_id = response.json()["actor_id"]
+    actor_id = await start_operation(hq, "extraction", CREW)
     await wait_for(lambda: hq.supervisor.get(actor_id).sizing, limit=100_000)
     return actor_id
 
 
-async def test_members_by_role_and_site_and_the_old_view_agrees():
+async def test_members_by_role_and_site():
     async with running_hq(server=world()) as hq:
         op = await start(hq)
         members = {(m["ship"], m["role"]): m["site"] for m in (await hq.http.get(f"/operations/{op}/ships")).json()}
@@ -28,7 +25,7 @@ async def test_members_by_role_and_site_and_the_old_view_agrees():
         assert add.status_code == 200 and add.json()["ships"] == ["ST2"], add.text
         surveyor = {"ships": ["SV"], "role": "surveyor", "site": AST}
         assert (await hq.http.post(f"/operations/{op}/ships", json=surveyor)).status_code == 200
-        assert (await hq.http.get(f"/extractions/{op}")).json()["sites"][0]["surveyor"] == "SV"
+        assert (await hq.http.get(f"/operations/{op}/sites")).json()[0]["surveyor"] == "SV"
 
         move = await hq.http.post(f"/operations/{op}/ships/move", json={"ships": ["M1"], "site": FAR})
         assert move.status_code == 200 and move.json()["ships"] == ["M1"], move.text
@@ -79,7 +76,6 @@ async def test_site_errors():
 
 async def test_an_operation_without_sites_has_none():
     async with running_hq() as hq:
-        response = await hq.http.post("/pools", json={"template": HOLD, "ships": ["SHIP-1"]})
-        op = response.json()["actor_id"]
+        op = await start_pool(hq.dispatcher, ["SHIP-1"])
         response = await hq.http.get(f"/operations/{op}/sites")
         assert response.status_code == 404 and response.json()["code"] == "no_sites"

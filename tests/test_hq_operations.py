@@ -1,5 +1,5 @@
 """The operation read routes (GET /operations*), records kept by the dispatcher, restarts and crash safety."""
-from support.allocation import HOLD
+from support.allocation import start_pool
 from support.dispatcher import STATION_B, B, jobs_in, policy, settle, supervisor_for, wait_for, world
 from support.hq import running_hq
 from test_dispatcher_control import DeadAfterCrash
@@ -67,12 +67,12 @@ async def test_pause_resume_and_stop_show_in_the_status_and_the_outcome():
     async with running_hq() as hq:
         op_id = await started(hq, STAY)
         await parked(hq, op_id)
-        assert (await hq.http.post(f"/actors/{op_id}/pause")).status_code == 200
+        assert (await hq.http.post(f"/operations/{op_id}/pause")).status_code == 200
         paused = await operation(hq, op_id)
         assert paused["status"] == "paused" and paused["history"][-1]["event"] == "paused"
-        assert (await hq.http.post(f"/actors/{op_id}/resume")).status_code == 200
+        assert (await hq.http.post(f"/operations/{op_id}/resume")).status_code == 200
         await parked(hq, op_id)
-        assert (await hq.http.post(f"/actors/{op_id}/cancel")).status_code == 200
+        assert (await hq.http.delete(f"/operations/{op_id}")).status_code == 200
         assert (await hq.http.get("/operations")).json() == []  # finished ones only on request
         [done] = (await hq.http.get("/operations", params={"finished": "true"})).json()
         assert done["status"] == "stopped" and done["outcome"]["status"] == "stopped" and done["finished_at"]
@@ -178,12 +178,11 @@ async def test_start_actor_command_gets_a_record():
 
 async def test_a_pool_is_one_operation_whose_ships_are_read_live():
     async with running_hq() as hq:
-        response = await hq.http.post("/pools", json={"template": HOLD, "ships": ["SHIP-1"]})
-        pool_id = response.json()["actor_id"]
+        pool_id = await start_pool(hq.dispatcher, ["SHIP-1"])
         await wait_for(lambda: (hq.dispatcher.operation(pool_id) or {}).get("ships"))
         view = await operation(hq, pool_id)
         assert view["actor_kind"] == "multi_ship" and view["kind"] == "test_pool_hold" and view["internal"]
         assert [m["ship"] for m in view["ships"]] == ["SHIP-1"] and view["phase"] == "RUN"
-        await hq.http.post(f"/pools/{pool_id}/ships", json={"ships": ["SHIP-2"]})
+        await hq.http.post(f"/operations/{pool_id}/ships", json={"ships": ["SHIP-2"]})
         assert [m["ship"] for m in (await operation(hq, pool_id))["ships"]] == ["SHIP-1", "SHIP-2"]
         assert pool_id not in {o["id"] for o in (await hq.http.get("/operations")).json()}  # internal kind

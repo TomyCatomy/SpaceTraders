@@ -16,7 +16,7 @@ from support.dispatcher import policy, settle, supervisor_for
 
 # What the dispatcher would do with a new mining drone left idle: send it to Y2.
 TRAP = {"job": "station", "roles": ["EXCAVATOR"], "params": {"waypoint": Y2}}
-STAY_A1 = {"job": "stay", "params": {"waypoint": A1}}
+STAY_A1 = {"job": "station", "params": {"waypoint": A1, "stay": True}}
 
 
 def order(**fields) -> BuyShipsOrder:

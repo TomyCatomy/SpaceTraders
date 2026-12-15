@@ -2,14 +2,14 @@
 idle or with two owners, and only one purchase is ever open."""
 import pytest
 import support.multi_ship  # noqa: F401  (registers the test_pool_hold actor)
-from support.allocation import HOLD
+from support.allocation import start_pool
 from support.buy_and_hand import bought, dispatcher_state, holders, running
 from support.buy_ships import MINER, Y1, world
 from support.crash_run import DeadAfterCrash, until_or_crash
 
 from harness.crash import Crash, stored_claims
 from harness.fake_server import FakeServer
-from runtime.control import StartPool, UpdateOperation
+from runtime.control import UpdateOperation
 from runtime.state import Status
 from runtime.store import StateStore
 
@@ -26,9 +26,8 @@ async def run(server: FakeServer, store: StateStore, crash_at: int | None = None
     async with running(server, store, transport, rules=(), settled=False) as (supervisor, dispatcher):
         await until_or_crash(supervisor, dispatcher, lambda: dispatcher_state(dispatcher).ships)  # the first scan
         if not dispatcher_state(dispatcher).targets and not bought(server):
-            started = await dispatcher.execute(StartPool(template=HOLD, ships=["SHIP-1"], prerequisites=NEEDS_CARGO))
-            assert started.ok and (await dispatcher.execute(
-                UpdateOperation(operation_id=started.actor_id, target=TARGET))).ok
+            pool = await start_pool(dispatcher, ["SHIP-1"], prerequisites=NEEDS_CARGO)
+            assert (await dispatcher.execute(UpdateOperation(operation_id=pool, target=TARGET))).ok
         await until_or_crash(supervisor, dispatcher, lambda: bought(server) and len(pools(supervisor)) == 1
                              and len(pools(supervisor)[0].ships) == 2 and not dispatcher_state(dispatcher).handovers)
         [ship] = bought(server)

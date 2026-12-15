@@ -13,16 +13,13 @@ Two parts:
   no loop of its own: it starts or finds the dispatcher actor, turns finish events into nudges, and carries out
   commands through the Supervisor. It knows nothing about who calls it.
 
-An idle ship is one no actor holds a lease on (paused actors keep theirs), that is not `reserved` by the policy,
-not `held` (its dispatcher job was cancelled, or a manual command took it out of a pool or held it) and not backing
-off after its jobs failed.
+An idle ship is one no actor holds a lease on (paused actors keep theirs), that no `hold` rule matches, not `held` (its
+job was cancelled, or a command took it out of an operation or held it) and not backing off after its jobs failed.
+Rules are tried in order; the first whose `match` fits and that does not decline wins (`choose.py`; jobs: actors/jobs).
 
-Manual allocation (`allocation.py`, `holds.py`, `manual.py`, `pool_views.py`): the `Dispatcher` carries out the
-allocation commands of runtime/control/allocation.py over `MultiShipControl` (actors/multi_ship), and shows pools
-with their ships and candidates (`pools()`, `pool(id)`). Policy rules are tried in
-order; the first whose filters match and whose job factory returns a state wins (actors/jobs.py). `AssignJob` with
-`replace` (`replace.py`, `replaceable.py`) cancels the single-ship actor holding the ship and starts the job, the ship
-held meanwhile (`replacements`, completed again after a restart).
+Ships and operations are changed through `MembersControl` (`members.py`, `moves.py`, `operation_ops.py`, `holds.py`):
+the add, remove and move commands work on any operation kind by its members protocol. `StartOperation` (`start.py`,
+`starts.py`, `start_buy.py`) may stop the single-ship operations in its way (`replace`, `replaceable.py`).
 
 Events (runtime/events.py): besides the usual actor events, it publishes `dispatcher.job_started` when START starts a
 job, `dispatcher.ship_backoff` when a job failed and the ship waits, and `dispatcher.ship_held` when a job was
@@ -32,7 +29,6 @@ Crash safety: which ships are busy is never taken from the dispatcher's own stat
 started just before a crash is seen as busy afterwards. A job is chosen in one step (PLAN: stored as `pending`) and
 started in the next (START), which does not start it again if its row already exists; so no job is started twice.
 """
-from actors.automation import JobRule
 from actors.dispatcher.actor import DispatcherActor
 from actors.dispatcher.dispatcher import Dispatcher
 from actors.dispatcher.policy import Assignment, DispatcherPhase, DispatcherPolicy, DispatcherState
@@ -40,5 +36,5 @@ from actors.dispatcher.ship_states import STATES as SHIP_STATES
 
 __all__ = [
     "Assignment", "Dispatcher", "DispatcherActor", "DispatcherPhase", "DispatcherPolicy", "DispatcherState",
-    "JobRule", "SHIP_STATES",
+    "SHIP_STATES",
 ]

@@ -1,25 +1,20 @@
-"""Moving members between operations, or between the sites of one (MoveShips and MoveMembers)."""
+"""Moving members between operations, or between the sites of one (MoveMembers)."""
 import asyncio
 import logging
 
 from actors.dispatcher.members import _inits, _Members
 from actors.multi_ship import AllocationError
-from runtime.control import CommandResult, MoveMembers, MoveShips
+from runtime.control import CommandResult, MoveMembers
 from runtime.events import EventType
 
 log = logging.getLogger(__name__)
 
 
 class _Moves(_Members):
-    """Dispatcher layer: `_move_members` (the one move, any kind) and `_move_ships` (the pool form, converted). Hold,
+    """Dispatcher layer: `_move_members` (the one move, any kind): hold,
     remove, add to the target, lift the hold. Ships finishing a task (`finish_task`) are removed at once but added in
     the background when their copy ends. If the removal fails the hold is undone; if the add fails the ships stay
     held, out of both operations."""
-
-    async def _move_ships(self, command: MoveShips) -> CommandResult:
-        return await self._move_members(MoveMembers(
-            operation_id=command.from_actor_id, to=command.to_actor_id, ships=command.ships, count=command.count,
-            finish_task=command.allow_finish_task, inits=command.inits))
 
     async def _move_members(self, command: MoveMembers) -> CommandResult:
         if command.to is None or command.to == command.operation_id:

@@ -1,6 +1,6 @@
 # Operations: the operator-facing model (design, 2026-12-15, revised after review)
 
-Status: approved direction; steps 1-8 built (see "as built" below). Breaking changes are accepted. Basis: `docs/usability-review.md`,
+Status: approved direction; all nine steps built (see "as built" below). Breaking changes are accepted. Basis: `docs/usability-review.md`,
 `docs/hq-operator.md`, the roadmap's "Ship allocation by utility", and the code of `hq/routes/*`, `runtime/control/*`,
 `actors/dispatcher/*`, `actors/jobs/*`, `actors/multi_ship/*`, `actors/extraction/*`.
 
@@ -356,7 +356,7 @@ It is a front end sending `Dispatcher.execute` with `SetPolicy`, `StartPool`, `A
 
 ## 7. Migration plan
 
-Each step merges alone and keeps tests green; old routes work until step 9. Sizes: S < 1 day, M 1-3 days, L > 3.
+Each step merged alone and kept tests green; step 9 removed the old routes. Sizes: S < 1 day, M 1-3 days, L > 3.
 
 1. **Operation records and read model** (M). `DispatcherState.operations` with backfill from running/finished top-level
    actors (id = actor id), `describe()` per state kind, read-only `GET /operations/kinds`, `GET /operations`,
@@ -388,9 +388,9 @@ Each step merges alone and keeps tests green; old routes work until step 9. Size
    `test_dispatcher_control.py` rewritten per rule action, `test_rules_preview.py`, `test_targets.py` (shortfall filled
    from idle, then bought, never two open purchases, crash replay), old stored policy migration.
 8. **Startup script** (M). Section 6. Tests: `test_startup_*` updated, live dry run via `scripts/live_smoke.py`.
-9. **Removals and docs** (S). Delete the old routes and unused `Command` variants (`/commands`, `/ships/*`, `/pools*`,
-   `/extractions*`, `POST /actors`, `/explore`, `/policy`, `/jobs`, `/dispatcher/rescan`, `/leases`); rewrite CLAUDE.md and
-   `docs/hq-operator.md` around operations. Tests: delete old-route smoke tests, a 404 test per removed path.
+9. **Removals and docs** (S, done: see "Step 9 as built"). Deleted the old routes and the `Command` variants only they
+   served; CLAUDE.md and `docs/architecture.md` / `docs/hq-operator.md` describe operations only. Tests: a 404 test per
+   removed path (`tests/test_hq_removed_routes.py`).
 
 Steps 1-2 are additive and enough for a read-only UI; 3 is the structural change (no visible behaviour change); 5-7 are
 where the operator model appears.
@@ -663,14 +663,13 @@ no market sells, or that running operations yield cheaply, come from the extract
   routes make an 8-character id. `Rule` has read-only `job`, `roles`, `frames`, `ships`, `params` properties.
 - **Hold rules and `reserved`**: a `hold` rule keeps the matching ship from the rules after it; the fleet view shows
   it `held` with reason `hold rule` (the first enabled matching rule is a hold). The legacy `policy.reserved` list is
-  NOT migrated into hold rules (deviation): it still works as before and stays in the policy until step 9.
+  not migrated into hold rules (step 9 removed `reserved`: a hold rule does it).
 - **Routes** (`hq/routes/automation.py`): `GET|PATCH /automation` (`enabled`, `rescan_seconds`; null rescans only on
   events), `POST /automation/rescan`, `GET|POST /automation/rules` (201 + `Location`; `position`), `GET|PATCH|DELETE
   /automation/rules/{id}` (PATCH replaces each field given as a whole), `POST /automation/rules/order {ids}`, `POST
   /automation/rules/preview` (a draft rule `{rule, position?}`, or no body: every idle ship) and `POST
   /automation/rules/{id}/preview`. Every edit is one `Supervisor.update` of the stored policy, validated as a whole
-  first, then a rescan. No pause/resume routes (the design has none: `enabled` does it). `PUT /policy` / `GET /policy`
-  stay as aliases until step 9 (the policy now dumps rules in the new shape). Commands: `AddRule`, `UpdateRule`,
+  first, then a rescan. No pause/resume routes (the design has none: `enabled` does it). `PUT /policy` / `GET /policy` were removed in step 9. Commands: `AddRule`, `UpdateRule`,
   `DeleteRule`, `OrderRules`, `SetAutomation` (`runtime/control/automation.py`).
 - **Preview** (`actors/dispatcher/preview.py`): per idle ship `would` = `start | join | hold | decline | no_match`
   (+ job / operation / role) from the same `decisions()` the dispatcher uses, over the policy with a draft inserted;
@@ -749,6 +748,39 @@ The controller (`scripts/startup/`) still is a front end that sends `Dispatcher.
   at five points (a cargo ship bought held with no pool yet, a pool of two, the extraction started, BuildGate
   running, a refill order running), rewrites the stored policy into the pre-rules form, and finishes the run with
   the new controller: same fleet, one pool, one extraction, one gate, a complete gate, no failed decision. The
-  snapshot goes with the old commands in step 9.
+  snapshot was removed in step 9 with the old commands.
 - Tests: `test_startup_{trade,refill,decisions,choice,run}.py` assert the new commands; `test_startup_rules.py`,
   `test_operations_add_buy.py` (buy into a running operation, two `auto` sites).
+
+
+### Step 9 as built (removals)
+
+Breaking changes, no migration: a store written before step 9 is not guaranteed to load (a fresh agent starts on this
+code); stored policies in the old rule form, `reserved`, the `stay` job and `replacements` are gone for good.
+
+- **Routes removed**: `/pools*`, `/extractions*` (moved under `/operations/{id}/ships*` and `/sites`),
+  `POST /actors/{id}/pause|resume|cancel` (`/operations/{id}/pause|resume`, `DELETE`), `POST /commands`,
+  `/ships/hold|release` and `/ships/{ship}/assign` (`/fleet/ships/hold|release`, `POST /operations`), `GET /ships`
+  (`/fleet/ships`), `GET|PUT /policy` (`/automation`), `GET /jobs` (`/operations/kinds`), `POST /dispatcher/rescan`
+  (`POST /automation/rescan`). `tests/test_hq_removed_routes.py` asserts each is 404.
+- **Kept, and why**: `GET /actors`, `/actors/{id}`, `/actors/stalled` and `GET /leases` (low-level reads for
+  debugging; no operation view shows non-operation actors or non-ship leases); `POST /actors` (the only HTTP way to
+  start an actor that is no operation kind: fetches, a bare travel, `buy_ships`, test actors; the state is JSON);
+  `GET /explore` (a read view with no operation equivalent); `POST /ships/buy` and `GET /ships/orders` (a purchase
+  handed to a job or a hold has no start-door form; `then` naming an operation is the same as `POST
+  /operations/{id}/ships` with `buy`, which the route now takes too).
+- **Commands removed**: `StartPool`, `AddShips`, `RemoveShips`, `MoveShips`, `AssignJob`, `AddExtractionShips`,
+  `RemoveExtractionShips`, `MoveExtractors`, `SetPolicy`, with their dispatcher handlers, the pool views
+  (`pools()`, `pool()`, `candidates`), `ships()`, `policy()`, `jobs()`, the `Replacement` records
+  (`DispatcherState.replacements`; `StartOperation(replace)` stays) and `ReplacementView`. `DispatcherState` and
+  `DispatcherPolicy` ignore the dropped fields. `_build_job(name, params, ship)` replaces `AssignJob` as an internal
+  parameter object. Kept: `PauseActor`, `ResumeActor`, `CancelActor`, `StartActor` (what the operation routes and
+  the startup script call), `HoldShips`, `ReleaseShips`, `SetExtractionSale`, `RemoveExtractionSite`.
+- **Aliases removed**: `policy.reserved` (a `hold` rule), the `JobRule` name and its old constructor form (`Rule`
+  takes `match` / `do`; `Rule.starting(kind, ...)` is the short form), the `stay` job (`station` with `stay: true`),
+  `KINDS` (`OPERATION_KINDS`). The startup script's rules are built as `station` + `stay`.
+- **Tests**: `tests/support/old_startup/` and its snapshot resume are gone; `test_startup_resume.py` kills and
+  resumes the current controller. `test_hq_pools.py`, `test_hq_extractions.py`, `test_dispatcher_replace.py` were
+  deleted; the others moved to the operation routes and commands (`start_pool` in `tests/support/allocation.py`
+  starts a pool of test actors directly for tests that need one).
+- `runtime/control/supervisor_control.py` is under 150 lines.

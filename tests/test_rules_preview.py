@@ -5,7 +5,7 @@ from support.hq import running_hq
 
 import actors.stay  # noqa: F401  (registers the stay job)
 
-STAY = {"kind": "stay", "params": {"waypoint": B}}
+STAY = {"kind": "station", "params": {"waypoint": B, "stay": True}}
 
 
 async def test_a_stored_rule_previews_the_ships_it_would_act_on_and_starts_nothing():
@@ -17,7 +17,7 @@ async def test_a_stored_rule_previews_the_ships_it_would_act_on_and_starts_nothi
                                                       "do": {"start": STAY}})
         preview = (await hq.http.post("/automation/rules/park/preview")).json()
         assert [(s["ship"], s["would"], s["job"]) for s in preview["ships"]] == [
-            ("SHIP-1", "start", "stay"), ("SHIP-2", "start", "stay")]
+            ("SHIP-1", "start", "station"), ("SHIP-2", "start", "station")]
         held = (await hq.http.post("/automation/rules/hold4/preview")).json()
         assert [(s["ship"], s["would"], s["rule"]) for s in held["ships"]] == [("SHIP-3", "hold", "hold4")]
         assert hq.dispatcher.operations() == []  # a preview starts nothing

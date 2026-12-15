@@ -1,5 +1,5 @@
 """Pools and loans: a pool waits for its lent ships, takes them back, and reruns copies that ended out of work."""
-from support.allocation import quiet, start_pool
+from support.allocation import pool_control, quiet, start_pool
 from support.dispatcher import policy, supervisor_for, wait_for, world
 from support.multi_ship import control, copies, pool, spin
 from support.multi_ship import supervisor_for as pool_supervisor
@@ -129,7 +129,7 @@ async def test_at_start_a_pool_stops_waiting_for_ships_no_loan_holds():
         pool_id = await start_pool(dispatcher, ["SHIP-1", "SHIP-2"], template=LOAN_HOLD)
         await quiet(supervisor, dispatcher)
         # As if a crash lost the loan record of a ship given back, or the borrower had it otherwise.
-        await dispatcher._pool_control().remove_ships(pool_id, ["SHIP-1"], lend=True, wait=False)
+        await pool_control(dispatcher).remove_ships(pool_id, ["SHIP-1"], lend=True, wait=False)
         assert pool(supervisor, pool_id).lent == ["SHIP-1"]
     async with supervisor_for(server, store) as supervisor:
         dispatcher = Dispatcher(supervisor, policy())

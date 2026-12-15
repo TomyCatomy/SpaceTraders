@@ -26,21 +26,20 @@ async def test_hq_sends_a_ship_through_the_gate():
         assert hq.server.ships["SHIP-1"].location == M1 and hq.server.jumps == [("SHIP-1", G1, G2)]
 
 
-async def test_hq_assigns_a_station_in_another_system():
+async def test_hq_starts_a_station_in_another_system():
     async with running_hq(server=two_systems()) as hq:
-        started = await hq.http.post("/ships/SHIP-1/assign", json={"job": "station",
-                                                                    "params": {"waypoint": M2, "jump": True}})
+        body = {"kind": "station", "ships": {"ship": ["SHIP-1"]}, "params": {"waypoint": M2, "jump": True}}
+        started = await hq.http.post("/operations", json=body)
         assert started.status_code == 201, started.text
         await hq.settle()
         assert hq.server.ships["SHIP-1"].location == M2 and len(hq.server.jumps) == 1
 
 
-async def test_hq_assigns_a_cross_system_trade():
+async def test_hq_starts_a_cross_system_trade():
     async with running_hq(server=two_systems()) as hq:
         seed_gates(hq.cache, hq.server)
-        refused = await hq.http.post("/ships/SHIP-1/assign", json={"job": "trade", "params": {}})
-        assert refused.status_code >= 400  # nothing pays inside the home system
-        started = await hq.http.post("/ships/SHIP-1/assign", json={"job": "trade", "params": {"cross_system": True}})
+        state = {"kind": "trade", "ship": "SHIP-1", "rounds": 1, "cross_system": True}
+        started = await hq.http.post("/actors", json=state)
         assert started.status_code == 201, started.text
         await hq.settle()
         trade = hq.dispatcher.actor(started.json()["actor_id"])

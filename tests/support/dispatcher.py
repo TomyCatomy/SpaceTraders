@@ -4,7 +4,8 @@ from typing import Any
 
 import httpx
 
-from actors.dispatcher import Dispatcher, DispatcherPolicy, JobRule
+from actors.automation import Rule
+from actors.dispatcher import Dispatcher, DispatcherPolicy
 from harness.crash import make_api
 from harness.fake_server import FakeServer
 from runtime.actor import StepContext
@@ -15,7 +16,8 @@ from runtime.supervisor import Supervisor
 A, B, C, FAR = "X1-TEST-A1", "X1-TEST-B2", "X1-TEST-C3", "X1-TEST-FAR"
 
 
-STATION_B = {"job": "station", "params": {"waypoint": B}}
+STATION_B = {"job": "station", "params": {"waypoint": B}}  # for `policy(...)`
+STATION_B_RULE = {"do": {"start": {"kind": "station", "params": {"waypoint": B}}}}  # a rule as `AddRule` takes it
 
 
 def world(ships: int = 3) -> FakeServer:
@@ -27,8 +29,14 @@ def world(ships: int = 3) -> FakeServer:
     return server
 
 
+def _rule(spec: dict[str, Any]) -> Rule:
+    """A rule from `{job, params, roles / frames / ships}`: start `job` on the ships that match."""
+    match = {k: v for k, v in spec.items() if k not in ("job", "params")}
+    return Rule.starting(spec["job"], params=spec.get("params"), **match)
+
+
 def policy(*rules: dict[str, Any], **kwargs: Any) -> DispatcherPolicy:
-    return DispatcherPolicy(rules=[JobRule(**r) for r in rules], rescan_seconds=None, **kwargs)
+    return DispatcherPolicy(rules=[_rule(r) for r in rules], rescan_seconds=None, **kwargs)
 
 
 def supervisor_for(server: FakeServer, store: StateStore,

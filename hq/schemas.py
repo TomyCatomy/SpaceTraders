@@ -4,12 +4,9 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from actors.dispatcher import Assignment
-from actors.jobs import ShipInfo
 from hq.stalled_schemas import StalledCounts
 from hq.usage_schemas import SchedulerView
 from models.agents.agent import Agent
-from models.fleet.ship import Ship
 from models.systems.market import Market
 from models.systems.shipyard import Shipyard
 
@@ -56,29 +53,6 @@ class LeaseView(BaseModel):
     actor_paused: bool
     ship_data: dict[str, Any] | None  # the cache's copy of the ship (Ship JSON), if cached
     ship_fetched_at: datetime | None
-
-
-class DispatcherShip(ShipInfo):
-    """A ship as of the dispatcher's last scan, with who holds it and what the dispatcher knows about it."""
-    held_by: list[str]  # actors holding its lease
-    assignment: Assignment | None  # the dispatcher job running on it
-    reserved: bool  # policy.reserved: never assigned by the dispatcher
-    held: bool  # its dispatcher job was cancelled: not reassigned until the next policy change
-    job_failures: int
-    retry_after: datetime | None
-    last_outcome: str | None
-
-
-class ShipView(BaseModel):
-    symbol: str
-    dispatcher: DispatcherShip | None  # None if the dispatcher has not scanned this ship (yet)
-    cached: Ship | None  # the cache's copy, None if not cached
-    cached_at: datetime | None
-
-
-class JobView(BaseModel):
-    name: str
-    description: str
 
 
 class MarketView(BaseModel):

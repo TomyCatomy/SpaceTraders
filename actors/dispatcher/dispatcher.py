@@ -1,13 +1,10 @@
 """Dispatcher: the long-running object implementing DispatcherControl."""
-from typing import Any
 
 from actors.dispatcher.assign import log
 from actors.dispatcher.automation import _Automation
 from actors.dispatcher.fleet import _FleetViews
 from actors.dispatcher.operations import _OperationViews
 from actors.dispatcher.policy import DispatcherPolicy, DispatcherState
-from actors.dispatcher.policy_ops import _Policy
-from actors.dispatcher.pool_views import _ship_entry
 from actors.dispatcher.preview import _Preview
 from actors.dispatcher.refusals import _Refusals
 from actors.dispatcher.stalled import _StalledViews
@@ -23,7 +20,6 @@ from runtime.control import (
     CommandResult,
     Conflict,
     ErrorKind,
-    SetPolicy,
     StartActor,
     SupervisorControl,
     failure,
@@ -32,7 +28,7 @@ from runtime.state import BaseState, Status
 from runtime.supervisor import Supervisor
 
 
-class Dispatcher(_Policy, _Preview, _Automation, _Refusals, _Starting, _StalledViews, _OperationViews, _FleetViews,
+class Dispatcher(_Preview, _Automation, _Refusals, _Starting, _StalledViews, _OperationViews, _FleetViews,
                  SupervisorControl):
     """
     The long-running dispatcher a front end holds and calls (`DispatcherControl`):
@@ -43,7 +39,8 @@ class Dispatcher(_Policy, _Preview, _Automation, _Refusals, _Starting, _StalledV
             ...                               # hand `dispatcher` to the front end
             await dispatcher.execute(parse_command(json))
 
-    `policy` is used only when no dispatcher actor is stored yet; afterwards the stored policy wins (SetPolicy).
+    `policy` is used only when no dispatcher actor is stored yet; afterwards the stored policy wins (the rule
+    routes edit it).
     """
 
     def __init__(self, supervisor: Supervisor, policy: DispatcherPolicy | None = None, jobs: JobRegistry = JOBS):
@@ -55,7 +52,6 @@ class Dispatcher(_Policy, _Preview, _Automation, _Refusals, _Starting, _StalledV
         self._init_waiting()
         self._init_lending()
         self._init_handovers()
-        self._init_replacing()
         self._init_operations()
 
     async def start(self) -> str:
@@ -66,7 +62,6 @@ class Dispatcher(_Policy, _Preview, _Automation, _Refusals, _Starting, _StalledV
         self._supervisor.add_finish_listener(self._on_finish)
         self._start_lending()
         self._in_background(self._settle_handovers())
-        self._in_background(self._settle_replacements())
         return self.actor_id
 
     async def _adopt(self, stored: list[DispatcherState]) -> str:
@@ -99,8 +94,6 @@ class Dispatcher(_Policy, _Preview, _Automation, _Refusals, _Starting, _StalledV
     async def execute(self, command) -> CommandResult:
         if self.actor_id is None:
             return failure("the dispatcher has not been started", ErrorKind.UNAVAILABLE, code="dispatcher_not_started")
-        if isinstance(command, SetPolicy):
-            return await self._set_policy(command)
         if isinstance(command, AUTOMATION_COMMANDS):
             return await self._automate(command)
         if isinstance(command, ALLOCATION_COMMANDS + EXTRACTION_COMMANDS + OPERATION_COMMANDS):
@@ -114,12 +107,6 @@ class Dispatcher(_Policy, _Preview, _Automation, _Refusals, _Starting, _StalledV
         if isinstance(state, DispatcherState):
             raise Conflict("the dispatcher is already running", "dispatcher_running")
         check_limits(state, self._supervisor.running())
-
-    def ships(self) -> list[dict[str, Any]]:
-        """Every ship as of the last scan, with who holds it and what the dispatcher knows about it."""
-        state = self._dispatcher_state()
-        holders = self._supervisor.leases.snapshot()
-        return [_ship_entry(state, holders, symbol, ship) for symbol, ship in sorted(state.ships.items())]
 
     def _dispatcher_state(self) -> DispatcherState:
         state = self._supervisor.get(self.actor_id) if self.actor_id else None

@@ -26,7 +26,8 @@ def list_members(hq: Services, operation: Known) -> list[dict[str, Any]]:
 
 @router.post("/ships", **RESULT)
 async def add_members(hq: Services, operation: Known, body: AddBody) -> JSONResponse:
-    """Give free ships a role in the running operation (a hold on them is lifted). Refused when the role cannot
+    """Give free ships a role in the running operation (a hold on them is lifted), and/or `buy` ships into it (each
+    is handed over the moment it is bought; the `{buy}` entries of `POST /operations`). Refused when the role cannot
     change while it runs (409 `role_not_live`), the ship is busy (409 `ship_in_operation`, with the requests that
     free it) or does not meet the role's prerequisites (422)."""
     return command_response(await hq.dispatcher.execute(AddMembers(operation_id=operation["id"], **body.model_dump())))

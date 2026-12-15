@@ -18,7 +18,7 @@ process); this package holds only pure code:
 The dispatcher keeps the records current (actors/dispatcher/operations.py); HQ reads them (`GET /operations*`).
 """
 from actors.operations.describe import members_of, params_of, status_of, title_of
-from actors.operations.kinds import KINDS, OPERATION_KINDS, KindInfo, RoleInfo, kind_info, operation_kind
+from actors.operations.kinds import OPERATION_KINDS, KindInfo, RoleInfo, kind_info, operation_kind
 from actors.operations.limits import LimitReached, check_kind_limits, check_limits
 from actors.operations.needs import Need, needs, shipyard_need
 from actors.operations.pending import PendingStart
@@ -36,7 +36,7 @@ from actors.operations.sync import adopt, is_operation, note, refresh
 from actors.operations.views import detail, item
 
 __all__ = [
-    "Buy", "HistoryEntry", "KINDS", "KindInfo", "LimitReached", "Member", "Need", "OPERATION_KINDS", "Operation",
+    "Buy", "HistoryEntry", "KindInfo", "LimitReached", "Member", "Need", "OPERATION_KINDS", "Operation",
     "OperationStatus", "Origin", "Outcome", "PendingStart", "Plan", "RoleInfo", "Slot", "adopt", "check_kind_limits",
     "check_limits", "detail", "is_operation", "item", "job_params", "kind_info", "make_plan", "members_of", "needs",
     "note", "operation_kind", "params_of", "refresh", "shipyard_need", "status_of", "title_of",

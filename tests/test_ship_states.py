@@ -5,17 +5,18 @@ from support.allocation import allocation_world, quiet, start_pool
 from support.dispatcher import A, policy
 
 import actors.stay  # noqa: F401  (registers the stay job)
+from actors.automation import Do, Match, Rule
 from actors.dispatcher import DispatcherPolicy, DispatcherState
-from actors.dispatcher.policy import Handover, Loan, Replacement
+from actors.dispatcher.policy import Handover, Loan
 from actors.dispatcher.ship_states import Holder, ship_state
 from actors.jobs import ShipInfo
-from runtime.control import HoldShips, RemoveShips
+from runtime.control import HoldShips, RemoveMembers
 from runtime.state import HandActor, Handed, HandHold, HandJob
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 INFO = ShipInfo(symbol="S1", role="HAULER", frame="FRAME_LIGHT_FREIGHTER", system="X1-T", waypoint="X1-T-A",
                 nav_status="DOCKED")
-STAY_A = {"job": "stay", "params": {"waypoint": A}}
+STAY_A = {"job": "station", "params": {"waypoint": A, "stay": True}}
 
 
 def state_of(symbol: str = "S1", holder: Holder | None = None, **fields) -> dict:
@@ -42,8 +43,9 @@ def test_a_ship_with_a_lease_holder_is_working_with_its_role():
 def test_a_held_ship_is_held_and_says_why():
     assert state_of(held=["S1"])["held_reason"] == "operator"
     assert state_of(held=["S1"], last_outcome={"S1": "stay CANCELLED: cancelled"})["held_reason"] == "stopped"
-    reserved = state_of(policy=DispatcherPolicy(reserved=["S1"]))
-    assert reserved["state"] == "held" and reserved["held_reason"] == "reserved"
+    hold = Rule(match=Match(ships=["S1"]), do=Do(hold=True))
+    ruled = state_of(policy=DispatcherPolicy(rules=[hold]))
+    assert ruled["state"] == "held" and ruled["held_reason"] == "hold rule"
 
 
 def test_a_working_ship_that_is_also_held_is_working():
@@ -58,9 +60,9 @@ def test_a_ship_being_handed_over_is_incoming_not_held_although_the_record_holds
     sited = handover(HandActor(actor="x-1", role="extractor", site="X1-T-B"), Handed(to="extraction", actor_id="x-1"))
     s = state_of(handovers={"S1": sited})
     assert (s["role"], s["site"], s["operation_id"]) == ("extractor", "X1-T-B", "x-1")
-    job = handover(HandJob(job="stay"), Handed(to="job", job="stay"))
+    job = handover(HandJob(job="station"), Handed(to="job", job="station"))
     s = state_of(handovers={"S1": job})
-    assert s["state"] == "incoming" and s["operation_id"] is None and s["incoming"]["job"] == "stay"
+    assert s["state"] == "incoming" and s["operation_id"] is None and s["incoming"]["job"] == "station"
 
 
 def test_a_handover_that_will_end_held_says_why():
@@ -89,15 +91,6 @@ def test_an_idle_ship_backing_off_shows_when_it_is_eligible_again():
     assert state_of(retry_after={"S1": NOW - timedelta(minutes=1)})["eligible_at"] is None  # over
 
 
-def test_a_ship_being_replaced_is_working_then_held_and_says_so():
-    record = {"S1": Replacement(cancel="old-1", job="station", params={})}
-    working = state_of(holder=Holder("old-1"), replacements=record, held=["S1"])
-    assert working["state"] == "working" and working["replacement"] == {"cancelling": "old-1", "job": "station"}
-    held = state_of(replacements=record, held=["S1"])
-    assert held["state"] == "held" and held["replacement"]["job"] == "station"
-    assert "replacing old-1" in held["held_reason"]
-
-
 async def test_the_dispatcher_derives_states_from_its_scan_and_the_lease_table():
     async with allocation_world(policy(STAY_A), ships=3) as (supervisor, dispatcher):
         assert {s["symbol"]: s["state"] for s in dispatcher.fleet_ships()} == {
@@ -122,7 +115,7 @@ async def test_pool_members_are_working_for_the_pool_and_released_ones_idle_or_h
         assert dispatcher.fleet_ships(system="X1-NOPE") == []
         assert ships["SHIP-3"]["actions"][0]["path"] == "/fleet/ships/release"
         await dispatcher.execute(HoldShips(ships=["SHIP-3"]))  # idempotent
-        removed = await dispatcher.execute(RemoveShips(actor_id=pool_id, ships=["SHIP-2"], hold=False))
+        removed = await dispatcher.execute(RemoveMembers(operation_id=pool_id, ships=["SHIP-2"], release=True))
         assert removed.ok, removed.error
         await quiet(supervisor, dispatcher)
         assert dispatcher.fleet_ship("SHIP-2")["state"] == "idle"

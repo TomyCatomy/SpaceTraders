@@ -3,7 +3,7 @@ from datetime import timedelta
 
 import pytest
 from support.cache import market, store_market
-from support.dispatcher import STATION_B, A, B, C
+from support.dispatcher import A, B, C
 from support.hq import running_hq
 
 from actors.fetch import FetchAgentState
@@ -24,36 +24,18 @@ async def test_health_counts_actors_and_reports_the_scheduler():
         assert (await hq.http.get("/health")).json()["scheduler"] is None
 
 
-async def test_ships_join_the_dispatcher_scan_with_the_cache():
+async def test_rules_and_rescan():
     async with running_hq() as hq:
-        ships = (await hq.http.get("/ships")).json()
-        assert [s["symbol"] for s in ships] == ["SHIP-1", "SHIP-2"]
-        first = ships[0]
-        assert first["dispatcher"]["waypoint"] == A and first["dispatcher"]["held_by"] == []
-        assert first["dispatcher"]["assignment"] is None and not first["dispatcher"]["reserved"]
-        assert first["cached"]["nav"]["waypointSymbol"] == A
-        assert first["cached_at"] == hq.server.clock.now().isoformat().replace("+00:00", "Z")
-
-
-async def test_policy_jobs_and_rescan():
-    async with running_hq() as hq:
-        assert (await hq.http.get("/policy")).json()["rules"] == []
-        jobs = (await hq.http.get("/jobs")).json()
-        assert "station" in [j["name"] for j in jobs] and all(j["description"] for j in jobs)
-
-        response = await hq.http.put("/policy", json={"rules": [STATION_B], "rescan_seconds": None})
-        assert response.status_code == 200 and response.json()["ok"]
+        assert (await hq.http.get("/automation/rules")).json() == []
+        rule = {"do": {"start": {"kind": "station", "params": {"waypoint": B}}}}
+        response = await hq.http.post("/automation/rules", json=rule)
+        assert response.status_code == 201, response.text
         await hq.settle()
-        assert (await hq.http.get("/policy")).json()["rules"][0]["do"]["start"]["params"] == {"waypoint": B}
+        assert (await hq.http.get("/automation/rules")).json()[0]["do"]["start"]["params"] == {"waypoint": B}
         assert {s.location for s in hq.server.ships.values()} == {B}
 
-        unknown = await hq.http.put("/policy", json={"rules": [{"job": "no_such_job"}]})
-        assert unknown.status_code == 422 and unknown.json()["error_kind"] == "invalid"
-        assert "no_such_job" in unknown.json()["error"]
-        assert (await hq.http.put("/policy", json={"rescan_seconds": -1})).status_code == 422  # FastAPI validation
-
         scans = hq.server.calls.count("GET /my/ships")
-        response = await hq.http.post("/dispatcher/rescan")
+        response = await hq.http.post("/automation/rescan")
         assert response.status_code == 202 and response.json() == {"ok": True}
         await hq.settle()
         assert hq.server.calls.count("GET /my/ships") == scans + 1
@@ -67,8 +49,8 @@ async def test_leases_show_the_holder_and_the_cached_ship():
         assert lease["resource"] == "ship:SHIP-1" and lease["ship"] == "SHIP-1"
         assert lease["actor_id"] == actor_id and lease["actor_kind"] == "travel" and lease["actor_paused"]
         assert lease["ship_data"]["symbol"] == "SHIP-1" and lease["ship_fetched_at"] is not None
-        held_by = {s["symbol"]: s["dispatcher"]["held_by"] for s in (await hq.http.get("/ships")).json()}
-        assert held_by == {"SHIP-1": [actor_id], "SHIP-2": []}
+        held_by = {s["symbol"]: s["operation_id"] for s in (await hq.http.get("/fleet/ships")).json()}
+        assert held_by == {"SHIP-1": actor_id, "SHIP-2": None}
 
 
 async def test_markets_and_prices_from_the_cache():
@@ -124,13 +106,11 @@ async def test_cors_is_off_by_default_and_configurable():
 
 def test_openapi_documents_every_endpoint():
     paths = create_app(services=lambda: None).openapi()["paths"]
-    assert {"/health", "/actors", "/actors/{actor_id}", "/actors/{actor_id}/pause", "/actors/{actor_id}/resume",
-            "/actors/{actor_id}/cancel", "/commands", "/policy", "/jobs", "/dispatcher/rescan", "/ships", "/leases",
+    assert {"/health", "/actors", "/actors/{actor_id}", "/leases", "/operations", "/fleet/ships", "/automation/rules",
             "/agent", "/systems/{system}/markets", "/markets/{waypoint}", "/goods/{good}/prices",
             "/events", "/systems/{system}/shipyards", "/shipyards/{waypoint}", "/ship-types/{ship_type}/prices",
-            "/earnings", "/ledger", "/pools"} <= set(paths)
-    assert {"get", "put"} <= set(paths["/policy"])
-    assert "409" in paths["/actors/{actor_id}/pause"]["post"]["responses"]
+            "/earnings", "/ledger"} <= set(paths)
+    assert "409" in paths["/operations/{operation_id}/pause"]["post"]["responses"]
 
 
 def test_settings_from_env(tmp_path):

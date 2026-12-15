@@ -42,11 +42,6 @@ class IncomingView(BaseModel):
     reason: str | None  # why it will be held instead of going where it was meant to
 
 
-class ReplacementView(BaseModel):
-    cancelling: str  # the actor being cancelled to free the ship
-    job: str  # the job that then starts on it
-
-
 class FleetShip(BaseModel):
     """One ship. `state`: idle (nobody has it, rules may use it), working (an operation holds it), incoming (bought or
     being handed over, promised to someone) or held (kept from automation until an operator acts)."""
@@ -59,7 +54,6 @@ class FleetShip(BaseModel):
     home_operation_id: str | None  # a lent ship: the operation it was lent from
     lent: bool
     incoming: IncomingView | None
-    replacement: ReplacementView | None  # an `assign_job` with `replace` under way
     held_reason: str | None
     eligible_at: datetime | None  # idle and backing off after a failed job: no new job before then
     job_failures: int

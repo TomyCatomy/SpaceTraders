@@ -96,7 +96,7 @@ def test_a_record_is_made_once_and_follows_the_lifecycle():
     note(records, state, T0 + timedelta(minutes=3))
     record = records[state.actor_id]
     assert len(records) == 1 and record.origin.by == "rule"
-    note(records, state, T0, origin=Origin(by="purchase"), job="stay")  # the dispatcher's word corrects a record
+    note(records, state, T0, origin=Origin(by="purchase"), job="station")  # the dispatcher's word corrects a record
     corrected = records[state.actor_id]
     assert corrected.origin.by == "purchase" and corrected.kind == "station" and not corrected.internal
     assert [(h.event, h.status.value) for h in record.history] == [

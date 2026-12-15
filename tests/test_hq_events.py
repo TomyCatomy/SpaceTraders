@@ -3,7 +3,7 @@ import asyncio
 import json
 from typing import Any
 
-from support.dispatcher import STATION_B, C
+from support.dispatcher import B, C
 from support.hq import running_hq
 
 from hq.app import close_event_streams
@@ -134,7 +134,8 @@ async def test_event_stream_filters_and_whole_states():
             assert all(m["data"]["state"]["kind"] == "travel" for m in messages)
         path = f"/events?actor_id={hq.dispatcher.actor_id}&type=dispatcher.job_started&snapshot=false"
         async with EventStream(hq.app, path) as stream:
-            await hq.http.put("/policy", json={"rules": [STATION_B], "rescan_seconds": None})
+            rule = {"do": {"start": {"kind": "station", "params": {"waypoint": B}}}}
+            await hq.http.post("/automation/rules", json=rule)
             job = await stream.next()
             assert job["event"] == "dispatcher.job_started" and job["data"]["detail"]["job"] == "station"
             assert job["data"]["actor_id"] == hq.dispatcher.actor_id

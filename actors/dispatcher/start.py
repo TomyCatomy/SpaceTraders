@@ -110,7 +110,6 @@ class _Starting(_Buying):
             d.held = [s for s in d.held if s not in plan.ships]
             for ship in plan.ships:
                 d.retry_after.pop(ship, None)
-                d.replacements.pop(ship, None)
-            if not pool:  # a job the dispatcher settles when it ends, as `assign_job` does
+            if not pool:  # a job the dispatcher settles when it ends
                 d.assignments[lead] = Assignment(actor_id=state.actor_id, job=plan.kind.name, started_at=now)
         return change

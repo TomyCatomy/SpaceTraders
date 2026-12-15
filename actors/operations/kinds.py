@@ -76,7 +76,6 @@ OPERATION_KINDS: dict[str, KindInfo] = {k.name: k for k in [
     _kind("mine", "Extract ore at an asteroid (internal).", {"ship": RoleInfo(1)}, internal=True),
     _kind("deliver", "Deliver contract goods (internal).", {"ship": RoleInfo(1)}, internal=True),
 ]}
-KINDS = OPERATION_KINDS  # the old name
 
 _BY_ACTOR = {"trade": "trade", "scout_markets": "scout", "scout_probe": "scout", "extraction": "extraction",
              "contract_plan": "contract", "build_gate": "gate", "explore": "explore", "survey": "survey",
@@ -95,13 +94,13 @@ def operation_kind(state: BaseState) -> str:
 
 def kind_info(name: str) -> KindInfo:
     """The kind's table entry; kinds the table lacks (any actor started by `POST /actors`) are internal."""
-    return KINDS.get(name) or KindInfo(name, f"actor of kind {name}", internal=True)
+    return OPERATION_KINDS.get(name) or KindInfo(name, f"actor of kind {name}", internal=True)
 
 
-_BY_JOB = {"buy_ships": "purchase", "stay": "station", "survey_sites": "survey"}
+_BY_JOB = {"buy_ships": "purchase", "survey_sites": "survey"}
 
 
 def job_kind(job: str) -> str | None:
     """The operation kind of a dispatcher job (the `station` job runs a plain travel), None for a job of no kind."""
     name = _BY_JOB.get(job, job)
-    return name if name in KINDS else None
+    return name if name in OPERATION_KINDS else None

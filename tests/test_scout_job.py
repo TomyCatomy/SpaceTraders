@@ -4,7 +4,8 @@ from datetime import timedelta
 
 from support.scout import WAYPOINTS, world, world_with_shipyard
 
-from actors.dispatcher import Dispatcher, DispatcherPolicy, JobRule
+from actors.automation import Rule
+from actors.dispatcher import Dispatcher, DispatcherPolicy
 from actors.fetch import FetchWaypointsState
 from actors.jobs import JOBS, JobContext, ShipInfo
 from actors.scout import (
@@ -127,7 +128,7 @@ async def test_dispatcher_scouts_with_idle_probes_without_overlap():
     start = server.clock.now()
     ctx = StepContext(make_api(server.transport()), server.clock, cache=cache)
     markets = ["X1-TEST-M1", "X1-TEST-M2", "X1-TEST-M3", "X1-TEST-M4"]
-    rule = JobRule(job="scout", params={"refresh": 900})
+    rule = Rule.starting("scout", params={"refresh": 900})
     async with Supervisor(ctx, store) as supervisor:
         dispatcher = Dispatcher(supervisor, DispatcherPolicy(rules=[rule], rescan_seconds=None))
         await dispatcher.start()

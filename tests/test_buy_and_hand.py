@@ -43,7 +43,7 @@ async def test_a_bought_ship_starts_its_job_and_never_gets_the_dispatchers():
         assert holders(supervisor, ship) == ["stay"] and not to_y2(store, ship)
         [view] = dispatcher.orders(finished=True)
         handed = view["bought"][0]["handed"]
-        assert handed["to"] == "job" and handed["job"] == "stay" and handed["actor_id"] in dispatcher_state(
+        assert handed["to"] == "job" and handed["job"] == "station" and handed["actor_id"] in dispatcher_state(
             dispatcher).assignments[ship].actor_id
         assert dispatcher_state(dispatcher).handovers == {} and ship not in dispatcher_state(dispatcher).held
         assert dispatcher.orders() == []  # nothing open
@@ -115,8 +115,8 @@ async def test_one_order_at_a_time_and_the_order_command_parses():
         assert (await dispatcher.execute(order(then={"hold": True}))).ok
         second = await dispatcher.execute(order(ship="SHIP-2", then={"hold": True}))
         assert not second.ok and second.error_kind is ErrorKind.CONFLICT
-    command = parse_command({"type": "buy_ships", "ship_type": MINER, "then": {"job": "stay", "params": {}}})
-    assert isinstance(command, BuyShipsOrder) and command.then.job == "stay"
+    command = parse_command({"type": "buy_ships", "ship_type": MINER, "then": {"job": "station", "params": {}}})
+    assert isinstance(command, BuyShipsOrder) and command.then.job == "station"
     with pytest.raises(ValidationError):  # a list must have one entry per ship
         BuyShipsOrder(ship_type=MINER, count=2, then=[{"hold": True}])
     with pytest.raises(ValidationError):

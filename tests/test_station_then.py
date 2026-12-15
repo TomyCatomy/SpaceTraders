@@ -14,12 +14,12 @@ from actors.station import StationState
 from actors.travel import TravelState
 from harness.crash import Crash, CrashingTransport, stored_claims
 from harness.fake_server import FakeServer
-from runtime.control import AssignJob, ErrorKind
+from runtime.control import ErrorKind, StartOperation
 from runtime.store import StateStore
 
 BACK_TO_A = {"job": "station", "params": {"waypoint": A}}  # the default job: an idle ship away from A goes back
 HOLD = {"hold": True}
-STAY_C = {"job": "stay", "params": {"waypoint": C}}
+STAY_C = {"job": "station", "params": {"waypoint": C, "stay": True}}
 
 
 class DeadAfterCrash(CrashingTransport):
@@ -31,8 +31,8 @@ class DeadAfterCrash(CrashingTransport):
         return await super().handle_async_request(request)
 
 
-def to(waypoint: str, then: dict | None) -> AssignJob:
-    return AssignJob(ship="SHIP-1", job="station", params={"waypoint": waypoint, "then": then})
+def to(waypoint: str, then: dict | None) -> StartOperation:
+    return StartOperation(kind="station", ships={"ship": ["SHIP-1"]}, params={"waypoint": waypoint, "then": then})
 
 
 async def run(server: FakeServer, store: StateStore, then: dict, crash_at: int | None = None,
@@ -71,7 +71,7 @@ def ship_info(waypoint: str = A) -> ShipInfo:
 def test_the_factory_without_then_is_unchanged_and_checks_then():
     assert isinstance(station(ship_info(), {"waypoint": B}), TravelState)
     assert station(ship_info(B), {"waypoint": B}) is None
-    state = station(ship_info(B), {"waypoint": B, "then": {"job": "stay", "params": {"waypoint": B}}})
+    state = station(ship_info(B), {"waypoint": B, "then": {"job": "station", "params": {"waypoint": B, "stay": True}}})
     assert isinstance(state, StationState) and state.info["symbol"] == "SHIP-1"
     with pytest.raises(ValueError):
         station(ship_info(), {"waypoint": B, "then": {"job": "no_such_job"}})
@@ -95,7 +95,7 @@ async def test_bad_then_is_refused_before_anything_starts():
         dispatcher = Dispatcher(supervisor, policy())
         await dispatcher.start()
         await settle(supervisor, dispatcher)
-        for then in ({"job": "no_such_job"}, {"actor": "no-such-actor"}, {"hold": True, "job": "stay"}):
+        for then in ({"job": "no_such_job"}, {"actor": "no-such-actor"}, {"hold": True, "job": "station"}):
             result = await dispatcher.execute(to(C, then))
             assert result.error_kind is ErrorKind.INVALID, then
         assert jobs_in(supervisor.store, "station") == [] and holder_kinds(supervisor, "SHIP-1") == []

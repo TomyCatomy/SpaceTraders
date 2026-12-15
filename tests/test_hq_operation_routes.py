@@ -1,8 +1,8 @@
-"""HQ operation routes (step 5): pause, resume, stop, edit, and members by role; the old pool routes stay as aliases."""
+"""HQ operation routes: pause, resume, stop, edit, and members by role."""
 import support.multi_ship  # noqa: F401  (registers the test_pool_hold actor)
-from support.allocation import HOLD
+from support.allocation import start_pool
 from support.dispatcher import B, wait_for
-from support.hq import running_hq
+from support.hq import park, running_hq
 from support.multi_ship import copies
 
 import actors.stay  # noqa: F401  (registers the stay job)
@@ -11,9 +11,7 @@ SHAPE = {"ok", "error_kind", "code", "error", "fix", "blocked_by"}
 
 
 async def start(hq, ships: list[str]) -> str:
-    response = await hq.http.post("/pools", json={"template": HOLD, "ships": ships})  # the old route: still an alias
-    assert response.status_code == 201, response.text
-    pool_id = response.json()["actor_id"]
+    pool_id = await start_pool(hq.dispatcher, ships)
     await wait_for(lambda: set(ships) <= set(copies(hq.supervisor, pool_id)))
     return pool_id
 
@@ -53,13 +51,12 @@ async def test_stop_with_release_leaves_the_ships_idle_even_for_a_dispatcher_job
         assert (await hq.http.delete(f"/operations/{pool}", params={"release": "true"})).status_code == 200
         await hq.settle()
         assert (await states(hq))["SHIP-1"] == "idle"
-        stay = await hq.http.post("/ships/SHIP-2/assign", json={"job": "stay", "params": {"waypoint": B}})
-        job = stay.json()["actor_id"]
+        job = await park(hq, "SHIP-2", B)
         assert (await hq.http.delete(f"/operations/{job}", params={"release": "true"})).status_code == 200
         await hq.settle()
         assert (await states(hq))["SHIP-2"] == "idle"
-        stay = await hq.http.post("/ships/SHIP-2/assign", json={"job": "stay", "params": {"waypoint": B}})
-        assert (await hq.http.delete(f"/operations/{stay.json()['actor_id']}")).status_code == 200
+        stay = await park(hq, "SHIP-2", B)
+        assert (await hq.http.delete(f"/operations/{stay}")).status_code == 200
         await hq.settle()
         assert (await states(hq))["SHIP-2"] == "held"
 
@@ -88,7 +85,7 @@ async def test_edit_title_and_labels_and_refuse_the_rest():
         await refused(hq, "bad_params", 422, "PATCH", f"/operations/{op}", {"titel": "x"})
 
 
-async def test_members_list_add_remove_and_the_old_route_sees_the_same_pool():
+async def test_members_list_add_remove():
     async with running_hq() as hq:
         op = await start(hq, ["SHIP-1"])
         [member] = (await hq.http.get(f"/operations/{op}/ships")).json()
@@ -96,7 +93,7 @@ async def test_members_list_add_remove_and_the_old_route_sees_the_same_pool():
 
         response = await hq.http.post(f"/operations/{op}/ships", json={"ships": ["SHIP-2"], "role": "ship"})
         assert response.status_code == 200 and response.json()["ships"] == ["SHIP-2"], response.text
-        assert [m["ship"] for m in (await hq.http.get(f"/pools/{op}")).json()["ships"]] == ["SHIP-1", "SHIP-2"]
+        assert [m["ship"] for m in (await hq.http.get(f"/operations/{op}/ships")).json()] == ["SHIP-1", "SHIP-2"]
 
         response = await hq.http.post(f"/operations/{op}/ships/remove", json={"count": 1})
         assert response.status_code == 200 and response.json()["ships"] == ["SHIP-2"]
@@ -137,8 +134,8 @@ async def test_member_errors_have_the_uniform_shape_and_point_at_the_new_routes(
 
 async def test_an_operation_that_takes_no_ships_refuses_with_a_code():
     async with running_hq() as hq:
-        job = (await hq.http.post("/ships/SHIP-2/assign", json={"job": "stay", "params": {"waypoint": B}})).json()
-        await refused(hq, "not_accepting_ships", 409, "POST", f"/operations/{job['actor_id']}/ships",
+        job = await park(hq, "SHIP-2", B)
+        await refused(hq, "not_accepting_ships", 409, "POST", f"/operations/{job}/ships",
                       {"ships": ["SHIP-1"]})
 
 

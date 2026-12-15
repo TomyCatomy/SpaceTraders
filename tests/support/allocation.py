@@ -1,11 +1,11 @@
 """Shared helpers of the manual allocation tests: a dispatcher over the FakeServer, with pools of HoldState copies."""
 import asyncio
 from contextlib import asynccontextmanager
-from typing import Any
 
 from actors.dispatcher import Dispatcher, DispatcherPolicy, DispatcherState
-from runtime.control import StartPool
+from actors.multi_ship import MultiShipControl, ShipPrerequisites
 from runtime.leases import ship_lease
+from runtime.parts import load_state
 from runtime.store import StateStore
 from runtime.supervisor import Supervisor
 from support.dispatcher import policy, supervisor_for, world
@@ -40,10 +40,23 @@ async def quiet(supervisor: Supervisor, dispatcher: Dispatcher, limit: int = 500
     raise AssertionError(f"not quiet: {[(s.kind, str(s.phase)) for s in supervisor.running()]}")
 
 
-async def start_pool(dispatcher: Dispatcher, ships: list[str], **fields: Any) -> str:
-    result = await dispatcher.execute(StartPool(template=fields.pop("template", HOLD), ships=ships, **fields))
-    assert result.ok, result.error
-    return result.actor_id
+def pool_control(dispatcher: Dispatcher) -> MultiShipControl:
+    """The multi-ship control over the dispatcher's last scan (tests start pools of template actors with it)."""
+    return MultiShipControl(dispatcher._supervisor, lambda: dispatcher._dispatcher_state().ships)
+
+
+async def start_pool(dispatcher: Dispatcher, ships: list[str], template: dict | None = None, cyclical: bool = False,
+                     prerequisites: dict | None = None, inits: dict[str, dict] | None = None) -> str:
+    """Start a pool running `template` (default HOLD) on `ships`, which leave the held list (as a start does)."""
+    state = load_state(template or HOLD)
+    wanted = ShipPrerequisites.model_validate(prerequisites or {})
+    control = pool_control(dispatcher)
+    if cyclical:
+        pool_id = control.start_cyclical(state, wanted, ships, {k: load_state(v) for k, v in (inits or {}).items()})
+    else:
+        pool_id = control.start(state, wanted, ships)
+    await dispatcher._release(ships)
+    return pool_id
 
 
 def held(dispatcher: Dispatcher) -> list[str]:

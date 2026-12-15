@@ -3,6 +3,7 @@ from support.dispatcher import B, wait_for, world
 from support.hq import running_hq
 
 import actors.stay  # noqa: F401  (registers the stay job)
+from actors.automation import Rule
 from actors.dispatcher import DispatcherPolicy
 
 SHAPE = {"ok", "error_kind", "code", "error", "fix", "blocked_by"}
@@ -58,7 +59,7 @@ async def test_a_rule_is_added_listed_changed_and_deleted():
 async def test_a_rule_that_starts_an_operation_is_its_origin():
     async with running_hq(world(ships=3)) as hq:
         rule = (await hq.http.post("/automation/rules", json={**STATION, "id": "park", "do": {
-            "start": {"kind": "stay", "params": {"waypoint": B}}}})).json()
+            "start": {"kind": "station", "params": {"waypoint": B, "stay": True}}}})).json()
         await wait_for(lambda: hq.dispatcher.operations())
         [operation] = (await hq.http.get("/operations")).json()
         assert operation["origin"] == {"by": "rule", "rule_id": rule["id"]}
@@ -86,22 +87,9 @@ async def test_every_refusal_has_its_code():
         assert len((await hq.http.get("/automation/rules")).json()) == 1  # nothing changed by any of them
 
 
-async def test_the_old_policy_form_still_works_as_an_alias():
-    async with running_hq(world(ships=2)) as hq:
-        old = {"rules": [{"job": "station", "roles": ["COMMAND"], "params": {"waypoint": B}}], "reserved": ["SHIP-2"],
-               "rescan_seconds": None}
-        assert (await hq.http.put("/policy", json=old)).status_code == 200
-        [rule] = (await hq.http.get("/automation/rules")).json()
-        assert rule["id"] == "r1" and rule["match"]["roles"] == ["COMMAND"] and rule["do"]["start"]["kind"] == "station"
-        assert (await hq.http.get("/policy")).json()["reserved"] == ["SHIP-2"]
-        await refused(hq, "PUT", "/policy", {"rules": [{"job": "no_such_job"}]}, "bad_policy", 422)
-
-
-def test_a_stored_old_policy_migrates_and_compares_equal_to_itself():
-    old = {"enabled": True, "rescan_seconds": 600, "reserved": ["S"],
-           "rules": [{"job": "scout", "frames": ["FRAME_PROBE"], "params": {}},
-                     {"job": "stay", "ships": ["S1"], "params": {"waypoint": "W"}}]}
-    policy = DispatcherPolicy.model_validate(old)
+def test_a_policy_compares_equal_to_itself_after_a_round_trip_and_numbers_its_rules():
+    policy = DispatcherPolicy(rules=[Rule.starting("scout", frames=["FRAME_PROBE"]),
+                                     Rule.starting("station", ships=["S1"], params={"waypoint": "W", "stay": True})])
     assert [r.id for r in policy.rules] == ["r1", "r2"] and policy.rules[1].match.ships == ["S1"]
     assert (policy.rules[0].job, policy.rules[0].frames) == ("scout", ["FRAME_PROBE"])
     assert DispatcherPolicy.model_validate(policy.model_dump(mode="json")) == policy

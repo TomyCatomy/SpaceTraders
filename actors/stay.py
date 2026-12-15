@@ -8,15 +8,15 @@ unless `dock=False`), then holds the ship's lease and waits (`awaiting_nudge`, n
 dispatcher never gives the ship other work. A nudge (or a restart) re-checks the ship from a fresh read and flies it
 back if it moved.
 
-The `stay` job: `params.waypoint` (required), `params.dock` (default true), `params.unique` (default false: decline
-while another ship stays there). Declines a ship of another system.
+The `station` job with `stay` builds it (`stay_job`): `params.waypoint` (required), `params.dock` (default true),
+`params.unique` (default false: decline while another ship stays there). Declines a ship of another system.
 """
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal
 
 from actors.fetch import FetchShipState
-from actors.jobs import JOBS, JobContext, ShipInfo
+from actors.jobs import JobContext, ShipInfo
 from actors.travel import TravelState
 from client.errors import is_permanent_error
 from client.scheduler import Priority
@@ -106,7 +106,3 @@ def stay_job(ship: ShipInfo, params: dict[str, Any], context: JobContext | None 
 def _kept_by_another(waypoint: str, ship: str, context: JobContext) -> bool:
     return any(isinstance(s, StayState) and not s.finished and s.at == waypoint and s.ship != ship
                for s in context.running())
-
-
-JOBS.register("stay", stay_job, "keep the ship at params.waypoint (dock: params.dock, default true; unique: one ship "
-                                "per waypoint) until cancelled, e.g. a probe at a shipyard", wants_context=True)

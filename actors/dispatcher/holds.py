@@ -1,21 +1,22 @@
-"""Manual overrides on the dispatcher's own state: holding and releasing ships, and assigning a job by hand."""
+"""The dispatcher's own state: holding and releasing ships, and building a job for a ship."""
 from collections.abc import Callable
+from typing import Any
 
 from actors.dispatcher.policy import Assignment, DispatcherState
 from actors.dispatcher.receivers import check_then
 from actors.jobs import JobContext, JobRegistry, ShipInfo
-from actors.multi_ship import AllocationError, ShipLeased, UnknownShip
+from actors.multi_ship import AllocationError, UnknownShip
 from actors.operations import Origin, note
-from runtime.control import AssignJob, CommandResult
-from runtime.events import EventType
-from runtime.leases import LeaseConflict, ship_lease
+from runtime.control import CommandResult
+from runtime.leases import ship_lease
 from runtime.state import BaseState
 from runtime.state.members import JobDeclined, UnknownKind
 from runtime.supervisor import Supervisor
 
 
 class _Holds:
-    """Dispatcher layer: `held` changes and AssignJob. Needs `_supervisor`, `actor_id`, `_jobs`, `_dispatcher_state`."""
+    """Dispatcher layer: `held` changes and `_build_job`. Needs `_supervisor`, `actor_id`, `_jobs`,
+    `_dispatcher_state`."""
     _supervisor: Supervisor
     actor_id: str | None
     _jobs: JobRegistry
@@ -60,29 +61,19 @@ class _Holds:
         await self._release(command.ships)
         return self._done(command.ships)
 
-    async def _assign_job(self, command: AssignJob) -> CommandResult:
-        ship = self._known([command.ship])[command.ship]
-        job = self._build_job(command, ship)
+    def _build_job(self, name: str, params: dict[str, Any], ship: ShipInfo,
+                   context: JobContext | None = None) -> BaseState:
+        """The state of job `name` on `ship` (not started); an AllocationError if it is unknown, declines or fails."""
+        if name not in self._jobs:
+            raise UnknownKind(f"unknown job kind {name!r}")
         try:
-            self._supervisor.add(job)
-        except LeaseConflict as error:
-            raise ShipLeased(str(error)) from error
-        await self._supervisor.update(self.actor_id, _assigned(command, job, self._supervisor.ctx.clock.now()))
-        detail = {"ship": command.ship, "job": command.job, "job_actor_id": job.actor_id, "job_kind": job.kind}
-        self._supervisor.emit(EventType.JOB_STARTED, self._dispatcher_state(), detail={**detail, "manual": True})
-        return self._done([command.ship], job.actor_id, job)
-
-    def _build_job(self, command: AssignJob, ship: ShipInfo, context: JobContext | None = None) -> BaseState:
-        if command.job not in self._jobs:
-            raise UnknownKind(f"unknown job kind {command.job!r}")
-        try:
-            job = self._jobs.get(command.job).build(ship, command.params, context or self._job_context(ship))
+            job = self._jobs.get(name).build(ship, params, context or self._job_context(ship))
         except Exception as error:  # noqa: BLE001 - a factory's error is a bad request here, reported as such
-            raise AllocationError(f"job {command.job} failed to build: {type(error).__name__}: {error}") from error
+            raise AllocationError(f"job {name} failed to build: {type(error).__name__}: {error}") from error
         if job is None:
-            raise JobDeclined(f"job {command.job} declined ship {ship.symbol} (nothing to do for it now)")
+            raise JobDeclined(f"job {name} declined ship {ship.symbol} (nothing to do for it now)")
         if ship_lease(ship.symbol) not in job.tree_claims():
-            raise AllocationError(f"job {command.job} built a {job.kind} that does not claim {ship.symbol}")
+            raise AllocationError(f"job {name} built a {job.kind} that does not claim {ship.symbol}")
         for then in job.planned_handovers():
             check_then(then, self._supervisor, self._jobs, self._dispatcher_state().starts)
         return job
@@ -99,12 +90,12 @@ class _Holds:
                              finishing=finishing or [], state=state.model_dump(mode="json") if state else None)
 
 
-def _assigned(command: AssignJob, job: BaseState, now, origin: Origin | None = None) -> Callable[[BaseState], None]:
+def _assigned(ship: str, name: str, job: BaseState, now, origin: Origin | None = None) -> Callable[[BaseState], None]:
+    """The dispatcher change that records `job` (of kind `name`) as the assignment of `ship`."""
     def change(state: BaseState) -> None:
         if isinstance(state, DispatcherState):
-            state.assignments[command.ship] = Assignment(actor_id=job.actor_id, job=command.job, started_at=now)
-            state.held = [ship for ship in state.held if ship != command.ship]
-            state.retry_after.pop(command.ship, None)
-            state.replacements.pop(command.ship, None)
-            note(state.operations, job, now, origin=origin, job=command.job)
+            state.assignments[ship] = Assignment(actor_id=job.actor_id, job=name, started_at=now)
+            state.held = [s for s in state.held if s != ship]
+            state.retry_after.pop(ship, None)
+            note(state.operations, job, now, origin=origin, job=name)
     return change

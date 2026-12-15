@@ -104,26 +104,14 @@ class SupervisorControl:
     def leases(self) -> list[dict[str, Any]]:
         return lease_snapshot(self._supervisor)
 
-    def ships(self) -> list[dict[str, Any]]:
-        return []
-
     def stalled(self, minutes: float) -> dict[str, Any]:
         now = self._supervisor.ctx.clock.now()
         running = self._supervisor.running()
         return {"minutes": minutes, "ships": [], "parked": parked_actors(running),
                 "actors": stalled_actors(running, now, timedelta(minutes=minutes))}
 
-    def policy(self) -> dict[str, Any]:
+    def automation(self) -> dict[str, Any]:
         return {}
-
-    def jobs(self) -> list[dict[str, str]]:
-        return []
-
-    def pools(self) -> list[dict[str, Any]]:
-        return []
-
-    def pool(self, actor_id: str) -> dict[str, Any] | None:
-        return None
 
     def orders(self, finished: bool = False) -> list[dict[str, Any]]:
         return []

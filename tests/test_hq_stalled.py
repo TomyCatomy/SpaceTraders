@@ -10,7 +10,7 @@ async def test_stalled_actor_and_idle_ships_show_up():
         loop = LoopState(ship="SHIP-1")
         response = await hq.http.post("/actors", json=loop.model_dump(mode="json"))
         assert response.status_code == 201
-        assert (await hq.http.post("/ships/hold", json={"ships": ["SHIP-2"]})).status_code == 200
+        assert (await hq.http.post("/fleet/ships/hold", json={"ships": ["SHIP-2"]})).status_code == 200
         await until_parked(hq.supervisor, [loop.actor_id])
         hq.server.clock.advance(60)
         view = (await hq.http.get("/actors/stalled")).json()
@@ -20,7 +20,7 @@ async def test_stalled_actor_and_idle_ships_show_up():
         assert view["actors"][0]["phase"].startswith("test_stall_loop:")
         ships = {s["ship"]: s for s in view["ships"]}
         assert set(ships) == {"SHIP-2"} and ships["SHIP-2"]["held"]
-        assert "held from the dispatcher" in ships["SHIP-2"]["reason"]
+        assert "held from automation" in ships["SHIP-2"]["reason"]
         assert ships["SHIP-2"]["location"]["waypoint"]
         health = (await hq.http.get("/health")).json()
         assert health["stalled"] == {"minutes": 20, "actors": 1, "ships": 1, "parked": 0}

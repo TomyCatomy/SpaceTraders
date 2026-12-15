@@ -97,8 +97,7 @@ class _Automation:
 
     def automation(self) -> dict[str, Any]:
         policy = self._dispatcher_state().policy
-        return {"enabled": policy.enabled, "rescan_seconds": policy.rescan_seconds, "rules": len(policy.rules),
-                "reserved": policy.reserved}
+        return {"enabled": policy.enabled, "rescan_seconds": policy.rescan_seconds, "rules": len(policy.rules)}
 
     def rules(self) -> list[dict[str, Any]]:
         state = self._dispatcher_state()

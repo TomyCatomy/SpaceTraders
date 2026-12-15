@@ -38,9 +38,9 @@ def decisions(s: DispatcherState, supervisor: Supervisor, context: JobContext):
 
 def _idle(s: DispatcherState, leased: dict[str, list[str]], now: datetime,
           unseen: frozenset[str] = frozenset()) -> dict[str, ShipInfo]:
-    """Ships no actor holds, not assigned, reserved, held, backing off or perhaps just bought for someone."""
+    """Ships no actor holds, not assigned, held, backing off or perhaps just bought for someone."""
     return {symbol: ship for symbol, ship in sorted(s.ships.items())
-            if not (ship_lease(symbol) in leased or symbol in s.assignments or symbol in s.policy.reserved
+            if not (ship_lease(symbol) in leased or symbol in s.assignments
                     or symbol in s.held or s.retry_after.get(symbol, now) > now or symbol in unseen)}
 
 

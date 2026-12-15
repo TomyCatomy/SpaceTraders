@@ -67,8 +67,8 @@ when unreachable). `closing.py`: a site without extractors (none on the way) ret
 dropped once they and the transports heading there are gone; no site left: stopping, DONE. `RemoveSite` /
 `remove_site` empties a site. Every
 erroneous request raises an `AllocationError` and changes nothing (`moves.py`: MoveExtractors, and SetSale:
-`set_sale` switches a site's sale mode). The Dispatcher's
-AddExtractionShips / RemoveExtractionShips / MoveExtractors and HQ `/extractions/...` call it. `view.py`:
+`set_sale` switches a site's sale mode). The Dispatcher's AddMembers / RemoveMembers / MoveMembers (HQ
+`/operations/{id}/ships*`, `/sites`) call it through the members protocol. `view.py`:
 `extraction_view`, for HQ.
 `sizing.py`: `transports_needed` per site and in all (state `sizing`, refreshed every RUN step).
 

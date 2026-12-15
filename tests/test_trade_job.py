@@ -6,7 +6,8 @@ import pytest
 from support.dispatcher import settle
 from support.trade import A1, B1, S1, SHIP, SYSTEM, T0, seed, world
 
-from actors.dispatcher import Dispatcher, DispatcherPolicy, JobRule
+from actors.automation import Rule
+from actors.dispatcher import Dispatcher, DispatcherPolicy
 from actors.fetch import FetchWaypointsState
 from actors.jobs import JOBS, Job, JobContext, ShipInfo
 from actors.trade import (
@@ -110,7 +111,7 @@ async def test_dispatcher_starts_trade_jobs_until_nothing_pays():
     server, store = world(price_step=20, sell_step=20), StateStore.in_memory()
     cache = seed(SqlFetchCache(store.engine), server)
     seed_waypoints(cache, server)
-    rule = JobRule(job="trade", params={"min_profit": 1_000})
+    rule = Rule.starting("trade", params={"min_profit": 1_000})
     async with Supervisor(StepContext(make_api(server.transport()), server.clock, cache=cache), store) as supervisor:
         dispatcher = Dispatcher(supervisor, DispatcherPolicy(rules=[rule], rescan_seconds=None))
         await dispatcher.start()

@@ -28,17 +28,17 @@ class _Refusals:
             return None
         return failure("the dispatcher cannot be cancelled; pause it or disable its policy", ErrorKind.CONFLICT,
                        code="dispatcher_not_cancellable", actor_id=command.actor_id,
-                       fix=[request("pause it", "POST", f"/actors/{command.actor_id}/pause")])
+                       fix=[request("pause it", "POST", f"/operations/{command.actor_id}/pause")])
 
     def refuse_ships(self, symbols: list[str], verb: str) -> CommandResult | None:
         """None if `verb` (hold or release) may go ahead for all `symbols`; else the refusal: 404 `unknown_ship`, or
-        409 `ship_in_operation` / `ship_incoming` (a release also refuses a ship being replaced)."""
+        409 `ship_in_operation` / `ship_incoming`."""
         views = [self.fleet_ship(s) for s in symbols]
         missing = [s for s, v in zip(symbols, views, strict=True) if v is None]
         if missing:
             return failure(f"no such ship(s) in the dispatcher's last scan: {missing}", ErrorKind.NOT_FOUND,
                            code="unknown_ship", ships=missing)
-        blocked = [v for v in views if v["state"] in _BUSY or (verb == "release" and v["replacement"])]
+        blocked = [v for v in views if v["state"] in _BUSY]
         if not blocked:
             return None
         code = "ship_incoming" if any(v["state"] == "incoming" for v in blocked) else "ship_in_operation"
@@ -76,9 +76,7 @@ def _buyer(ship: dict[str, Any]) -> str | None:
 def _why(ship: dict[str, Any]) -> str:
     if ship["state"] == "working":
         return f"works in operation {ship['operation_id']}"
-    if ship["state"] == "incoming":
-        return "is being handed over; wait for it"
-    return f"is being replaced ({ship['replacement']['cancelling']} is cancelled)"
+    return "is being handed over; wait for it"
 
 
 def _ships_of(command: Any) -> list[str]:

@@ -2,12 +2,13 @@
 from support.buy_ships import A1, HAULER, MINER, SYSTEM, T0, Y1, _fetch, new_ships, sql_cache, world
 from support.dispatcher import settle
 
+from actors.automation import Rule
 from actors.buy_ships import (
     BUY_SHIPS_LEASE,
     buy_ships_job,
     missing_ships,
 )
-from actors.dispatcher import Dispatcher, DispatcherPolicy, JobRule
+from actors.dispatcher import Dispatcher, DispatcherPolicy
 from actors.fetch import FetchShipsState
 from actors.jobs import JOBS, JobContext, ShipInfo
 from harness.crash import make_api, run_actor
@@ -69,7 +70,7 @@ def test_missing_ships_counts_by_signature():
 async def test_dispatcher_runs_the_job_on_the_probe_until_the_order_is_satisfied():
     server, store = world(), StateStore.in_memory()
     cache = sql_cache(store)
-    rule = JobRule(job="buy_ships", frames=["FRAME_PROBE"], params={"order": {MINER: 2, HAULER: 1}})
+    rule = Rule.starting("buy_ships", frames=["FRAME_PROBE"], params={"order": {MINER: 2, HAULER: 1}})
     async with Supervisor(StepContext(make_api(server.transport()), server.clock, cache=cache), store) as supervisor:
         dispatcher = Dispatcher(supervisor, DispatcherPolicy(rules=[rule], rescan_seconds=None))
         await dispatcher.start()

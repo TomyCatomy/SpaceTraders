@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from hq.deps import Services
 from hq.errors import HQError
+from runtime.control import BuyDetail
 from runtime.control.extraction import Sale
 
 
@@ -43,13 +44,20 @@ class PatchBody(_Body):
 
 
 class AddBody(_Body):
-    ships: list[str] = Field(min_length=1)
+    ships: list[str] = []
+    buy: list[BuyDetail] = []  # ships to buy into the operation: an order each, every ship handed over when bought
     role: str | None = None  # default: the operation's only live role
     site: str | None = None  # roles tied to a site (extraction); a new site is made with `mode`
     mode: Literal["MINE", "SIPHON"] | None = None
     sale: Sale | None = None
     drift: bool | None = None
     inits: dict[str, dict[str, Any]] = {}  # cyclical pools: ship -> its own init actor state
+
+    @model_validator(mode="after")
+    def _something(self) -> Self:
+        if not self.ships and not self.buy:
+            raise ValueError("give `ships` or `buy` entries")
+        return self
 
 
 class RemoveBody(_Body):

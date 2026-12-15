@@ -1,8 +1,8 @@
 """The buy entries of `StartOperation`, and operations that exist before their first ship does (design 2.4)."""
 from uuid import uuid4
 
+from actors.dispatcher.orders import _Orders
 from actors.dispatcher.policy import DispatcherState
-from actors.dispatcher.replace import _Replacing
 from actors.operations import (
     Buy,
     HistoryEntry,
@@ -17,7 +17,7 @@ from runtime.control import BuyShipsOrder, CommandResult
 from runtime.state import BaseState, HandActor, Status
 
 
-class _Buying(_Replacing):
+class _Buying(_Orders):
     """Dispatcher layer: `_order_buys` (a ship order per buy entry, handing each ship to the operation), pending
     starts (`_new_pending`), and what stops or ends one."""
 

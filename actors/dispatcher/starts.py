@@ -7,7 +7,6 @@ from actors.jobs import JobContext, ShipInfo
 from actors.multi_ship import MultiShipState, PrerequisitesNotMet, ShipPrerequisites
 from actors.operations import OPERATION_KINDS, KindInfo, Slot, job_params
 from actors.trade import TradeState
-from runtime.control import AssignJob
 from runtime.state import BaseState, HandActor
 
 Slots = dict[str, list[Slot]]
@@ -28,7 +27,7 @@ class _Starts(_Lending):
             state = self._pool(kind, params, list(infos), infos, context)
         else:
             lead, named = job_params(kind.name, params, slots)
-            state = self._build_job(AssignJob(ship=lead, job=kind.name, params=named), infos[lead], context)
+            state = self._build_job(kind.name, named, infos[lead], context)
         if actor_id is not None:
             state.actor_id = actor_id
         return state
@@ -48,7 +47,7 @@ class _Starts(_Lending):
         if kind.name == "trade":
             template: BaseState = TradeState(ship=ships[0], rounds=None, **params)
         else:
-            template = self._build_job(AssignJob(ship=ships[0], job=kind.name, params=params), infos[ships[0]], context)
+            template = self._build_job(kind.name, params, infos[ships[0]], context)
         role = next(iter(kind.roles.values()))
         return MultiShipState(template=template, prerequisites=ShipPrerequisites.model_validate(role.prerequisites),
                               ships=ships)

@@ -5,8 +5,6 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from actors.jobs import ShipInfo
 
-LEGACY_MATCH = ("roles", "frames", "ships")  # the fields of the old `JobRule`, next to `job` and `params`
-
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")  # a misspelt field is a 422, not silently ignored
@@ -74,7 +72,7 @@ class Limits(_Strict):
 class Rule(BaseModel):
     """
     One automation rule; the dispatcher tries them in list order for each idle ship, the first that does not decline
-    wins. The old `JobRule` form (`job`, `roles`, `frames`, `ships`, `params`) is still accepted and becomes a `start`.
+    wins.
     An empty `id` is filled by the policy (`r1`, `r2`, ...) or the route.
     """
     model_config = ConfigDict(extra="forbid")
@@ -87,16 +85,12 @@ class Rule(BaseModel):
     do: Do
     limits: Limits = Limits()
 
-    @model_validator(mode="before")
     @classmethod
-    def _legacy(cls, data: Any) -> Any:
-        if not isinstance(data, dict) or "job" not in data:
-            return data
-        rest = {k: v for k, v in data.items() if k not in ("job", "params", *LEGACY_MATCH)}
-        match = {k: data[k] for k in LEGACY_MATCH if k in data}
-        return {**rest, "match": match, "do": {"start": {"kind": data["job"], "params": data.get("params", {})}}}
+    def starting(cls, kind: str, *, id: str = "", params: dict[str, Any] | None = None, **match: Any) -> "Rule":
+        """A rule that starts `kind` with `params` on the ships `match` (`roles`, `frames`, `ships`, ...) fits."""
+        return cls(id=id, match=Match(**match), do=Do(start=Start(kind=kind, params=params or {})))
 
-    # What the old `JobRule` exposed, for front ends that read a policy back (the startup script's log).
+    # Short views of `match` and `do.start`, for front ends that read a policy back (the startup script's log).
     @property
     def job(self) -> str | None:
         return self.do.start.kind if self.do.start else None
@@ -124,5 +118,3 @@ class Rule(BaseModel):
         """The job kinds the rule may start."""
         return [s.kind for s in (self.do.start, self.do.else_start) if s is not None]
 
-
-JobRule = Rule  # the old name

@@ -4,11 +4,9 @@ from hq.routes import (
     automation,
     cache,
     construction,
-    dispatcher,
     events,
     explore,
     extraction,
-    extractions,
     fleet,
     health,
     operation_lifecycle,
@@ -18,7 +16,6 @@ from hq.routes import (
     opportunities,
     orders,
     overview,
-    pools,
     prospects,
     requests,
     scouting,
@@ -27,9 +24,9 @@ from hq.routes import (
 )
 
 # stalled before actors: `/actors/stalled` must match before `/actors/{actor_id}`.
-ROUTERS = [health.router, stalled.router, actors.router, events.router, dispatcher.router, automation.router,
+ROUTERS = [health.router, stalled.router, actors.router, events.router, automation.router,
            operations.router, operation_lifecycle.router, operation_ships.router, operation_sites.router,
-           fleet.router, overview.router, orders.router, pools.router, cache.router, shipyards.router,
+           fleet.router, overview.router, orders.router, cache.router, shipyards.router,
            prospects.router, opportunities.router,
            scouting.router, explore.router, requests.router, construction.router,
-           extraction.router, extractions.router]
+           extraction.router]

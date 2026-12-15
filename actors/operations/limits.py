@@ -2,7 +2,7 @@
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from actors.operations.kinds import KINDS, operation_kind
+from actors.operations.kinds import OPERATION_KINDS, operation_kind
 from actors.operations.pending import PendingStart
 from runtime.control import Conflict, request
 from runtime.state import BaseState
@@ -24,7 +24,7 @@ def check_kind_limits(kind: str, value_of: Callable[[str], Any], running: Iterab
                       pending: Mapping[str, PendingStart]) -> None:
     """`check_limits` for a new operation of `kind` whose value for a limit's `per` field is `value_of(field)`."""
     same_kind = [s for s in running if s.parent_id is None and not s.finished and operation_kind(s) == kind]
-    for limit in KINDS[kind].limits if kind in KINDS else ():
+    for limit in OPERATION_KINDS[kind].limits if kind in OPERATION_KINDS else ():
         per = limit.get("per", "").removeprefix("params.")
         same = [s.actor_id for s in same_kind if not per or getattr(s, per, None) == value_of(per)]
         same += [i for i, p in pending.items() if p.kind == kind and (not per or p.params.get(per) == value_of(per))]

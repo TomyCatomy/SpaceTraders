@@ -21,19 +21,13 @@ class DispatcherControl(Protocol):
         ship_data (cached Ship JSON or None), ship_fetched_at (ISO time or None).
         """
 
-    def ships(self) -> list[dict[str, Any]]:
-        """Every ship as of the dispatcher's last scan, with lease holder and assignment ([] without a dispatcher)."""
-
     def stalled(self, minutes: float) -> dict[str, Any]:
         """`minutes`, then `actors`: running unpaused actors that ran steps without progress for that long
         (runtime/stalled.py), `parked`: actors that wait by design (not stalled), and `ships`: ships no actor has
         held for that long ([] without a dispatcher)."""
 
-    def policy(self) -> dict[str, Any]:
-        """The dispatcher's current policy ({} without a dispatcher)."""
-
     def automation(self) -> dict[str, Any]:
-        """Automation's settings: `enabled`, `rescan_seconds`, the rule count, the legacy reserved ships."""
+        """Automation's settings: `enabled`, `rescan_seconds`, the rule count."""
 
     def rules(self) -> list[dict[str, Any]]:
         """The rules in order, each with how many operations it started ([] without a dispatcher)."""
@@ -44,16 +38,6 @@ class DispatcherControl(Protocol):
     def preview(self, rule_id: str | None = None, draft: Any = None, position: int | None = None
                 ) -> dict[str, Any] | None:
         """Dry run on the idle ships and targets: per ship what the rules would do; None for an unknown rule."""
-
-    def jobs(self) -> list[dict[str, str]]:
-        """The job kinds a policy may use: name and description ([] without a dispatcher)."""
-
-    def pools(self) -> list[dict[str, Any]]:
-        """Every running multi-ship actor (pool), as `pool()` gives it ([] without a dispatcher)."""
-
-    def pool(self, actor_id: str) -> dict[str, Any] | None:
-        """One pool, running or finished: its ships with what each is doing, its prerequisites, and every other ship
-        of the fleet as a candidate (free or not, held, why it does not qualify). None if no such pool."""
 
     def orders(self, finished: bool = False) -> list[dict[str, Any]]:
         """Ship orders (BuyShipsOrder / buy_ships actors): running ones, with `finished` all of them; each with what

@@ -46,7 +46,7 @@ for a pool that let it go.
 
 The vision (docs/architecture.md, "Ship allocation by utility"): an allocator moves ships between pools and jobs by
 a utility score. This module is the mechanism it will use; there is no allocator yet. Meanwhile a person moves ships
-with the dispatcher's allocation commands (runtime/control/allocation.py, HQ's /pools routes), which call this.
+with the dispatcher's add, remove and move commands (HQ's `/operations/{id}/ships*` routes), which call this.
 """
 from actors.multi_ship.actor import CyclicalMultiShipActor, MultiShipActor
 from actors.multi_ship.control import MultiShipControl

@@ -13,7 +13,7 @@ from actors.contract_plan.state import PlanPhase
 from actors.dispatcher import Dispatcher
 from actors.members import MembersControl
 from harness.crash import assert_crash_safe
-from runtime.control import AssignJob
+from runtime.control import StartOperation
 from runtime.state import Status
 from runtime.store import StateStore
 
@@ -67,8 +67,8 @@ async def test_the_dispatcher_lends_pool_ships_and_takes_them_back_when_the_cont
         template = LendableHoldState().model_dump(mode="json")
         pool_id = await start_pool(dispatcher, ["BUY-1", "MINER-1", "SHIP-2"], template=template)
         await quiet(supervisor, dispatcher)
-        result = await dispatcher.execute(AssignJob(ship="SHIP-1", job="contract",
-                                                    params={"contract_id": "C1", "borrow": 2}))
+        result = await dispatcher.execute(StartOperation(
+            kind="contract", ships={"command": ["SHIP-1"]}, params={"contract_id": "C1", "borrow": 2}))
         assert result.ok, result.error
         await wait_for(lambda: _ended(supervisor, result.actor_id), limit=200_000)
         await quiet(supervisor, dispatcher)

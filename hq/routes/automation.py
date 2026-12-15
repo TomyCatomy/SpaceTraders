@@ -18,7 +18,7 @@ RESULT: dict[str, Any] = {"responses": COMMAND_ERRORS}
 @router.get("")
 def get_automation(hq: Services) -> dict[str, Any]:
     """`enabled` (off: no rule starts or joins anything; running operations go on), `rescan_seconds`, the number of
-    rules and the legacy `reserved` ships."""
+    rules."""
     return hq.dispatcher.automation()
 
 

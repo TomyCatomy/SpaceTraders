@@ -1,10 +1,10 @@
-"""The fleet routes: `GET /fleet/ships[/{ship}]`, `POST /fleet/ships/hold|release`, and the old aliases."""
+"""The fleet routes: `GET /fleet/ships[/{ship}]`, `POST /fleet/ships/hold|release`."""
 import support.multi_ship  # noqa: F401  (registers the test_pool_hold actor)
-from support.allocation import HOLD
+from support.allocation import start_pool
 from support.dispatcher import A, wait_for
 from support.hq import running_hq
 
-import actors.stay  # noqa: F401  (registers the stay job)
+import actors.stay  # noqa: F401  (registers the stay actor)
 
 
 async def stays(hq, *ships: str) -> None:
@@ -53,7 +53,7 @@ async def test_hold_and_release_move_idle_ships_and_back():
 
 async def test_a_working_ship_is_not_held_or_released_and_the_answer_names_the_fix():
     async with running_hq() as hq:
-        pool = (await hq.http.post("/pools", json={"template": HOLD, "ships": ["SHIP-1"]})).json()["actor_id"]
+        pool = await start_pool(hq.dispatcher, ["SHIP-1"])
         await wait_for(lambda: hq.dispatcher.fleet_ship("SHIP-1")["state"] == "working")
         for verb in ("hold", "release"):
             response = await hq.http.post(f"/fleet/ships/{verb}", json={"ships": ["SHIP-1", "SHIP-2"]})
@@ -73,12 +73,3 @@ async def test_unknown_ships_and_empty_bodies_are_refused():
         assert response.status_code == 404 and response.json()["ships"] == ["NOPE"]
         assert (await hq.http.post("/fleet/ships/release", json={"ships": []})).status_code == 422
         assert (await ships(hq, state="held")) == {}
-
-
-async def test_the_old_ship_routes_still_work_and_agree():
-    async with running_hq() as hq:
-        assert (await hq.http.post("/ships/hold", json={"ships": ["SHIP-1"]})).status_code == 200
-        assert (await ships(hq))["SHIP-1"]["state"] == "held"
-        assert (await hq.http.post("/ships/release", json={"ships": ["SHIP-1"]})).status_code == 200
-        assert (await ships(hq))["SHIP-1"]["state"] == "idle"
-        assert {s["symbol"] for s in (await hq.http.get("/ships")).json()} == {"SHIP-1", "SHIP-2"}

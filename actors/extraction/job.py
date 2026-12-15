@@ -33,7 +33,7 @@ def extraction_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) 
     / `hauler_capacity` (for "auto": the transport assumed, default 15 / 40), `min_value_share` (default
     DEFAULT_MIN_VALUE_SHARE, 0.35).
     The offered ship must be one of the named ships. Declines while any named ship is leased, or when "auto" finds
-    no ranked site; raises ValueError on a malformed request (shown by HQ's assign).
+    no ranked site; raises ValueError on a malformed request (shown by HQ's `POST /operations`).
     """
     hauler = Hauler(int(params.get("hauler_speed", 15)), int(params.get("hauler_capacity", 40)))
     time_value = float(params.get("time_value", HAUL_TIME_VALUE))

@@ -1,6 +1,6 @@
 """The HQ ship order routes: `POST /ships/buy` and `GET /ships/orders`."""
 import support.multi_ship  # noqa: F401  (registers the test_pool_hold actor)
-from support.allocation import HOLD
+from support.allocation import start_pool
 from support.buy_and_hand import STAY_A1, TRAP, bought, holders, to_y2, until
 from support.buy_ships import MINER, Y1, world
 from support.dispatcher import policy
@@ -21,7 +21,7 @@ async def test_order_a_ship_for_a_job_and_follow_the_order():
         assert (await hq.http.get("/ships/orders")).json() == []
         [done] = (await hq.http.get("/ships/orders", params={"finished": "true"})).json()
         [ship] = done["bought"]
-        assert done["status"] == "DONE" and ship["handed"]["to"] == "job" and ship["handed"]["job"] == "stay"
+        assert done["status"] == "DONE" and ship["handed"]["to"] == "job" and ship["handed"]["job"] == "station"
         assert ship["symbol"] == bought(hq.server)[0] and ship["released"] and done["handing"] == []
         assert holders(hq.supervisor, ship["symbol"]) == ["stay"]
         assert not to_y2(hq.supervisor.store, ship["symbol"])
@@ -38,7 +38,7 @@ async def test_a_ship_too_dear_is_skipped():
 
 async def test_bad_orders_are_refused_with_their_status():
     async with running_hq(world(), policy(TRAP)) as hq:
-        pool = (await hq.http.post("/pools", json={"template": HOLD, "ships": ["SHIP-2"]})).json()["actor_id"]
+        pool = await start_pool(hq.dispatcher, ["SHIP-2"])
         cases = [({"then": {"job": "no_such_job"}}, 422), ({"then": {"actor": "nope"}}, 404),
                  ({"then": {"actor": hq.dispatcher.actor_id}}, 409), ({"then": {"actor": pool, "role": "store"}}, 422),
                  ({"count": 2, "then": [{"hold": True}]}, 422), ({"then": {"hold": False}}, 422),
