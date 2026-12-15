@@ -17,7 +17,7 @@ from support.buy_ships import A1, MINER, T0, Y1, world
 
 from actors.buy_ships import BuyShipsState
 from actors.dispatcher import DispatcherState
-from actors.dispatcher.assign import _idle, _unseen
+from actors.dispatcher.choose import _idle, _unseen
 from actors.jobs import ShipInfo
 from runtime.control import BuyShipsOrder, CancelActor, ErrorKind, parse_command
 from runtime.store import StateStore
