@@ -1,137 +1,147 @@
-# Operations: the operator-facing model (design, 2026-12-15)
+# Operations: the operator-facing model (design, 2026-12-15, revised after review)
 
-Status: proposal, no code changed. Breaking changes are accepted. Basis: `docs/usability-review.md`, `docs/hq-operator.md`,
-the roadmap's "Ship allocation by utility", and the code of `hq/routes/*`, `runtime/control/*`, `actors/dispatcher/*`,
-`actors/jobs/*`, `actors/multi_ship/*`, `actors/extraction/*`.
+Status: approved direction, no code changed. Breaking changes are accepted. Basis: `docs/usability-review.md`,
+`docs/hq-operator.md`, the roadmap's "Ship allocation by utility", and the code of `hq/routes/*`, `runtime/control/*`,
+`actors/dispatcher/*`, `actors/jobs/*`, `actors/multi_ship/*`, `actors/extraction/*`.
 
-## 0. Summary and where the agreed direction is refined
+## 0. Summary
 
-An **operation** is the only thing an operator starts, lists, pauses, changes and stops. Everything else (pools, jobs,
-assignments, extractions, orders, stays) becomes either an operation kind or an internal detail. Four refinements to
-the agreed direction, each forced by the code:
+An **operation** is the only thing an operator starts, lists, pauses, changes and stops. Every operation is
+**multi-ship with roles** from the operator's view; a "pool" is only an internal way a kind runs its members
+(independent copies: `trade`, `scout`). Every kind implements one **members protocol** (add / remove / move live,
+where it makes sense), so the routes and the dispatcher never branch on kind. Many operations of a kind may run at
+once unless the kind declares a limit. Refinements to the first proposal, forced by the code:
 
-1. **The operation id is the actor id** of its top-level actor (ids are preassignable: `BaseState.actor_id` has a
-   default factory, nothing more). No second id space, `GET /actors/{id}` remains the debug view of the same thing, and
-   the ledger, leases, events and stored startup reports already speak that id. The *record* (title, kind, roles,
-   params, origin, history) lives in `DispatcherState.operations`, so that an operation can exist before its actor
-   (see 2.4: buy-into-new-operation) and survive as history after it.
-2. **A kind is a registered job with roles.** `JOBS` (a name and a per-ship factory) grows into `OPERATION_KINDS`:
-   name, description, params model (pydantic, so JSON Schema is free), roles (min/max/live-add/prerequisites), a
-   `build(ships_by_role, params, context)` factory and a `describe(state)` hook for title/status/waiting_on. The
-   dispatcher's job rules and the operator door call the same factory, so there is one code path and one set of
-   declines.
-3. **Single-ship work is a one-member operation** *without* making every kind a pool. Kinds that are naturally
-   per-ship and repeating (`trade`, `scout`) become pools of N (a pool of 1 is the normal case). Kinds that are one
-   plan with a lead ship and helpers (`contract`, `gate`, `explore`, `station`, `survey`) stay single actors with
-   roles and no live add. Extraction keeps its own roles per site.
-4. **"Held" disappears as an operator concept** except as one of four ship states (section 4); `reserved`, the
-   `held` list, and `assignments` collapse into one derivation.
-
-Internals stay separate (pool, extraction, plan actors). One optional internal unification is proposed in 4.4.
+1. **The operation id is the actor id** of its top-level actor (`BaseState.actor_id` has a default factory, so ids can
+   be preassigned). `GET /actors/{id}` stays the debug view of the same thing; ledger, leases, events and stored
+   startup reports already use that id. The *record* (title, kind, params, target, origin, history) lives in
+   `DispatcherState.operations`, so an operation can exist before its actor (buy-into-new-operation) and survive as
+   history.
+2. **A kind is a registered job with roles.** `JOBS` grows into `OPERATION_KINDS`: name, description, params model
+   (pydantic, so JSON Schema is free), roles (min/max/live/prerequisites), declared limits, `build(members, params,
+   context)` and `describe(state)` (title, status, waiting_on). Rules and the operator door call the same factory.
+3. **Members protocol is required** (4.4): every operation state exposes its members and accepts/removes/moves them.
+4. **Four ship states** (section 4); `reserved`, `assignments` and the `held` list collapse into one derivation.
+5. **Subroutes under the owning resource** (section 2): `/operations/kinds`, `/operations/{id}/ships`,
+   `/automation/rules`, `/fleet/ships`.
 
 ## 1. Concepts and glossary
 
-- **Operation**: one running (or finished) business: kind, title, ships by role, params, status, net/h. Id = actor id.
-- **Kind**: what sort of business (`trade`, `contract`, ...); has a params schema, roles and prerequisites.
-- **Role**: what a ship does inside an operation (`ship` in a trade; `extractor`, `store`, `surveyor`, `transport`
-  per site in an extraction; `lead`, `buyer`, `miner`, `hauler` in a contract). A kind with one role calls it `ship`.
-- **Ship state**: `idle | working | incoming | held` (section 4). A working ship has `operation_id` and `role`.
-- **Rule** (automation): "when a ship matching X is idle, join operation Y / start operation of kind Z / hold it".
+- **Operation**: one running (or finished) business: kind, title, members by role, params, status, net/h, optional
+  target ship count. Id = actor id. Any number of one kind may run, except where the kind declares a limit.
+- **Kind**: sort of business; has params schema, roles, prerequisites, limits, and a *run mode* (internal): `copies`
+  (a pool: independent copies per ship) or `coordinated` (one plan over roles).
+- **Role**: what a member does (`ship` in a trade; `command`, `buyer`, `miner`, `hauler` in a contract; `extractor`,
+  `store`, `surveyor`, `transport` per site in an extraction).
+- **Member**: a ship in an operation with its role (and site).
+- **Target**: `target_ships` per operation (optionally per role): automation fills it from idle ships/purchases (5).
+- **Ship state**: `idle | working | incoming | held` (section 4).
+- **Rule**: "when a ship matching X is idle, join operation Y / start an operation of kind Z / hold it".
 - **Loan**: a ship working in operation B on behalf of operation A (`home_operation_id` A).
-- **Purchase**: a `{buy: ...}` ship entry, or the one-shot kind `purchase`. Not a noun the operator manages.
 
-Old term -> new:
-
-| Old | New |
+| Old term | New |
 |---|---|
-| job (`/jobs`, `JobRule.job`, `AssignJob`) | operation kind (`/operation-kinds`); `JOBS` is internal, becomes `OPERATION_KINDS` |
-| actor, `POST /actors`, `StartActor` | internal; `GET /actors*` stays read-only debug; the operation id *is* the top-level actor id |
-| pool (`StartPool`, `/pools`) | a `trade` or `scout` operation with N members; `MultiShipState` internal |
-| extraction (`/extractions`) | operation of kind `extraction`; sites are a sub-resource |
-| order / `BuyShipsOrder` / `/ships/orders` | `{buy: ...}` ship entry; one-shot `purchase` operation when no operation is wanted; `BuyShips` internal |
-| station / stay (jobs) | kinds `station` (travel, optionally stay) |
-| held (list), reserved (policy), leased, claimed (handover), idle | ship states `held`, `incoming`, `working`, `idle` (4.1) |
-| hold / release | `held` <-> `idle` (`POST /ships/hold|release`, unchanged) |
-| assign (`/ships/{s}/assign`, `replace`) | `POST /operations` (+ `replace`) or `POST /operations/{id}/ships` |
-| cancel | stop (`DELETE /operations/{id}`); `CANCELLED` is the status `stopped` |
-| policy / `JobRule` / `SetPolicy` | rules (section 5), editable one by one |
-| loan, lend, borrow, `ship_request` | loan (kept; visible per member), `borrow` param stays on `contract`, `gate` |
-| handover, `Then`, `HandJob/HandHold/HandActor` | internal; operator says `then` = start / join / hold (same shape in rules) |
-| lease, `claims()`, `known_fleet`, `unseen` | internal (the mechanism behind ship states) |
-| `held_by`, `assignment.actor_id` on `/ships` | `operation_id`, `role`, `home_operation_id` |
-| stalled / parked | `attention` item `stalled`; parked actors show as status `waiting` with `waiting_on` |
-| `replace: true` | kept, defined precisely (2.3) |
+| job (`/jobs`, `JobRule.job`, `AssignJob`) | operation kind (`/operations/kinds`); `JOBS` internal, becomes `OPERATION_KINDS` |
+| actor, `POST /actors`, `StartActor` | internal; `GET /actors*` stays read-only debug; operation id = top-level actor id |
+| pool (`StartPool`, `/pools`) | internal run mode `copies`; operator sees a `trade`/`scout` operation with N members |
+| extraction (`/extractions`) | operation kind `extraction`; sites are a sub-resource |
+| order / `BuyShipsOrder` / `/ships/orders` | `{buy}` ship entry; kinds `purchase` and `grow` (operations); `BuyShips` internal |
+| station / stay (jobs) | kind `station` (`stay: true` keeps the ship there) |
+| held (list), reserved (policy), leased, claimed (handover), idle | ship states `held`, `incoming`, `working`, `idle` |
+| hold / release | `held` <-> `idle` (`POST /fleet/ships/hold|release`) |
+| assign / `replace` | `POST /operations` or `POST /operations/{id}/ships`, `replace` defined in 2.3 |
+| cancel | stop (`DELETE /operations/{id}`); `CANCELLED` is status `stopped` |
+| policy / `JobRule` / `SetPolicy` | `/automation/rules`, edited one by one |
+| loan, lend, borrow, `ship_request` | loan (kept, visible per member); `borrow` param stays on `contract`, `gate` |
+| handover, `Then`, `HandJob/HandHold/HandActor` | internal; operator says `then` = start / join / hold |
+| lease, `claims()`, `known_fleet`, `unseen` | internal (mechanism behind ship states) |
+| `held_by`, `assignment.actor_id` | `operation_id`, `role`, `home_operation_id` on `/fleet/ships` |
+| stalled / parked | `attention` item `stalled`; parked = status `waiting` with `waiting_on` |
+| `mine`, `deliver` jobs | internal kinds (not operator kinds) |
+| `mine_contract` | contract setting `wait_for_crew` (2.2); no separate kind |
 
 ## 2. Resource model and routes
 
-Resources: `kinds`, `operations` (with `ships` and `sites` sub-resources), `ships` (fleet), `rules`, `overview`.
-Reads of markets, prospects, ledger, requests, events, health are unchanged. All writes return the new operation view
-(or ship view) and set `Location` on 201. Verbs: POST create/act, PATCH edit, DELETE remove/stop, never `POST .../remove`
-except for bulk ship removal (a body is needed). Removed: `/commands`, `/ships/{ship}/assign`, `/pools*`,
-`/extractions/{id}/ships*`, `/extractions/{id}/sites*`, `POST /actors`, `/actors/{id}/pause|resume|cancel`,
-`/ships/buy`, `/ships/orders`, `/explore`, `PUT /policy`, `/jobs`, `/leases` (folded into `/ships`, `/actors` debug).
+Resources: `/operations` (with `/kinds`, `/{id}/ships`, `/{id}/sites`), `/automation` (with `/rules`), `/fleet`
+(`/ships`), `/overview`. Reads of markets, prospects, ledger, requests, events, health are unchanged. Writes return
+the new view and set `Location` on 201. Removed: `/commands`, `/ships/{ship}/assign`, `/pools*`, `/extractions*`,
+`POST /actors`, `/actors/{id}/pause|resume|cancel`, `/ships/*` (moved to `/fleet/ships/*`), `/explore`, `/policy`,
+`/jobs`, `/dispatcher/rescan`, `/leases`.
+
+| Method + path | Purpose |
+|---|---|
+| `GET /operations/kinds`, `GET /operations/kinds/{kind}` | discovery: schema, roles, limits, `needs` |
+| `POST /operations` | start |
+| `GET /operations`, `GET /operations/{id}` | list (running; `finished=true` history), detail |
+| `PATCH /operations/{id}` | title, labels, live params, `target` |
+| `POST /operations/{id}/pause`, `/resume`; `DELETE /operations/{id}` | lifecycle (stop) |
+| `GET /operations/{id}/ships`; `POST /operations/{id}/ships` | members; add |
+| `POST /operations/{id}/ships/remove`; `POST /operations/{id}/ships/move`; `DELETE /operations/{id}/ships/{ship}` | remove, move, sugar |
+| `PATCH|DELETE /operations/{id}/sites/{waypoint}` | extraction sites (a `sites` sub-resource of kinds that declare it) |
+| `GET /automation`, `PATCH /automation`, `POST /automation/rescan` | enabled, rescan time |
+| `GET|POST /automation/rules`, `GET|PATCH|DELETE /automation/rules/{id}`, `POST /automation/rules/order`, `POST /automation/rules/preview`, `POST /automation/rules/{id}/preview` | rules |
+| `GET /fleet/ships`, `GET /fleet/ships/{ship}`, `POST /fleet/ships/hold`, `POST /fleet/ships/release` | ships |
+| `GET /overview` | the first screen |
 
 ### 2.1 Discovery
 
-`GET /operation-kinds` -> list; `GET /operation-kinds/{kind}`:
+`GET /operations/kinds/{kind}`:
 
 ```json
 {"kind": "trade", "title": "Trade", "description": "Buy low, sell high from cached prices until no route pays.",
- "roles": {"ship": {"min": 1, "max": null, "live_add": true,
-                    "prerequisites": {"min_cargo_capacity": 1}, "description": "A ship with a hold."}},
- "params_schema": {"type": "object", "properties": {"min_profit": {"type": "integer"}, "credit_reserve": {"type": "integer"},
-                   "burn": {"type": "boolean", "default": true}, "cross_system": {"type": "boolean", "default": false}}},
- "needs": [{"what": "cached prices", "ok": true}, {"what": "a priced market in the ship's system", "ok": false,
-            "fix": {"method": "POST", "path": "/operations", "body": {"kind": "scout", "ships": {"probe": ["<probe>"]}}}}],
- "singleton": false, "visibility": "operator"}
+ "roles": {"ship": {"min": 1, "max": null, "live": true, "prerequisites": {"min_cargo_capacity": 1}}},
+ "limits": [], "run_mode": "copies",
+ "params_schema": {"type": "object", "properties": {"min_profit": {"type": "integer", "x-live": true},
+                   "credit_reserve": {"type": "integer", "x-live": true}, "burn": {"type": "boolean", "default": true},
+                   "cross_system": {"type": "boolean", "default": false}}},
+ "needs": [{"what": "a priced market in the ship's system", "ok": false,
+            "fix": {"method": "POST", "path": "/operations", "body": {"kind": "scout", "ships": {"probe": ["<probe>"]}}}}]}
 ```
 
-`needs` is evaluated now (the hidden prerequisites of the usability review: scouted markets, a cached gate, a known
-yard). Each unmet item carries a `fix` request. `?include=internal` lists kinds hidden from forms.
+`limits` is where per-kind restrictions are declared, each with the error `code` it yields: `explore`:
+`{"code": "limit_one_running"}`; `gate`: `{"code": "limit_one_per_site", "per": "params.gate"}`; `contract`:
+`{"code": "limit_one_running"}` (the agent holds one contract at a time). `needs` is evaluated now (scouted markets,
+a cached gate, a known yard); unmet items carry a `fix`. `?include=internal` lists internal kinds (`mine`, `deliver`).
 
 ### 2.2 Start
 
-`POST /operations {kind, ships: {role: [entry]}, params, title?, labels?, replace?}` -> 201, the operation view.
+`POST /operations {kind, ships: {role: [entry]}, params, title?, labels?, target?, replace?}` -> 201 operation view.
 
-A ship entry is `"SYMBOL"`, `{"ship": "SYMBOL", "site": "<waypoint>"}` (extraction roles that belong to a site) or
-`{"buy": "SHIP_TYPE", "count": 1, "site"?, "shipyard"?, "system"?, "max_price"?, "credit_reserve"?, "delivery"?,
-"deliver_to"?, "time_value"?}`; `count` expands the entry (a list of `count` ships in purchase order, as `then` lists do
-today). Validation is complete before any request or credit is spent: kind, params against the schema, every existing
-ship known and meeting the role's prerequisites, `buy` types sold somewhere (else 422 `no_shipyard` with the scout fix).
+Entry: `"SYMBOL"`, `{"ship": "SYMBOL", "site": "<waypoint>"}` (roles tied to a site), or `{"buy": "SHIP_TYPE", "count": 1,
+"site"?, "shipyard"?, "system"?, "max_price"?, "credit_reserve"?, "delivery"?, "deliver_to"?, "time_value"?}`. Everything
+is validated before any request or credit is spent (kind, params schema, limits, ships known and meeting the role's
+prerequisites, `buy` types sold somewhere).
 
-Errors, one shape everywhere (`error_kind` keeps today's mapping 404/409/422/503/501):
+Errors, one shape (`error_kind` keeps the 404/409/422/503/501 mapping):
 
 ```json
 {"ok": false, "error_kind": "conflict", "code": "ship_in_operation",
  "message": "SHIP-3 works in operation 9f2c... (trade, 3 ships)",
  "fix": [{"label": "move it", "method": "POST", "path": "/operations/9f2c.../ships/move",
-          "body": {"ships": ["SHIP-3"], "to": "<operation id>"}},
-         {"label": "take it out first", "method": "DELETE", "path": "/operations/9f2c.../ships/SHIP-3"}],
+          "body": {"ships": ["SHIP-3"], "to": "<operation id>"}}],
  "blocked_by": []}
 ```
 
-`code` values: `unknown_kind`, `bad_params`, `unknown_ship`, `prerequisites_not_met`, `ship_in_operation`,
-`ship_incoming`, `ship_lent`, `no_shipyard`, `no_market_data`, `kind_not_live`, `role_full`, `singleton_running`,
-`needs_replace`, `operation_finished`. `blocked_by` lists unmet `needs` with their fixes (503/422 become next steps).
+`code`s: `unknown_kind`, `bad_params`, `unknown_ship`, `prerequisites_not_met`, `ship_in_operation`, `ship_incoming`,
+`ship_lent`, `no_shipyard`, `no_market_data`, `role_full`, `role_not_live` (that role cannot change while running),
+`limit_one_running`, `limit_one_per_site`, `needs_replace`, `operation_finished`.
 
-Examples.
-
-**Trade with 3 ships** (one ours, two bought; the bought ones can never be taken by the dispatcher in between):
+**Trade with 3 ships** (one ours, two bought; the dispatcher can never take a bought ship in between):
 
 ```json
 POST /operations
 {"kind": "trade", "title": "Home trade",
  "ships": {"ship": ["SHIP-1", {"buy": "SHIP_LIGHT_HAULER", "count": 2, "credit_reserve": 20000}]},
  "params": {"credit_reserve": 20000, "burn": true}}
--> 201 {"id": "9f2c...", "kind": "trade", "title": "Home trade", "status": "starting",
+-> 201 {"id": "9f2c...", "kind": "trade", "status": "starting",
         "waiting_on": {"reason": "2 ships being bought", "since": "..."},
         "ships": [{"ship": "SHIP-1", "role": "ship", "state": "working", "doing": "buying FUEL at X1-A-B2"},
                   {"ship": null, "role": "ship", "state": "incoming", "buy": "SHIP_LIGHT_HAULER", "purchase": "p1"},
                   {"ship": null, "role": "ship", "state": "incoming", "buy": "SHIP_LIGHT_HAULER", "purchase": "p2"}],
-        "net_per_hour": null, "started_at": "...", "origin": {"by": "operator"}}
+        "target": null, "origin": {"by": "operator"}}
 ```
 
-**Extraction with 2 sites** (site facts in `params.sites`, per-ship site on the entry):
+**Extraction with 2 sites** (site facts in `params.sites`, the member's site on its entry):
 
 ```json
 POST /operations
@@ -140,16 +150,17 @@ POST /operations
                          {"ship": "D3", "site": "X1-DH7-A2"}, {"buy": "SHIP_MINING_DRONE", "site": "X1-DH7-A2"}],
            "surveyor": [{"ship": "S1", "site": "X1-DH7-A2"}], "transport": ["H1"]},
  "params": {"sites": [{"waypoint": "X1-DH7-B15E", "mode": "SIPHON", "sale": "here"},
-                      {"waypoint": "X1-DH7-A2", "mode": "MINE", "sale": "transport", "drift": null}],
-            "burn": true}}
+                      {"waypoint": "X1-DH7-A2", "mode": "MINE", "sale": "transport", "drift": null}], "burn": true}}
 ```
 
-**Contract** (lead plus helpers; borrowing from trade operations stays a param):
+**Contract** (command ship plus buyers; `wait_for_crew` is the old `mine_contract`: start only once the listed
+miners/haulers are idle):
 
 ```json
 POST /operations
-{"kind": "contract", "ships": {"lead": ["SHIP-1"], "buyer": ["SHIP-4"]},
- "params": {"negotiate": true, "max_unit_price": 900, "borrow": 3, "burn": true}}
+{"kind": "contract", "ships": {"command": ["SHIP-1"], "buyer": ["SHIP-4"], "miner": ["M1"], "hauler": ["H1"]},
+ "params": {"negotiate": true, "max_unit_price": 900, "borrow": 3, "burn": true, "prefer_mining": true,
+            "wait_for_crew": true}}
 ```
 
 **Buy into an existing operation** (the guarantee: claimed in the purchase commit, handed over by the dispatcher):
@@ -162,88 +173,81 @@ POST /operations/9f2c.../ships
 
 ### 2.3 Read, edit, lifecycle
 
-- `GET /operations?status=&kind=&ship=&finished=true&since=&limit=`: running by default; `finished=true` adds history.
-  Each item: `id, kind, title, status, status_since, waiting_on {reason, since, detail}, ships [{ship, role, site,
-  state, lent_from, lent_to, doing}], net_per_hour, earned, spent (ledger by `actor_id` incl. sub-actors, window
-  `?window=1h|24h|all`), started_at, finished_at, outcome {status, reason}, origin {by: operator|rule, rule_id},
-  labels, attention [{code, message, fix}], actions [{label, method, path, body}], actor_id (= id, link to debug)`.
-  Status is **one enum**: `starting | running | waiting | paused | done | failed | stopped`. `waiting` = running by
-  design but idle (parked probe, trade with no paying route, contract awaiting a better offer); `stalled` is not a status
-  but an `attention` item (progress-ignoring steps, from `runtime/stalled.py`).
-- `GET /operations/{id}`: the item plus `params`, `children` (one level of sub-actors, titles only), `loans`,
-  `history` (rounds / cycles / purchases, from each state's `history`), and kind detail under `detail`
-  (extraction: sites with rates, `transports_needed`, `no_transport`; contract: plan, margin; explore: frontier).
-- `PATCH /operations/{id} {title?, labels?, params?}`: `params` limited to those the schema marks `"x-live": true`
-  (trade `min_profit`, `credit_reserve`; contract `max_unit_price`; ...). 422 `not_live` otherwise.
-- `PATCH /operations/{id}/sites/{waypoint} {sale?, drift?}` and `DELETE /operations/{id}/sites/{waypoint}?then=hold|idle`
-  (extraction only; replaces `.../sites/{w}` and `.../sites/{w}/remove`). Adding a site = adding ships with a new `site`.
-- `POST /operations/{id}/pause`, `/resume` (idempotent, recursive over sub-actors, ships kept), `DELETE
-  /operations/{id}?then=hold|idle` (default `hold`, as cancelled ships are held today; `idle` hands them to the
-  rules at once). Stopping an operation also gives loaned-out ships back (they rejoin their home operation) and
-  cancels its purchases. Idempotent: on a finished one it returns the view, status unchanged.
-- **Ships door**: `POST /operations/{id}/ships {ships: {role: [entry]}}` add (existing or `buy`; `kind_not_live` 409
-  where the kind has no live add, naming `DELETE` + start as the fix); `POST /operations/{id}/ships/remove {role?,
-  ships | count, finish_task?, then?}`; `DELETE /operations/{id}/ships/{ship}?finish_task=&then=` (sugar); `POST
-  /operations/{id}/ships/move {to, ships | count, role?, to_role?, site?, finish_task?, params?}` (target extraction
-  roles and sites as in add; `finish_task` = the cyclical copy ends its task first, result `finishing: [...]`, events as
-  today). Removing the last ship of an operation: for pool kinds it ends DONE (status `done`), for extraction the site
-  winds down exactly as `closing.py` does today.
-- **`replace`**: on `POST /operations` and `.../ships`, `replace: true` lets the request take a ship that works in an
-  operation *where it is the only member*: that operation is stopped (listed in `stopped: [ids]`, ships held between,
-  as `replace.py` does). A ship in a bigger operation, an incoming one, or a lent one is never taken: 409 with the
-  `move` / `remove` fix. Without `replace`, the same case is 409 `needs_replace` with the request prefilled.
-- **Lending (loans)**: unchanged mechanics (`lending.py`: `ship_request`, `Loan`, `lent`). In the model: the borrower
-  (contract, gate) lists the ship as a member with `role: "borrowed"`, `lent_from: <home id>`; the home operation lists
-  it as `state: "working"` with `lent_to: <borrower id>`; `GET /ships` shows `operation_id` = borrower and
-  `home_operation_id` = home. A lent ship cannot be removed or moved from either side (409 `ship_lent`, fix: stop the
-  borrower, or wait: `waiting_on` of the borrower says "borrowing ships"). The operator can cap or forbid lending with
-  the home operation's param `lendable` (default true for pool kinds) and the borrower's `borrow` count. Loans end by
-  themselves when the borrower ends; the ship rejoins its home (a copy is started on it) as today.
+- `GET /operations?status=&kind=&ship=&finished=true&since=&window=`: items: `id, kind, title, status, status_since,
+  waiting_on {reason, since, detail}, ships [{ship, role, site, state, lent_from, lent_to, doing}], target,
+  net_per_hour, earned, spent` (ledger by actor id including sub-actors), `started_at, finished_at, outcome {status,
+  reason}, origin {by: operator|rule|purchase, rule_id}, labels, attention [{code, message, fix}], actions [{label,
+  method, path, body}]`. **One status enum**: `starting | running | waiting | paused | done | failed | stopped`;
+  `waiting` = running by design but idle (parked probe, trade with no paying route, contract awaiting an offer).
+  `stalled` is an `attention` item (`runtime/stalled.py`), not a status.
+- `GET /operations/{id}`: item plus `params`, `children` (titles), `loans`, `history` (rounds, cycles, purchases),
+  `detail` (kind specific: extraction sites with rates, contract margin, explore frontier).
+- `PATCH /operations/{id} {title?, labels?, params?, target?}`: `params` limited to those marked `x-live` (422
+  `bad_params` otherwise).
+- `PATCH /operations/{id}/sites/{waypoint} {sale?, drift?}`, `DELETE .../sites/{waypoint}?release=` (extraction).
+- `POST .../pause`, `.../resume` (idempotent, recursive, ships kept). `DELETE /operations/{id}?release=false`: stop.
+  Ships **stay held by default**; `release=true` makes them idle (rules may take them at once). Stopping gives loaned
+  ships back to their home, cancels open purchases (ships already bought are held with a reason). Idempotent on
+  finished operations.
+- `GET /operations/{id}/ships`: members (as in the list item, with `eligible_at`, `doing`).
+  `POST /operations/{id}/ships {ships: {role: [entry]}}` adds (existing or `buy`); `POST .../ships/remove {role?,
+  ships | count, finish_task?, release?}`; `DELETE .../ships/{ship}?finish_task=&release=` (sugar); `POST
+  .../ships/move {to, ships | count, role?, to_role?, site?, finish_task?}`. `finish_task` lets a cyclical copy end its
+  task first (`finishing: [...]` in the answer, events as today). All go through the members protocol, so they work
+  for every kind that declares the role `live`; otherwise 409 `role_not_live` (fix: stop and start again). Removing the
+  last member ends the operation DONE (extraction: the site winds down as `closing.py` does).
+- **`replace`**: `replace: true` on `POST /operations` and `.../ships` lets the request take a ship that is the *only*
+  member of another operation: that operation is stopped (`stopped: [ids]`, the ship held in between, as `replace.py`
+  does). A bigger operation, an incoming or a lent ship is never taken: 409 with the `move`/`remove` fix.
+- **Loans** keep their mechanics (`lending.py`). The borrower lists the ship with role `borrowed` and `lent_from`; the
+  home operation lists it `working`, `lent_to`; `/fleet/ships` shows `operation_id` = borrower, `home_operation_id` =
+  home. A lent ship cannot be removed or moved from either side (409 `ship_lent`, fix: stop the borrower). Params:
+  home `lendable` (default true for `copies` kinds), borrower `borrow` (count). Loans end with the borrower; the ship
+  rejoins its home, which starts a copy on it as today.
 
-### 2.4 Buying without or before an operation
+### 2.4 Buying: operations, and buying into operations
 
-A `buy` entry in `POST /operations` whose operation has no ship yet creates the **record first** (status
-`starting`, `actor_id = id` reserved), starts the internal `BuyShips` actor with `then = Join(operation id, role,
-site)`, and creates the real actor when the first ship is handed over (pools need at least one ship). This replaces
-the startup script's "buy, hold, then `StartPool`" two-step and its `_adopt` repair. Until then the dispatcher sees
-the ships as `incoming` for that record. If the operation is stopped meanwhile, the order is cancelled and ships
-already bought are held with the reason. For a kind without live add (contract) the operation waits in `starting` until
-every bought ship arrived. No operation wanted: kind `purchase` (`params: {ship_type, count, ..., then: {hold} |
-{join} | {start}}`, result ships idle or held), plus `grow` (today's `buy_ships` job: keep the fleet at a target).
-Both are listed with `GET /operations`, replacing `GET /ships/orders` (`yards`, `sources` under `detail`).
+A `{buy}` entry creates the operation **record first** (status `starting`) when it has no ship yet, starts the internal
+`BuyShips` with `then = Join(operation, role, site)`, and creates the actor when the first ship is handed over (pools
+need one ship). That replaces the startup script's "buy, hold, `StartPool`" and its `_adopt` repair. Stopping meanwhile
+cancels the order. A kind whose roles are not live (nothing running to add to) waits in `starting` until every bought
+ship has arrived. Buying with no operation to work for is itself an operation: `purchase` (`params: {ship_type, count,
+..., then: {hold} | {join} | {start}}`; ends DONE with ships idle or held) and `grow` (keep the fleet at a target
+count of a type; runs until stopped). Both appear in `GET /operations` (`detail`: `yards`, `sources`, each bought
+ship), replacing `/ships/orders`.
 
 ### 2.5 Fleet and overview
 
-- `GET /ships`, `GET /ships/{ship}`: `{symbol, state, operation_id, role, home_operation_id, location, nav, fuel, cargo,
-  eligible_at (backoff), held_reason, last_outcome, actions[]}`; `?state=&operation=&system=`. `POST /ships/hold`,
-  `/ships/release` stay (state moves `idle` <-> `held`; 409 on a working ship with the stop/remove fix).
-- `GET /overview`: `{credits, net_per_hour {1h,24h}, ships_by_state, operations_by_status, attention: [{code, subject,
-  message, fix}], purchases: [...open...], top_opportunities: [... with a prefilled POST /operations body ...],
-  api_load}`. `attention` merges stalled/parked ships, failed operations in the last day, idle ships when automation is
-  off, rules that match nothing, operations `waiting` > 30 min, credit shortfalls of open purchases. Pure composition.
-- `GET /actors*`, `GET /events` (gains `operation.*` events, same bus), `/health`: read-only, debug.
+- `GET /fleet/ships[?state=&operation=&system=]`, `GET /fleet/ships/{ship}`: `{symbol, state, operation_id, role,
+  home_operation_id, location, nav, fuel, cargo, eligible_at, held_reason, last_outcome, actions[]}`.
+  `POST /fleet/ships/hold|release {ships}` move `idle` <-> `held`; a working ship: 409 with the remove/stop fix.
+- `GET /overview`: `{credits, net_per_hour {1h,24h}, ships_by_state, operations_by_status, attention [{code, subject,
+  message, fix}], purchases, top_opportunities (each with a prefilled POST /operations body), api_load}`. `attention`
+  merges stalled ships/operations, recent failures, idle ships with automation off, rules matching nothing, operations
+  `waiting` > 30 min, operations below their target with no way to fill it. Pure composition.
+- `GET /actors*`, `/events` (gains `operation.*`), `/health`: read-only/debug.
 
 ## 3. Kind mapping
 
-"Live add" = `POST .../ships` on a running operation. Backing = what `build` returns today.
+"Live" = the role can change while running, via the members protocol. Many operations of a kind may run unless a limit is
+shown.
 
-| Kind | Roles (min..max) | Backing today | Live add | Notes |
+| Kind | Roles | Backing today | Live roles | Limits / notes |
 |---|---|---|---|---|
-| `trade` | `ship` (1..) | `MultiShipState(template=TradeState(rounds=None))`; was single-ship `trade` job and the startup pool | yes | out-of-work reruns -> status `waiting`, `waiting_on` "no route pays"; `lendable` |
-| `scout` | `probe` (1..) | `MultiShipState(template=ScoutProbeState(balanced=True))` per system; was one actor per probe (`scout` job) | yes | shares already follow probes without handoff, so a pool changes nothing in behaviour; param `system`, `markets`, `refresh` |
-| `extraction` | `extractor`, `store`, `surveyor` (per `site`), `transport` | `ExtractionState` (`extraction_job`) | yes, all roles; add of an unknown `site` creates it | `site`/`mode`/`sale`/`drift` as `AddExtractionShips`; `PATCH`/`DELETE` on sites |
-| `contract` | `lead` (1), `buyer`, `miner`, `hauler` | `ContractPlanState`; absorbs `mine_contract` (`prefer_mining`, `miners`/`haulers` given explicitly) | no | `borrow`, `burn`, `time_value`; one at a time (`singleton`) |
-| `gate` | `lead` (1), `buyer` | `BuildGateState` | no | borrows; singleton; declines when gate complete (a `needs` item) |
-| `explore` | `probe` (1..) | `ExploreState` | no (it buys and claims its own; `handover` param stays) | singleton (lease `explore`); detail = today's `GET /explore` |
-| `survey` | `surveyor` (1) | `SurveyState` / `SequenceState` of them (`survey` + `survey_sites`, `waypoints` optional) | no | |
-| `station` | `ship` (1) | `Station` / `TravelState` (+ `StayState` with `stay: true`) | no | params `waypoint`, `dock`, `jump`, `stay`, `then` |
-| `purchase` | none | `BuyShipsState` | no | one-shot, 2.4 |
-| `grow` | none | `buy_ships` job | no | target count of a ship type |
-| internal | | `mine` (superseded by extraction), `deliver` (a contract's drop-off), `fetch_*`, `prospect`, `sell` ... | | `visibility: internal`; reachable only through rules / debug |
+| `trade` | `ship` (1..) | `MultiShipState(TradeState(rounds=None))` (copies) | `ship` | out-of-work reruns -> `waiting`; `lendable` |
+| `scout` | `probe` (1..) | `MultiShipState(ScoutProbeState(balanced=True))` per system (copies) | `probe` | param `system`; shares follow probes with no handoff |
+| `extraction` | `extractor`, `store`, `surveyor` per `site`; `transport` | `ExtractionState` | all; an unknown `site` creates it | sites sub-resource |
+| `contract` | `command` (1), `buyer`, `miner`, `hauler` | `ContractPlanState` (absorbs `mine_contract`) | `buyer`, `miner`, `hauler` join the plan's next supplier round; `command` fixed | `limit_one_running`; `wait_for_crew`; `borrow` |
+| `gate` | `buyer` (1..) | `BuildGateState` (its lead = first buyer) | `buyer` | `limit_one_per_site`; borrows |
+| `explore` | `probe` (1..) | `ExploreState` | `probe` (joins the frontier; the state's `probes` list) | `limit_one_running` (lease `explore`) |
+| `survey` | `surveyor` (1..) | `SurveyState` / `SequenceState` of them | no (`role_not_live`) | |
+| `station` | `ship` (1..) | `Station` / travel (+ `StayState` with `stay`) | no | `then`, `jump`, `dock` |
+| `purchase`, `grow` | none | `BuyShipsState` | n/a | one-shot / target count |
+| internal | | `mine`, `deliver`, `fetch_*`, `prospect`, sell | | not operator kinds |
 
-Role to ship type guidance (`prerequisites`) reuses `ShipPrerequisites` (cargo, fuel, mounts, `can_survey`, roles,
-frames, system) and is part of the kind description. A one-member `trade` stopped by `replace` is the common case
-(a pool of one).
+"Live" for the coordinated kinds is new work: each needs `add`/`remove` on its state (contract: new buyers/miners/haulers
+are given to the plan's supplier builder at the next round and removed after their cycle; gate: `buyers` list; explore:
+probes list). Where a removal cannot be safe mid-step the protocol returns `finishing` as for copies.
 
 ## 4. Ship states
 
@@ -251,148 +255,153 @@ frames, system) and is part of the kind description. A one-member `trade` stoppe
 
 | State | Meaning | Today |
 |---|---|---|
-| `idle` | nobody has it; rules may give it work (`eligible_at` set while backing off) | no lease, not in `held`, no handover, not `reserved`, not `unseen` |
-| `working` | an operation (or sub-actor of one) holds its lease; `operation_id`, `role`; lent ships add `home_operation_id` | a `ship_lease` holder; `assignments`, pool `ships`, loans |
-| `incoming` | bought or being handed over; claimed by a purchase and promised to `operation_id`; cannot be taken | `Handover` record, buyer's lease until `hand_over`, `known_fleet`/`unseen` |
-| `held` | kept from automation until an operator acts; `held_reason` (`operator`, `removed`, `stopped`, `handover_failed: ...`) | `DispatcherState.held`, `policy.reserved`, held-after-cancel |
+| `idle` | nobody has it; rules may use it (`eligible_at` while backing off) | no lease, not `held`, no handover, not `reserved`, not `unseen` |
+| `working` | an operation holds its lease; `operation_id`, `role`; lent ships add `home_operation_id` | lease holder; `assignments`, pool `ships`, loans |
+| `incoming` | bought or being handed over, promised to `operation_id`; cannot be taken | `Handover` record, buyer's lease until `hand_over`, `known_fleet`/`unseen` |
+| `held` | kept from automation until an operator acts; `held_reason` (`operator`, `stopped`, `removed`, `handover_failed: ...`) | `DispatcherState.held`, `policy.reserved`, held-after-cancel |
 
-Four states, each with one question answered: may a rule take it (idle only), may the operator take it without stopping
-something (idle, held), is something running on it (working), is it on its way (incoming).
+### 4.2 Derivation (`ship_state(symbol)` in the dispatcher)
 
-### 4.2 Derivation (one function, `ship_state(symbol)`, in the dispatcher)
+In order: `handovers[ship]` record, or a purchase whose `known_fleet` has not listed it -> `incoming` (the record also
+adds the ship to `held` today, so this check comes first); a lease holder under an operation's top-level actor ->
+`working` (`operation_id` = that actor id, `home_operation_id` from `loans`); a lease holder that is no operation (a
+debug actor) -> `working`, `operation_id: null`; in `held` -> `held`; else `idle`. `reserved` is migrated into `held`
+once. Backoff (`retry_after`) is a field of an idle ship.
 
-In order: a `handovers[ship]` record or a purchase with `known_fleet` not yet listing it -> `incoming` (the record
-already adds the ship to `held` today, so this check comes first); a lease holder (`supervisor.leases.snapshot()`) that
-belongs to an operation's tree -> `working` (`operation_id` from the top-level ancestor, which is the operation id;
-`home_operation_id` from `loans`); a lease holder that is no operation (a debug-started actor) -> `working` with
-`operation_id: null`; in `held` -> `held`; else `idle`. `reserved` is removed: `SetPolicy`'s list is migrated into
-`held` once. Backoff (`retry_after`) stays a field of an idle ship, not a state.
+### 4.3 Mechanisms (unchanged, renamed in the API only)
 
-### 4.3 How the mechanisms implement it (unchanged, renamed in the API only)
+- **Leases** stay the exclusion mechanism (`LeaseTable`, store `leases` table in the state's transaction); a
+  `LeaseConflict` becomes `ship_in_operation` with a fix.
+- **Handover** keeps its protocol (record + held, buyer lets go, deliver, buyer told, record dropped; crash-safe at each
+  point). `Then` becomes `Join(operation, role, site)` and `Start(kind, params, role)` (builds an operation through the
+  kind's factory); `Hold` stays. A record in `starting` without an actor is a valid `Join` receiver: the first delivery
+  builds the actor with the ship. A receiver is resolved through the members protocol only (4.4).
+- **Holds** keep `_hold/_release` as the only writers of `held`, plus new `held_reasons`.
+- **Replace** keeps `Replacement` and the "held in between" rule.
 
-- **Leases** remain the exclusion mechanism (`LeaseTable`, store `leases` table, same transaction as the state); the
-  state is their read-out. An operation's `claims()` is its ships, so two operations never hold one ship; a request that
-  hits a `LeaseConflict` becomes `ship_in_operation` with a fix, never an uncaught 500.
-- **Handover** keeps its protocol (record + held, buyer lets go, deliver, buyer told, record dropped, crash-safe at each
-  point). `Then` gains one case: `Join(operation, role, site)` replaces `HandActor(actor, role, site)` (it resolves to
-  `MultiShipControl.add_ships` or `ExtractionControl.add_ships` by the receiver's kind, as `receivers.py` does), and
-  `HandJob(job, params)` becomes `Start(kind, params, role)`, which builds the operation through the kind's factory and
-  creates its record (the operation then has `origin: {by: "purchase"}`).
-- **Handover for a record without an actor** (2.4): `receiver_kind` also accepts an operation record in `starting`; the
-  first delivery builds its actor with the ship; later ones add.
-- **Holds** (`holds.py`) keep `_hold/_release`; `hold`/`release` commands are the only manual writes to `held`; stopping
-  with `then=hold` and a failed handover write it with a reason (new `held_reasons: dict[str, str]`).
-- **Replace** keeps `Replacement` state and the "held in between" rule; it is only reachable through `replace: true`.
+### 4.4 Members protocol (required)
 
-### 4.4 Optional internal unification (not required, recommended later)
+Every operation state (every top-level kind) implements, on `BaseState`:
 
-Give `BaseState` an `OperationMembers` protocol: `members() -> list[Member(ship, role, site)]`, `accepts(role)`,
-`add(role, ships, **kw)`, `remove(...)`. `MultiShipState` and `ExtractionState` implement it (they already have
-`AddShips`/`RemoveShips`/`AddExtractionShips`/`RemoveExtractionShips` behind two controls), `receiver_kind`, the
-`extraction_ops.py` / pool branches in `handover.py` and the `ships` field of the views collapse to one code path, and
-the operation view of any state is generic. A further step, making `contract`/`gate`/`explore` pools of roles, is **not**
-proposed: their plans differ and the gain is cosmetic.
+```
+members() -> list[Member(ship, role, site=None, doing=None)]      # incl. loaned out / borrowed, flagged
+roles() -> dict[str, RoleSpec(live, min, max, prerequisites)]
+add_members(role, ships, *, site=None, **kw) -> None              # raises AllocationError subclasses with a code
+remove_members(role=None, ships=None, count=None, *, finish_task=False) -> Removal(removed, finishing)
+```
 
-## 5. Automation rules
+Implemented by `MultiShipState` (today's `add_ship`/`remove_ships`, `ShipPrerequisites` as `RoleSpec`), `ExtractionState`
+(today's `ExtractionControl`: roles, sites, `drift`, `sale` as `kw`), and new small implementations on
+`ContractPlanState`, `BuildGateState`, `ExploreState` (they already hold `buyers`/`miners`/`haulers`/`probes` lists), with
+non-live kinds declaring `live: false` per role. A move is `remove_members` on one and `add_members` on the other,
+atomic through the dispatcher as `MoveShips` is today. Consequences: `receiver_kind` ("pool" / "extraction"),
+`extraction_ops.py` and the pool branches of `handover.py`, `allocation.py` and `pool_views.py` collapse into one
+generic path; `HandActor` needs no kind; the operation view's `ships` is `members()`; the conformance test (7, step 3)
+runs over every kind. `claims()` stays the lease source and must equal the members plus the operation's other resources.
 
-Today `DispatcherPolicy {enabled, rules[JobRule{job, roles, frames, ships, params}], reserved, rescan_seconds}` is
-replaced whole by `PUT /policy`, and the first matching rule that does not decline wins. New model, same evaluation
-order (list order, first non-declining rule wins, factories may decline):
+## 5. Automation
+
+Today `DispatcherPolicy {enabled, rules[JobRule], reserved, rescan_seconds}` is replaced whole by `PUT /policy`. New
+model: same evaluation order (list order, first non-declining rule wins; `build` may decline), one rule per resource,
+plus **targets**.
 
 ```json
 {"id": "r1", "name": "probes scout where they are", "enabled": true,
  "match": {"roles": ["SATELLITE"], "frames": [], "ships": [], "system": null, "min_cargo_capacity": null},
  "when": "idle",
- "do": {"join": {"kind": "scout", "role": "probe", "same_system": true}, "else_start": {"kind": "scout", "params": {}}},
- "limits": {"max_members": null, "max_operations": 1, "max_per_hour": 4}}
+ "do": {"join": {"kind": "scout", "role": "probe", "same_system": true},
+        "else_start": {"kind": "scout", "params": {}}},
+ "limits": {"max_members": null, "max_operations": 4, "max_per_hour": 4}}
 ```
 
-`do` is exactly one of: `{"join": {"operation": "<id>" | "kind": "<kind>", "role", "same_system"?}}` (join the running operation
-of that id, or the oldest running one of the kind that accepts the role; `else_start` optionally starts one); `{"start":
-{"kind", "role", "params"}}` (a new operation of that kind with this ship; the kind's `build` may decline: the rule then
-falls through); `{"hold": true}` (replaces the `reserved` list and the "ignore" use). `when` is only `idle` now; the
-field exists so the utility allocator can add `rebalance` later (the roadmap) without another break. `limits` caps pool
-growth and start storms (replacing the `trade`/`scout` factories' own "one at a time" declines).
+`do` is exactly one of `{"join": {"operation": id | "kind": k, "role", "same_system"?}}` (a given operation, or any
+running one of that kind with room for the role: the one furthest below its target first; `else_start` optionally
+starts one), `{"start": {"kind", "role", "params"}}`, `{"hold": true}` (replaces `reserved`). `when` is `idle` today;
+the field leaves room for the utility allocator's `rebalance`. `limits` are secondary guards against start storms.
 
-Routes: `GET /automation` and `PATCH /automation {enabled?, rescan_seconds?}`; `GET /rules`, `POST /rules {rule,
-position?}` (201), `GET|PATCH|DELETE /rules/{id}`, `POST /rules/order {ids: [...]}`, `POST /rules/{id}/preview` and `POST
-/rules/preview` (dry run on the current idle ships: per ship `would: join|start|hold|decline|no_match`, the operation,
-the decline reason) , `POST /automation/rescan` (replaces `/dispatcher/rescan`). Each change is one stored edit and
-nudges the dispatcher; there is no whole-document race. Operations a rule started carry `origin.rule_id`; deleting the
-rule does not stop them.
+**Targets** (primary): `PATCH /operations/{id} {"target": {"ships": 6, "roles": {"transport": 2}}}`. The dispatcher, on
+each scan, counts members plus `incoming` against the target. For each shortfall it first offers idle ships that
+match the role's prerequisites (`join`, nearest first; the operation's own `match` optional), and, if the target sets
+`buy: {"ship_type": "SHIP_LIGHT_HAULER", "credit_reserve": 20000, "max_price": 150000}`, starts a `purchase` into it
+(at most one open at a time). A surplus is never removed automatically (that is the allocator's job). Targets are
+checked before rules, so an operation's stated need wins over a generic rule; the operation's `waiting_on` says "below
+target: 4 of 6, no idle ship fits" when stuck. Idle-ship offers respect backoff, `held` and `incoming`.
 
-Backoff (`job_backoff`, `retry_after`), `known_fleet` skipping and the infeasible-contract cooldown stay inside the
-dispatcher; `GET /ships/{s}` shows `eligible_at` and `last_outcome`.
+Routes (all under `/automation`): `GET|PATCH /automation {enabled, rescan_seconds}`; `GET|POST /automation/rules`
+(`position?`), `GET|PATCH|DELETE /automation/rules/{id}`, `POST /automation/rules/order {ids}`; `POST
+/automation/rules/preview` and `POST /automation/rules/{id}/preview` (dry run on the current idle ships and targets:
+per ship `would: join|start|hold|decline|no_match`, the operation, the reason); `POST /automation/rescan`. Each change
+is one stored edit and nudges the dispatcher. Operations started by a rule carry `origin.rule_id`; deleting the rule
+does not stop them. Backoff, `known_fleet` skipping and the infeasible-contract cooldown stay inside the dispatcher.
 
 ## 6. Startup script changes (`scripts/startup/`)
 
-It is a front end sending `Dispatcher.execute(command)` with `SetPolicy`, `StartPool`, `AddShips`, `RemoveShips`,
-`AssignJob`, `CancelActor`, `BuyShipsOrder(then=HandActor)`; it keeps report state with actor ids. Changes:
+It is a front end sending `Dispatcher.execute` with `SetPolicy`, `StartPool`, `AddShips`, `RemoveShips`, `AssignJob`,
+`CancelActor`, `BuyShipsOrder(then=HandActor)` and keeps actor ids in its report. Changes:
 
-1. Commands: new in-process commands mirroring the routes (`StartOperation`, `AddOperationShips`, `RemoveOperationShips`,
-   `MoveOperationShips`, `StopOperation`, `SetRule`/`DeleteRule`, `SetAutomation`). `Action.command` carries them; the
-   controller's error handling uses the new `code`/`fix`.
-2. `phases/trade.py`: `_start_pool` + `_buy` + `_adopt` become one `StartOperation(kind="trade", ships={"ship":
-   [{buy: ...}]})` then `AddOperationShips(... buy ...)`; no held-then-start window, no stray-adoption repair (kept
-   one release only to heal a run started on the old code).
+1. New in-process commands mirroring the routes (`StartOperation`, `AddMembers`, `RemoveMembers`, `MoveMembers`,
+   `StopOperation`, `SetTarget`, `SetRule`/`DeleteRule`, `SetAutomation`); `Action.command` carries them; the controller
+   reads `code`/`fix` from errors.
+2. `phases/trade.py`: `_start_pool` + `_buy` + `_adopt` become `StartOperation(kind="trade", ships={"ship": [{buy}]})`
+   and later `SetTarget(trade, ships=N, buy=...)` or `AddMembers(... buy ...)`; no held-then-start window. The `_adopt`
+   repair stays one release to heal runs started on old code.
 3. `phases/extraction.py`, `late.py`, `command.py`: `AssignJob(extraction)`, `StartPool`, `AddShips` -> `StartOperation` /
-   `AddOperationShips`; `RemoveShips` -> `RemoveOperationShips`; `CancelActor` -> `StopOperation`.
-4. `policy.py`: builds rules (`SetRule`) instead of one policy document; `reserved` becomes `hold` rules or `held`.
-5. `observe*.py`, `income.py`, `choice.py`: read `operations()` / `ship_states()` instead of `actors()`, `pools()`,
-   `assignments`; `obs.trade_pool()` becomes "the running operation of kind trade labelled `startup`". Operations are
-   created with `labels: ["startup:<phase>"]` so resume finds them without id lists.
-6. Resume: reports store actor ids, which equal operation ids; the migration backfill (7.1) creates records for them, so
-   an old report resumes unchanged. New reports store operation ids.
-7. Tests: `tests/support/startup.py` FakeServer world is unchanged; `test_startup_*` assertions on commands and phases
-   change; kill-and-resume (`test_startup_run.py`) gains a crash between purchase and first handover.
+   `AddMembers`; `RemoveShips` -> `RemoveMembers`; `CancelActor` -> `StopOperation`. The command ship joining a pool
+   becomes a role of the contract/trade choice (`choice.py` unchanged in logic).
+4. `policy.py` builds rules (`SetRule`), `reserved` becomes `hold` rules.
+5. `observe*.py`, `income.py`: read `operations()` / `fleet_ships()` instead of `actors()`, `pools()`, `assignments`;
+   `obs.trade_pool()` is the running `trade` operation labelled `startup`. Operations get `labels: ["startup:<phase>"]`.
+6. Resume: old reports hold actor ids = operation ids; the backfill (step 1) covers them. Running single-ship trade/scout
+   actors are left alone until restart (they are one-member `copies` operations that cannot take `add` until recreated).
+7. Tests: `tests/support/startup.py` world unchanged; `test_startup_*` command/phase assertions change; kill-and-resume
+   gains a crash between purchase and first handover.
 
 ## 7. Migration plan
 
-Each step merges alone, tests stay green, old routes keep working until step 8. Sizes: S < 1 day, M 1-3 days, L > 3.
+Each step merges alone and keeps tests green; old routes work until step 9. Sizes: S < 1 day, M 1-3 days, L > 3.
 
-1. **Operation records and read model** (M). `DispatcherState.operations`, backfill from running/finished top-level
-   actors (id = actor id, kind by state kind: `multi_ship` -> by template kind, `extraction`, `contract_plan`...),
-   `describe()` hooks, `GET /operation-kinds` (read-only registry view over `JOBS`), `GET /operations`, `/operations/{id}`.
-   Tests: `tests/test_hq_operations.py` (listing, status mapping for each state kind, history after finish, restart
-   backfill), `test_operation_describe.py` per kind, crash-replay for the dispatcher with records.
-2. **Ship states** (S). `ship_state()` and fields on `GET /ships` (`state`, `operation_id`, `role`, `home_operation_id`,
-   `held_reason`), `/overview`. Tests: `test_ship_states.py` (table: idle/working/incoming/held/lent/backoff/replacement
-   in flight), extend `test_hq_views.py`, `test_pool_loans.py`.
-3. **Uniform errors** (S). `code`, `fix`, `blocked_by` on `CommandResult` and the HTTP body; `needs` on kinds. Tests:
-   per `code` in the HQ tests; replaces assertions on message text.
-4. **Lifecycle and ship doors on operations** (M). `POST pause|resume`, `DELETE`, `/ships`, `/ships/remove|move`,
-   `DELETE /ships/{ship}`, sites sub-resource; thin wrappers over the existing `AddShips`/`RemoveShips`/`MoveShips`/
-   `*Extraction*` commands, resolving the receiver kind. Old routes stay as aliases. Tests: port `test_hq_pools.py`,
-   `test_hq_extractions.py`, `test_dispatcher_allocation.py` to the new routes (old ones keep one smoke test each).
-5. **Start door and buy entries** (L). `OPERATION_KINDS` with roles/params models and `build_operation`; `POST
-   /operations`; `{buy}` entries via `Join(operation)` / record-before-actor (2.4); `trade` and `scout` as pools; `contract`
-   absorbs `mine_contract`; `station` absorbs `stay`; `purchase` and `grow`. Tests: new `test_operations_start.py` (per
-   kind), `test_operations_buy.py` with crash-replay at every request (`assert_crash_safe`, the guarantee: the ship
-   is never idle or double-owned), `test_step_lint.py` stays; replace `test_dispatcher_assign.py`/`_replace.py`;
-   `tests/test_multi_ship_handover.py` for `Join` with a record that has no actor yet.
-6. **Rules** (M). Rule model and routes, migration of `DispatcherPolicy` to rules (`reserved` -> `held`), preview, the
-   dispatcher evaluating rules through `build_operation`. Tests: `test_dispatcher_control.py` rewritten per rule
-   action, `test_rules_preview.py`, policy migration test on a stored old state.
-7. **Startup script** (M). Section 6; `tests/test_startup_*` updated, a live dry run via `scripts/live_smoke.py`.
-8. **Removals and docs** (S). Delete `/commands`, `/ships/{s}/assign`, `/pools*`, `/extractions/{id}/ships*`, `POST /actors`,
-   `/ships/buy`, `/ships/orders`, `/explore`, `/policy`, `/jobs`, `/dispatcher/rescan`, `/leases`, the `Command` variants
-   no front end sends, then CLAUDE.md and `docs/hq-operator.md` rewritten around operations. Tests: delete the old-route
-   smoke tests, add a 404/410 test per removed path.
-9. **(Optional) `OperationMembers` protocol** (M), 4.4. Tests: one conformance test run over `MultiShipState` and
-   `ExtractionState`.
+1. **Operation records and read model** (M). `DispatcherState.operations` with backfill from running/finished top-level
+   actors (id = actor id), `describe()` per state kind, read-only `GET /operations/kinds`, `GET /operations`,
+   `/operations/{id}`. Tests: `tests/test_hq_operations.py` (listing, status mapping per kind, history, restart backfill),
+   `test_operation_describe.py`, dispatcher crash-replay with records.
+2. **Ship states and fleet routes** (S). `ship_state()`; `GET /fleet/ships[/{ship}]`, `/fleet/ships/hold|release` (old
+   `/ships*` aliases), `/overview`. Tests: `test_ship_states.py` (idle/working/incoming/held/lent/backoff/replacement),
+   extend `test_hq_views.py`, `test_pool_loans.py`.
+3. **Members protocol** (L). `members()`, `roles()`, `add_members`, `remove_members` on `BaseState`; implementations for
+   `MultiShipState` and `ExtractionState` (wrapping the existing controls), then `ContractPlanState`, `BuildGateState`,
+   `ExploreState`; the dispatcher's `receiver_kind`, `extraction_ops.py` and pool branches replaced by the generic path,
+   handover `Join` resolves through it. Behaviour of existing routes unchanged. Tests: a conformance suite
+   `tests/test_members_protocol.py` run for every kind (add, remove, `finish_task`, move, prerequisites, claims equal
+   members, crash replay), per-kind live-add tests in the contract/gate/explore test files, `test_multi_ship_handover.py`
+   and `test_dispatcher_allocation.py` re-pointed at the generic path.
+4. **Uniform errors** (S). `code`, `fix`, `blocked_by` in `CommandResult` and the HTTP body; kind `needs`/`limits` codes.
+   Tests: one HQ assertion per `code`.
+5. **Lifecycle and members routes** (M). `pause|resume`, `DELETE`, `/operations/{id}/ships*`, `/sites`, `PATCH`, thin
+   wrappers over step 3. Old routes stay as aliases. Tests: port `test_hq_pools.py`, `test_hq_extractions.py` to the new
+   routes (one smoke test per old alias).
+6. **Start door, buy entries, kinds** (L). `OPERATION_KINDS` (roles, params models, limits), `POST /operations`; `{buy}`
+   through `Join` and record-before-actor (2.4); `trade`/`scout` as `copies` pools; `contract` absorbs `mine_contract`
+   (`wait_for_crew`); `station` absorbs `stay`; `purchase`, `grow`; `mine`, `deliver` internal. Tests:
+   `test_operations_start.py` per kind and per limit code, `test_operations_buy.py` with crash replay at every request
+   (`assert_crash_safe`: ship never idle or doubly owned), `test_multi_ship_handover.py` for a record without actor;
+   replace `test_dispatcher_assign.py` / `_replace.py`.
+7. **Automation: rules and targets** (M). Rule model and `/automation/*` routes, policy migration (`reserved` -> `held`),
+   preview, `target` on operations and the dispatcher's fill step (idle offers, then `purchase`). Tests:
+   `test_dispatcher_control.py` rewritten per rule action, `test_rules_preview.py`, `test_targets.py` (shortfall filled
+   from idle, then bought, never two open purchases, crash replay), old stored policy migration.
+8. **Startup script** (M). Section 6. Tests: `test_startup_*` updated, live dry run via `scripts/live_smoke.py`.
+9. **Removals and docs** (S). Delete the old routes and unused `Command` variants (`/commands`, `/ships/*`, `/pools*`,
+   `/extractions*`, `POST /actors`, `/explore`, `/policy`, `/jobs`, `/dispatcher/rescan`, `/leases`); rewrite CLAUDE.md and
+   `docs/hq-operator.md` around operations. Tests: delete old-route smoke tests, a 404 test per removed path.
 
-Steps 1-4 are purely additive and enough for a UI; 5-6 are where behaviour changes (trade/scout as pools; rules).
+Steps 1-2 are additive and enough for a read-only UI; 3 is the structural change (no visible behaviour change); 5-7 are
+where the operator model appears.
 
 ## 8. Open questions
 
-1. **Is `purchase`/`grow` an operation, or should buying stay a fleet action (`POST /ships/buy`, `GET /ships/orders`)?**
-   I propose operations for one list and one lifecycle; the cost is a kind with no roles.
-2. **Default of `DELETE /operations/{id}`: ships `held` (today's behaviour after a cancel) or `idle` (rules re-use them at
-   once)?** I propose `held` by default with `?then=idle`.
-3. **Should the scout and trade pool kinds become the only way (no single-actor `trade`/`scout` any more), changing
-   existing live actors?** Existing single-ship trade/scout actors would stay valid (they are backfilled as one-member
-   operations that accept `add` only after being stopped and re-started); say if a live conversion is wanted instead.
-4. **Drop `mine`, `deliver` and `mine_contract` as operator kinds?** I propose internal / folded into `contract`; `mine_contract`'s
-   "wait until enough ships are idle" behaviour is lost (an operator or a rule starts it with explicit ships).
-5. **Is a rule `limits.max_per_hour` / `max_members` enough, or is a per-operation `target_ships` (the operation asks
-   automation for ships up to N) wanted?** The second is the first step toward the utility allocator; it changes `when`.
+1. **Contract `command` role live?** It leads the plan and holds the contract lease; replacing it live means re-planning.
+   I propose fixed (stop and restart), the other roles live. Agree?
+2. **Gate "one per site": key.** I key the limit on `params.gate` (the gate waypoint, default our system's). Several gates
+   (other systems) would then run at once; correct?
+3. **Target with `buy`: spending guard.** A target that buys spends money unattended. Proposal: it needs `credit_reserve`
+   (required field) and `max_price`, and shows up in `/overview` `attention` while buying. Anything else (a per-day cap)?
