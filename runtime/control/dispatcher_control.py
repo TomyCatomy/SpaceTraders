@@ -58,3 +58,11 @@ class DispatcherControl(Protocol):
 
     def operation_kinds(self, internal: bool = False) -> list[dict[str, Any]]:
         """The operation kinds: roles, limits, run mode ([] without a dispatcher)."""
+
+    def fleet_ships(self, state: str | None = None, operation: str | None = None,
+                    system: str | None = None) -> list[dict[str, Any]]:
+        """Every ship of the dispatcher's last scan with its state (idle, working, incoming, held), the operation and
+        role holding it, and where it is; filters as given ([] without a dispatcher)."""
+
+    def fleet_ship(self, symbol: str) -> dict[str, Any] | None:
+        """One ship as `fleet_ships` gives it; None if the last scan does not list it."""

@@ -35,8 +35,9 @@ started in the next (START), which does not start it again if its row already ex
 from actors.dispatcher.actor import DispatcherActor
 from actors.dispatcher.dispatcher import Dispatcher
 from actors.dispatcher.policy import Assignment, DispatcherPhase, DispatcherPolicy, DispatcherState, JobRule
+from actors.dispatcher.ship_states import STATES as SHIP_STATES
 
 __all__ = [
     "Assignment", "Dispatcher", "DispatcherActor", "DispatcherPhase", "DispatcherPolicy", "DispatcherState",
-    "JobRule",
+    "JobRule", "SHIP_STATES",
 ]

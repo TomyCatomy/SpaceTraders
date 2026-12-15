@@ -123,6 +123,13 @@ class SupervisorControl:
     def operation(self, operation_id: str) -> dict[str, Any] | None:
         return None
 
+    def fleet_ships(self, state: str | None = None, operation: str | None = None,
+                    system: str | None = None) -> list[dict[str, Any]]:
+        return []
+
+    def fleet_ship(self, symbol: str) -> dict[str, Any] | None:
+        return None
+
     def operation_kinds(self, internal: bool = False) -> list[dict[str, Any]]:
         return []
 

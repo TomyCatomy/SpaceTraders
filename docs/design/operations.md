@@ -423,3 +423,36 @@ where the operator model appears.
   `GET /operations` (`status`, `kind`, `ship`, `finished`, `include=internal`), `GET /operations/{id}`. Actors that are
   no operator kind (a travel, a fetch) are internal. `net_per_hour`, `earned`, `spent`, `attention`, `actions`,
   `target` and `/overview` come with later steps.
+
+### Step 2 as built (ship states, fleet routes, overview)
+
+- `ship_state()` (`actors/dispatcher/ship_states.py`, pure; `fleet.py` is the dispatcher layer): computed on every read
+  from the last scan, the dispatcher's records and the lease table, never stored (nothing grows the dispatcher state
+  or wakes its actor). Order as in 4.2: handover record -> `incoming` (`operation_id` = the receiver when it is a pool
+  or extraction, `incoming {buyer, to, job, reason}`; the `unseen` / `known_fleet` half of the design needs no check:
+  a ship the scan does not list is not in the fleet view at all); lease holder -> `working` (`operation_id` = the
+  top-level actor of the holder, `role`/`site` from that operation's members, `operation_kind`); a loan whose borrower
+  has not leased the ship yet -> `working` for the borrower with role `borrowed`; `held` or `policy.reserved` -> `held`;
+  else `idle`. A lent ship shows `lent`, `home_operation_id` (the pool). Backoff is `eligible_at` on idle ships only.
+- Pending replacement (decision): no fifth state. The ship is `working` while the old actor still holds it, then `held`
+  (the dispatcher holds it meanwhile); `replacement {cancelling, job}` is set in both, `held_reason` says "replacing ...",
+  and release refuses it (409).
+- `held_reason` is derived (`reserved`, `stopped` when the last outcome was a cancel, `replacing ...`, else `operator`):
+  `removed` and `handover_failed: ...` need stored reasons, which come with step 7 (`held_reasons`).
+- `GET /fleet/ships[?state=&operation=&system=]`, `GET /fleet/ships/{ship}` (404 when the scan does not list it): the
+  design's fields, with `role` = the role in the operation (the registration role is `registration_role`) and `actions[]`
+  (hold an idle ship, release a held one). `POST /fleet/ships/hold|release`: idle <-> held, idempotent; a working or
+  incoming ship (and, for release, one being replaced) is 409 `ship_in_operation` / `ship_incoming` with `fix` requests
+  (take it out of its pool, stop its operation: today's `/pools/{id}/ships/remove` and `/actors/{id}/cancel`, to be
+  repointed at the step 5 routes); unknown ships 404 `unknown_ship`. The body has `ok`, `error_kind`, `code`, `error`,
+  `ships`, `fix`; the uniform `CommandResult` form comes with step 4. `/ships/hold|release` and `/ships` are unchanged.
+- `GET /overview`: `credits` (cached agent), `net_per_hour {last_hour, last_24h}` (ledger net over the last hour;
+  24 h net / 24), `ships_by_state`, `operations_by_status` and `operations` (running operator kinds, with each one's
+  ledger net over the last hour), `stalled` counts, `attention`, `api_load` (scheduler stats). `attention` items
+  `{code, subject {kind, id}, message, fix [request]}`: `stalled_operation` (fix: stop), `idle_ship` (stalled view's
+  ships that are not held; fix: hold), `automation_off` (idle ships and `policy.enabled` false; fix: the full `PUT
+  /policy`), `operation_failed` (24 h; fix: GET its detail until the start door can restart it), `operation_waiting`
+  (more than 30 min; fix: stop). Left out until the step that provides the data: `purchases` (step 6),
+  `top_opportunities` with prefilled `POST /operations` bodies (step 6), rules matching nothing and operations below
+  their target (step 7), `net_per_hour` per operation in `/operations` (it is in `/overview` only).
+

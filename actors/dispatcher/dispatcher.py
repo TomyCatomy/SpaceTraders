@@ -4,6 +4,7 @@ from typing import Any, Callable
 from pydantic import ValidationError
 
 from actors.dispatcher.assign import log
+from actors.dispatcher.fleet import _FleetViews
 from actors.dispatcher.operations import _OperationViews
 from actors.dispatcher.policy import DispatcherPolicy, DispatcherState
 from actors.dispatcher.pool_views import _ship_entry
@@ -25,7 +26,7 @@ from runtime.state import BaseState, Status
 from runtime.supervisor import Supervisor
 
 
-class Dispatcher(_Replacing, _StalledViews, _OperationViews, SupervisorControl):
+class Dispatcher(_Replacing, _StalledViews, _OperationViews, _FleetViews, SupervisorControl):
     """
     The long-running dispatcher a front end holds and calls (`DispatcherControl`):
 
@@ -82,7 +83,7 @@ class Dispatcher(_Replacing, _StalledViews, _OperationViews, SupervisorControl):
         self._on_borrower_finished(state)
 
     def rescan(self) -> None:
-        """Scan the ships now (e.g. after buying one), instead of at the next event or rescan time."""
+        """Scan the ships now (e.g. after buying one), instead of at the next event or rescan."""
         self._supervisor.nudge(self.actor_id)
 
     # --- DispatcherControl ---
@@ -143,8 +144,7 @@ def _policy_change(policy: DispatcherPolicy) -> Callable[[BaseState], None]:
     def apply(state: BaseState) -> None:
         if isinstance(state, DispatcherState) and not state.finished:
             state.policy = policy
-            # A new policy restates intent: cancelled ships may be assigned again; ships being handed over or
-            # replaced stay held.
+            # A new policy restates intent: cancelled ships may be assigned again; handed-over / replaced ones stay.
             state.held = [ship for ship in state.held if ship in state.handovers or ship in state.replacements]
     return apply
 
