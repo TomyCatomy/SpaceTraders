@@ -2,12 +2,14 @@
 from datetime import datetime, timedelta
 
 from actors.cyclical import CyclicalState
+from actors.deliver import DeliverContractState
 from actors.extract import MINE, ExtractCargoState
 from actors.extraction.departure import coords_of, departs_for
+from actors.extraction.diversion import free, kept_goods, lapse, learn_delivery, reserve
 from actors.extraction.legs import extractor_leg, store_leg, surveyor_leg, transport_leg
 from actors.extraction.rates import add_sample, sample_of
 from actors.extraction.sale import sale_choice
-from actors.extraction.site import SURVEY_VALIDITY, SiteSpec
+from actors.extraction.site import SURVEY_VALIDITY, TRANSPORT, SiteSpec
 from actors.extraction.stand import SiteRole, SiteStandState
 from actors.extraction.state import MAX_FAILURES, ExtractionState
 from actors.sell import SellCargoState
@@ -31,6 +33,7 @@ def absorb(s: ExtractionState, ctx: StepContext) -> bool:
 def _ended(s: ExtractionState, now: datetime, leg: CyclicalState) -> None:
     ship = leg.ship
     s.legs.pop(ship, None)
+    free(s, ship)
     s.cycles[ship] = s.cycles.get(ship, 0) + 1
     if leg.status is Status.DONE:
         s.ship_failures[ship] = 0
@@ -42,7 +45,9 @@ def _ended(s: ExtractionState, now: datetime, leg: CyclicalState) -> None:
 
 
 def _learn(s: ExtractionState, ship: str, node) -> None:
-    if isinstance(node, ExtractCargoState):
+    if isinstance(node, DeliverContractState):
+        learn_delivery(s, node)
+    elif isinstance(node, ExtractCargoState):
         s.max_yield[ship] = max(s.max_yield.get(ship, 0), node.max_yield)
         add_sample(s.rates, ship, sample_of(node))
         s.site_goods[node.at] = sorted(set(s.site_goods.get(node.at, [])) | set(node.extracted))
@@ -79,9 +84,10 @@ def due_legs(s: ExtractionState, ctx: StepContext) -> list[CyclicalState]:
     surveys run low, transports when a site holds enough to fill them."""
     for ship in [t for t in s.transports if t not in s.legs]:
         s.heading.pop(ship, None)
+    lapse(s, ctx)
     now, out = ctx.clock.now(), []
     for site in s.sites:
-        out += [extractor_leg(s, e, site, sale_choice(s, ctx, site, e)) for e in site.extractors if _free(s, e, now)]
+        out += [_extractor_leg(s, ctx, site, e) for e in site.extractors if _free(s, e, now)]
         if site.store and _free(s, site.store, now):
             out.append(store_leg(s, site.store, site))
         if site.surveyor and site.mode == MINE and _free(s, site.surveyor, now) and _surveys_low(ctx, site, now):
@@ -89,6 +95,13 @@ def due_legs(s: ExtractionState, ctx: StepContext) -> list[CyclicalState]:
     out += _transport_legs(s, ctx, now)
     s.legs.update({leg.ship: leg.actor_id for leg in out})
     return out
+
+
+def _extractor_leg(s: ExtractionState, ctx: StepContext, site: SiteSpec, ship: str) -> CyclicalState:
+    """The extractor's next cycle; one selling its own cargo also delivers a diverted good (diversion.py)."""
+    choice, now = sale_choice(s, ctx, site, ship), ctx.clock.now()
+    divert = reserve(s, ship, now) if choice.sale != TRANSPORT else None
+    return extractor_leg(s, ship, site, choice, divert, kept_goods(s, now))
 
 
 def _free(s: ExtractionState, ship: str, now: datetime) -> bool:
@@ -111,6 +124,6 @@ def _transport_legs(s: ExtractionState, ctx: StepContext, now: datetime) -> list
         site = departs_for(s, ctx, ship, coords)
         if site is not None:
             s.heading[ship] = site.waypoint
-            out.append(transport_leg(s, ship, site))
+            out.append(transport_leg(s, ship, site, reserve(s, ship, now)))
             s.legs[ship] = out[-1].actor_id  # counted as heading there by the next transport's outlook
     return out

@@ -31,7 +31,7 @@ once unless the kind declares a limit. Refinements to the first proposal, forced
   target ship count. Id = actor id. Any number of one kind may run, except where the kind declares a limit.
 - **Kind**: sort of business; has params schema, roles, prerequisites, limits, and a *run mode* (internal): `copies`
   (a pool: independent copies per ship) or `coordinated` (one plan over roles).
-- **Role**: what a member does (`ship` in a trade; `command`, `buyer`, `miner`, `hauler` in a contract; `extractor`,
+- **Role**: what a member does (`ship` in a trade; `command`, `buyer` in a contract; `extractor`,
   `store`, `surveyor`, `transport` per site in an extraction).
 - **Member**: a ship in an operation with its role (and site).
 - **Target**: `target_ships` per operation (optionally per role): automation fills it from idle ships/purchases (5).
@@ -58,7 +58,7 @@ once unless the kind declares a limit. Refinements to the first proposal, forced
 | `held_by`, `assignment.actor_id` | `operation_id`, `role`, `home_operation_id` on `/fleet/ships` |
 | stalled / parked | `attention` item `stalled`; parked = status `waiting` with `waiting_on` |
 | `mine`, `deliver` jobs | internal kinds (not operator kinds) |
-| `mine_contract` | contract setting `wait_for_crew` (2.2); no separate kind |
+| `mine_contract` | removed: a contract's mined goods come from running extraction operations (diversion, step 6) |
 
 ## 2. Resource model and routes
 
@@ -153,14 +153,12 @@ POST /operations
                       {"waypoint": "X1-DH7-A2", "mode": "MINE", "sale": "transport", "drift": null}], "burn": true}}
 ```
 
-**Contract** (command ship plus buyers; `wait_for_crew` is the old `mine_contract`: start only once the listed
-miners/haulers are idle):
+**Contract** (command ship plus buyers; its goods may come from running extraction operations, `extraction`):
 
 ```json
 POST /operations
-{"kind": "contract", "ships": {"command": ["SHIP-1"], "buyer": ["SHIP-4"], "miner": ["M1"], "hauler": ["H1"]},
- "params": {"negotiate": true, "max_unit_price": 900, "borrow": 3, "burn": true, "prefer_mining": true,
-            "wait_for_crew": true}}
+{"kind": "contract", "ships": {"command": ["SHIP-1"], "buyer": ["SHIP-4"]},
+ "params": {"negotiate": true, "max_unit_price": 900, "borrow": 3, "burn": true, "extraction": "auto"}}
 ```
 
 **Buy into an existing operation** (the guarantee: claimed in the purchase commit, handed over by the dispatcher):
@@ -237,7 +235,7 @@ shown.
 | `trade` | `ship` (1..) | `MultiShipState(TradeState(rounds=None))` (copies) | `ship` | out-of-work reruns -> `waiting`; `lendable` |
 | `scout` | `probe` (1..) | `MultiShipState(ScoutProbeState(balanced=True))` per system (copies) | `probe` | param `system`; shares follow probes with no handoff |
 | `extraction` | `extractor`, `store`, `surveyor` per `site`; `transport` | `ExtractionState` | all; an unknown `site` creates it | sites sub-resource |
-| `contract` | `command` (1), `buyer`, `miner`, `hauler` | `ContractPlanState` (absorbs `mine_contract`) | `buyer`, `miner`, `hauler` join the plan's next supplier round; `command` fixed | `limit_one_running`; `wait_for_crew`; `borrow` |
+| `contract` | `command` (1), `buyer` | `ContractPlanState` (diverts running extractions instead of `mine_contract`) | `buyer` joins the plan's next supplier round and may leave after its batch; `command` fixed | `limit_one_running`; `borrow` |
 | `gate` | `buyer` (1..) | `BuildGateState` (its lead = first buyer) | `buyer` | `limit_one_per_site`; borrows |
 | `explore` | `probe` (1..) | `ExploreState` | `probe` (joins the frontier; the state's `probes` list) | `limit_one_running` (lease `explore`) |
 | `survey` | `surveyor` (1..) | `SurveyState` / `SequenceState` of them | no (`role_not_live`) | |
@@ -245,7 +243,7 @@ shown.
 | `purchase`, `grow` | none | `BuyShipsState` | n/a | one-shot / target count |
 | internal | | `mine`, `deliver`, `fetch_*`, `prospect`, sell | | not operator kinds |
 
-"Live" for the coordinated kinds is new work: each needs `add`/`remove` on its state (contract: new buyers/miners/haulers
+"Live" for the coordinated kinds is new work: each needs `add`/`remove` on its state (contract: new buyers
 are given to the plan's supplier builder at the next round and removed after their cycle; gate: `buyers` list; explore:
 probes list). Where a removal cannot be safe mid-step the protocol returns `finishing` as for copies.
 
@@ -292,7 +290,7 @@ remove_members(role=None, ships=None, count=None, *, finish_task=False) -> Remov
 
 Implemented by `MultiShipState` (today's `add_ship`/`remove_ships`, `ShipPrerequisites` as `RoleSpec`), `ExtractionState`
 (today's `ExtractionControl`: roles, sites, `drift`, `sale` as `kw`), and new small implementations on
-`ContractPlanState`, `BuildGateState`, `ExploreState` (they already hold `buyers`/`miners`/`haulers`/`probes` lists), with
+`ContractPlanState`, `BuildGateState`, `ExploreState` (they already hold `buyers`/`probes` lists), with
 non-live kinds declaring `live: false` per role. A move is `remove_members` on one and `add_members` on the other,
 atomic through the dispatcher as `MoveShips` is today. Consequences: `receiver_kind` ("pool" / "extraction"),
 `extraction_ops.py` and the pool branches of `handover.py`, `allocation.py` and `pool_views.py` collapse into one
@@ -380,8 +378,8 @@ Each step merges alone and keeps tests green; old routes work until step 9. Size
    wrappers over step 3. Old routes stay as aliases. Tests: port `test_hq_pools.py`, `test_hq_extractions.py` to the new
    routes (one smoke test per old alias).
 6. **Start door, buy entries, kinds** (L). `OPERATION_KINDS` (roles, params models, limits), `POST /operations`; `{buy}`
-   through `Join` and record-before-actor (2.4); `trade`/`scout` as `copies` pools; `contract` absorbs `mine_contract`
-   (`wait_for_crew`); `station` absorbs `stay`; `purchase`, `grow`; `mine`, `deliver` internal. Tests:
+   through `Join` and record-before-actor (2.4); `trade`/`scout` as `copies` pools; `contract` no longer has `mine_contract`: it diverts running
+   extraction operations (see "Step 6, contract and extraction" below); `station` absorbs `stay`; `purchase`, `grow`; `mine`, `deliver` internal. Tests:
    `test_operations_start.py` per kind and per limit code, `test_operations_buy.py` with crash replay at every request
    (`assert_crash_safe`: ship never idle or doubly owned), `test_multi_ship_handover.py` for a record without actor;
    replace `test_dispatcher_assign.py` / `_replace.py`.
@@ -399,7 +397,7 @@ where the operator model appears.
 
 ## 8. Open questions (all resolved, 2026-12-15)
 
-1. **Contract `command` role live?** Resolved: fixed (stop and restart); `buyer`, `miner`, `hauler` are live.
+1. **Contract `command` role live?** Resolved: fixed (stop and restart); `buyer` is live.
 2. **Gate "one per site": key.** Resolved: keyed on the gate waypoint, `params.gate` (default: our system's gate), so
    gates in other systems may run at once.
 3. **Target with `buy`: spending guard.** Resolved: a buying target needs `credit_reserve` (required), `max_price`, and
@@ -485,16 +483,15 @@ where the operator model appears.
   (roles by site; `move_members` is `move_extractors`; `mode`, `sale`, `drift` as keywords, the cache lookups for
   `sell_at` and `drift` moved into the state's add). Contract plan: `buyer` is live (a ship joins before the
   suppliers are built, or during the haul as one more supplier per bought good on the running FulfillContract, its
-  hold taken from the fleet), but leaves only before the haul starts (`RoleNotLive` after); `miner` and `hauler` are
-  fixed once the plan runs (the design said live: a mining supplier's crew is one `MultiStepSupplier` built once, so
-  the kind table now says `live: false`), `command` is fixed. Gate: every ship is a `buyer`, live; a ship leaving
+  hold taken from the fleet); `command` is fixed. (As built in step 3 a buyer left only before the haul started, and
+  the plan had `miner` and `hauler` roles; both changed, see "Step 6, contract and extraction".) Gate: every ship is a `buyer`, live; a ship leaving
   mid-batch is `finishing` (`leaving`: no new batch, gone when its batch is taken over, no wind-down batch for it).
   Explore: every ship is a `probe`, live; a joining probe is read in the next planning round (the plan steps back to
   SHIPS), a leaving one is LOST at once (`removed`) and `finishing` while a trip, leg or order of its is running.
   Borrowed (lent) ships of a contract, gate or extraction go back with the loan, not through the protocol.
 - Left out: `Member.doing` (no state tracks it), a move from an extraction into another operation in one command
   (the source frees its ships after their cycle, so `move_ships` is for sources that free them at once or through
-  their copies), removing a contract buyer during the haul, `HandActor` for a record without an actor (step 6).
+  their copies), `HandActor` for a record without an actor (step 6).
 - Tests: `tests/test_members_protocol.py` runs every kind (add, remove, count, `finish_task`, move, prerequisites,
   claims equal members, receivers, restart: a second supervisor on the same store resumes with the same members and
   leases); live-add tests in `test_contract_borrow.py`, `test_build_gate_borrow.py`, `test_explore_basic.py`.
@@ -567,3 +564,28 @@ where the operator model appears.
   the extraction's own site view (404 `no_sites` for a kind without them). (7) A stopped operation's `finishing`
   is not reported (stop waits for the cancel).
 
+
+### Step 6, contract and extraction (as built so far)
+
+Replaces "`contract` absorbs `mine_contract`" (the `wait_for_crew` setting is gone too): there is no `mine_contract`
+job and the contract plan has no `miner` / `hauler` roles and no mining `MultiStepSupplier`. A contract's goods that
+no market sells, or that running operations yield cheaply, come from the extraction operations that already run:
+
+- **Rule** (`actors/contract_plan/sourcing.py`, pure, documented, `tests/test_contract_sourcing.py`): job / plan param
+  `extraction`, `auto` (default) or `never` (buy only). Per good, once, before accepting: the buy-only plan costs
+  units x price (+ 2-way antimatter of the jumps per round for a seller in another system) and takes rounds x round
+  trip. An operation yielding the good is used only if its opportunity cost (its normal profit per second over the time
+  it would be diverted, at least the units' own net value, + 2-way jump antimatter per trip when far) is below the cost
+  of buying the same units; it supplies at most what it yields within the window (2 x the buy-only time, at least 10
+  min) after its lead; the cheapest first; the remainder is bought at once. No known price: extraction only.
+- **Mechanism**: a `Diversion` claim on `ExtractionState` (`actors/extraction/diversion.py`), set by the dispatcher on
+  the plan's request (`diversion_request` / `claim_diversion` / `diversions_granted` on `BaseState`, in
+  `runtime/state/diversions.py`, mirroring `ship_request` / `offer_ships`) and cleared by the plan after the haul, by
+  lapse (window, ended holder) or `release_diversion`. The operation's legs deliver the good to the drop-off
+  (DeliverContract) before selling the rest; no ship hands anything to a sibling. FulfillContract counts the claims'
+  outstanding units as pipeline (`ContractState.diverted`).
+- **Buyers leaving the haul**: `remove_members` during the haul marks the buyer `leaving`
+  (`ContractState.leaving`); its supplier's batch finishes, then it is `gone` (lease released, no wind-down batch);
+  an idle buyer is `gone` at once. `Removal.finishing` lists the ones still working.
+- Left for the rest of step 6: the start door `POST /operations` and `OPERATION_KINDS` params models, `{buy}` entries,
+  `station` / `purchase` kinds.

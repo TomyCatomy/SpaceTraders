@@ -2,7 +2,7 @@
 import math
 from datetime import timedelta
 
-from actors.contract_plan.sources import _open_goods
+from actors.contract_plan.divert import units_to_buy
 from actors.contract_plan.state import ContractPlanState
 from runtime.actor import StepContext
 from runtime.leases import ship_lease
@@ -18,7 +18,7 @@ def _ask_to_borrow(s: ContractPlanState, ctx: StepContext) -> bool:
     if s.borrow_asked or s.borrow <= 0:
         return False
     s.borrow_asked = True
-    units = sum(t.unitsRequired - t.unitsFulfilled for t in _open_goods(s) if t.tradeSymbol not in s.mines)
+    units = units_to_buy(s)
     holds = math.ceil(units / max(1, s.cargo_capacity)) - 1 - len(s.buyers)
     s.borrow_wanted = max(0, min(s.borrow, holds))
     if s.borrow_wanted == 0:

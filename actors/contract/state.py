@@ -65,6 +65,10 @@ class ContractState(BaseState):
     given_up: list[int] = []
     problems: list[str] = []
     stop_requested: bool = False  # set by `stop_contract`: send nothing more, wind the suppliers down
+    diverted: list[str] = []  # extraction operations carrying units for it: what they still owe counts as pipeline
+    diverted_units: int = 0  # as of the last planning round (progress.py)
+    leaving: list[str] = []  # buyers taken out while a batch of theirs runs: no new batch; then `gone`
+    gone: list[str] = []  # buyers that left: their suppliers are never used again, nor wound down
     terminated: list[str] = []  # the suppliers' terminate batches (actor ids)
 
     # Bookkeeping, from finished batches.
@@ -75,7 +79,7 @@ class ContractState(BaseState):
     left: int = 0  # units left aboard supplier ships
     earned: int = 0
     # Recomputed every planning round (runtime/state/progress.py): a round that only re-plans is no progress.
-    progress_ignores: ClassVar[frozenset[str]] = frozenset({"waiting", "sampled", "sampled_at"})
+    progress_ignores: ClassVar[frozenset[str]] = frozenset({"waiting", "sampled", "sampled_at", "diverted_units"})
 
     @field_validator("suppliers", mode="before")
     @classmethod
@@ -87,8 +91,13 @@ class ContractState(BaseState):
 
     def claims(self) -> set[str]:
         claims = {contract_lease(self.contract_id)}
-        claims.update(ship_lease(ship) for supplier in self.suppliers for ship in supplier.ships())
+        claims.update(ship_lease(ship) for supplier in self.suppliers for ship in supplier.ships()
+                      if ship not in self.gone)
         return claims
+
+    def out(self, supplier_index: int) -> bool:
+        """Whether a buyer of this supplier left or is leaving: the supplier starts no more batches."""
+        return bool(set(self.suppliers[supplier_index].ships()) & {*self.leaving, *self.gone})
 
 
 @dataclass

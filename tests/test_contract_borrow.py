@@ -2,7 +2,6 @@
 import asyncio
 from typing import Literal
 
-import pytest
 from support.allocation import quiet, start_pool
 from support.contract_plan import plan, run, ship_info, world
 from support.dispatcher import policy, supervisor_for, wait_for
@@ -16,7 +15,6 @@ from actors.members import MembersControl
 from harness.crash import assert_crash_safe
 from runtime.control import AssignJob
 from runtime.state import Status
-from runtime.state.members import RoleNotLive
 from runtime.store import StateStore
 
 
@@ -111,8 +109,6 @@ async def test_a_buyer_added_before_the_plan_builds_its_suppliers_buys_too_and_o
         assert supervisor.get(state.actor_id).buyers == ["BUY-1"]
         await supervisor.resume(state.actor_id)
         await wait_for(lambda: isinstance(supervisor.get(state.actor_id).sub, ContractState))
-        with pytest.raises(RoleNotLive):  # the suppliers are built: a buyer cannot leave any more
-            await control.remove(state.actor_id, ships=["BUY-1"])
         await control.add(state.actor_id, "buyer", ["SHIP-2"])
         haul = supervisor.get(state.actor_id).sub
         assert {s.ship for s in haul.suppliers} == {"SHIP-1", "BUY-1", "SHIP-2"} and haul.holds["SHIP-2"] == 40

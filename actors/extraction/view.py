@@ -11,7 +11,8 @@ def extraction_view(s: ExtractionState) -> dict[str, Any]:
             "sites": [_site(s, site) for site in s.sites], "transports": [_ship(s, t) for t in s.transports],
             "leaving": dict(s.leaving), "released": list(s.released), "borrowed": list(s.borrowed),
             "transports_needed": s.sizing, "trip_count": s.trip_count, "earned": s.earned, "sold": dict(s.sold),
-            "transfers": s.transfers, "problems": list(s.problems), "last_error": s.last_error}
+            "transfers": s.transfers, "diversions": [d.model_dump(mode="json") for d in s.diversions],
+            "problems": list(s.problems), "last_error": s.last_error}
 
 
 def _site(s: ExtractionState, site) -> dict[str, Any]:

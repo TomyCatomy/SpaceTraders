@@ -2,6 +2,7 @@
 import asyncio
 import logging
 
+from actors.dispatcher.diverting import _Diverting
 from actors.dispatcher.lending_back import _GivingBack
 from actors.dispatcher.policy import Loan
 from actors.multi_ship import AllocationError, MultiShipState
@@ -11,7 +12,7 @@ from runtime.state import BaseState, ShipRequest
 log = logging.getLogger(__name__)
 
 
-class _Lending(_GivingBack):
+class _Lending(_GivingBack, _Diverting):
     """Dispatcher layer: whenever a running top-level actor asks for ships after a step, it lends idle pool ships (their
     copy ended, or waits for its rerun) and ships whose copy is `lendable()` (e.g. a trade round with nothing aboard),
     never a pool's last running copy. A loan is recorded on the dispatcher's state first, then the ship is lent out of
@@ -59,6 +60,8 @@ class _Lending(_GivingBack):
         """What a top-level actor asks of the dispatcher after a step (later layers add to it)."""
         if state.ship_request() is not None:
             await self._lend(state.actor_id)
+        if state.diversion_request() is not None:
+            await self._divert(state.actor_id)
 
     async def _lend(self, borrower: str) -> None:
         async with self._lend_lock:

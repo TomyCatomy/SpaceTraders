@@ -1,10 +1,11 @@
 """What a top-level node tells whoever allocates ships (the dispatcher): loans, handovers, ships it may own."""
+from runtime.state.diversions import DiversionHooks
 from runtime.state.handover import Handed, ShipHandover, Then
 from runtime.state.loans import ShipRequest
 
 
-class ShipHooks:
-    """Mixed into BaseState: every hook is a no-op by default."""
+class ShipHooks(DiversionHooks):
+    """Mixed into BaseState: every hook is a no-op by default (diversions' too, runtime/state/diversions.py)."""
 
     def ship_request(self) -> ShipRequest | None:
         """Ships this top-level node asks to borrow now (runtime/state/loans.py; lent by `offer_ships`)."""
