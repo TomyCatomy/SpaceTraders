@@ -27,8 +27,8 @@ def world(credits: int = 150_000, offers: int = 40, pay: int = 120_000, routes: 
     COPPER_ORE and HYDROCARBON. Shipyards Y1 (10, 0): probes 20,000, light shuttles 60,000; Y2 (0, 10): mining drones
     and siphon drones 30,000, surveyors 20,000. AST (10, 10): an asteroid; GAS (20, 10): a gas giant; the gate I59
     (20, 20) still needs FAB_MATS 20 and ADVANCED_CIRCUITRY 5. The starting fleet at A1: the command frigate
-    STARTER-1 (40 hold) and the probe STARTER-2. With `routes`, A1 also buys COPPER at 30 (M1 sells it at 10), so
-    trading earns about 800 a round; `pay` is what a contract pays on fulfilling.
+    STARTER-1 (40 hold) and the probe STARTER-2. With `routes`, A1 also buys COPPER at 60 (M1 sells it at 10), so
+    trading earns well over a contract paying 1; `pay` is what a contract pays on fulfilling.
     """
     server = FakeServer(credits=credits)
     for symbol, x, y in [(A1, 0, 0), (M1, 20, 0), (Y1, 10, 0), (Y2, 0, 10)]:
@@ -41,7 +41,7 @@ def world(credits: int = 150_000, offers: int = 40, pay: int = 120_000, routes: 
     for good, sell in [("IRON_ORE", 30), ("COPPER_ORE", 40), ("HYDROCARBON", 20)]:
         server.add_good(M1, good, "IMPORT", price=sell + 5, volume=20, sell=sell)
     if routes:
-        server.add_good(A1, "COPPER", "IMPORT", price=35, volume=20, sell=30)
+        server.add_good(A1, "COPPER", "IMPORT", price=65, volume=20, sell=60)
     _shipyards(server)
     server.add_ship(f"{AGENT}-1", A1)
     server.add_ship(f"{AGENT}-2", A1, status="DOCKED", fuel=0, **{k: v for k, v in PROBE_SPEC.items()

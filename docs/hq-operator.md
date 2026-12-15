@@ -68,6 +68,11 @@ routes over reading the cache database by hand.
 - Trade routes: `GET /prospects/trade?kind=intra|inter&system=` (inter: net of ANTIMATTER at cached jump prices,
   `cooldown` seconds per jump as time, paths of up to `max_jumps` (2) jumps; the trade job's `cross_system` jumps
   once only). The ship is our most common trader; override with `speed`, `cargo`, `fuel_capacity`.
+  `credits_per_hour` is for a ship repeating the route: `credits_per_trip` (the leg's `leg_profit` less the way
+  back's fuel and ANTIMATTER, `return_cost`) over `cycle_seconds` = `leg_seconds` (buy -> sell, per-stop overhead
+  and jump cooldowns included) + `return_seconds` (sell -> buy, a return jump's cooldown included). Routes are
+  ranked by that. The one-off trip from the ship to the buy market is not counted (no ship position is asked for).
+  `trip_seconds` equals `cycle_seconds`.
 - Extraction: `GET /prospects/extraction?kind=MINE|SIPHON&system=`: per site `markets_here` (distance 0 =
   co-located; their sell prices and trade volumes), `credits_per_hour` (hauled) and `here_credits_per_hour` (sold
   on the spot) per drone, `rate_source` (measured by our running extraction there, else our drone, else defaults),

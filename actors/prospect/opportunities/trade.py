@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 from typing import Any, Iterable
 
 from actors.jump import DEFAULT_JUMP_COOLDOWN, JumpLink, known_links, link_between, multi_jump_links, system_of
+from actors.prospect.opportunities.cycle import Cycle, route_cycle
 from actors.prospect.opportunities.models import TradeProspect
 from actors.prospect.score import ShipSpec, plan_routes
 from actors.trade import (
@@ -42,7 +43,10 @@ def trade_prospects(reader: Any, now: datetime, ship: ShipSpec, system: str | No
     flows = ledger_flows(reader, min(q.at for q in quotes)) + pending_flows(running, "")
     quotes = adjusted(quotes, flows, PRICE_STEP)
     plans = plan_routes(quotes, trade_coords(reader, systems, {}), ship, links or None)
-    found = [_prospect(p, _ages(quotes), links, now) for p in plans]
+    coords = trade_coords(reader, systems, {})
+    cycles = [(p, route_cycle(p, coords, ship.speed, ship.fuel_capacity, links or None)) for p in plans]
+    found = [_prospect(p, c, _ages(quotes), links, now) for p, c in cycles if c is not None]
+    found.sort(key=lambda t: (-t.credits_per_hour, -t.credits_per_trip))  # by the repeating cycle, not the leg
     return [t for t in found if (system is None or system in (t.buy_system, t.sell_system))
             and (kind is None or t.kind == kind)]
 
@@ -59,21 +63,24 @@ def _ages(quotes: list[Quote]) -> dict[tuple[str, str], datetime]:
     return {(q.market, q.good): q.at for q in quotes}
 
 
-def _prospect(plan: TradePlan, ages: dict[tuple[str, str], datetime], links: list[JumpLink],
+def _prospect(plan: TradePlan, cycle: Cycle, ages: dict[tuple[str, str], datetime], links: list[JumpLink],
               now: datetime) -> TradeProspect:
     a, b = system_of(plan.buy_market), system_of(plan.sell_market)
     link = None if a == b else link_between(links, a, b)
     jumps = 0 if link is None else link.jumps
     oldest = min(ages[(plan.buy_market, plan.good)], ages[(plan.sell_market, plan.good)])
     return TradeProspect(kind="intra" if a == b else "inter", buy_system=a, sell_system=b, jumps=jumps,
-                         description=_describe(plan, jumps), credits_per_trip=plan.profit, trip_seconds=plan.seconds,
-                         credits_per_hour=round(plan.profit_per_hour, 1), oldest_price_at=oldest,
-                         data_age_seconds=round((now - oldest).total_seconds(), 1), plan=plan)
+                         description=_describe(plan, cycle, jumps), credits_per_trip=cycle.credits_per_cycle,
+                         leg_profit=plan.profit, return_cost=cycle.return_cost, trip_seconds=cycle.cycle_seconds,
+                         leg_seconds=cycle.leg_seconds, return_seconds=cycle.return_seconds,
+                         cycle_seconds=cycle.cycle_seconds, credits_per_hour=cycle.credits_per_hour,
+                         oldest_price_at=oldest, data_age_seconds=round((now - oldest).total_seconds(), 1), plan=plan)
 
 
-def _describe(plan: TradePlan, jumps: int) -> str:
+def _describe(plan: TradePlan, cycle: Cycle, jumps: int) -> str:
     text = (f"{plan.units} {plan.good}: buy at {plan.buy_market} for {plan.buy_price}, sell at {plan.sell_market} "
             f"for {plan.sell_price}")
     if jumps:
         text += f", {jumps} jump{'s' if jumps > 1 else ''} ({plan.jump_cost} ANTIMATTER)"
-    return f"{text}: {plan.profit} per trip of {plan.seconds / 60:.1f} min"
+    return (f"{text}: {cycle.credits_per_cycle} per round trip of {cycle.cycle_seconds / 60:.1f} min "
+            f"(back {cycle.return_seconds / 60:.1f} min, {cycle.return_cost} to return)")

@@ -10,7 +10,8 @@ price age limit and the running actors' states. Its views:
   cached quotes at once, moved by our ledger trades and the running trade actors' plans (trade/impact.py), with
   every built link of every known gate (`known_links`) plus paths of up to `max_jumps` jumps (`multi_jump_links`,
   ANTIMATTER and cooldowns summed): routes within a system (`intra`) and between systems (`inter`, net of the
-  jumps), best per hour first.
+  jumps), best per hour first, where per hour is over the full cycle (cycle.py: buy -> sell plus the return
+  sell -> buy, a return jump's ANTIMATTER and cooldown too; `plan_trades` itself is unchanged).
 - `extraction(system, mode)` (extraction.py): every asteroid and gas giant, ranked by `rank_sites` and
   `with_earnings` (extraction/), with the markets within SELL_HERE_DISTANCE (`nearby_markets`; co-located at 0) and
   what they buy of the yield at which trade volume (`spots.py`), the per-drone credits per hour both hauled and

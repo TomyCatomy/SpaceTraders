@@ -24,9 +24,14 @@ class TradeProspect(BaseModel):
     sell_system: str
     jumps: int  # gate jumps on the way from the buy market to the sell market (0: intra)
     description: str
-    credits_per_trip: int  # the plan's profit: net of fuel, ANTIMATTER and our price impact
-    trip_seconds: int  # buy -> sell (cooldowns included); the trip to the buy market is not counted
-    credits_per_hour: float
+    credits_per_trip: int  # one round trip's profit: the leg's less the return leg's fuel and ANTIMATTER
+    leg_profit: int  # buy -> sell only: the plan's profit (net of fuel, ANTIMATTER and our price impact)
+    return_cost: int  # fuel and ANTIMATTER of the way back, sell -> buy
+    trip_seconds: int  # = cycle_seconds
+    leg_seconds: int  # buy -> sell (cooldowns and per-stop overhead included)
+    return_seconds: int  # sell -> buy (the return jump's cooldown included)
+    cycle_seconds: int  # leg + return; the trip to the buy market (one-off) is not counted
+    credits_per_hour: float  # credits_per_trip over cycle_seconds: what the route earns repeated
     oldest_price_at: datetime  # the older of the two quotes used
     data_age_seconds: float
     plan: TradePlan

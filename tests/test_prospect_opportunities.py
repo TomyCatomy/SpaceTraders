@@ -36,7 +36,8 @@ def test_routes_within_and_between_systems_are_ranked_net_of_the_jump():
     assert (food.kind, food.jumps, food.plan.jump_cost) == ("intra", 0, 0)
     assert (copper.kind, copper.buy_system, copper.sell_system, copper.jumps) == ("inter", HOME, NB, 1)
     gross = copper.plan.revenue - copper.plan.cost - copper.plan.fuel_cost
-    assert copper.plan.jump_costs == (0, 5_000) and copper.credits_per_trip == gross - 5_000
+    assert copper.plan.jump_costs == (0, 5_000) and copper.leg_profit == gross - 5_000
+    assert copper.credits_per_trip == copper.leg_profit - copper.return_cost  # the way back pays its jump too
     assert copper.plan.units == 30  # 3 transactions of the markets' trade volume (10)
     assert copper.data_age_seconds == 0 and "1 jump (5000 ANTIMATTER)" in copper.description
 
@@ -44,10 +45,13 @@ def test_routes_within_and_between_systems_are_ranked_net_of_the_jump():
 def test_a_dear_jump_drops_the_routes_it_no_longer_pays_for_and_filters_apply():
     cheap = routes_of(trade_prospects(gate_reader(), T0, SHIP))
     dearer = routes_of(trade_prospects(gate_reader(antimatter=9_000), T0, SHIP))
-    assert dearer[("COPPER", B1, M1)].credits_per_trip == cheap[("COPPER", B1, M1)].credits_per_trip - 4_000
+    assert dearer[("COPPER", B1, M1)].leg_profit == cheap[("COPPER", B1, M1)].leg_profit - 4_000
+    assert dearer[("COPPER", B1, M1)].return_cost == cheap[("COPPER", B1, M1)].return_cost  # bought at the far gate
     dear = routes_of(trade_prospects(gate_reader(antimatter=13_000), T0, SHIP))
     assert ("COPPER", B1, M1) not in dear  # about 12,500 gross: the jump from our gate eats it
-    assert dear[("IRON", M2, A1)] == cheap[("IRON", M2, A1)]  # the jump back is priced at the far gate (default)
+    iron, iron_cheap = dear[("IRON", M2, A1)], cheap[("IRON", M2, A1)]
+    assert iron.plan == iron_cheap.plan  # the jump out is priced at the far gate (default); our gate's price only
+    assert iron.return_cost == iron_cheap.return_cost + 8_000  # shows in the jump back, home
     reader = gate_reader()
     assert {t.kind for t in trade_prospects(reader, T0, SHIP, kind="inter")} == {"inter"}
     assert {t.plan.good for t in trade_prospects(reader, T0, SHIP, system=NB)} == {"COPPER", "IRON"}
