@@ -26,6 +26,7 @@ async def test_view_add_remove_and_move():
         assert add.status_code == 200 and add.json()["ships"] == ["ST2"], add.text
         surveyor = {"role": "surveyor", "ships": ["SV"], "site": AST}
         assert (await hq.http.post(f"/extractions/{actor_id}/ships", json=surveyor)).status_code == 200
+        assert (await hq.http.get(f"/extractions/{actor_id}")).json()["sites"][0]["surveyor"] == "SV"
         move = await hq.http.post(f"/extractions/{actor_id}/ships/move", json={"ships": ["M1"], "waypoint": FAR})
         assert move.status_code == 200, move.text
         remove = await hq.http.post(f"/extractions/{actor_id}/ships/remove", json={"ships": ["ST2"]})
@@ -36,7 +37,8 @@ async def test_view_add_remove_and_move():
         assert "ST2" in view["released"] or view["leaving"]["ST2"] is None  # it had no leg yet: gone at once
         far = [e["ship"] for e in view["sites"][1]["extractors"]]
         assert view["leaving"].get("M1") == FAR or far == ["M1"]  # after its cycle
-        assert [s["waypoint"] for s in view["sites"]] == [AST, FAR] and view["sites"][0]["surveyor"] == "SV"
+        # M1 leaving empties AST, which then winds down (its surveyor leaves, the site closes): timing-dependent
+        assert FAR in [s["waypoint"] for s in view["sites"]]
         assert (await hq.http.post(f"/actors/{actor_id}/cancel")).status_code == 200
 
 
