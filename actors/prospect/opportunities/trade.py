@@ -5,6 +5,7 @@ from typing import Any, Iterable
 from actors.jump import DEFAULT_JUMP_COOLDOWN, JumpLink, known_links, link_between, multi_jump_links, system_of
 from actors.prospect.opportunities.cycle import Cycle, route_cycle
 from actors.prospect.opportunities.models import TradeProspect
+from actors.prospect.opportunities.reach import ship_reach, with_reach
 from actors.prospect.score import ShipSpec, plan_routes
 from actors.trade import (
     PRICE_STEP,
@@ -28,12 +29,17 @@ def trade_links(reader: Any, cooldown: int = DEFAULT_JUMP_COOLDOWN,
 
 def trade_prospects(reader: Any, now: datetime, ship: ShipSpec, system: str | None = None,
                     max_age: timedelta | None = None, kind: str | None = None, links: list[JumpLink] | None = None,
-                    running: Iterable[Any] = ()) -> list[TradeProspect]:
+                    running: Iterable[Any] = (), at_ship: str | None = None,
+                    rank: str = "cycle") -> list[TradeProspect]:
     """Every paying route, best per hour first: within each system, and between systems our cached gates link
     (`links`, default `trade_links`), net of ANTIMATTER and with cooldowns as time. Quotes are moved by our own
     trades since they were read and by the `running` trade actors' pending plans (actors/trade/impact.py), then
     priced by `plan_routes` (volume limits and our price impact as plan_trades models them). `system`: only routes
-    buying or selling there; `kind`: intra / inter."""
+    buying or selling there; `kind`: intra / inter. `at_ship`: a cached ship of ours; each route then has the
+    one-off trip from its position to the buy market (`reach_seconds`, `reach_cost`, flown with that ship's own
+    speed and tank) and `first_cycle_per_hour`; rank "first_cycle" orders by that instead of the repeating rate
+    (UnknownShip / NoShipPosition from reach.py for a ship the cache cannot place)."""
+    reach = None if at_ship is None else ship_reach(reader, at_ship)
     links = trade_links(reader) if links is None else links
     systems = _systems(reader, system, links)
     since = None if max_age is None else now - max_age
@@ -46,9 +52,21 @@ def trade_prospects(reader: Any, now: datetime, ship: ShipSpec, system: str | No
     coords = trade_coords(reader, systems, {})
     cycles = [(p, route_cycle(p, coords, ship.speed, ship.fuel_capacity, links or None)) for p in plans]
     found = [_prospect(p, c, _ages(quotes), links, now) for p, c in cycles if c is not None]
-    found.sort(key=lambda t: (-t.credits_per_hour, -t.credits_per_trip))  # by the repeating cycle, not the leg
+    if reach is not None:
+        found = with_reach(reader, reach, found, systems, links)
+    found.sort(key=first_cycle_key if rank == "first_cycle" else cycle_key)
     return [t for t in found if (system is None or system in (t.buy_system, t.sell_system))
             and (kind is None or t.kind == kind)]
+
+
+def cycle_key(t: TradeProspect) -> tuple[float, int]:
+    """By the repeating cycle, not the leg."""
+    return -t.credits_per_hour, -t.credits_per_trip
+
+
+def first_cycle_key(t: TradeProspect) -> tuple:
+    """By the first cycle from the ship; routes it cannot reach last, in the repeating order."""
+    return (t.first_cycle_per_hour is None, -(t.first_cycle_per_hour or 0), *cycle_key(t))
 
 
 def _systems(reader: Any, system: str | None, links: list[JumpLink]) -> list[str]:

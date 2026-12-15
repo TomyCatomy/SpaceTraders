@@ -73,8 +73,13 @@ routes over reading the cache database by hand.
   `credits_per_hour` is for a ship repeating the route: `credits_per_trip` (the leg's `leg_profit` less the way
   back's fuel and ANTIMATTER, `return_cost`) over `cycle_seconds` = `leg_seconds` (buy -> sell, per-stop overhead
   and jump cooldowns included) + `return_seconds` (sell -> buy, a return jump's cooldown included). Routes are
-  ranked by that. The one-off trip from the ship to the buy market is not counted (no ship position is asked for).
-  `trip_seconds` equals `cycle_seconds`.
+  ranked by that. `trip_seconds` equals `cycle_seconds`. The one-off trip from a ship to the buy market is not in
+  it: add `ship=<symbol>` (a ship in the cache; 404 if unknown, 422 if its waypoint's coordinates are not cached) and
+  each route gets `reach_seconds` and `reach_cost` (that ship's own speed and tank from its cached position; fuel,
+  plus ANTIMATTER and the cooldown when the buy market is in another system) and `first_cycle_per_hour` =
+  `credits_per_trip` / (`reach_seconds` + `cycle_seconds`). Ranking stays by the repeating `credits_per_hour`;
+  `rank=first_cycle` (needs `ship`) ranks by the first cycle instead, so a far route that pays more once repeated
+  can fall below one next to the ship. `GET /prospects` takes the same `ship` and `rank`.
 - Extraction: `GET /prospects/extraction?kind=MINE|SIPHON&system=`: per site `markets_here` (distance 0 =
   co-located; their sell prices and trade volumes), `credits_per_hour` (hauled) and `here_credits_per_hour` (sold
   on the spot) per drone, `rate_source` (measured by our running extraction there, else our drone, else defaults),

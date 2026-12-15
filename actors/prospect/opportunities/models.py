@@ -30,11 +30,15 @@ class TradeProspect(BaseModel):
     trip_seconds: int  # = cycle_seconds
     leg_seconds: int  # buy -> sell (cooldowns and per-stop overhead included)
     return_seconds: int  # sell -> buy (the return jump's cooldown included)
-    cycle_seconds: int  # leg + return; the trip to the buy market (one-off) is not counted
+    cycle_seconds: int  # leg + return; the one-off trip to the buy market is in reach_seconds, not here
     credits_per_hour: float  # credits_per_trip over cycle_seconds: what the route earns repeated
     oldest_price_at: datetime  # the older of the two quotes used
     data_age_seconds: float
     plan: TradePlan
+    # With a `ship` (GET /prospects/trade?ship=): the one-off trip from its cached position to the buy market
+    reach_seconds: int | None = None  # None: no ship asked for, or no flight there (no link between the systems)
+    reach_cost: int | None = None  # fuel and ANTIMATTER of that trip, credits
+    first_cycle_per_hour: float | None = None  # credits_per_trip over reach_seconds + cycle_seconds
 
 
 class SpotGood(BaseModel):
@@ -111,6 +115,7 @@ class Opportunity(BaseModel):
     credits_per_hour: float | None  # None: ships (a saving, not a rate) and sites of unknown value
     credits_per_trip: int | None = None  # trade: the plan's profit; ships: the saving over the median yard
     trip_seconds: int | None = None
+    first_cycle_per_hour: float | None = None  # trade, with a ship: see TradeProspect
     oldest_price_at: datetime | None
     data_age_seconds: float | None
 

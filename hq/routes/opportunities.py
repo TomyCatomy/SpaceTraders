@@ -3,17 +3,19 @@ within and between systems, extraction sites, ship prices per yard, and all of t
 from datetime import timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from actors.jump import DEFAULT_JUMP_COOLDOWN
 from actors.prospect.opportunities import (
     DEFAULT_MAX_JUMPS,
     OUTLIER_FACTOR,
     ExtractionList,
+    NoShipPosition,
     Prospecting,
     ProspectList,
     ShipList,
     TradeList,
+    UnknownShip,
     fleet_spec,
 )
 from hq.deps import Cache, Services
@@ -22,6 +24,24 @@ router = APIRouter(tags=["prospects"])
 
 Limit = Annotated[int, Query(ge=1, le=1000)]
 Factor = Annotated[float, Query(gt=1)]
+ShipArg = Annotated[str | None, Query(description="a cached ship of ours: add the trip from its position to each "
+                                                  "route's buy market (reach_*, first_cycle_per_hour)")]
+Rank = Annotated[Literal["cycle", "first_cycle"], Query(description="first_cycle: by the first cycle from `ship`")]
+
+
+def _reached(call):
+    """`call()`, an unknown ship as 404 and one without a cached position as 422."""
+    try:
+        return call()
+    except UnknownShip as e:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(e)) from e
+    except NoShipPosition as e:
+        raise HTTPException(422, str(e)) from e
+
+
+def _ship_rank(ship: str | None, rank: str) -> None:
+    if rank == "first_cycle" and ship is None:
+        raise HTTPException(422, "rank=first_cycle needs a ship")
 
 
 def prospecting(hq: Services, cache: Cache,
@@ -46,22 +66,27 @@ View = Annotated[Prospecting, Depends(prospecting)]
 @router.get("/prospects", response_model=ProspectList)
 def all_prospects(view: View, system: str | None = None,
                   kind: Literal["trade", "extraction", "ships"] | None = None, limit: Limit = 20,
-                  factor: Factor = OUTLIER_FACTOR) -> ProspectList:
+                  factor: Factor = OUTLIER_FACTOR, ship: ShipArg = None, rank: Rank = "cycle") -> ProspectList:
     """The top `limit` opportunities of every kind in one list: trade routes and extraction sites (per drone) by
     estimated credits per hour, then ship types whose dearest yard asks more than `factor` x the cheapest, by the
     saving at the cheapest yard (`credits_per_trip`). Each with its systems, a one-line description and the age of
-    the oldest price used; `assumptions` says what the estimates assume."""
-    return view.all(system, kind, limit, factor)
+    the oldest price used; `assumptions` says what the estimates assume. With `ship`, trade entries carry
+    `first_cycle_per_hour`; `rank=first_cycle` orders rates by it."""
+    _ship_rank(ship, rank)
+    return _reached(lambda: view.all(system, kind, limit, factor, ship, rank))
 
 
 @router.get("/prospects/trade", response_model=TradeList)
 def trade_prospects(view: View, system: str | None = None, kind: Literal["intra", "inter"] | None = None,
-                    limit: Limit = 50) -> TradeList:
+                    limit: Limit = 50, ship: ShipArg = None, rank: Rank = "cycle") -> TradeList:
     """Trade routes within each known system and between systems linked by built gates (paths of up to `max_jumps`
     jumps), net of ANTIMATTER at the cached jump prices and with each jump's `cooldown` counted as time, sized by the
     markets' trade volumes and moved by our own price impact as the trade planner models it. Best per hour first;
-    `system`: routes buying or selling there."""
-    return view.trade(system, kind, limit)
+    `system`: routes buying or selling there. With `ship` (cached; 404 if unknown, 422 if its position is not
+    cached) each route has `reach_seconds` / `reach_cost` (the ship's own trip to the buy market) and
+    `first_cycle_per_hour`; `rank=first_cycle` orders by that instead of the repeating `credits_per_hour`."""
+    _ship_rank(ship, rank)
+    return _reached(lambda: view.trade(system, kind, limit, ship, rank))
 
 
 @router.get("/prospects/extraction", response_model=ExtractionList)
