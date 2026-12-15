@@ -44,6 +44,7 @@ class Dispatcher(_Replacing, _StalledViews, SupervisorControl):
         self._jobs = jobs
         self.actor_id: str | None = None
         self._init_manual()
+        self._init_waiting()
         self._init_lending()
         self._init_handovers()
         self._init_replacing()

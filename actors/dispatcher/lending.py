@@ -2,8 +2,8 @@
 import asyncio
 import logging
 
-from actors.dispatcher.manual import _Manual
 from actors.dispatcher.policy import DispatcherState, Loan
+from actors.dispatcher.waiting import _Waiting
 from actors.multi_ship import AllocationError, MultiShipState
 from runtime.events import EventFilter, EventType
 from runtime.leases import ship_lease
@@ -12,7 +12,7 @@ from runtime.state import BaseState, ShipRequest
 log = logging.getLogger(__name__)
 
 
-class _Lending(_Manual):
+class _Lending(_Waiting):
     """Dispatcher layer: whenever a running top-level actor asks for ships after a step, it lends idle pool ships (their
     copy ended, or waits for its rerun) and ships whose copy is `lendable()` (e.g. a trade round with nothing aboard),
     never a pool's last running copy. A loan is recorded on the dispatcher's state first, then the ship is lent out of
@@ -27,7 +27,8 @@ class _Lending(_Manual):
         self._loan_server: asyncio.Task | None = None
 
     def _start_lending(self) -> None:
-        subscription = self._supervisor.events.subscribe(EventFilter(types=frozenset({EventType.STEP.value})))
+        types = frozenset({EventType.STEP.value, EventType.STARTED.value})  # started: waiting ships may go
+        subscription = self._supervisor.events.subscribe(EventFilter(types=types))
         self._loan_server = asyncio.create_task(self._serve_loans(subscription))
         self._in_background(self._settle_loans())
 
@@ -35,12 +36,20 @@ class _Lending(_Manual):
         async for event in subscription:
             try:
                 state = self._supervisor.get(event.actor_id) if event.actor_id else None
-                if event.type is EventType.LAGGED:
+                if event.type is EventType.STARTED:
+                    await self._retry_deferred()
+                elif event.type is EventType.LAGGED:
                     await self._serve_waiting()
                 elif state is not None and _serves(state):
                     await self._serve(state)
             except Exception:  # noqa: BLE001 - a failed loan must not stop lending
                 log.exception("lending after %s failed", event.type)
+
+    async def _retry_deferred(self) -> None:
+        """An actor started: give back the ships that waited for their pool to run (later layers add to it)."""
+        if self._loans_deferred:
+            self._loans_deferred = False
+            await self._settle_loans()
 
     async def _serve_waiting(self) -> None:
         for state in self._supervisor.running():
@@ -106,6 +115,9 @@ class _Lending(_Manual):
         """Back into its pool if that still runs (which lifts the hold), else just released to the dispatcher."""
         loan = self._dispatcher_state().loans.get(ship)
         pool = self._supervisor.get(loan.pool) if loan else None
+        if self._not_running_yet(loan.pool if loan else None):
+            self._loans_deferred = True  # stored but not resumed yet: the ship stays on loan until the pool runs
+            return
         if isinstance(pool, MultiShipState) and not pool.finished and ship not in pool.ships:
             try:
                 await self._pool_control().add_ships(pool.actor_id, [ship])

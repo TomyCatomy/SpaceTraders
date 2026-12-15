@@ -25,6 +25,11 @@ class _Handovers(_Lending):
     (4) the buyer learns where it went, then the record is dropped. A crash leaves the ship leased by the buyer, or
     held with its record (delivered again at start), or with its receiver: never idle, never with two owners.
     A buyer that ends before letting go (failed, cancelled) has its ships held.
+
+    A receiver that is stored unfinished but has no task yet (not resumed after a restart, or its task stopped by a
+    shutdown) is not a refusal: its ships wait, with the buyer (not yet planned) or held with their record (not yet
+    delivered), and are handed over once the receiver starts (`_retry_deferred`, on its STARTED event). Only a
+    receiver that has finished, does not exist or does not take ships makes the ship held, with the reason.
     """
 
     def _init_handovers(self) -> None:
@@ -39,7 +44,17 @@ class _Handovers(_Lending):
         async with self._hand_lock:
             live = self._supervisor.get(buyer)
             for handover in [] if live is None or live.finished else live.ship_handovers():
-                await self._hand_one(buyer, handover)
+                waits = self._not_running_yet(getattr(handover.then, "actor", None))
+                self._deferred |= waits
+                if not waits:
+                    await self._hand_one(buyer, handover)
+
+    async def _retry_deferred(self) -> None:
+        """A receiver started: serve the handovers that waited for one (recorded ones first, then the buyers')."""
+        await super()._retry_deferred()
+        if self._deferred:
+            self._deferred = False
+            await self._settle_handovers()
 
     async def _hand_one(self, buyer: str, handover: ShipHandover) -> None:
         record = self._plan(buyer, handover)
@@ -79,6 +94,9 @@ class _Handovers(_Lending):
             try:
                 await self._send(record)
             except _FAILURES as error:
+                if self._not_running_yet(getattr(record.then, "actor", None)):
+                    self._deferred = True  # the ship stays held, with its record, until the receiver runs
+                    return
                 handed = Handed(to="held", reason=f"{handed.to} {handed.actor_id}: {type(error).__name__}: {error}")
         await self._settle_handover(record, handed)
 
