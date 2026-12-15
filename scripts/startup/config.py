@@ -57,6 +57,11 @@ class StartupConfig:
     choice_window: float = 7200.0  # seconds of ledger the measured rates look back over (live contracts: ~15 min each)
     min_rate_span: float = 1800.0  # a measured rate counts only over at least this many (ship-)seconds
     trade_quote_factor: float = 0.5  # trading's quote before any pool earnings exist: the planner's best route x this
+    # Live: the planner quoted 736,832/h, the command ship switched to trading, which then measured 97,930/h against
+    # contracts' 174,078/h, and it switched back (a contract round lost). The quote is optimistic (it ignores our own
+    # price impact and travel), so it is capped at about what trading measured there, and choice.py never lets a
+    # quote take the ship from measured contracts.
+    trade_quote_cap: float = 150_000.0  # trading's quoted rate (after the factor) never exceeds this per hour
     contract_hours: float = 0.25  # how long one contract is assumed to take: its expected_margin / this = its rate
     switch_ratio: float = 1.25  # the other choice must be ahead by this factor to switch (no flapping)
     contract_retry: float = 7200.0  # seconds of trading before one contract is tried again (they vary week to week)

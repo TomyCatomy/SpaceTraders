@@ -72,9 +72,9 @@ def test_contracts_are_kept_while_ahead_and_while_the_first_is_still_measured():
 
 def test_trading_is_chosen_when_it_earns_more_than_contracts_and_measured_beats_quoted():
     cfg = config()
-    slow = Income(contract_rate=10_000, contract_at=NOW, trade_quote=40_000)
+    slow = Income(contract_rate=10_000, contract_at=NOW, trade_rate=20_000)
     choice = choose_mode(obs_with(slow), state(), cfg)
-    assert choice.mode == TRADE and "10,000" in choice.text and "20,000" in choice.text and "quoted" in choice.text
+    assert choice.mode == TRADE and "10,000" in choice.text and "20,000" in choice.text and "measured" in choice.text
     measured = Income(contract_rate=10_000, contract_at=NOW, trade_quote=400_000, trade_rate=5_000)
     assert choose_mode(obs_with(measured), state(), cfg).mode == CONTRACT  # worn down: 5,000 measured, not 200,000
     assert choose_mode(obs_with(Income(contract_rate=0.0, contract_at=NOW)), state(), cfg).mode == CONTRACT  # no route
@@ -123,3 +123,25 @@ def test_an_open_offers_margin_is_its_payments_less_its_goods_at_the_cheapest_kn
     other = SimpleNamespace(terms=SimpleNamespace(payment=terms.payment, deliver=[
         SimpleNamespace(tradeSymbol="GOLD", unitsRequired=1, unitsFulfilled=0)]))
     assert offer_margin(other, reader, "X1-TEST") is None
+
+
+def test_a_huge_unmeasured_quote_does_not_take_the_ship_from_measured_contracts():
+    cfg = config()
+    live = Income(contract_rate=174_078, contract_at=NOW, trade_quote=736_832)  # the live case
+    choice = choose_mode(obs_with(live), state(), cfg)
+    assert choice.mode == CONTRACT and "only quoted" in choice.text
+    slow = Income(contract_rate=10_000, contract_at=NOW, trade_quote=40_000)  # even a quote that is ahead
+    assert choose_mode(obs_with(slow), state(), cfg).mode == CONTRACT
+
+
+def test_measured_trading_that_is_ahead_still_switches():
+    live = Income(contract_rate=100_000, contract_at=NOW, trade_quote=736_832, trade_rate=150_000)
+    assert choose_mode(obs_with(live), state(), config()).mode == TRADE
+
+
+def test_with_nothing_measured_the_quote_is_capped():
+    cfg = config()
+    timed_out = state(since_minutes=-cfg.choice_window / 60 - 1)
+    choice = choose_mode(obs_with(Income(trade_quote=736_832)), timed_out, cfg)
+    assert choice.mode == TRADE and f"{cfg.trade_quote_cap:,.0f}/h (quoted)" in choice.text
+    assert cfg.trade_quote_cap < 736_832 * cfg.trade_quote_factor

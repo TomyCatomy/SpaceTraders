@@ -109,11 +109,20 @@ async def test_a_run_killed_in_the_trade_phase_resumes_with_one_pool_and_buys_on
     assert len([p for p in _pools(store) if p.template.kind == "trade"]) == 1
 
 
+def _went_trading(run) -> bool:
+    decisions = load_progress(run.report).decisions if run.report.exists() else []
+    return any(d.key == "command" and "trade" in d.text for d in decisions)
+
+
+def _no_contract_rule(store) -> bool:
+    dispatchers = [s for s in store.load() if s.kind == "dispatcher"]
+    return bool(dispatchers) and "contract" not in [r.job for r in dispatchers[0].policy.rules]
+
+
 async def test_the_command_ship_trades_in_the_pool_when_contracts_pay_little(tmp_path):
     server, store = world(routes=True, pay=1, offers=60), StateStore.in_memory()
-    run = options(tmp_path)
-    command = f"{AGENT}-1"
-    await _killed_when(lambda _, st: any(command in p.ships for p in _pools(st)), run, server, store)
+    run = options(tmp_path, min_rate_span=60.0, contract_hours=100.0)  # measured trading wins; margins stay out
+    await _killed_when(lambda _, st: _went_trading(run) and _no_contract_rule(st), run, server, store)
     saved = load_progress(run.report)
     assert saved.command_mode == "trade" and saved.contract_rate is not None
     went = [d for d in saved.decisions if d.key == "command" and "trade" in d.text]

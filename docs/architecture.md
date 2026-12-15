@@ -1495,7 +1495,9 @@ credits. Run the same command again after a crash: it resumes.
   `contract_plan` actors earned and spent from the window's first entry to the last payment of a contract paid twice
   (so unfinished goods bought for the next one are not counted); trading = the pool's net per ship-hour over the
   ships' own measured time, until `min_rate_span`, then the planner's best route for the command ship's hold x
-  `trade_quote_factor` (0.5: routes wear down as our trades move prices). Rule: a contract's `expected_margin` (the
+  `trade_quote_factor` (0.5: routes wear down as our trades move prices), at most `trade_quote_cap` (150,000/h; live a
+  quote of 736,832/h sent the ship trading, which measured 97,930/h against contracts' 174,078/h, and it switched back).
+  A quoted rate never takes the ship from measured contracts: only measured trading does. Rule: a contract's `expected_margin` (the
   running plan's, else a cached open offer's from cheapest cached prices) above trading's rate x `contract_hours`
   takes the contract; in contract mode it stays until one contract finished since it began, then leaves only when
   trading is `switch_ratio` (1.25) ahead; in trade mode it returns when the kept contract rate is that far ahead or
