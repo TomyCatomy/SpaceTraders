@@ -56,7 +56,7 @@ async def test_travel_with_the_sql_cache_is_crash_safe():
     report = await assert_crash_safe(lambda: travel_world(fuel=30), lambda: TravelState(ship="SHIP-1",
                                                                                          dest="X1-TEST-D4"),
                                      cache=lambda store: SqlFetchCache(store.engine))
-    assert report.scenarios == 2 * report.reference_calls
+    assert report.scenarios == report.expected_scenarios
 
 
 async def test_run_actor_keeps_the_cache_with_the_store_across_a_restart():

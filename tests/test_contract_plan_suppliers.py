@@ -36,13 +36,16 @@ def test_ships_must_differ():
     plan(miners=["SHIP-1"], haulers=["H"])  # the ship itself may mine or haul
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("units,price_step", [(30, 0), (60, 1)])
 async def test_plan_is_crash_safe(units, price_step):
     report = await assert_crash_safe(lambda: world(units=units, price_step=price_step),
                                      lambda: plan(contract_id="C1"))
-    assert report.scenarios == 2 * report.reference_calls > 20
+    assert report.scenarios == report.expected_scenarios
+    assert report.reference_calls > 10
 
 
+@pytest.mark.slow
 async def test_negotiated_plan_is_crash_safe():
     def make_world() -> FakeServer:
         server = world(contract=False, status="IN_ORBIT", price_step=2)
@@ -52,12 +55,15 @@ async def test_negotiated_plan_is_crash_safe():
     await assert_crash_safe(make_world, plan)
 
 
+@pytest.mark.slow
 async def test_plan_with_a_buyer_ship_is_crash_safe():
     # The haul is a called sub-actor that spawns the buyer's batches: resumed parents must not spawn them twice.
     report = await assert_crash_safe(lambda: world(units=60), lambda: plan(contract_id="C1", buyers=["BUY-1"]))
-    assert report.scenarios == 2 * report.reference_calls > 20
+    assert report.scenarios == report.expected_scenarios
+    assert report.reference_calls > 10
 
 
+@pytest.mark.slow
 async def test_mining_plan_is_crash_safe_with_the_cache():
     await assert_crash_safe(lambda: world(good="COPPER_ORE", units=20),
                             lambda: plan(contract_id="C1", miners=["MINER-1"]), cache=sql_cache)

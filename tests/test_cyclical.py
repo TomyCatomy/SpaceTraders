@@ -79,7 +79,7 @@ async def test_a_failed_step_fails_the_sequence():
 
 async def test_a_sequence_is_crash_safe():
     report = await assert_crash_safe(world, lambda: buy_and_deliver().model_copy(update={"ship": "SHIP-1"}))
-    assert report.scenarios == 2 * report.reference_calls
+    assert report.scenarios == report.expected_scenarios
 
 
 def test_pending_steps_are_the_ones_not_started():
@@ -132,7 +132,7 @@ async def test_an_unfulfilled_condition_skips_the_task():
 async def test_a_cycle_is_crash_safe():
     report = await assert_crash_safe(world, lambda: CyclicalState(ship="SHIP-1", prepare=Prepare.INIT, init=go(S1),
                                                                   start=CheckState(), task=buy_and_deliver()))
-    assert report.scenarios == 2 * report.reference_calls
+    assert report.scenarios == report.expected_scenarios
 
 
 def test_pending_parts_and_stop():

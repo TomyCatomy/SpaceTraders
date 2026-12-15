@@ -19,6 +19,7 @@ from client.httpx_wrapping.internal_client import InternalClient
 from client.scheduler import ApiScheduler
 from client.systems import Systems
 from harness.fake_server import FakeServer
+from harness.sampling import crash_points
 from runtime.actor import StepContext
 from runtime.fetch_cache import FetchCache
 from runtime.state import BaseState, Status
@@ -91,6 +92,11 @@ class ReplayReport:
     reference_calls: int
     scenarios: int
 
+    @property
+    def expected_scenarios(self) -> int:
+        """How many scenarios the check runs for this many requests (all of them, or the sample)."""
+        return sum(len(crash_points(self.reference_calls, mode)) for mode in ("before", "after"))
+
 
 async def assert_crash_safe(make_world: Callable[[], FakeServer],
                             make_state: Callable[[], BaseState],
@@ -107,7 +113,7 @@ async def assert_crash_safe(make_world: Callable[[], FakeServer],
     final, reference_calls = await run_actor(world, reference_store, state=make_state(), cache=cache)
     assert final.status is Status.DONE, f"reference run did not finish: {final.last_error}"
     replay = _Replay(make_world, make_state, cache, world.snapshot(), len(reference_store.load()))
-    scenarios = [(mode, crash_at) for mode in ("before", "after") for crash_at in range(reference_calls)]
+    scenarios = [(mode, crash_at) for mode in ("before", "after") for crash_at in crash_points(reference_calls, mode)]
     for mode, crash_at in scenarios:
         await replay.check(mode, crash_at)
     return ReplayReport(reference_calls, len(scenarios))

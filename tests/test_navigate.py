@@ -131,7 +131,8 @@ async def test_resume_mid_transit_just_waits():
 async def test_drift_hop_is_crash_safe(start):
     report = await assert_crash_safe(lambda: world(status=start),
                                      lambda: NavigateState(ship="SHIP-1", dest="X1-TEST-B2", flight_mode="DRIFT"))
-    assert report.scenarios == 2 * report.reference_calls > 0
+    assert report.scenarios == report.expected_scenarios
+    assert report.reference_calls > 0
 
 
 @pytest.mark.parametrize("refuel", [False, True])
@@ -139,4 +140,5 @@ async def test_drift_hop_is_crash_safe(start):
 async def test_navigate_is_crash_safe(start, refuel):
     report = await assert_crash_safe(lambda: world(status=start),
                                      lambda: NavigateState(ship="SHIP-1", dest="X1-TEST-B2", refuel=refuel))
-    assert report.scenarios == 2 * report.reference_calls > 0
+    assert report.scenarios == report.expected_scenarios
+    assert report.reference_calls > 0

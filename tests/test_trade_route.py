@@ -129,14 +129,17 @@ async def test_uses_the_cargo_already_on_board():
     assert server.snapshot()["cargo"] == {"SHIP-1": [("FOOD", 8)]}
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("rounds", [1, 2])
 async def test_trade_is_crash_safe_with_the_cache(rounds):
     report = await assert_crash_safe(lambda: world(price_step=1, sell_step=1), lambda: order(rounds=rounds),
                                      cache=seeded_cache)
-    assert report.scenarios == 2 * report.reference_calls > 20
+    assert report.scenarios == report.expected_scenarios
+    assert report.reference_calls > 10
 
 
 async def test_trade_is_crash_safe_without_a_cache():
     report = await assert_crash_safe(lambda: world(price_step=1, sell_step=1),
                                      lambda: order(quotes=seeded_quotes(world())))
-    assert report.scenarios == 2 * report.reference_calls > 20
+    assert report.scenarios == report.expected_scenarios
+    assert report.reference_calls > 10

@@ -114,7 +114,8 @@ async def test_resume_after_a_lost_capped_delivery_keeps_the_cap():
 
 async def test_drop_off_is_crash_safe():
     report = await assert_crash_safe(lambda: world(cargo={"IRON_ORE": 40}), lambda: drop(max_units=25))
-    assert report.scenarios == 2 * report.reference_calls > 20
+    assert report.scenarios == report.expected_scenarios
+    assert report.reference_calls > 10
 
 
 def test_it_claims_only_its_ship():

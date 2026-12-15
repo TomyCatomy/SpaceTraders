@@ -116,4 +116,5 @@ def test_claims_the_contract_and_every_supplier_ship():
 
 async def test_fulfilling_a_contract_is_crash_safe():
     report = await assert_crash_safe(lambda: world(units=70), lambda: order(trader("SHIP-1"), trader("SHIP-2")))
-    assert report.scenarios == 2 * report.reference_calls > 40
+    assert report.scenarios == report.expected_scenarios
+    assert report.reference_calls > 20

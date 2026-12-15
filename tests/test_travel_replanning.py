@@ -118,7 +118,8 @@ async def test_travel_holds_its_ship_for_the_whole_trip():
 @pytest.mark.parametrize("start", ["DOCKED", "IN_ORBIT"])
 async def test_travel_is_crash_safe(start):
     report = await assert_crash_safe(lambda: world(status=start), travel)
-    assert report.scenarios == 2 * report.reference_calls > 0
+    assert report.scenarios == report.expected_scenarios
+    assert report.reference_calls > 0
 
 
 async def test_travel_with_refuel_at_start_is_crash_safe():
