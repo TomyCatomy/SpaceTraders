@@ -13,28 +13,32 @@ from scripts.startup.progress import Phase, Progress
 
 def gate(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Action]:
     """
-    Shuttles up to stores + transports + `gate_buyers`, then (from `gate_start_credits`) one BuildGate with the free
-    haulers as buyers, borrowing none, never below `gate_reserve`; started again (after `gate_retry`) if it ends
-    with the gate unfinished. Complete (as cached): EARN.
+    With a trade pool: (from `gate_start_credits`) one BuildGate with no ship of its own that borrows up to
+    `gate_buyers` pool ships (the pool keeps trading while they are not needed). Without one: shuttles bought up to
+    stores + transports + `gate_buyers`, and the free haulers as its buyers, borrowing none. Never below
+    `gate_reserve`; started again (after `gate_retry`) if it ends with the gate unfinished. Complete (as cached): EARN.
     """
     if obs.gate is None or obs.gate_complete:
         what = "no jump gate in the home system" if obs.gate is None else f"the gate {obs.gate} is complete"
         return [Action("gate", what, advance=Phase.EARN, milestone=GATE_COMPLETE if obs.gate else None)]
     if obs.of_kind("build_gate"):
         return [wait("gate", "BuildGate runs")]
+    pool = obs.trade_pool()
     target = cfg.stores + cfg.transports + cfg.gate_buyers
-    if SHUTTLE in {t for types in obs.yards.values() for t in types} and owned(obs, SHUTTLE) < target:
+    if pool is None and SHUTTLE in {t for types in obs.yards.values() for t in types} and owned(obs, SHUTTLE) < target:
         return [purchase(obs, progress, cfg, SHUTTLE, target)]
-    buyers = _free_haulers(obs)[:max(1, cfg.gate_buyers)]
-    if not buyers or obs.credits is None or obs.credits < cfg.gate_start_credits:
+    buyers = [] if pool is not None else _free_haulers(obs)[:max(1, cfg.gate_buyers)]
+    if (not buyers and pool is None) or obs.credits is None or obs.credits < cfg.gate_start_credits:
         return [wait("gate", f"gate: buyers {buyers}, credits {obs.credits} (start at {cfg.gate_start_credits})")]
     since = progress.since("gate", obs.now)
     if since is not None and since < cfg.gate_retry:
         return [wait("gate", f"BuildGate ended {since:.0f} s ago with the gate unfinished; retry later")]
-    state = BuildGateState(system=obs.system, gate=obs.gate, buyers=buyers, borrow=0, credit_reserve=cfg.gate_reserve,
-                           max_unit_price=cfg.gate_max_unit_price)
-    return [start("gate", f"build the gate {obs.gate} with {buyers}, credits {obs.credits}, reserve "
-                          f"{cfg.gate_reserve}, max unit price {cfg.gate_max_unit_price}", state)]
+    borrow = cfg.gate_buyers if pool is not None else 0
+    state = BuildGateState(system=obs.system, gate=obs.gate, buyers=buyers, borrow=borrow,
+                           credit_reserve=cfg.gate_reserve, max_unit_price=cfg.gate_max_unit_price)
+    return [start("gate", f"build the gate {obs.gate} with {buyers or 'ships borrowed from the pool'} (borrowing "
+                          f"{borrow}), credits {obs.credits}, reserve {cfg.gate_reserve}, max unit price "
+                          f"{cfg.gate_max_unit_price}", state)]
 
 
 def earn(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Action]:

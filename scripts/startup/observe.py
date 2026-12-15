@@ -6,7 +6,12 @@ from actors.jobs import ShipInfo
 from models.systems.waypoint import Waypoint
 from runtime.leases import ship_lease
 from runtime.state import BaseState
-from scripts.startup.fleet import by_class
+from scripts.startup.cargo import CargoOption
+from scripts.startup.config import StartupConfig
+from scripts.startup.fleet import COMMAND, by_class
+from scripts.startup.income import Income
+from scripts.startup.observe_trade import observe_trade
+from scripts.startup.progress import Phase
 from scripts.startup.runtime import StartupRuntime
 
 
@@ -28,6 +33,8 @@ class Observation:
     gate: str | None = None  # the home system's JUMP_GATE
     gate_complete: bool | None = None  # None: not known yet
     surveys: int = 0  # valid surveys cached in the system
+    cargo: dict[str, CargoOption] = field(default_factory=dict)  # cargo ship types sold, with their credits/h (TRADE)
+    income: Income = field(default_factory=Income)  # measured contract and trade rates (from TRADE on)
 
     def classes(self) -> dict[str, list[str]]:
         return by_class(self.ships)
@@ -41,6 +48,13 @@ class Observation:
     def of_kind(self, kind: str) -> list[BaseState]:
         return [state for state in self.running if state.kind == kind]
 
+    def trade_pool(self) -> BaseState | None:
+        """The running multi-ship actor whose template trades, if any."""
+        return next((s for s in self.of_kind("multi_ship") if s.template.kind == "trade"), None)
+
+    def command_ship(self) -> str | None:
+        return next(iter(self.classes().get(COMMAND, [])), None)
+
     def parked(self) -> dict[str, str]:
         """Shipyard -> the ship a `stay` actor keeps there (once it has arrived)."""
         return {s.at: s.ship for s in self.of_kind("stay") if s.since is not None}
@@ -52,7 +66,8 @@ class Observation:
         return {w.symbol: (w.x, w.y) for w in self.waypoints or []}
 
 
-def observe(rt: StartupRuntime) -> Observation:
+def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: Phase | None = None) -> Observation:
+    """What the controller sees; with `cfg` and a `phase` from TRADE on also the income and cargo views."""
     reader, now = rt.cache.reader, rt.clock.now()
     obs = Observation(now=now, ships=_scan(rt), running=[s for s in rt.supervisor.running() if s.parent_id is None],
                       policy=rt.dispatcher.policy())
@@ -69,6 +84,8 @@ def observe(rt: StartupRuntime) -> Observation:
     _shipyards(obs, reader)
     _gate(obs, reader)
     obs.surveys = reader.survey_count(system=obs.system, valid_at=now)
+    if cfg is not None and phase is not None and phase.at_least(Phase.TRADE):
+        observe_trade(obs, reader, cfg, phase)
     return obs
 
 

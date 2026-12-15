@@ -14,11 +14,13 @@ class Action:
     command: Any = None  # a runtime.control command for `Dispatcher.execute` (HQ's POST /commands)
     advance: Phase | None = None  # go on to this phase (after the command, if it succeeded)
     milestone: str | None = None  # record this milestone (after the command, if it succeeded)
+    mode: str | None = None  # the command ship's new mode (choice.py), recorded after the command, if it succeeded
     quiet: bool = False  # routine (e.g. re-reading the credits): not a Decision in the report unless it fails
 
     @property
     def waiting(self) -> bool:
-        return self.command is None and self.advance is None and self.milestone is None
+        return (self.command is None and self.advance is None and self.milestone is None
+                and self.mode is None)
 
 
 def wait(key: str, text: str) -> Action:

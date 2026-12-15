@@ -17,6 +17,7 @@ class Phase(StrEnum):
     """The fixed sequence. A phase is left only forward; `Progress.milestones` records when each was reached."""
     BOOT = "BOOT"  # the home system's waypoints and shipyards in the cache; contracts start
     PROBES = "PROBES"  # a probe parked at each shipyard we buy from, the rest scout
+    TRADE = "TRADE"  # cargo ships bought into one trade pool (trade_ships); the command ship picks contracts or trading
     FLEET = "FLEET"  # the extraction fleet bought; the surveyor surveys candidate sites
     EXTRACTION = "EXTRACTION"  # one extraction operation started (mining site + gas giant site, stores, transports)
     GATE = "GATE"  # the gate's buyers bought and BuildGate run until the gate is complete
@@ -52,6 +53,10 @@ class Progress(BaseModel):
     decisions: list[Decision] = []
     credits: list[tuple[datetime, int]] = []  # samples
     fleet: dict[str, list[str]] = {}  # ship class -> ships, as last seen
+    command_mode: str = "contract"  # what the command ship does: "contract" or "trade" (choice.py)
+    command_mode_at: datetime | None = None  # since when
+    contract_rate: float | None = None  # net credits/h of the latest measured contracts (kept while trading)
+    contract_rate_at: datetime | None = None  # when that was measured
     attempts: dict[str, datetime] = {}  # action key -> last time it was started (for retry pacing)
     waits: dict[str, str] = {}  # key -> the last reason logged for waiting (logged again only when it changes)
 

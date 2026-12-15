@@ -34,6 +34,28 @@ def owned(obs: Observation, ship_type: str) -> int:
     return len(obs.classes().get(TYPE_CLASS[ship_type], []))
 
 
+def owned_outside_pool(obs: Observation, ship_type: str) -> int:
+    """Ships of the type's class that the trade pool (its ships on loan included) does not hold."""
+    pool = obs.trade_pool()
+    held = set(pool.ships) if pool is not None else set()
+    return len([s for s in obs.classes().get(TYPE_CLASS[ship_type], []) if s not in held])
+
+
+def purchase_wait(obs: Observation, progress: Progress, cfg: StartupConfig, key: str, ship_type: str,
+                  price: int) -> Action | None:
+    """Why a purchase of `ship_type` at about `price` cannot start now (a wait), or None: the credits cover the price
+    above the reserve, the dispatcher scanned the fleet after the last order of this type, and `buy_retry` passed."""
+    if obs.credits is None or obs.credits - cfg.contract_reserve < price:
+        return wait(key, f"{ship_type}: credits {obs.credits} - reserve {cfg.contract_reserve} < price {price}")
+    last = progress.attempts.get(key)
+    if last is not None and (obs.scanned_at is None or obs.scanned_at <= last):
+        return wait(key, f"{ship_type}: waiting for the dispatcher's fleet scan after the last order")
+    since = progress.since(key, obs.now)
+    if since is not None and since < cfg.buy_retry:
+        return wait(key, f"{ship_type}: the last order started {since:.0f} s ago (retry after {cfg.buy_retry:.0f} s)")
+    return None
+
+
 def purchase(obs: Observation, progress: Progress, cfg: StartupConfig, ship_type: str, target: int) -> Action:
     """
     Grow the fleet to `target` ships of `ship_type` with a BuyShips order (fleet_target) at a shipyard where a probe
@@ -51,14 +73,9 @@ def purchase(obs: Observation, progress: Progress, cfg: StartupConfig, ship_type
         selling = [y for y in sorted(obs.yards) if ship_type in obs.yards[y]]
         return wait(key, f"no probe parked yet at a shipyard selling {ship_type} ({selling or 'none known'})")
     price = obs.prices.get(ship_type) or cfg.price_estimates.get(ship_type, 0)
-    if obs.credits is None or obs.credits - cfg.contract_reserve < price:
-        return wait(key, f"{ship_type}: credits {obs.credits} - reserve {cfg.contract_reserve} < price {price}")
-    last = progress.attempts.get(key)
-    if last is not None and (obs.scanned_at is None or obs.scanned_at <= last):
-        return wait(key, f"{ship_type}: waiting for the dispatcher's fleet scan after the last order")
-    since = progress.since(key, obs.now)
-    if since is not None and since < cfg.buy_retry:
-        return wait(key, f"{ship_type}: the last order started {since:.0f} s ago (retry after {cfg.buy_retry:.0f} s)")
+    waiting = purchase_wait(obs, progress, cfg, key, ship_type, price)
+    if waiting is not None:
+        return waiting
     state = BuyShipsState(order={ship_type: target}, fleet_target=True, system=obs.system, shipyard=yards[0],
                           credit_reserve=cfg.contract_reserve)
     return start(key, f"buy {ship_type} up to {target} (have {owned(obs, ship_type)}) at {yards[0]}, price about "

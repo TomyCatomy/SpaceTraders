@@ -1,7 +1,7 @@
-"""BOOT, PROBES and FLEET: read the home system, park and buy probes, buy the extraction fleet."""
+"""BOOT, PROBES and FLEET: read the home system, park and buy probes, buy the extraction fleet (after TRADE)."""
 from actors.fetch import FetchShipyardState, FetchWaypointsState
 from scripts.startup.actions import Action, advance, wait
-from scripts.startup.buying import owned, park_yards, probes_wanted, purchase
+from scripts.startup.buying import owned, owned_outside_pool, park_yards, probes_wanted, purchase
 from scripts.startup.config import PROBE, StartupConfig
 from scripts.startup.observe import Observation
 from scripts.startup.phases.common import fetch
@@ -28,17 +28,23 @@ def probes(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Act
     """Probes until one is parked at each yard we buy from plus `scout_probes` (none sold here: go on)."""
     wanted, have = probes_wanted(obs, cfg), owned(obs, PROBE)
     if have >= wanted or not any(PROBE in types for types in obs.yards.values()):
-        return [advance(Phase.FLEET, f"probes: {have} of {wanted} wanted (parked at {park_yards(obs, cfg)}, "
+        return [advance(Phase.TRADE, f"probes: {have} of {wanted} wanted (parked at {park_yards(obs, cfg)}, "
                                      f"{cfg.scout_probes} scouting)")]
     return [purchase(obs, progress, cfg, PROBE, wanted)]
 
 
 def fleet(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Action]:
-    """The extraction fleet, one type at a time in `extraction_fleet` order; types not sold here are left out."""
+    """
+    The extraction fleet, one type at a time in `extraction_fleet` order; types not sold here are left out. Ships the
+    trade pool holds do not count (it keeps trading; the extraction takes only `pool_share` transports from it), so
+    the order's target is the fleet's count of the type plus what is missing outside the pool.
+    """
     sold = {t for types in obs.yards.values() for t in types}
-    for ship_type, count in cfg.extraction_fleet():
-        if count > 0 and ship_type in sold and owned(obs, ship_type) < count:
-            return [purchase(obs, progress, cfg, ship_type, count)]
-    have = {t: owned(obs, t) for t, _ in cfg.extraction_fleet()}
+    wanted = cfg.extraction_fleet(pooled=obs.trade_pool() is not None)
+    for ship_type, count in wanted:
+        missing = count - owned_outside_pool(obs, ship_type)
+        if count > 0 and ship_type in sold and missing > 0:
+            return [purchase(obs, progress, cfg, ship_type, owned(obs, ship_type) + missing)]
+    have = {t: owned_outside_pool(obs, t) for t, _ in wanted}
     return [advance(Phase.EXTRACTION, f"extraction fleet bought: {have} (types not sold here: "
-                                      f"{sorted({t for t, _ in cfg.extraction_fleet()} - sold)})")]
+                                      f"{sorted({t for t, _ in wanted} - sold)})")]

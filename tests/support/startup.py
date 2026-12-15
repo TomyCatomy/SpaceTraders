@@ -20,14 +20,15 @@ SIPHON_SPEC = dict(mounts=("MOUNT_GAS_SIPHON_I",), modules=("MODULE_CARGO_HOLD_I
 FAR_DEADLINE = timedelta(days=365)
 
 
-def world(credits: int = 150_000, offers: int = 40) -> FakeServer:
+def world(credits: int = 150_000, offers: int = 40, pay: int = 120_000, routes: bool = False) -> FakeServer:
     """
     A1 (0, 0): headquarters, market (fuel), where contracts want COPPER (40 units; 10,000 on accepting, 120,000 on
     fulfilling). M1 (20, 0) exports COPPER at 10, FAB_MATS at 50 and ADVANCED_CIRCUITRY at 100, and buys IRON_ORE,
     COPPER_ORE and HYDROCARBON. Shipyards Y1 (10, 0): probes 20,000, light shuttles 60,000; Y2 (0, 10): mining drones
     and siphon drones 30,000, surveyors 20,000. AST (10, 10): an asteroid; GAS (20, 10): a gas giant; the gate I59
     (20, 20) still needs FAB_MATS 20 and ADVANCED_CIRCUITRY 5. The starting fleet at A1: the command frigate
-    STARTER-1 (40 hold) and the probe STARTER-2.
+    STARTER-1 (40 hold) and the probe STARTER-2. With `routes`, A1 also buys COPPER at 30 (M1 sells it at 10), so
+    trading earns about 800 a round; `pay` is what a contract pays on fulfilling.
     """
     server = FakeServer(credits=credits)
     for symbol, x, y in [(A1, 0, 0), (M1, 20, 0), (Y1, 10, 0), (Y2, 0, 10)]:
@@ -39,12 +40,14 @@ def world(credits: int = 150_000, offers: int = 40) -> FakeServer:
         server.add_good(M1, good, "EXPORT", price=price, volume=volume)
     for good, sell in [("IRON_ORE", 30), ("COPPER_ORE", 40), ("HYDROCARBON", 20)]:
         server.add_good(M1, good, "IMPORT", price=sell + 5, volume=20, sell=sell)
+    if routes:
+        server.add_good(A1, "COPPER", "IMPORT", price=35, volume=20, sell=30)
     _shipyards(server)
     server.add_ship(f"{AGENT}-1", A1)
     server.add_ship(f"{AGENT}-2", A1, status="DOCKED", fuel=0, **{k: v for k, v in PROBE_SPEC.items()
                                                                    if k not in ("mounts", "modules")})
     for n in range(offers):
-        server.contract(f"C{n}", ("COPPER", A1, 40), offer=True, on_accepted=10_000, on_fulfilled=120_000,
+        server.contract(f"C{n}", ("COPPER", A1, 40), offer=True, on_accepted=10_000, on_fulfilled=pay,
                         deadline=server.clock.now() + FAR_DEADLINE,
                         deadline_to_accept=server.clock.now() + FAR_DEADLINE)
     return server
@@ -62,7 +65,10 @@ def config(**kwargs) -> StartupConfig:
     """Thresholds for the small world: its prices, a 300,000 target."""
     prices = {"SHIP_PROBE": 20_000, "SHIP_MINING_DRONE": 30_000, "SHIP_SURVEYOR": 20_000,
               "SHIP_SIPHON_DRONE": 30_000, "SHIP_LIGHT_SHUTTLE": 60_000}
-    defaults = dict(target_credits=300_000, gate_start_credits=150_000, price_estimates=prices)
+    # extraction_wait: the FakeClock's controller ticks are minutes apart (it jumps with every sleeper), so the live
+    # hour would run out between two ticks.
+    defaults = dict(target_credits=300_000, gate_start_credits=150_000, price_estimates=prices,
+                    extraction_wait=24 * 3600.0)
     return StartupConfig(**{**defaults, **kwargs})
 
 
