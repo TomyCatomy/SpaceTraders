@@ -20,4 +20,6 @@ async def buy_take_turn(s: BuyGoodState, ctx: StepContext) -> Outcome:
         s.busy_until = ctx.clock.now() + TURN_POLL
         return BuyPhase.TURN
     s.trading = True  # leased with this step's commit, before the market is read
-    return BuyPhase.MARKET if s.price is None else BuyPhase.BUY
+    if s.price is None:
+        return BuyPhase.MARKET
+    return BuyPhase.CREDITS if s.credits is None else BuyPhase.BUY

@@ -46,12 +46,14 @@ so a purchase applied unseen shows as cargo and is not repeated.
 from actors.supply.acquire import WAKE, AcquireState, DropOffState, SupplyError, free_room, see_cargo, see_ship
 from actors.supply.buy import BuyGood
 from actors.supply.buy_state import BuyGoodState, BuyPhase, trade_lease
+from actors.supply.credits import CREDITS_WAIT
 from actors.supply.direct import DirectTradeSupplier, DirectTradeSupplierState
 from actors.supply.impact import DEFAULT_STEP, IMPACT_MEMORY, observed_step, price_now, units_under
 from actors.supply.supplier import SupplierState, cut_supply
 
 __all__ = [
-    "AcquireState", "BuyGood", "BuyGoodState", "BuyPhase", "DirectTradeSupplier", "DirectTradeSupplierState",
+    "AcquireState", "BuyGood", "BuyGoodState", "BuyPhase", "CREDITS_WAIT", "DirectTradeSupplier",
+    "DirectTradeSupplierState",
     "DropOffState", "SupplierState", "SupplyError", "WAKE", "cut_supply", "free_room", "see_cargo", "see_ship",
     "trade_lease", "DEFAULT_STEP", "IMPACT_MEMORY", "observed_step", "price_now", "units_under",
 ]
