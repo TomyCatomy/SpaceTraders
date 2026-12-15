@@ -92,7 +92,9 @@ routes over reading the cache database by hand.
   the probes it bought stay held (`POST /ships/release`).
 
 ## Money and load
-- Credits: `GET /agent`. Ledger: `GET /ledger`; per ship or job: `GET /earnings`, `GET /earnings/rates`.
+- Credits: `GET /agent`. Ledger: `GET /ledger`; where the money went: `GET /ledger?group=actor_kind&group=kind&since=...&until=...`
+  (keys `actor_kind`, `kind`, `good`, `ship`, `actor_id`, `hour`; rows of `keys`, `count`, `units`, `income`,
+  `spending`, `net`, highest net first, plus `total`; an unknown key is 422); per ship or job: `GET /earnings`, `GET /earnings/rates`.
 - API usage: `GET /requests/summary`; health and scheduler: `GET /health`.
 
 ## Extraction

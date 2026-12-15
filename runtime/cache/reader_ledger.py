@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from runtime.cache.ledger_groups import LedgerGroups, grouped_ledger
 from runtime.cache.reader_surveys import _SurveyReader
 from runtime.cache_tables import LedgerRow
 
@@ -54,6 +55,11 @@ class _LedgerReader(_SurveyReader):
             query = query.where(LedgerRow.at >= since)
         with Session(self.engine) as session:
             return [LedgerEntry.model_validate(row, from_attributes=True) for row in session.scalars(query)]
+
+    def ledger_groups(self, group: list[str], since: datetime | None = None,
+                      until: datetime | None = None) -> LedgerGroups:
+        """The ledger summed per combination of `group` keys (runtime/cache/ledger_groups.py), grouped in SQL."""
+        return grouped_ledger(self.engine, group, since, until)
 
     def earnings(self, since: datetime | None = None) -> Earnings:
         """What was earned and spent since `since` (all time without it), in total and by ship, actor and kind."""

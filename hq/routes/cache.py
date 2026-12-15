@@ -1,6 +1,6 @@
 """Read-only views of the cache: our agent, markets, the prices of a good, and the ledger of credits."""
 from dataclasses import asdict
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -12,7 +12,7 @@ from hq.schemas import (
     GoodPriceView,
     MarketView,
 )
-from runtime.cache import Earnings, LedgerEntry, PricePoint
+from runtime.cache import GROUP_KEYS, Earnings, LedgerEntry, LedgerGroups, PricePoint
 
 router = APIRouter()
 
@@ -66,11 +66,20 @@ def get_earnings(hq: Services, cache: Cache, hours: Hours = None) -> Earnings:
     return cache.earnings(_since(hq, hours))
 
 
-@router.get("/ledger", response_model=list[LedgerEntry], tags=["cache"])
-def get_ledger(hq: Services, cache: Cache, hours: Hours = None,
-               limit: Annotated[int, Query(gt=0, le=5000)] = 200) -> list[LedgerEntry]:
-    """Credit movements, newest first."""
-    return cache.ledger(_since(hq, hours), limit)
+@router.get("/ledger", response_model=list[LedgerEntry] | LedgerGroups, tags=["cache"])
+def get_ledger(hq: Services, cache: Cache, hours: Hours = None, limit: Annotated[int, Query(gt=0, le=5000)] = 200,
+               since: Annotated[datetime | None, Query(description="from this time on (with `group`)")] = None,
+               until: Annotated[datetime | None, Query(description="before this time (with `group`)")] = None,
+               group: Annotated[list[str] | None, Query(description=f"sum per these keys: {', '.join(GROUP_KEYS)}")]
+               = None) -> list[LedgerEntry] | LedgerGroups:
+    """Credit movements, newest first. With `group` (one or more keys; repeat the parameter) instead rows of
+    {keys, count, units, income, spending, net}, highest net first, and a `total`; `since`/`until` bound them."""
+    if not group:
+        return cache.ledger(_since(hq, hours), limit)
+    bad = [key for key in group if key not in GROUP_KEYS]
+    if bad:
+        raise HTTPException(422, f"unknown group {bad}; use {list(GROUP_KEYS)}")
+    return cache.ledger_groups(list(dict.fromkeys(group)), since or _since(hq, hours), until)
 
 
 @router.get("/price-history", response_model=list[PricePoint], tags=["cache"])
