@@ -58,7 +58,8 @@ def operation(op: dict[str, Any]) -> dict[str, Any]:
     """One operation: its row, its params and the last lifecycle entries."""
     return {**operation_row(op), "params": op.get("params"), "history": (op.get("history") or [])[-5:],
             "loans": op.get("loans"), "origin": op.get("origin"), "phase": op.get("phase"),
-            "waiting_since": (op.get("waiting_on") or {}).get("since"), "last_error": op.get("last_error")}
+            "waiting_since": (op.get("waiting_on") or {}).get("since"), "last_error": op.get("last_error"),
+            **({"contract": op["contract"]} if op.get("contract") else {})}
 
 
 def kind_row(kind: dict[str, Any]) -> dict[str, Any]:

@@ -29,7 +29,8 @@ def detail(record: Operation, state: BaseState | None, loans: list[dict[str, str
             "history": [h.model_dump(mode="json") for h in record.history],
             "phase": str(state.phase) if live else None,
             "summary": " > ".join(f"{n.kind}:{n.phase}" for n in state.active_path()) if live else None,
-            "last_error": state.last_error if state is not None else None, "children": children, "loans": loans}
+            "last_error": state.last_error if state is not None else None, "children": children, "loans": loans,
+            **(state.detail_extra() if live and hasattr(state, "detail_extra") else {})}
 
 
 def _waiting(state: BaseState) -> dict[str, Any]:

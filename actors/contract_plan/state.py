@@ -13,6 +13,7 @@ from actors.contract_plan.phase import MUTATING as MUTATING  # noqa: PLC0414
 from actors.contract_plan.phase import PlanPhase
 from actors.contract_plan.sourcing import EXTRACTION_MODES
 from actors.contract_plan.sourcing_models import Sourcing
+from actors.contract_plan.view import ContractPlanView
 from models.contracts.contract import ContractOrder
 from runtime.actor import Outcome, StepContext
 from runtime.leases import contract_lease, ship_lease
@@ -31,7 +32,7 @@ CONTRACT_TIME_VALUE = 20.0
 DEFAULT_BORROW = 3  # the `contract` job borrows at most this many pool ships (a pool keeps one running copy)
 
 
-class ContractPlanState(PlanHooks, ContractDiversions, ContractMembers, BaseState):
+class ContractPlanState(PlanHooks, ContractDiversions, ContractMembers, ContractPlanView, BaseState):
     kind: Literal["contract_plan"] = "contract_plan"
     phase: PlanPhase = PlanPhase.SHIP
 
