@@ -14,6 +14,7 @@ from runtime.control import (
     StopOperation,
     UpdateOperation,
     failure,
+    request,
 )
 
 
@@ -22,6 +23,14 @@ class _OperationOps(_SiteOps, _Moves):
     the supervisor. Ships taken out are held (`release`: left idle), so automation never sees them in between."""
 
     async def _add_members(self, command: AddMembers) -> CommandResult:
+        if command.ships and self._pending_start(command.operation_id):
+            return failure(
+                f"operation {command.operation_id} is still starting: it has no actor until its first bought ship "
+                f"arrives, so ships of ours cannot join yet", ErrorKind.CONFLICT, code="operation_starting",
+                blocked_by=self._orders_for(command.operation_id),
+                fix=[request("wait for its first ship, then add yours", "GET", f"/operations/{command.operation_id}"),
+                     request("or stop it and start it with these ships", "DELETE",
+                             f"/operations/{command.operation_id}")])
         if command.ships:
             await self._members_control().add(command.operation_id, command.role, command.ships, site=command.site,
                                               mode=command.mode, sale=command.sale, drift=command.drift,

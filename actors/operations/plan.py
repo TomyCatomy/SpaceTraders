@@ -23,6 +23,21 @@ class Buy:
     role: str
     detail: BuyDetail
 
+    @property
+    def order_key(self) -> tuple:
+        """What makes two entries one ship order (the same ships from the same yard, bought alike)."""
+        d = self.detail
+        return (d.type, d.shipyard, d.system, d.delivery, d.deliver_to, d.time_value, d.credit_reserve, d.max_price)
+
+
+def order_groups(buys: list[Buy]) -> list[list[Buy]]:
+    """The entries grouped into ship orders, in order. Only one ship order runs at a time, so entries that are
+    bought alike (two single-ship entries of one type, say) share one, each ship going to its own entry."""
+    groups: dict[tuple, list[Buy]] = {}
+    for buy in buys:
+        groups.setdefault(buy.order_key, []).append(buy)
+    return list(groups.values())
+
 
 @dataclass
 class Plan:
@@ -88,6 +103,9 @@ def _check_counts(plan: Plan) -> None:
 def _check_buys(plan: Plan) -> None:
     """Ships bought into a role that cannot take ships once running (`live` false) are only possible as the whole
     start (nothing running to add them to); a start with no ship of ours only buys the roles every run needs."""
+    if len(order_groups(plan.buys)) > 1:
+        raise AllocationError("only one ship order runs at a time: buy the same ship type from the same yard, in "
+                              "one start (add other ships to the running operation once it runs)")
     for buy in plan.buys:
         info = plan.kind.roles[buy.role]
         if not plan.ships and not info.min:
