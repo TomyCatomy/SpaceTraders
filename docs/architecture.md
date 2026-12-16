@@ -1491,7 +1491,7 @@ credits. Run the same command again after a crash: it resumes.
   `StopOperation`, `UpdateOperation` (the `startup` labels); `StartActor` only for what is no operation (reads, the
   fleet purchases, the borrowing gate).
 - **Phases**, forward only: BOOT (waypoints and shipyards read; contracts start) -> PROBES (one probe parked per
-  shipyard we buy from with unique `stay` rules, plus `scout_probes` scouting) -> TRADE (`phases/trade.py`:
+  shipyard we buy from with unique `stay` rules, plus the scouting probes that keep every market re-read within `scout_refresh`, `scouting.py`; `phases/topup.py` buys what is missing later) -> TRADE (`phases/trade.py`:
   `trade_ships` (5) cargo ships, one at a time, into one trade pool; below) -> FLEET (2 mining drones, surveyor,
   siphon drone, the stores and the transports the pool does not give, each only above `contract_reserve` (40k, it was
   100k: early income of 10-40k/h made that a wait of hours); the surveyor runs `survey_sites`) -> EXTRACTION (one

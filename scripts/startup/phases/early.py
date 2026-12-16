@@ -1,11 +1,20 @@
 """BOOT, PROBES and FLEET: read the home system, park and buy probes, buy the extraction fleet (after TRADE)."""
 from actors.fetch import FetchShipyardState, FetchWaypointsState
 from scripts.startup.actions import Action, advance, wait
-from scripts.startup.buying import fleet_missing, owned, owned_outside_pool, park_yards, probes_wanted, purchase
+from scripts.startup.buying import (
+    fleet_missing,
+    owned,
+    owned_outside_pool,
+    park_yards,
+    probes_base,
+    probes_wanted,
+    purchase,
+)
 from scripts.startup.config import PROBE, StartupConfig
 from scripts.startup.observe import Observation
 from scripts.startup.phases.common import fetch
 from scripts.startup.progress import Phase, Progress
+from scripts.startup.scouting import scouting_note
 
 
 def boot(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Action]:
@@ -21,16 +30,28 @@ def boot(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Actio
                       FetchShipyardState(system=obs.system, waypoint=y)) for y in missing]
     return [advance(Phase.PROBES, f"home system {obs.system}: {len(obs.waypoints)} waypoints; shipyards {obs.yards}; "
                                   f"gate {obs.gate} complete={obs.gate_complete}; probes park at "
-                                  f"{park_yards(obs, cfg)}")]
+                                  f"{park_yards(obs, cfg)}; {scouting_note(obs, cfg)}")]
 
 
 def probes(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Action]:
-    """Probes until one is parked at each yard we buy from plus `scout_probes` (none sold here: go on)."""
-    wanted, have = probes_wanted(obs, cfg), owned(obs, PROBE)
+    """
+    Probes until one is parked at each yard we buy from plus the scouting probes the system needs
+    (`scouting.scouts_for`; none sold here: go on). The parked ones and `scout_probes` come first, in one order; the
+    rest one at a time, only while the credits above `contract_reserve` pay for the next (else TRADE goes on, and
+    `phases/topup.py` buys the rest when the credits allow).
+    """
+    wanted, base, have = probes_wanted(obs, cfg), probes_base(obs, cfg), owned(obs, PROBE)
+    note = (f"probes: {have} of {wanted} wanted (parked at {park_yards(obs, cfg)}; {scouting_note(obs, cfg)})")
     if have >= wanted or not any(PROBE in types for types in obs.yards.values()):
-        return [advance(Phase.TRADE, f"probes: {have} of {wanted} wanted (parked at {park_yards(obs, cfg)}, "
-                                     f"{cfg.scout_probes} scouting)")]
-    return [purchase(obs, progress, cfg, PROBE, wanted)]
+        return [advance(Phase.TRADE, note)]
+    if have >= base and not _affordable(obs, cfg):
+        return [advance(Phase.TRADE, f"{note}; the rest is bought as credits allow")]
+    return [purchase(obs, progress, cfg, PROBE, max(base, have + 1) if wanted > base else wanted)]
+
+
+def _affordable(obs: Observation, cfg: StartupConfig) -> bool:
+    price = obs.prices.get(PROBE) or cfg.price_estimates.get(PROBE, 0)
+    return obs.credits is not None and obs.credits - cfg.contract_reserve >= price
 
 
 def fleet(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Action]:

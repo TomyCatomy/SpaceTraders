@@ -24,7 +24,10 @@ automation rules the phase wants (`policy.py`, `rules.py`), and takes the phase'
 
 1. BOOT: read the home system's waypoints and shipyards (fetch actors). Contracts start at once (`contract` rule).
 2. PROBES: buy probes (BuyShips at a yard where a probe is parked) until one is parked at each shipyard we buy from
-   (`stay` rules with `unique`, `buying.park_yards`) plus `scout_probes` scouting (`scout` rule).
+   (`stay` rules with `unique`, `buying.park_yards`) plus the scouting probes the system needs (`scouting.py`: the
+   fewest whose balanced shares re-read every market within `scout_refresh`; `scout` rule). The base (parked +
+   `scout_probes`) is bought first, the rest while credits allow; `phases/topup.py` buys what is still missing in
+   every later phase, a resumed run included.
 3. TRADE: buy `trade_ships` cargo ships, one at a time, into one trade pool (a `StartOperation` buy entry, then
    `AddMembers` buy entries; the type by credits/h per credit, `cargo.py`). From here the command ship picks
    contracts or trading in the pool by the measured net per hour (`choice.py`, `income.py`, `phases/command.py`).
