@@ -22,6 +22,7 @@ Source: the CLBR1512TR and CLBR1512BG runs (2026-12-15/16); journal in `docs/liv
 | 13 | Contract left 7 of 74 units to extraction, waited 36 min, got 0 | contracts ~10/h -> ~1/h with an outage | open: claim guard queued |
 | 14 | Taking the trade pool's last own ships (for mining) made the startup refill rule buy a LIGHT_HAULER (~328k) | cash 661k -> 333k | open: refill should know where ships went and weigh need |
 | 15 | Container went away 19:36-21:02; the run stopped (watchdog lives in the container) | ~1.5 h lost | environment limit; resumes cleanly |
+| 16 | FABRICS contract bought 43 units at ~8,300 each (357k; cheapest now 4,930) right after the 328k refill buy | cash 661k -> 48k in 12 min | open: contract buying at any price + no cash plan across spenders |
 
 Central lesson: the gate's cost is set by how hard we lean on one manufacturer. The gate is a supply-chain problem,
 not a purchase: FAB_MATS comes from one market (F52), that market needs its inputs (IRON, QUARTZ_SAND per the
