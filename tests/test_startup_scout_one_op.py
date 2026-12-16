@@ -5,6 +5,7 @@ import asyncio
 from support.scout import GRID, add_probe, grid_coords, grid_world
 from support.startup_obs import observation
 
+from actors.automation import Rule
 from actors.dispatcher import Dispatcher, DispatcherPolicy
 from actors.fetch import FetchWaypointsState
 from actors.multi_ship import MultiShipState
@@ -12,7 +13,7 @@ from actors.scout import ScoutProbeState
 from harness.crash import make_api, run_actor
 from runtime.actor import StepContext
 from runtime.cache import SqlFetchCache
-from runtime.control import MoveMembers, StopOperation
+from runtime.control import MoveMembers, StopOperation, UpdateRule
 from runtime.state import Status
 from runtime.store import StateStore
 from runtime.supervisor import Supervisor
@@ -89,3 +90,23 @@ def test_a_run_with_several_scout_operations_in_a_system_folds_them_into_the_old
                                                            StopOperation(operation_id="other")]
     other.template.system = "X1-ELSEWHERE"  # another system keeps its own operation
     assert [a.command for a in consolidate_scouts(obs)] == [StopOperation(operation_id="young")]
+
+
+async def test_bare_scout_jobs_are_released_and_the_rule_gathers_them_into_one_operation():
+    server = grid_world({})
+    for n in range(1, 4):
+        _probe(server, f"P{n}", f"{GRID}-G{n}{n % 3}")
+    old = Rule.starting("scout", id="startup-scout", frames=["FRAME_PROBE"])  # the rule before scout pools
+    supervisor, policy = await _scouting(server, [old])
+    async with supervisor:
+        dispatcher = Dispatcher(supervisor, policy)
+        await dispatcher.start()
+        await _until(lambda: len([s for s in supervisor.running() if s.kind == "scout_probe"]) == 3)
+        assert not _pools(supervisor)
+        body = scout_rule().model_dump(mode="json", exclude={"id"})
+        assert (await dispatcher.execute(UpdateRule(rule_id="startup-scout", changes=body))).ok  # as the controller
+        obs = observation("FPPP", running=[s for s in supervisor.running() if s.kind == "scout_probe"])
+        for action in consolidate_scouts(obs):
+            assert (await dispatcher.execute(action.command)).ok
+        await _until(lambda: len(_pools(supervisor)) == 1 and sorted(_pools(supervisor)[0].ships) == ["P1", "P2", "P3"])
+        assert len(_pools(supervisor)) == 1
