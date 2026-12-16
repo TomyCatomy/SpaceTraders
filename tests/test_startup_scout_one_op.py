@@ -110,3 +110,10 @@ async def test_bare_scout_jobs_are_released_and_the_rule_gathers_them_into_one_o
             assert (await dispatcher.execute(action.command)).ok
         await _until(lambda: len(_pools(supervisor)) == 1 and sorted(_pools(supervisor)[0].ships) == ["P1", "P2", "P3"])
         assert len(_pools(supervisor)) == 1
+
+
+def test_a_finished_bare_scout_job_is_not_stopped_again():
+    job = ScoutProbeState(ship="P1", system="X1-TEST", markets=["X1-TEST-Y1"], balanced=True)
+    assert len(consolidate_scouts(observation("F", running=[job]))) == 1
+    job.status = Status.CANCELLED  # its runner is still listed for a moment
+    assert consolidate_scouts(observation("F", running=[job])) == []

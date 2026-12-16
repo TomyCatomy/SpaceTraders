@@ -6,10 +6,12 @@ from actors.contract_plan.margin import note_margin
 from actors.contract_plan.sources import _open_goods, _plan_sources
 from actors.contract_plan.state import ContractPlanState, PlanPhase
 from actors.sell import SellCargoState
+from actors.sequence import SequenceState
 from actors.supply import DirectTradeSupplierState, SupplierState
 from actors.travel import TravelState
 from models.systems.market import Market
 from runtime.actor import Call, Outcome, StepContext
+from runtime.state import BaseState
 
 
 def _go(s: ContractPlanState, dest: str) -> TravelState:
@@ -43,12 +45,21 @@ def build_suppliers(s: ContractPlanState) -> list[SupplierState]:
     return [supplier for good in goods if good in s.sellers for supplier in _trade_suppliers(s, good, limits.get(good))]
 
 
+def _first_trip(s: ContractPlanState, dest: str) -> BaseState:
+    """`init`: to the market; where the plan asks (`clear_hold_keep`), after selling the foreign cargo aboard."""
+    keep = s.clear_hold_keep()
+    if keep is None:
+        return _go(s, dest)
+    clear = SellCargoState(ship="", keep=["FUEL", *keep], burn=s.burn, time_value=s.time_value)
+    return SequenceState(steps=[clear, _go(s, dest)])
+
+
 def _trade_suppliers(s: ContractPlanState, good: str, limit: int | None) -> list[SupplierState]:
     market, hard = s.sellers[good], s.max_unit_price is not None  # an explicit limit replaces the payment's
     return [DirectTradeSupplierState(good=good, ship=ship, market=market, max_unit_price=s.max_unit_price,
                                      pace_above=None if hard else limit, budget=s.budget_tag(),
-                                     init=_go(s, market), reset=_go(s, market), burn=s.burn, time_value=s.time_value,
-                                     terminate=_sell(s))
+                                     init=_first_trip(s, market), reset=_go(s, market), burn=s.burn,
+                                     time_value=s.time_value, terminate=_sell(s))
             for ship in [s.ship, *s.buyers]]
 
 

@@ -23,3 +23,8 @@ class PlanHooks:
     def drop_market(self) -> str | None:
         """A market the diverted goods are sold at, instead of delivered to the contract."""
         return None
+
+    def clear_hold_keep(self) -> list[str] | None:
+        """Goods a supplier ship keeps when it first starts: everything else aboard is sold before it goes to buy (a
+        ship that came from another job). None: the hold is left as it is (a contract may need what is aboard)."""
+        return None

@@ -65,7 +65,8 @@ OPERATION_KINDS: dict[str, KindInfo] = {k.name: k for k in [
            "transport": RoleInfo(live=True)}, params=ExtractionParams),
     _kind("contract", "Negotiate, supply and fulfill procurement contracts.",
           {"command": RoleInfo(1, 1), "buyer": RoleInfo(live=True)}, _ONE, params=ContractParams),
-    _kind("supply_market", "Supply a market with a good: buy it or divert extraction, sell it there (loss cap).",
+    _kind("supply_market", "Supply a market with a good: buy it or divert extraction, sell it there (loss cap). "
+          "With source=extract the `command` ship stays idle (it only holds the operation).",
           {"command": RoleInfo(1, 1), "buyer": RoleInfo(live=True)}, params=SupplyMarketParams),
     _kind("gate", "Supply a jump gate's construction site.", {"buyer": RoleInfo(1, live=True)},
           {"code": "limit_one_per_site", "per": "params.gate"}, params=GateParams),

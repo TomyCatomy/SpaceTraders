@@ -2,6 +2,8 @@
 from actors.dispatcher.lending_back import _GivingBack
 from actors.dispatcher.loan_pick import pick_with_lent, released
 from actors.members import ReleaseLoans
+from actors.operations import is_operation
+from actors.operations import note as note_record
 from runtime.control import CommandResult, MoveMembers, RemoveMembers, request
 from runtime.leases import ship_lease
 from runtime.state import BaseState
@@ -86,6 +88,9 @@ class _LoanRelease(_GivingBack):
 
     def _note_release(self, d, borrower: str, note: str) -> None:
         record = d.operations.get(borrower)
+        live = self._supervisor.get(borrower)
+        if record is None and live is not None and is_operation(live):  # no record yet: adopt it, so the note is kept
+            record = note_record(d.operations, live, self._supervisor.ctx.clock.now(), adopted=True)
         if record is not None:
             d.operations[borrower] = released(record, note, self._supervisor.ctx.clock.now())
 

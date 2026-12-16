@@ -11,14 +11,15 @@ from scripts.startup.observe import Observation
 
 def scout_pools(obs: Observation) -> list[MultiShipState]:
     """The running scout operations (pools of scout probes), oldest first."""
-    found = [s for s in obs.of_kind("multi_ship") if getattr(s.template, "kind", None) == "scout_probe"]
+    found = [s for s in obs.of_kind("multi_ship") if getattr(s.template, "kind", None) == "scout_probe"
+             and not s.finished]
     started = {i: op.get("started_at") or "" for i, op in obs.operations.items()}
     return sorted(found, key=lambda s: (started.get(s.actor_id, ""), s.actor_id))
 
 
 def bare_scouts(obs: Observation) -> list[ScoutProbeState]:
-    """Balanced scout jobs running on their own (what a rule started before scout operations were pools)."""
-    return [s for s in obs.of_kind("scout_probe") if s.balanced]
+    """Balanced scout jobs running on their own (what a rule started before scout operations were pools); a stopped one is gone."""
+    return [s for s in obs.of_kind("scout_probe") if s.balanced and not s.finished]
 
 
 def consolidate_scouts(obs: Observation) -> list[Action]:

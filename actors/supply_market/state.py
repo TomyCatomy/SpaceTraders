@@ -42,6 +42,14 @@ class SupplyPlanState(ContractPlanState):
                                              unitsRequired=self.units, unitsFulfilled=self.sold)]
         return self
 
+    def live_counts(self) -> dict[str, int]:
+        """The counters as views show them: the running haul's (batch by batch), else the plan's own."""
+        haul = next((n for n in self.walk() if isinstance(n, SupplyHaulState)), None)
+        if haul is None or haul.finished:
+            return {}
+        return {"earned": haul.earned, "acquired": haul.acquired, "delivered": haul.delivered,
+                "sold": haul.delivered + sum(haul.diverted_done.values())}
+
     def haul_state(self, suppliers: list) -> SupplyHaulState:
         seller = self.sellers.get(self.good)
         fuel = 0.0 if seller is None else fuel_per_unit(self, seller, self.market)
@@ -50,6 +58,9 @@ class SupplyPlanState(ContractPlanState):
                                good=self.good, units=self.units - self.sold, max_unit_price=self.max_unit_price,
                                max_loss_per_unit=self.max_loss_per_unit, max_total_loss=self.max_total_loss,
                                fuel_per_unit=fuel)
+
+    def clear_hold_keep(self) -> list[str]:
+        return [self.good]  # a ship that comes from a trade pool sells its trade goods first
 
     def budget_tag(self) -> None:
         return None  # a trade-like spender: the loss cap bounds it, not a budget claim

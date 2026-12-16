@@ -16,6 +16,7 @@ from runtime.control import (
     failure,
     request,
 )
+from runtime.leases import ship_lease
 
 
 class _OperationOps(_SiteOps, _Moves):
@@ -57,9 +58,10 @@ class _OperationOps(_SiteOps, _Moves):
 
     async def _stop_operation(self, command: StopOperation) -> CommandResult:
         record = self._records_by_id().get(command.operation_id)
-        if record is None:
-            return _unknown(command.operation_id)
-        state = None if record.finished else self._supervisor.get(command.operation_id)
+        live = self._supervisor.get(command.operation_id)
+        if record is None and (live is None or live.finished):
+            return _unknown(command.operation_id)  # a running actor without a record (a bare job) is still stopped
+        state = None if record is not None and record.finished else live
         if state is None and command.operation_id in self._dispatcher_state().starts:
             await self._stop_orders(command.operation_id)  # waiting for its first ship: no actor to cancel
             await self._drop_pending(command.operation_id, "stopped by the operator", OperationStatus.STOPPED)
@@ -69,16 +71,21 @@ class _OperationOps(_SiteOps, _Moves):
         await self._stop_orders(command.operation_id)
         ships = [m.ship for m in state.members() if not m.lent]
         held = [] if command.release else await self._hold(ships)
+        if command.release:  # before the cancel: a scan in between would hold the ship of a cancelled job
+            await self._unassign(command.operation_id, state.tree_claims())
         await self._supervisor.cancel(command.operation_id)
         if command.release:
-            await self._unassign(command.operation_id)
+            await self._unassign(command.operation_id, state.tree_claims())
+            await self._release(ships)
         self._supervisor.nudge(self.actor_id)
         return self._done(held or ships, command.operation_id, self._supervisor.get(command.operation_id))
 
-    async def _unassign(self, operation_id: str) -> None:
-        """A stopped dispatcher job would hold its ship on the next scan (`_settle`): forget the assignment."""
+    async def _unassign(self, operation_id: str, claims: set[str] = frozenset()) -> None:
+        """A stopped dispatcher job would hold its ship on the next scan (`_settle`): forget the assignment, whether
+        it names the operation or a ship the operation's tree leases (`claims`)."""
         def change(state: DispatcherState) -> None:
-            kept = {s: a for s, a in state.assignments.items() if a.actor_id != operation_id}
+            kept = {s: a for s, a in state.assignments.items()
+                    if a.actor_id != operation_id and ship_lease(s) not in claims}
             state.assignments = kept
         await self._change_dispatcher(change)
 

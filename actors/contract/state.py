@@ -93,7 +93,7 @@ class ContractState(ContractHooks, BaseState):
     def claims(self) -> set[str]:
         claims = {contract_lease(self.contract_id)}
         claims.update(ship_lease(ship) for supplier in self.suppliers for ship in supplier.ships()
-                      if ship not in self.gone)
+                      if ship not in self.gone and not self.finished)  # a finished haul commands no ship
         return claims
 
     def out(self, supplier_index: int) -> bool:

@@ -75,12 +75,8 @@ async def test_an_idle_borrowed_buyer_is_released_from_a_paused_plan_and_borrow_
         state = supervisor.get(plan_id)
         assert state.paused and state.borrowed == borrowed[1:] and borrowed[0] not in state.buyers
         assert state.borrow == 1  # it does not borrow a replacement
-        assert list(dispatcher._dispatcher_state().loans) == borrowed
-        assert dispatcher._dispatcher_state().loans[borrowed[0]].released  # the paused haul lets go on its next step
-        await supervisor.resume(plan_id)
-        await wait_for(lambda: borrowed[0] not in dispatcher._dispatcher_state().loans, limit=300_000)
-        await quiet(supervisor, dispatcher)
-        assert borrowed[0] in supervisor.get(pool).ships
+        assert list(dispatcher._dispatcher_state().loans) == borrowed[1:]  # the idle one went back at once
+        assert borrowed[0] in supervisor.get(pool).ships and supervisor.get(plan_id).paused  # back while paused
         notes = [h["note"] for h in dispatcher.operation(plan_id)["history"] if h["event"] == "released"]
         assert len(notes) == 1 and "borrow 2 -> 1" in notes[0]
 

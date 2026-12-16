@@ -92,6 +92,17 @@ class BuildGateState(GateMembers, BaseState):
     supplied: int = 0
     spent: int = 0
     left: int = 0
+    inflight: dict[str, int] = {}  # acquired / supplied / spent of the running batches, as of the last sample
+
+    def live_counts(self) -> dict[str, int]:
+        """The operation's counters as views show them: finished batches plus what the running ones did so far."""
+        return {name: getattr(self, name) + self.inflight.get(name, 0) for name in ("acquired", "supplied", "spent")}
+
+    def parked(self) -> str | None:
+        """Why nothing is bought now (the price is above the limit, no known price, no credits), for status views."""
+        if self.finished or self.complete or self.batches or not self.waiting:
+            return None
+        return "waiting: " + "; ".join(self.waiting.values())
 
     def all_ships(self) -> list[str]:
         return list(dict.fromkeys([*([self.ship] if self.ship else []), *self.buyers, *self.borrowed]))

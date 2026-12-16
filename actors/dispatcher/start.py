@@ -1,7 +1,7 @@
 """`StartOperation`: the one start door. Everything is checked before anything is bought, cancelled or started."""
 from actors.dispatcher.policy import Assignment, DispatcherState
 from actors.dispatcher.replaceable import replaceable
-from actors.dispatcher.start_buy import _Buying
+from actors.dispatcher.start_recover import _StartRecovery
 from actors.multi_ship import ShipLeased
 from actors.operations import (
     OperationStatus,
@@ -22,7 +22,7 @@ from runtime.state import BaseState
 _OPERATOR = Origin(by="operator")
 
 
-class _Starting(_Buying):
+class _Starting(_StartRecovery):
     """Dispatcher layer: `_start_operation`. With ships of ours the operation starts at once (buy entries then
     order their ships into it); with only buy entries it exists as a record and starts on its first ship."""
 

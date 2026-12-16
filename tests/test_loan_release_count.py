@@ -1,10 +1,14 @@
 """Releasing by `count` / `role` reaches lent ships after own ones; a release lowers the borrower's `borrow`."""
+import pytest
 from support.allocation import quiet
 from support.dispatcher import supervisor_for
 from support.gate import gate_world
 from support.loans import lent_gate
 
+from actors.extraction import ExtractionState, SiteSpec
+from actors.multi_ship import AllocationError
 from runtime.control import RemoveMembers
+from runtime.state.members import NotEnoughShips
 from runtime.store import StateStore
 
 
@@ -42,3 +46,14 @@ async def test_borrow_never_falls_below_zero_and_a_loan_that_ends_by_itself_leav
         await supervisor.cancel(gate_id)  # the borrower ending is the normal end of a loan
         await quiet(supervisor, dispatcher)
         assert dispatcher._dispatcher_state().loans == {}
+
+
+def test_an_extraction_picks_its_own_ships_by_count_and_role():
+    state = ExtractionState(sites=[SiteSpec(waypoint="X1-TEST-AST", extractors=["E1", "E2"], want_store=False)],
+                            transports=["T1", "T2"], borrowed=["T2"])
+    assert state.pick_members("extractor", None, 1) == ["E2"]  # newest first
+    assert state.pick_members("transport", None, 1) == ["T1"]  # the lent one is the dispatcher's to pick
+    with pytest.raises(AllocationError, match="role"):
+        state.pick_members(None, None, 1)
+    with pytest.raises(NotEnoughShips):
+        state.pick_members("extractor", None, 3)

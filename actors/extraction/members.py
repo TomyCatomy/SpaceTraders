@@ -12,6 +12,7 @@ from actors.multi_ship import AllocationError, ShipNotHeld
 from runtime.cache import system_of
 from runtime.state import Member, Removal, RoleSpec
 from runtime.state.borrow import cut_field
+from runtime.state.members import NotEnoughShips
 
 
 def sell_at_for(s, reader: Any, now: datetime, waypoint: str | None, mode: str | None, sale: str | None,
@@ -71,11 +72,21 @@ class ExtractionMembers:
 
     def pick_members(self, role=None, ships=None, count=None) -> list[str]:
         if ships is None:
-            raise AllocationError("an extraction removes the ships given, not a count")
+            return self._pick_count(role, count)
         missing = sorted(set(ships) - set(self.all_ships()))
         if missing:
             raise ShipNotHeld(f"not in extraction {self.actor_id}: {missing}")
         return list(ships)
+
+    def _pick_count(self, role: str | None, count: int | None) -> list[str]:
+        """`count` own ships of `role` (newest first; lent ones are the dispatcher's, `pick_with_lent`)."""
+        if role is None or role not in ("extractor", "transport"):
+            raise AllocationError("an extraction removes a count of one role: give `role` extractor or transport "
+                                  "(or name the ships)")
+        own = [m.ship for m in reversed(self.members()) if m.role == role and not m.lent]
+        if isinstance(count, bool) or not isinstance(count, int) or count < 0 or count > len(own):
+            raise NotEnoughShips(f"extraction {self.actor_id} has {len(own)} own {role}(s): cannot remove {count!r}")
+        return own[:count]
 
     def remove_members(self, role=None, ships=None, count=None, *, finish_task=False, **kw: Any) -> Removal:
         from actors.extraction.changes import Remove

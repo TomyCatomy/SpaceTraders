@@ -19,7 +19,8 @@ Rules are tried in order; the first whose `match` fits and that does not decline
 
 Ships and operations are changed through `MembersControl` (`members.py`, `moves.py`, `operation_ops.py`, `holds.py`):
 the add, remove and move commands work on any operation kind by its members protocol. `StartOperation` (`start.py`,
-`starts.py`, `start_buy.py`) may stop the single-ship operations in its way (`replace`, `replaceable.py`).
+`starts.py`, `start_buy.py`, `start_recover.py`) may stop the single-ship operations in its way (`replace`,
+`replaceable.py`).
 
 Events (runtime/events.py): besides the usual actor events, it publishes `dispatcher.job_started` when START starts a
 job, `dispatcher.ship_backoff` when a job failed and the ship waits, and `dispatcher.ship_held` when a job was

@@ -35,7 +35,7 @@ def unit_budget(s: BuildGateState, good: str, price: int | None) -> int | str:
     """What a unit may cost in this round's batches (their `stop_above`), or why none is bought."""
     limit = s.limit(good)
     if price is not None and limit is not None and price > limit:
-        return f"{good} costs {price}, above the limit {limit}"
+        return f"{good} costs {price}, above max_unit_price {limit}: waiting for a lower price"
     if limit is not None:
         return limit if price is None else min(limit, math.ceil(price * PRICE_MARGIN))
     if price is None:
@@ -61,6 +61,9 @@ def plan_batches(s: BuildGateState, ctx: StepContext) -> list[DirectTradeSupplie
         if uncovered > 0 and good not in s.waiting:
             wanted += math.ceil(uncovered / max([*s.holds.values(), 1]))
     s.borrow_wanted = max(0, min(wanted, s.borrow - len(s.borrowed)))
+    for good, rule in s.price_rules.items():  # nothing at all is bought: say why for the stale-priced goods too
+        if not new and good not in s.waiting and rule in ("stale", "nearest"):
+            s.waiting[good] = f"no fresh price for {good}: nothing is bought until a ship reads it at its seller"
     return new
 
 

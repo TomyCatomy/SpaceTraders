@@ -45,6 +45,8 @@ def params_of(state: BaseState) -> dict[str, Any]:
     node = state.template if state.kind in POOL_KINDS else state
     params = {name: value for name in type(node).model_fields if name not in _BASE_FIELDS
               and _plain(value := getattr(node, name))}
+    if hasattr(node, "live_counts"):  # counters that include what unfinished batches did so far
+        params.update(node.live_counts())
     if state.kind == "extraction":
         params["sites"] = [{"waypoint": s.waypoint, "mode": s.mode, "sale": s.sale, "drift": s.drift}
                            for s in state.sites]

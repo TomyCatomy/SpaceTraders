@@ -1,6 +1,7 @@
 """What a round learns from lent ships and finished batches, and how it ends: spawn, cut, wait or wind down."""
 import math
 
+from actors.build_gate.live import progress_of
 from actors.build_gate.plan import wind_down
 from actors.build_gate.state import BuildGateError, BuildGateState, GateBatch, GatePhase
 from actors.supply import DirectTradeSupplierState, SupplierState, cut_supply
@@ -55,9 +56,12 @@ def _absorb_batch(s: BuildGateState, batch: SupplierState, info: GateBatch) -> N
 
 def sample(s: BuildGateState, ctx: StepContext) -> None:
     """The running batches' pipelines per good, and what they may still spend."""
-    s.sampled, s.committed = {}, 0
+    s.sampled, s.committed, s.inflight = {}, 0, {}
     for batch_id, info in s.batches.items():
         live = ctx.supervisor.get(batch_id)
+        if isinstance(live, SupplierState) and not live.finished:
+            for name, value in progress_of(live).items():
+                s.inflight[name] = s.inflight.get(name, 0) + value
         pipeline = live.pipeline if isinstance(live, SupplierState) and not live.finished else 0
         s.sampled[info.good] = s.sampled.get(info.good, 0) + pipeline
         s.committed += pipeline * info.unit_price

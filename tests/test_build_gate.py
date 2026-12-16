@@ -85,7 +85,11 @@ def test_the_budget_keeps_the_credit_reserve():
 
 
 def test_prices_above_the_limit_or_unknown_wait():
-    assert unit_budget(build(max_unit_price=900), "X", 1000) == "X costs 1000, above the limit 900"
+    assert unit_budget(build(max_unit_price=900), "X", 1000) == \
+        "X costs 1000, above max_unit_price 900: waiting for a lower price"
+    waiting = build(max_unit_price=900)
+    waiting.waiting = {"X": "X costs 1000, above max_unit_price 900: waiting for a lower price"}
+    assert waiting.parked() == "waiting: X costs 1000, above max_unit_price 900: waiting for a lower price"
     assert unit_budget(build(max_unit_price=900), "X", 800) == 900  # capped by the limit
     assert unit_budget(build(max_unit_price=900), "X", 400) == 500  # known price x the margin
     assert unit_budget(build(max_unit_price=900), "X", None) == 900
