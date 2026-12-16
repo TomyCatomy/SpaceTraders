@@ -12,7 +12,7 @@ from runtime.leases import LeaseConflict
 class _Orders(_HandoverRecovery):
     """Dispatcher layer: `_order(command)` and `orders()`."""
 
-    async def _order(self, command: BuyShipsOrder) -> CommandResult:
+    async def _order(self, command: BuyShipsOrder, actor_id: str | None = None) -> CommandResult:
         """Check `then` and the presence ship, then start a BuyShips actor for the order (nothing is bought before)."""
         try:
             for then in then_entries(command.then):
@@ -20,6 +20,8 @@ class _Orders(_HandoverRecovery):
             if command.ship is not None:
                 self._known([command.ship])
             state = _order_state(command)
+            if actor_id is not None:
+                state.actor_id = actor_id
             self._supervisor.add(state)
         except (AllocationError, LeaseConflict, ValueError) as error:
             return self._refuse(error, command, _kind(error))

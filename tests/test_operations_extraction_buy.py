@@ -1,25 +1,12 @@
 """An extraction started with only `{buy}` entries (a site and mode each): the first ship delivered builds it at
 that site, the later ones join it, none is left held."""
 from support.buy_and_hand import bought, dispatcher_state, until
-from support.extraction import A1, AST, GAS, LASER, SIPHON, seed
+from support.drone_world import DIGGER, DRONE, drone_world
+from support.extraction import A1, AST, GAS, seed
 from support.hq import running_hq
-from support.sell_here import GM, sell_here_world
+from support.sell_here import GM
 
 from actors.dispatcher import Dispatcher
-
-AM = "X1-TEST-AM"  # a market beside the asteroid
-DRONE, DIGGER = "SHIP_SIPHON_DRONE", "SHIP_MINING_DRONE"
-
-
-def drone_world():
-    server = sell_here_world()
-    server.credits = 1_000_000
-    server.add_waypoint(AM, 30, 45)
-    server.add_good(AM, "IRON_ORE", "IMPORT", price=60, volume=10, sell=50)
-    spec = dict(cargo_capacity=8, fuel_capacity=100, speed=10, role="EXCAVATOR", frame="FRAME_DRONE")
-    server.add_shipyard(A1, DRONE, price=30_000, mounts=(SIPHON,), **spec)
-    server.add_shipyard(A1, DIGGER, price=30_000, mounts=(LASER,), **spec)
-    return server
 
 
 async def run(site: str, mode: str, ship_type: str, sale: dict) -> None:
@@ -63,15 +50,3 @@ async def test_adding_ships_to_an_operation_still_starting_is_a_409_with_a_fix(m
         response = await hq.http.post(f"/operations/{operation}/ships", json={"ships": ["D1"], "role": "extractor"})
         assert response.status_code == 409, response.text
         assert response.json()["code"] == "operation_starting" and response.json()["fix"]
-
-
-async def test_buy_entries_for_two_ship_types_are_refused_before_anything_is_bought():
-    server = drone_world()
-    async with running_hq(server) as hq:
-        seed(hq.cache, server)
-        entries = [{"buy": {"type": t, "site": s, "mode": m, "shipyard": A1}}
-                   for t, s, m in ((DRONE, GAS, "SIPHON"), (DIGGER, AST, "MINE"))]
-        body = {"kind": "extraction", "ships": {"extractor": entries}}
-        response = await hq.http.post("/operations", json=body)
-        assert response.status_code == 422 and "one ship order" in response.json()["error"], response.text
-        assert bought(server) == [] and not hq.dispatcher.orders()

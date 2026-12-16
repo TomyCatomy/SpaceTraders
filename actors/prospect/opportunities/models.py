@@ -75,7 +75,7 @@ class ExtractionProspect(BaseModel):
     values: dict[str, float]  # good -> net value per unit hauled to the best market (rank.good_values)
     here_values: dict[str, float]  # good -> best sell price at the spot markets (sold on the spot, no haul)
     markets_here: list[SpotMarket]  # nearest first
-    rate_per_hour: float  # units one drone keeps per hour
+    units_per_hour: float  # units one drone keeps per hour (credits: credits_per_hour and its siblings)
     rate_source: Literal["measured", "fleet", "default"]  # our extraction there, our drone's mounts, or defaults
     source: Literal["measured", "model"]  # measured: our own extraction's rate or earnings there; else the model
     measured_credits_per_hour: float | None = None  # net per hour per drone of ours at the site (ledger), if any

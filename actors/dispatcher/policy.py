@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, SerializeAsAny, field_validator, model_va
 
 from actors.automation import Rule, Target
 from actors.jobs import JobRegistry, ShipInfo
-from actors.operations.pending import PendingStart
+from actors.operations.pending import PendingStart, QueuedOrder
 from actors.operations.record import Operation
 from runtime.state import BaseState, Handed, Then, state_from_dict
 
@@ -114,6 +114,7 @@ class DispatcherState(BaseState):
     operations_cursor: datetime | None = None  # finished actors saved before this are recorded (see assign.py)
     starts: dict[str, PendingStart] = {}  # operation id -> an operation waiting for its first bought ship (no actor)
     operation_orders: dict[str, list[str]] = {}  # operation id -> the ship orders buying ships for it
+    order_queues: dict[str, list[QueuedOrder]] = {}  # operation id -> ship orders not placed yet (one runs at a time)
 
     targets: dict[str, Target] = {}  # operation id -> its target ship count (automation, actors/automation/targets.py)
 

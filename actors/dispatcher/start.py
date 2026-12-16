@@ -55,7 +55,7 @@ class _Starting(_Buying):
 
     async def _with_buys(self, command: StartOperation, plan: Plan, operation_id: str,
                          state: BaseState | None) -> CommandResult:
-        ordered = await self._order_buys(operation_id, plan.buys)
+        ordered = await self._order_buys(operation_id, plan.buys, queued=state is None)
         if isinstance(ordered, CommandResult):
             if state is None:
                 await self._drop_pending(operation_id, ordered.error or "its ships could not be ordered",

@@ -26,8 +26,8 @@ class Crashed(Exception):
 async def test_a_crash_right_after_an_order_is_created_still_lets_a_stop_cancel_it(monkeypatch):
     real = Dispatcher._order
 
-    async def crash_after(self, command):
-        await real(self, command)
+    async def crash_after(self, command, *args, **kwargs):
+        await real(self, command, *args, **kwargs)
         raise Crashed  # the order exists, nothing else was recorded
     monkeypatch.setattr(Dispatcher, "_order", crash_after)
     server = priced()
@@ -46,8 +46,8 @@ async def test_a_crash_right_after_an_order_is_created_still_lets_a_stop_cancel_
 async def test_an_order_left_unrecorded_by_a_crash_is_adopted_at_start(monkeypatch):
     real = Dispatcher._order
 
-    async def crash_after(self, command):
-        await real(self, command)
+    async def crash_after(self, command, *args, **kwargs):
+        await real(self, command, *args, **kwargs)
         raise Crashed
     monkeypatch.setattr(Dispatcher, "_order", crash_after)
     server = priced()
@@ -142,7 +142,7 @@ async def test_a_delivery_to_a_start_stopped_meanwhile_builds_nothing_and_holds_
 async def test_a_pending_start_with_no_orders_after_a_crash_places_them_again_at_start(monkeypatch):
     real = Dispatcher._order
 
-    async def crash(self, command):
+    async def crash(self, command, *args, **kwargs):
         raise Crashed  # the record exists, no order was placed
     monkeypatch.setattr(Dispatcher, "_order", crash)
     server = priced()
@@ -177,8 +177,8 @@ async def test_a_pending_start_whose_orders_are_all_gone_is_failed_at_start(monk
 async def test_a_pending_start_with_a_running_order_is_kept_at_start(monkeypatch):
     real = Dispatcher._order
 
-    async def crash_after(self, command):
-        await real(self, command)
+    async def crash_after(self, command, *args, **kwargs):
+        await real(self, command, *args, **kwargs)
         raise Crashed
     monkeypatch.setattr(Dispatcher, "_order", crash_after)
     server = priced()

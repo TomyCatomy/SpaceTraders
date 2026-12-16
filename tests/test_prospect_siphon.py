@@ -79,7 +79,7 @@ def test_a_measured_rate_scales_the_cycle_and_is_labelled_measured():
                             rates={"D15": [[10.0, 200.0]]})  # 0.05 units/s: slower than the model's 4 per 70 s
     p = gas(cache, measured=measured_rates([state]))
     modelled = gas(cache)
-    assert p.source == "measured" and p.rate_source == "measured" and p.rate_per_hour == 180.0
+    assert p.source == "measured" and p.rate_source == "measured" and p.units_per_hour == 180.0
     assert p.here_credits_per_hour < modelled.here_credits_per_hour
 
 

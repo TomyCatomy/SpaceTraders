@@ -4,6 +4,7 @@ from typing import Any
 from actors.extraction.rates import rate_of
 from actors.extraction.sale import view as sale_view
 from actors.extraction.state import ExtractionState
+from actors.extraction.worth import rates
 
 
 def extraction_view(s: ExtractionState) -> dict[str, Any]:
@@ -20,7 +21,7 @@ def _site(s: ExtractionState, site) -> dict[str, Any]:
             "surveyor": site.surveyor, "retiring": list(site.retiring), "min_value": site.min_value,
             "drift": site.drift, "sell_at": list(site.sell_at), **sale_view(s, site),
             "extractors": [_ship(s, e) | _rate(s, e) for e in site.extractors],
-            "rate_per_hour": round(sum(rate_of(s.rates, e) for e in site.extractors if e not in s.leaving) * 3600, 1)}
+            **rates(s, site, sum(rate_of(s.rates, e) for e in site.extractors if e not in s.leaving))}
 
 
 def _ship(s: ExtractionState, ship: str) -> dict[str, Any]:
@@ -31,6 +32,6 @@ def _ship(s: ExtractionState, ship: str) -> dict[str, Any]:
 
 def _rate(s: ExtractionState, ship: str) -> dict[str, Any]:
     samples = s.rates.get(ship) or []
-    return {"rate_per_hour": round(rate_of(s.rates, ship) * 3600, 1), "measured_cycles": len(samples),
+    return {"units_per_hour": round(rate_of(s.rates, ship) * 3600, 1), "measured_cycles": len(samples),
             "default_rate": not samples, "max_yield": s.max_yield.get(ship)}
 

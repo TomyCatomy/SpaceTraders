@@ -98,7 +98,7 @@ def test_measured_rates_of_our_extraction_replace_the_default():
     assert measured == {GAS: 0.1}
     sites = {p.waypoint: p for p in extraction_prospects(extraction_reader(), T0, Hauler(10, 40), mode="SIPHON",
                                                          measured=measured)}
-    assert (sites[GAS].rate_source, sites[GAS].rate_per_hour) == ("measured", 360.0)
+    assert (sites[GAS].rate_source, sites[GAS].units_per_hour) == ("measured", 360.0)
     assert sites[GAS2].rate_source == "default"
 
 

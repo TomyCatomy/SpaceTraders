@@ -93,7 +93,7 @@ class _Sites:
             waypoint=r.waypoint, system=self.system, type=r.type, mode=self.mode,
             value_known=r.value_per_unit is not None, surveys=r.surveys, values=r.values,
             here_values={g: round(v, 2) for g, v in here_values.items()}, markets_here=spots,
-            rate_per_hour=round(rate * 3600, 1), rate_source=source,
+            units_per_hour=round(rate * 3600, 1), rate_source=source,
             source="measured" if source == "measured" or credits is not None else "model",
             measured_credits_per_hour=credits, credits_per_hour=hauled,
             here_credits_per_hour=on_spot, best_credits_per_hour=best, drone=drone,

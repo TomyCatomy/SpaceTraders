@@ -82,7 +82,7 @@ def test_transports_needed_per_site_and_in_all():
     s.sale_point = {AST: B1}
     coords = {AST: (30, 40), B1: (60, 0), A1: (0, 0), GAS: (0, 60)}
     need = site_need(s, coords, [A1, B1], s.sites[0], 10, 40)  # AST -> B1: 50, BURN 78 s each way
-    assert need["cycle_seconds"] == 2 * 78 + 120 and need["rate_per_hour"] == 360.0
+    assert need["cycle_seconds"] == 2 * 78 + 120 and need["units_per_hour"] == 360.0
     assert need["needed"] == round(0.1 * 276 / 40, 2) and need["needed_by_hold"]["80"] == round(0.1 * 276 / 80, 2)
     gas = site_need(s, coords, [A1, B1], s.sites[1], 10, 40)
     assert gas["sale_point"] == A1  # no sale yet: the nearest market
