@@ -13,6 +13,7 @@ from scripts.startup.income import Income
 from scripts.startup.observe_trade import observe_trade
 from scripts.startup.progress import Phase
 from scripts.startup.runtime import StartupRuntime
+from scripts.startup.sites import SiteView, crews_of, site_views
 
 
 @dataclass
@@ -37,6 +38,7 @@ class Observation:
     surveys: int = 0  # valid surveys cached in the system
     cargo: dict[str, CargoOption] = field(default_factory=dict)  # cargo ship types sold, with their credits/h (TRADE)
     income: Income = field(default_factory=Income)  # measured contract and trade rates (from TRADE on)
+    sites: dict[str, SiteView] | None = None  # per extraction mode, where its ships can go (in EXTRACTION only)
 
     def classes(self) -> dict[str, list[str]]:
         return by_class(self.ships)
@@ -103,6 +105,8 @@ def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: Phase |
     obs.surveys = reader.survey_count(system=obs.system, valid_at=now)
     if cfg is not None and phase is not None and phase.at_least(Phase.TRADE):
         observe_trade(obs, reader, cfg, phase)
+    if cfg is not None and phase is Phase.EXTRACTION:
+        obs.sites = site_views(reader, obs.system, now, cfg, crews_of(obs.classes(), cfg))
     return obs
 
 

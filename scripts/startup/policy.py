@@ -46,5 +46,6 @@ def desired_policy(phase: Phase, obs: Observation, progress: Progress, cfg: Star
     surveyors = obs.classes().get(SURVEYORS, [])
     short = phase is Phase.FLEET or obs.surveys < cfg.min_surveys
     if phase.at_least(Phase.FLEET) and EXTRACTION_STARTED not in progress.milestones and surveyors and short:
-        rules.append(_rule("startup-survey", "survey_sites", Match(ships=surveyors[:1])))
+        rules.append(_rule("startup-survey", "survey_sites", Match(ships=surveyors[:1]),
+                           {"one_way": cfg.extraction_drift}))
     return DispatcherPolicy(rules=rules, rescan_seconds=cfg.rescan_seconds)

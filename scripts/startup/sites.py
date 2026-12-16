@@ -1,0 +1,64 @@
+"""Where the extraction may go: the sites its ships can reach and leave again, best first (read from the cache)."""
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+from actors.extract import MINE, SIPHON
+from actors.extraction import SiteRank, craft_of, rank_sites
+from scripts.startup.config import StartupConfig
+from scripts.startup.fleet import MINERS, SIPHONS, SURVEYORS
+
+
+@dataclass(frozen=True)
+class SiteChoice:
+    waypoint: str
+    drift: bool  # only a one-way DRIFT trip gets some ship there
+
+
+@dataclass
+class SiteView:
+    """`choices`: the usable sites, best first (reachable by cruising before those that need drift; mining sites need
+    a valid survey). `reachable`: every site of the mode some ship set could get to, surveyed or not."""
+    choices: list[SiteChoice] = field(default_factory=list)
+    reachable: list[str] = field(default_factory=list)
+    known: list[str] = field(default_factory=list)  # every site of the mode in the cache
+
+
+def site_views(reader: Any, system: str, now: datetime, cfg: StartupConfig,
+               crews: dict[str, list[str]]) -> dict[str, SiteView]:
+    """Per mode (MINE, SIPHON) the view for the ships that would run there (`crews`: mode -> ships)."""
+    return {mode: _view(reader, system, now, mode, ships, cfg.extraction_drift) for mode, ships in crews.items()}
+
+
+def _view(reader: Any, system: str, now: datetime, mode: str, ships: list[str], drift: bool) -> SiteView:
+    cached = [c for c in (reader.ship(s) for s in ships) if c is not None]
+    plain = rank_sites(reader, system, now, mode, crafts=[craft_of(c.value) for c in cached])
+    view = SiteView(known=[r.waypoint for r in plain])
+    view.choices = [SiteChoice(r.waypoint, False) for r in plain if _usable(r) and r.reachable is not False]
+    view.reachable = [r.waypoint for r in plain if r.reachable is not False]
+    if drift and cached:
+        far = rank_sites(reader, system, now, mode, crafts=[craft_of(c.value, True) for c in cached])
+        view.choices += [SiteChoice(r.waypoint, True) for r in far if _usable(r) and r.waypoint not in view.reachable
+                         and r.reachable is not False]
+        view.reachable += [r.waypoint for r in far if r.reachable is not False and r.waypoint not in view.reachable]
+    return view
+
+
+def _usable(rank: SiteRank) -> bool:
+    return rank.value_per_unit is not None and rank.value_per_unit > 0
+
+
+def crews_of(obs_classes: dict[str, list[str]], cfg: StartupConfig) -> dict[str, list[str]]:
+    """The ships whose tanks decide where each mode may run: the drones and the mining site's surveyor (the stores
+    and transports are shuttles with tanks for any site)."""
+    return {MINE: obs_classes.get(MINERS, [])[:cfg.miners] + obs_classes.get(SURVEYORS, [])[:1],
+            SIPHON: obs_classes.get(SIPHONS, [])[:cfg.siphons]}
+
+
+LABELS = {MINE: "mining", SIPHON: "gas giant"}
+REFUSALS = 2  # starts naming a site that were refused before the next best site is tried
+
+
+def usable_choice(view: SiteView | None, refused: dict[str, int]) -> SiteChoice | None:
+    """The best choice of `view` that fewer than REFUSALS starts named in vain; None if there is none."""
+    return next((c for c in view.choices if refused.get(c.waypoint, 0) < REFUSALS), None) if view else None

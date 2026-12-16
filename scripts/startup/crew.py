@@ -6,6 +6,7 @@ from runtime.control import SlotEntry, StartOperation
 from scripts.startup.config import StartupConfig
 from scripts.startup.fleet import HAULERS, MINERS, SIPHONS, SURVEYORS
 from scripts.startup.observe import Observation
+from scripts.startup.sites import SiteChoice, usable_choice
 
 
 @dataclass(frozen=True)
@@ -35,13 +36,16 @@ def start_command(crew: Crew, labels: list[str]) -> StartOperation:
     return StartOperation(kind="extraction", ships=ships, params={"sites": sites}, labels=labels)
 
 
-def extraction_crew(obs: Observation, cfg: StartupConfig, mine: bool = True) -> Crew | None:
+def extraction_crew(obs: Observation, cfg: StartupConfig, mine: bool = True,
+                    refused: dict[str, int] | None = None) -> Crew | None:
     """
     One operation, as run live: a MINE site with the miners (first bought first) at the best ranked surveyed asteroid
     ("auto"), its store and the surveyor keeping its surveys valid; a SIPHON site with the siphon drones at the best
     gas giant ("auto") and the second store, if the system has a gas giant; the transports shared. Stores are the
     first haulers bought, transports the next; haulers the trade pool holds are not taken, except `pool_share` of them
     when too few others exist (`pool_ships`). Without `mine` only the gas giant site. None when there is no site.
+    With the observed `sites` each site is named: the best one its ships reach (cruising before drifting; one that
+    `refused` starts counted against twice is passed over), a mode with none left is left out; without them "auto".
     """
     classes = obs.classes()
     miners, siphons = classes.get(MINERS, [])[:cfg.miners], classes.get(SIPHONS, [])[:cfg.siphons]
@@ -60,11 +64,22 @@ def extraction_crew(obs: Observation, cfg: StartupConfig, mine: bool = True) -> 
         sites.append({"extractors": siphons, "mode": "SIPHON", "store": next(stores, None)})
     if not sites:
         return None
-    sites = [{**{k: v for k, v in site.items() if v is not None}, "waypoint": "auto", "drift": cfg.extraction_drift}
-             for site in sites]
+    sites = [_named(site, obs, cfg, refused or {}) for site in sites]
+    sites = [site for site in sites if site is not None]
+    if not sites:
+        return None
     named = [s for site in sites for s in [*site["extractors"], site.get("store"), site.get("surveyor")] if s]
     return Crew(ships=named + transports, params={"sites": sites, "transports": transports},
                 from_pool=tuple(s for s in haulers if s in taken))
+
+
+def _named(site: dict[str, Any], obs: Observation, cfg: StartupConfig, refused: dict[str, int]) -> dict | None:
+    """The site spec with its waypoint and drift: the best usable choice, or "auto" without observed sites."""
+    spec = {k: v for k, v in site.items() if v is not None}
+    if obs.sites is None:
+        return {**spec, "waypoint": "auto", "drift": cfg.extraction_drift}
+    choice: SiteChoice | None = usable_choice(obs.sites.get(site["mode"]), refused)
+    return None if choice is None else {**spec, "waypoint": choice.waypoint, "drift": choice.drift}
 
 
 def pool_ships(obs: Observation, pool, count: int) -> list[str]:

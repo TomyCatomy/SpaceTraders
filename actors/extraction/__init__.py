@@ -74,12 +74,13 @@ erroneous request raises an `AllocationError` and changes nothing (`moves.py`: M
 
 `rank.py`: `good_values` (each good's net value per unit hauled from a site), `rank_sites` (MINE by surveys, SIPHON
 by gases; with `crafts`, per ship `access.py`: `site_access`, how it gets there and away); `candidates.py`:
-`survey_candidates`; `earnings.py`: `with_earnings`, one extractor's expected credits per hour per site. Jobs
+`survey_candidates`, `within_reach` (the candidates a surveyor can reach and leave); `earnings.py`: `with_earnings`,
+one extractor's expected credits per hour per site. Jobs
 (`job.py`): `extraction`, `survey_sites`.
 """
 from actors.extraction.access import Craft, SiteAccess, craft_of, fuel_stations, site_access
 from actors.extraction.actor import Extraction
-from actors.extraction.candidates import DEFAULT_MAX_DISTANCE, survey_candidates
+from actors.extraction.candidates import DEFAULT_MAX_DISTANCE, survey_candidates, within_reach
 from actors.extraction.closing import close_empty_sites, stranded
 from actors.extraction.control import ExtractionControl
 from actors.extraction.earnings import with_earnings
@@ -100,5 +101,5 @@ __all__ = [
     "HAUL_TIME_VALUE", "Hauler", "NoSaleMarket", "SELL_HERE_DISTANCE", "SIPHON_GOODS", "SiteAccess", "SiteRank",
     "SiteRole", "SiteSpec", "SiteStand", "SiteStandState", "craft_of", "extraction_job", "extraction_view",
     "fuel_stations", "good_values", "nearby_markets", "rank_sites", "resolve_sell_at", "site_access",
-    "stop_extraction", "survey_candidates", "survey_sites_job",
+    "stop_extraction", "survey_candidates", "survey_sites_job", "within_reach",
 ]

@@ -2,8 +2,10 @@
 from datetime import datetime
 from typing import Any
 
+from actors.extraction.access import craft_of, fuel_stations, site_access
 from actors.routing import distance
 from actors.survey import SURVEYABLE_TYPES
+from actors.trade import cached_coords
 
 DEFAULT_MAX_DISTANCE = 500  # an asteroid farther than this from every market is not worth hauling from
 
@@ -34,3 +36,19 @@ def _tour(points: dict[str, tuple[int, int]], here: tuple[int, int]) -> list[str
         order.append(nearest)
         here = left.pop(nearest)
     return order
+
+
+def within_reach(reader: Any, system: str, ship: str, waypoints: list[str], one_way: bool = False) -> list[str]:
+    """
+    The `waypoints` the cached `ship` can reach and leave again, in their order: those it cruises to (keeping its
+    escape, in the tank or as FUEL in the hold) first, then, with `one_way`, those only a DRIFT trip reaches. A ship
+    the cache does not know (nothing to judge by) keeps them all.
+    """
+    cached = reader.ship(ship) if hasattr(reader, "ship") else None
+    if cached is None or not waypoints:
+        return list(waypoints)
+    craft, stations = craft_of(cached.value, one_way), fuel_stations(reader, system)
+    coords = cached_coords(reader, system)
+    how = {w: site_access(coords, stations, w, craft) for w in waypoints}
+    easy = [w for w in waypoints if how[w].how not in (None, "DRIFT")]
+    return easy + [w for w in waypoints if how[w].how == "DRIFT" and how[w].reachable]

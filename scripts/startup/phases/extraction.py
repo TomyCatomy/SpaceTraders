@@ -7,22 +7,37 @@ from scripts.startup.observe import Observation
 from scripts.startup.phases.common import EXTRACTION_SKIPPED
 from scripts.startup.policy import EXTRACTION_STARTED
 from scripts.startup.progress import Phase, Progress
+from scripts.startup.sites import LABELS, usable_choice
 
 
 def extraction(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Action]:
     """
-    Once surveys are cached, start the operation with the crew by role (the job ranks the sites, "auto"); after half
-    of `extraction_wait` without a start, the mining site is left out (no reachable surveyed asteroid: the siphon
-    site alone); after all of it, go on without extraction. Both are logged decisions.
+    Once surveys are cached, start the operation with the crew by role, each site named from the sites its ships can
+    reach and leave (`sites.py`: the best one, cruising before drifting; a site whose starts were refused twice makes
+    way for the next best); a mode with no reachable site is left out at once, with the reason as a decision (no
+    waiting for it); with a reachable but unsurveyed mining site the start waits for surveys, and after half of
+    `extraction_wait` the mining site is left out; after all of it, go on without extraction.
     """
     if EXTRACTION_STARTED in progress.milestones or obs.of_kind("extraction"):
         return [Action("extraction", "the extraction runs", advance=Phase.GATE, milestone=EXTRACTION_STARTED)]
+    since = progress.since("extraction", obs.now)
+    if since is not None and since >= cfg.fetch_retry:
+        _count_refusal(progress)
     waited = (obs.now - progress.milestones.get(Phase.EXTRACTION, obs.now)).total_seconds()
-    crew = extraction_crew(obs, cfg, mine=waited < cfg.extraction_wait / 2)
+    if _waiting_for_surveys(obs, progress, waited < cfg.extraction_wait / 2):
+        return [wait("extraction", f"waiting for a survey of a reachable site: {obs.surveys} of {cfg.min_surveys}")]
+    crew = extraction_crew(obs, cfg, mine=waited < cfg.extraction_wait / 2, refused=progress.refused_sites)
+    reasons = _out_of_reach(obs, progress.refused_sites)
     if crew is None or waited > cfg.extraction_wait:
-        why = "no site to run" if crew is None else f"not started within {cfg.extraction_wait:.0f} s"
+        late = f"not started within {cfg.extraction_wait:.0f} s"
+        why = "; ".join(reasons) or ("no site to run" if crew is None else late)
         return [Action("extraction", f"going on without extraction: {why}", advance=Phase.GATE,
                        milestone=EXTRACTION_SKIPPED)]
+    notes = [wait("extraction:reach", f"leaving out: {'; '.join(reasons)}")] if reasons else []
+    return notes + _start(obs, progress, cfg, crew)
+
+
+def _start(obs: Observation, progress: Progress, cfg: StartupConfig, crew: Crew) -> list[Action]:
     mining = any(site["mode"] == "MINE" for site in crew.params["sites"])
     if mining and obs.surveys < cfg.min_surveys:
         return [wait("extraction", f"waiting for surveys: {obs.surveys} of {cfg.min_surveys} cached")]
@@ -32,6 +47,7 @@ def extraction(obs: Observation, progress: Progress, cfg: StartupConfig) -> list
     since = progress.since("extraction", obs.now)
     if since is not None and since < cfg.fetch_retry:
         return [wait("extraction", f"the extraction start was refused {since:.0f} s ago; trying again")]
+    progress.extraction_sites = [site["waypoint"] for site in crew.params["sites"]]
     return [_assign(crew, mining)]
 
 
@@ -39,6 +55,36 @@ def _assign(crew: Crew, mining: bool) -> Action:
     text = f"start the extraction{'' if mining else ' without the mining site'}: {crew.params}"
     return Action("extraction", text, start_command(crew, ["startup", "startup:EXTRACTION"]),
                   milestone=EXTRACTION_STARTED)
+
+
+def _count_refusal(progress: Progress) -> None:
+    """The last start was refused: it counts once against the site its error names, else against the first site it
+    named (the mining site leads the crew); the next start names the next best of that mode once twice refused."""
+    last = next((d for d in reversed(progress.decisions) if d.key == "extraction" and d.ok is False), None)
+    named = [s for s in progress.extraction_sites if last is not None and s in (last.error or "")]
+    for site in named or progress.extraction_sites[:1]:
+        progress.refused_sites[site] = progress.refused_sites.get(site, 0) + 1
+    progress.extraction_sites = []
+
+
+def _waiting_for_surveys(obs: Observation, progress: Progress, patient: bool) -> bool:
+    """A mining site some ship reaches exists, but none is surveyed yet."""
+    view = (obs.sites or {}).get("MINE")
+    return bool(patient and view is not None and view.reachable and not view.choices)
+
+
+def _out_of_reach(obs: Observation, refused: dict[str, int]) -> list[str]:
+    """Why a mode has no site to go to, for the decisions."""
+    out = []
+    for mode, label in LABELS.items():
+        view = (obs.sites or {}).get(mode)
+        if view is None or not view.known:
+            continue
+        if not view.reachable:
+            out.append(f"no reachable {label} site: {', '.join(view.known)} out of reach of its ships")
+        elif view.choices and usable_choice(view, refused) is None:
+            out.append(f"no {label} site left to try: {', '.join(c.waypoint for c in view.choices)} refused")
+    return out
 
 
 def _free(obs: Observation, busy: list[str], crew: Crew) -> list[Action]:

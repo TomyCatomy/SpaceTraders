@@ -1,0 +1,89 @@
+"""The startup's extraction phase on a pure Observation: named sites, refusals, and a mode with no reachable site."""
+from datetime import timedelta
+
+from support.startup import config
+from support.startup_obs import NOW, observation, progress
+
+from scripts.startup.crew import extraction_crew
+from scripts.startup.phases import decide
+from scripts.startup.phases.common import EXTRACTION_SKIPPED
+from scripts.startup.progress import Decision, Phase
+from scripts.startup.sites import SiteChoice, SiteView
+
+CREW = "FPMMVSHHH"
+NEAR, OTHER, FAR = "X1-TEST-NEAR", "X1-TEST-OTHER", "X1-TEST-FAR"
+GAS = SiteView([SiteChoice("X1-TEST-GAS", False)], ["X1-TEST-GAS"], ["X1-TEST-GAS"])
+
+
+def seen(mine: SiteView, **kwargs):
+    return observation(CREW, **{"surveys": 1, **kwargs}, sites={"MINE": mine, "SIPHON": GAS})
+
+
+def extracting(obs, run, cfg=None):
+    """What the phase decides about the extraction itself."""
+    return [a for a in decide(Phase.EXTRACTION, obs, run, cfg or config()) if a.key.startswith("extraction")]
+
+
+def waypoints_of(crew) -> list[tuple[str, bool]]:
+    return [(s["waypoint"], s["drift"]) for s in crew.params["sites"]]
+
+
+def test_the_crew_names_the_best_site_its_ships_reach_and_whether_it_needs_drift():
+    mine = SiteView([SiteChoice(NEAR, False), SiteChoice(FAR, True)], [NEAR, FAR], [NEAR, FAR])
+    assert waypoints_of(extraction_crew(seen(mine), config())) == [(NEAR, False), ("X1-TEST-GAS", False)]
+    only_far = SiteView([SiteChoice(FAR, True)], [FAR], [FAR])
+    assert waypoints_of(extraction_crew(seen(only_far), config())) == [(FAR, True), ("X1-TEST-GAS", False)]
+
+
+def test_a_site_whose_starts_were_refused_twice_makes_way_for_the_next_best():
+    mine = SiteView([SiteChoice(NEAR, False), SiteChoice(OTHER, False)], [NEAR, OTHER], [NEAR, OTHER])
+    obs = seen(mine)
+    assert waypoints_of(extraction_crew(obs, config(), refused={NEAR: 1}))[0] == (NEAR, False)
+    assert waypoints_of(extraction_crew(obs, config(), refused={NEAR: 2}))[0] == (OTHER, False)
+    assert [s["mode"] for s in extraction_crew(obs, config(), refused={NEAR: 2, OTHER: 2}).params["sites"]] == [
+        "SIPHON"]
+
+
+def test_a_refusal_naming_a_site_counts_against_that_site():
+    cfg = config()
+    run = progress(Phase.EXTRACTION, **{})
+    run.extraction_sites = [NEAR, "X1-TEST-GAS"]
+    run.decisions.append(Decision(at=NOW, phase=Phase.EXTRACTION, key="extraction", text="start", ok=False,
+                                  error="X1-TEST-GAS has no market that buys what it yields"))
+    run.attempts["extraction"] = NOW
+    mine = SiteView([SiteChoice(NEAR, False)], [NEAR], [NEAR])
+    extracting(seen(mine, now=NOW + timedelta(seconds=cfg.fetch_retry + 1)), run, cfg)
+    assert run.refused_sites == {"X1-TEST-GAS": 1}
+
+
+def test_a_refused_start_is_counted_when_it_is_tried_again_and_the_next_site_follows():
+    cfg = config()
+    mine = SiteView([SiteChoice(NEAR, False), SiteChoice(OTHER, False)], [NEAR, OTHER], [NEAR, OTHER])
+    run = progress(Phase.EXTRACTION)
+    obs = seen(mine, now=NOW)
+    first = extracting(obs, run, cfg)[-1]
+    assert first.command is not None and run.extraction_sites == [NEAR, "X1-TEST-GAS"]
+    run.attempts["extraction"] = NOW  # ... and it was refused
+    later = seen(mine, now=NOW + timedelta(seconds=cfg.fetch_retry + 1))
+    extracting(later, run, cfg)
+    assert run.refused_sites[NEAR] == 1 and run.extraction_sites == [NEAR, "X1-TEST-GAS"]  # the same site once more
+    run.attempts["extraction"] = later.now
+    again = seen(mine, now=later.now + timedelta(seconds=cfg.fetch_retry + 1))
+    action = extracting(again, run, cfg)[-1]
+    assert run.refused_sites == {NEAR: 2} and run.extraction_sites == [OTHER, "X1-TEST-GAS"]
+    assert OTHER in action.text
+
+
+def test_no_reachable_site_at_all_goes_on_without_extraction_at_once_and_says_why():
+    nothing = SiteView([], [], [FAR])
+    obs = observation(CREW, surveys=0, sites={"MINE": nothing, "SIPHON": SiteView([], [], ["X1-TEST-GAS"])})
+    [action] = extracting(obs, progress(Phase.EXTRACTION))
+    assert action.milestone == EXTRACTION_SKIPPED and action.advance is Phase.GATE
+    assert f"no reachable mining site: {FAR} out of reach" in action.text
+    assert "no reachable gas giant site" in action.text
+
+
+def test_a_reachable_site_nobody_surveyed_yet_is_waited_for_not_given_up():
+    unsurveyed = SiteView([], [NEAR], [NEAR, FAR])
+    [action] = extracting(seen(unsurveyed, surveys=0), progress(Phase.EXTRACTION))
+    assert action.waiting and "waiting for a survey of a reachable site" in action.text

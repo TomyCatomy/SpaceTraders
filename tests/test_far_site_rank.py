@@ -1,8 +1,9 @@
 """Ranking far sites by reachability, and the far-site job params."""
 from support.far_site import A1, FAR, LOST, W1, far_seeded, far_world, seed_far
 from support.hq import running_hq
+from support.prospects import cache_ship
 
-from actors.extraction import Craft, extraction_job, rank_sites, site_access, survey_sites_job
+from actors.extraction import Craft, extraction_job, rank_sites, site_access, survey_sites_job, within_reach
 from actors.jobs import JobContext, ShipInfo
 from runtime.store import StateStore
 
@@ -62,3 +63,24 @@ async def test_hq_shows_how_each_ship_reaches_each_site():
         far = next(s for s in sites if s["waypoint"] == FAR)
         assert [(a["ship"], a["how"]) for a in far["access"]] == [("M1", "CARGO_FUEL"), ("SV", "DRIFT")]
         assert far["reachable"] is True and far["trip_seconds"] > 0
+
+
+def test_the_survey_tour_leaves_out_what_the_surveyor_cannot_reach_unless_it_may_drift():
+    server, cache = far_world(), far_seeded(StateStore.in_memory())
+    cache_ship(cache, server, "SV", server.clock.now())
+    surveyor = info("SV", mounts=["MOUNT_SURVEYOR_I"])
+    assert within_reach(cache.reader, "X1-TEST", "SV", [FAR, LOST]) == []
+    assert survey_sites_job(surveyor, {}, context(cache)) is None  # every candidate is beyond its tank
+    tour = survey_sites_job(surveyor, {"one_way": True}, context(cache))
+    assert [(s.waypoint, s.one_way) for s in tour.steps] == [(FAR, True), (LOST, True)]
+    given = survey_sites_job(surveyor, {"waypoints": [FAR]}, context(cache))  # named sites are taken as given
+    assert [s.waypoint for s in given.steps] == [FAR]
+
+
+def test_the_survey_tour_goes_to_what_the_surveyor_cruises_to_first():
+    server, cache = far_world(), far_seeded(StateStore.in_memory())
+    cache_ship(cache, server, "ST1", server.clock.now())  # a shuttle: tank 300, cruises to every site
+    assert within_reach(cache.reader, "X1-TEST", "ST1", [FAR, LOST]) == [FAR, LOST]
+    cache_ship(cache, server, "SV", server.clock.now())
+    assert within_reach(cache.reader, "X1-TEST", "SV", [FAR, A1], one_way=True) == [A1, FAR]
+    assert within_reach(cache.reader, "X1-TEST", "NOBODY", [FAR]) == [FAR]  # unknown to the cache: no judgement
