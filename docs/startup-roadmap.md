@@ -15,6 +15,13 @@ Source: the CLBR1512TR and CLBR1512BG runs (2026-12-15/16); journal in `docs/liv
 | 6 | No surveys: survey rule aimed at an asteroid base; surveyors could not reach far asteroids | random yields, no QUARTZ_SAND | mostly fixed (70c3d89); the rule does not remember refused targets |
 | 7 | Mining sites chosen by sale value, not by what the gate's makers need | inputs never mined | open |
 | 8 | Loans stuck while paused, stop leaving ships held, buy-into-extraction handover, counters at 0 | manual nudges | fixed |
+| 9 | Feeding the gate's maker by buying inputs: IRON costs 70+/unit more at H60 than F52 pays; loss caps stopped it in minutes; ~160 units of IRON+QUARTZ_SAND all day; FAB_MATS never moved | ~40k lost, no signal | partly: loss caps count unsold stock (e3517fa); feeding must come from own mining (open) |
+| 10 | Supply runs on ships with foreign cargo (80 DIAMONDS) failed at once | QUARTZ_SAND run delivered 0 | fixed (7b469a4, gate buyers e3517fa) |
+| 11 | Mining sites far from fuel (219 vs 80 tank) started in self-selling mode: B19 failed (NoRoute) | site dead for hours | fixed: refused up front (e3517fa); sites need store + transport |
+| 12 | New mining sites started without store/transport: output never sold | B17/B19 earned 0 | manual fix; startup should start sites with both (open) |
+| 13 | Contract left 7 of 74 units to extraction, waited 36 min, got 0 | contracts ~10/h -> ~1/h with an outage | open: claim guard queued |
+| 14 | Taking the trade pool's last own ships (for mining) made the startup refill rule buy a LIGHT_HAULER (~328k) | cash 661k -> 333k | open: refill should know where ships went and weigh need |
+| 15 | Container went away 19:36-21:02; the run stopped (watchdog lives in the container) | ~1.5 h lost | environment limit; resumes cleanly |
 
 Central lesson: the gate's cost is set by how hard we lean on one manufacturer. The gate is a supply-chain problem,
 not a purchase: FAB_MATS comes from one market (F52), that market needs its inputs (IRON, QUARTZ_SAND per the
