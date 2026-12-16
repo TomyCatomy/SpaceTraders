@@ -1,5 +1,6 @@
 """Targets (`PATCH /operations/{id}` `target`): refusals, filling from idle ships, then by one purchase at a time."""
 import asyncio
+from unittest.mock import patch
 
 from support.buy_and_hand import bought, dispatcher_state, until
 from support.buy_ships import A1, MINER, Y1, world
@@ -126,10 +127,13 @@ async def test_a_purchase_that_cannot_go_through_blocks_retries_and_shows_in_att
         started = hq.server.clock.now()
         await target(hq, operation, {"ships": 2, "buy": {**BUY, "credit_reserve": 40_000}})  # 40,000 + 10,000 > 50,000
         await until(lambda: dispatcher_state(hq.dispatcher).targets[operation].last_error)
-        shown = (await hq.http.get(f"/operations/{operation}")).json()["target"]
-        assert "cannot buy" in shown["message"]
-        [item] = await attention(hq, operation)
-        assert item["code"] == "target_cannot_buy"
+        # Simulated time runs fast in the loop: left to run while we read, the clock could pass the retry time and
+        # the dispatcher start the next purchase (shown as "buying") before the view is read. Freeze it for the reads.
+        with patch.object(hq.server.clock, "advance", lambda seconds: None):
+            shown = (await hq.http.get(f"/operations/{operation}")).json()["target"]
+            assert "cannot buy" in shown["message"]
+            [item] = await attention(hq, operation)
+            assert item["code"] == "target_cannot_buy"
         for _ in range(3):
             await hq.http.post("/automation/rescan")
             await turns(hq)

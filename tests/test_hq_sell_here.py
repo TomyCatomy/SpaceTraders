@@ -35,7 +35,8 @@ async def test_start_add_and_move_drones_to_a_sell_here_site():
         sites = (await hq.http.get(f"/operations/{actor_id}/sites")).json()
         here = [e["ship"] for e in sites[0]["extractors"]]
         leaving = hq.supervisor.get(actor_id).leaving
-        assert here[:2] == ["D1", "D3"] and (leaving.get("D2") == GAS or "D2" in here)  # after its cycle
+        # D2 comes after its cycle: still leaving GAS2, or already here (before or after D3, depending on timing)
+        assert {"D1", "D3"} <= set(here) and (leaving.get("D2") == GAS or "D2" in here)
         switch = await hq.http.patch(f"/operations/{actor_id}/sites/{GAS}", json={"sale": "auto"})
         assert switch.status_code == 200, switch.text
         assert (await hq.http.get(f"/operations/{actor_id}/sites")).json()[0]["sale"] == "auto"

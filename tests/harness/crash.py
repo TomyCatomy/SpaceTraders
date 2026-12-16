@@ -105,21 +105,27 @@ class ReplayReport:
 async def assert_crash_safe(make_world: Callable[[], FakeServer],
                             make_state: Callable[[], BaseState],
                             cache: Callable[[StateStore], FetchCache] | None = None,
-                            working_cash: int | None = None) -> ReplayReport:
+                            working_cash: int | None = None,
+                            compare: Callable[[dict], dict] | None = None,
+                            extra_actors: int = 0) -> ReplayReport:
     """
     Run the actor once without crashes to get the reference outcome. Then, for every request index and both crash
     modes, crash there, resume from the store, and require the same outcome as the reference run: the same game
     state and the same number of stored actors (so a resumed parent never spawns duplicates). The stored leases
     must match the stored states right after the crash, and be gone at the end. With `cache`, every run uses a cache
     on its own store (passed to `run_actor`). With `working_cash` every run has a budget, and no claim may be left
-    at the end.
+    at the end. With `compare`, both game states are passed through it before they are compared (to leave out a part
+    that legitimately depends on timing, such as what an extractor mined after the work was done), and
+    `extra_actors` lets a resumed run store that many more actors than the reference (one more such cycle).
     """
+    compare = compare or (lambda snapshot: snapshot)
     world = make_world()
     reference_store = StateStore.in_memory()
     final, reference_calls = await run_actor(world, reference_store, state=make_state(), cache=cache,
                                              working_cash=working_cash)
     assert final.status is Status.DONE, f"reference run did not finish: {final.last_error}"
-    replay = _Replay(make_world, make_state, cache, world.snapshot(), len(reference_store.load()), working_cash)
+    replay = _Replay(make_world, make_state, cache, compare(world.snapshot()), len(reference_store.load()),
+                     working_cash, compare, extra_actors)
     scenarios = [(mode, crash_at) for mode in ("before", "after") for crash_at in crash_points(reference_calls, mode)]
     for mode, crash_at in scenarios:
         await replay.check(mode, crash_at)
@@ -135,6 +141,8 @@ class _Replay:
     expected: dict  # the game state the uninterrupted run left
     expected_actors: int  # how many actors it stored
     working_cash: int | None = None  # a budget is wired in: it must hold no claim at the end
+    compare: Callable[[dict], dict] = lambda snapshot: snapshot  # the part of the game state that must match
+    extra_actors: int = 0  # how many more actors than the reference a resumed run may store
 
     async def check(self, mode: Mode, crash_at: int) -> None:
         world, store, state = self.make_world(), StateStore.in_memory(), self.make_state()
@@ -153,8 +161,9 @@ class _Replay:
 
     def check_outcome(self, where: str, world: FakeServer, store: StateStore, resumed: BaseState) -> None:
         assert resumed.status is Status.DONE, f"{where}: resumed run ended {resumed.status}: {resumed.last_error}"
-        assert world.snapshot() == self.expected, f"{where}: outcome differs from the uninterrupted run"
-        assert len(store.load()) == self.expected_actors, f"{where}: spawned a different number of actors"
+        assert self.compare(world.snapshot()) == self.expected, f"{where}: outcome differs from the uninterrupted run"
+        assert 0 <= len(store.load()) - self.expected_actors <= self.extra_actors, \
+            f"{where}: spawned a different number of actors"
         assert store.leases() == {}, f"{where}: leases left behind"
         if self.working_cash is not None:
             assert Budget(store.engine, world.clock).claims() == [], f"{where}: budget claims left behind"
