@@ -14,3 +14,11 @@ class PendingStart(BaseModel):
     orders: list[str] = []
     buys: list[dict[str, Any]] = []  # its buy entries ({role, detail}), to place the orders again after a crash
     system: str | None = None  # where its first ship will work (resolves an unset `gate` for the limits)
+
+
+class QueuedOrder(BaseModel):
+    """One ship order of an operation still to be placed (`DispatcherState.order_queues`, in order): its buy entries
+    ({role, detail}, bought alike) and, once the dispatcher set about placing it, the id its BuyShips actor gets, so
+    a crash between deciding and placing neither doubles nor skips it."""
+    buys: list[dict[str, Any]]
+    order_id: str | None = None

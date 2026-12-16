@@ -31,8 +31,9 @@ class Buy:
 
 
 def order_groups(buys: list[Buy]) -> list[list[Buy]]:
-    """The entries grouped into ship orders, in order. Only one ship order runs at a time, so entries that are
-    bought alike (two single-ship entries of one type, say) share one, each ship going to its own entry."""
+    """The entries grouped into ship orders, in order. Entries that are bought alike (two single-ship entries of one
+    type, say) share one order, each ship going to its own entry. Only one ship order runs at a time, so the
+    dispatcher places the groups one after another."""
     groups: dict[tuple, list[Buy]] = {}
     for buy in buys:
         groups.setdefault(buy.order_key, []).append(buy)
@@ -81,6 +82,8 @@ def make_plan(command: StartOperation) -> Plan:
                 slot = Slot(entry) if isinstance(entry, str) else Slot(entry.ship, entry.site, entry.mode)
                 plan.slots.setdefault(role, []).append(slot)
     _check_counts(plan)
+    if not plan.ships:  # the first ship delivered builds the operation: the first order buys a role every run needs
+        plan.buys.sort(key=lambda b: not kind.roles[b.role].min)
     return plan
 
 
@@ -103,12 +106,9 @@ def _check_counts(plan: Plan) -> None:
 def _check_buys(plan: Plan) -> None:
     """Ships bought into a role that cannot take ships once running (`live` false) are only possible as the whole
     start (nothing running to add them to); a start with no ship of ours only buys the roles every run needs."""
-    if len(order_groups(plan.buys)) > 1:
-        raise AllocationError("only one ship order runs at a time: buy the same ship type from the same yard, in "
-                              "one start (add other ships to the running operation once it runs)")
     for buy in plan.buys:
         info = plan.kind.roles[buy.role]
-        if not plan.ships and not info.min:
+        if not plan.ships and not info.min and not info.live:
             raise AllocationError(f"nothing runs yet: buy the first ship as one of {_required(plan.kind)}, then "
                                   f"add {buy.role} ships once it runs")
         if plan.ships and not info.live:

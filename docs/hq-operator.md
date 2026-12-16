@@ -83,7 +83,7 @@ routes over reading the cache database by hand.
   can fall below one next to the ship. `GET /prospects` takes the same `ship` and `rank`.
 - Extraction: `GET /prospects/extraction?kind=MINE|SIPHON&system=`: per site `markets_here` (distance 0 =
   co-located; their sell prices and trade volumes), `credits_per_hour` (hauled) and `here_credits_per_hour` (sold
-  on the spot) per drone, `rate_source` (measured by our running extraction there, else our drone, else defaults),
+  on the spot) per drone, `units_per_hour` (units one drone keeps per hour, not credits), `rate_source` (measured by our running extraction there, else our drone, else defaults),
   `drone` (nearest yard selling a mining / siphon drone, price) and `payback_hours`. `value_known: false`: survey
   the asteroid first.
 - Ship prices: `GET /prospects/ships?kind=SHIP_PROBE&factor=3`: every yard's price, the cheapest, the median and
@@ -111,7 +111,7 @@ routes over reading the cache database by hand.
 - API usage: `GET /requests/summary`; health and scheduler: `GET /health`.
 
 ## Extraction
-- `GET /operations/{id}/sites`: sites, extractors with measured `rate_per_hour`, transports, `transports_needed`.
+- `GET /operations/{id}/sites`: sites, `units_per_hour` (units, not credits) and `credits_per_hour` (where a value per unit is known), extractors with measured `units_per_hour`, transports, `transports_needed`.
 - Add ships by role: `POST /operations/{id}/ships {"role": extractor|store|surveyor|transport, "ships": [...],
   "site"}` (or `"buy": [{...}]` to buy them into it); remove (after their cycle): `.../ships/remove {ships, release}`;
   move extractors: `.../ships/move {ships, site}`.

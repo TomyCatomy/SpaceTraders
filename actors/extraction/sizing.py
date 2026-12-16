@@ -22,6 +22,7 @@ from actors.extraction.rates import site_rate
 from actors.extraction.sale import using
 from actors.extraction.site import TRANSPORT, SiteSpec
 from actors.extraction.state import ExtractionState
+from actors.extraction.worth import rates
 from actors.routing import distance
 from runtime.actor import StepContext
 
@@ -44,12 +45,12 @@ def site_need(s: ExtractionState, coords: dict, markets: list[str], site: SiteSp
               hold: int) -> dict[str, Any]:
     rate = site_rate(s.rates, site, active_extractors(s, site))
     if using(s, site) != TRANSPORT:  # its extractors sell themselves: no transport
-        return {"rate_per_hour": round(rate * 3600, 1), "sale_point": next(iter(site.sell_at), None),
+        return {**rates(s, site, rate), "sale_point": next(iter(site.sell_at), None),
                 "sale": site.sale, "cycle_seconds": 0, "hold": hold, "needed": 0.0,
                 "needed_by_hold": {str(h): 0.0 for h in REFERENCE_HOLDS}}
     sale = s.sale_point.get(site.waypoint) or _nearest(coords, markets, site.waypoint)
     cycle = 2 * trip_seconds(s, coords, speed, site.waypoint, sale) + SELL_SECONDS
-    return {"rate_per_hour": round(rate * 3600, 1), "sale_point": sale, "sale": site.sale, "cycle_seconds": cycle,
+    return {**rates(s, site, rate), "sale_point": sale, "sale": site.sale, "cycle_seconds": cycle,
             "hold": hold, "needed": round(rate * cycle / max(1, hold), 2),
             "needed_by_hold": {str(h): round(rate * cycle / h, 2) for h in REFERENCE_HOLDS}}
 

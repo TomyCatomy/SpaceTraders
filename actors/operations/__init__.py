@@ -21,7 +21,7 @@ from actors.operations.describe import members_of, params_of, status_of, title_o
 from actors.operations.kinds import OPERATION_KINDS, KindInfo, RoleInfo, kind_info, operation_kind
 from actors.operations.limits import LimitReached, check_kind_limits, check_limits
 from actors.operations.needs import Need, needs, shipyard_need
-from actors.operations.pending import PendingStart
+from actors.operations.pending import PendingStart, QueuedOrder
 from actors.operations.plan import Buy, Plan, Slot, make_plan, order_groups
 from actors.operations.record import (
     HistoryEntry,
@@ -37,7 +37,7 @@ from actors.operations.views import detail, item
 
 __all__ = [
     "Buy", "order_groups", "HistoryEntry", "KindInfo", "LimitReached", "Member", "Need", "OPERATION_KINDS", "Operation",
-    "OperationStatus", "Origin", "Outcome", "PendingStart", "Plan", "RoleInfo", "Slot", "adopt", "check_kind_limits",
-    "check_limits", "detail", "is_operation", "item", "job_params", "kind_info", "make_plan", "members_of", "needs",
-    "note", "operation_kind", "params_of", "refresh", "shipyard_need", "status_of", "title_of",
+    "OperationStatus", "Origin", "Outcome", "PendingStart", "Plan", "QueuedOrder", "RoleInfo", "Slot", "adopt",
+    "check_kind_limits", "check_limits", "detail", "is_operation", "item", "job_params", "kind_info", "make_plan",
+    "members_of", "needs", "note", "operation_kind", "params_of", "refresh", "shipyard_need", "status_of", "title_of",
 ]
