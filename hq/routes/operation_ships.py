@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from hq.deps import COMMAND_ERRORS, Services, command_response
 from hq.errors import HQError
 from hq.operation_bodies import AddBody, Known, MemberShip, MoveBody, RemoveBody
-from hq.operation_fixes import site_fix
+from hq.operation_fixes import move_fix, site_fix
 from runtime.control import AddMembers, CommandResult, MoveMembers, RemoveMembers
 
 router = APIRouter(prefix="/operations/{operation_id}", tags=["operations"])
@@ -40,8 +40,9 @@ async def add_members(hq: Services, operation: Known, body: AddBody) -> JSONResp
     change while it runs (409 `role_not_live`), the ship is busy (409 `ship_in_operation`, with the requests that
     free it) or does not meet the role's prerequisites (422)."""
     command = AddMembers(operation_id=operation["id"], **body.model_dump())
-    return command_response(site_fix(hq, operation["id"], body.model_dump(exclude_defaults=True),
-                                     await hq.dispatcher.execute(command)))
+    sent = body.model_dump(exclude_defaults=True)
+    return command_response(move_fix(hq, operation["id"], sent, site_fix(hq, operation["id"], sent,
+                                                                         await hq.dispatcher.execute(command))))
 
 
 @router.post("/ships/remove", **RESULT)

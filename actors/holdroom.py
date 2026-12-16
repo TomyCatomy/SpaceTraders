@@ -12,3 +12,17 @@ def excess_units(cargo: dict[str, int], hold: list[str], capacity: int, reserve:
         if units > kept:
             out[good] = units - kept
     return out
+
+
+WINDOW = 3600.0  # seconds: how far back the largest single extraction yield is measured
+
+
+def recent_yields(old: list[list[float]], new: list[list[float]], now: float) -> list[list[float]]:
+    """The [time, units] yields of `old` and `new` (without repeats) seen in the last hour before `now`."""
+    merged = dict.fromkeys((t, u) for t, u in [*old, *new] if t >= now - WINDOW)
+    return [[t, u] for t, u in merged]
+
+
+def max_recent(yields: list[list[float]]) -> int:
+    """The largest single yield among `yields` (0: none measured, so the caller falls back to the nominal yield)."""
+    return int(max((u for _, u in yields), default=0))

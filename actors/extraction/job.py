@@ -5,6 +5,7 @@ from actors.extract import MINE, SIPHON, extractor_mounts
 from actors.extraction.access import Craft, craft_of
 from actors.extraction.candidates import DEFAULT_MAX_DISTANCE, survey_candidates, within_reach
 from actors.extraction.rank import HAUL_TIME_VALUE, Hauler, rank_sites
+from actors.extraction.refusals import check_return
 from actors.extraction.sell_here import resolve_sell_at
 from actors.extraction.site import AUTO, DEFAULT_SURVEYS, HERE, JETTISON, KEEP, TRANSPORT, SiteSpec
 from actors.extraction.state import DEFAULT_MIN_VALUE_SHARE, ExtractionState
@@ -79,6 +80,7 @@ def _site(spec: dict[str, Any], ship: ShipInfo, context: JobContext, hauler: Hau
     backup = dict(spec.get("backup") or {})
     modes = {sale, *(str(m).lower() for m in [*goods.values(), *backup.values()])}
     sell_at = resolve_sell_at(context.reader, ship.system, waypoint, mode, context.now) if modes & {HERE, AUTO} else []
+    check_return(None, context.reader, ship.system, waypoint, [context.idle_ships.get(x) for x in extractors], modes)
     return SiteSpec(waypoint=waypoint, mode=mode, extractors=extractors, store=spec.get("store"),
                     surveyor=spec.get("surveyor"), surveys=int(spec.get("surveys", DEFAULT_SURVEYS)),
                     prefer_goods=list(spec.get("prefer_goods") or []), goods=goods, backup=backup,
@@ -130,9 +132,11 @@ def survey_sites_job(ship: ShipInfo, params: dict[str, Any], context: JobContext
         return None
     drift = params.get("drift", params.get("one_way"))
     surveys, one_way = int(params.get("surveys", 1)), True if drift is None else bool(drift)
-    waypoints = list(params.get("waypoints") or within_reach(reader, ship.system, ship.symbol, survey_candidates(
+    skip = set(context.refused.get("survey_sites", []))  # refused for good before: not tried again
+    candidates = [w for w in survey_candidates(
         reader, ship.system, context.now, ship.waypoint, float(params.get("max_distance", DEFAULT_MAX_DISTANCE)),
-        int(params.get("per_site", 1))), one_way))
+        int(params.get("per_site", 1))) if w not in skip]
+    waypoints = list(params.get("waypoints") or within_reach(reader, ship.system, ship.symbol, candidates, one_way))
     if not waypoints:
         return None
     return SequenceState(ship=ship.symbol, steps=[SurveyState(ship=ship.symbol, waypoint=w, max_surveys=surveys,

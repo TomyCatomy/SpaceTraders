@@ -5,12 +5,12 @@ from typing import ClassVar, Literal
 from actors.contract import ContractState
 from actors.contract.state import ContractPhase
 from actors.market_drop import SaleLot, SellAtMarketState
-from actors.supply import DirectTradeSupplierState
-from actors.supply_market.loss import buy_limit, ledger_loss, sell_price
+from actors.supply import BuyGoodState, DirectTradeSupplierState
+from actors.supply_market.loss import buy_limit, ledger_loss, loss_at_risk, sell_price
 from runtime.actor import Outcome, StepContext
 from runtime.cache import system_of
 from runtime.leases import contract_lease
-from runtime.parts import result_nodes
+from runtime.parts import history, result_nodes
 from runtime.state import Status
 from runtime.writeback import ledger_holder
 
@@ -37,6 +37,7 @@ class SupplyHaulState(ContractState):
     loss: int | None = None  # as last measured from the ledger
     idle_batches: int = 0  # batches in a row that bought nothing under the buy limit
     reason: str | None = None  # why it ended before every unit was sold
+    live: dict[str, int] = {}  # acquired / delivered / earned so far by the batches still running (per lot)
     lots: list[SaleLot] = []  # what each sale got: the market's price as our selling moves it
 
     def read_target(self) -> Outcome:
@@ -50,13 +51,25 @@ class SupplyHaulState(ContractState):
             return
         reader = getattr(ctx.cache, "reader", None)
         self.loss = ledger_loss(reader, _root(ctx, self), self.good)
+        at_risk = loss_at_risk(reader, _root(ctx, self), self.good)
+        self.live = _inflight(ctx, self)
         if self.max_total_loss is not None and self.loss is not None and self.loss > self.max_total_loss:
             self._stop(f"loss cap: lost {self.loss} credits, more than max_total_loss {self.max_total_loss}")
+        elif self.max_total_loss is not None and at_risk is not None and self._projected(at_risk) > self.max_total_loss:
+            self._stop(f"loss cap: {at_risk} credits spent and not earned back (bought units counted at their cost) "
+                       f"and about {self._projected(at_risk) - at_risk} more from the next lots: over max_total_loss "
+                       f"{self.max_total_loss}, so no more is bought")
         price = sell_price(reader, self.market, self.good, system_of(self.market))
         self.stop_price = buy_limit(price, self.max_loss_per_unit, self.fuel_per_unit)
         for supplier in self.suppliers:
             if isinstance(supplier, DirectTradeSupplierState):
                 supplier.stop_above, supplier.max_unit_price = self.stop_price, self.max_unit_price
+
+    def _projected(self, at_risk: int) -> int:
+        """`at_risk` plus what the lots about to start lose, as the finished ones did on average (none finished: 0)."""
+        finished = self.spawned_batches - len(self.batches)
+        per_lot = max(0, self.loss or 0) / finished if finished > 0 else 0
+        return round(at_risk + per_lot * max(1, len(self.suppliers) - len(self.batches)))
 
     def dropoff_for(self, good: str) -> SellAtMarketState:
         return SellAtMarketState(market=self.market, good=good, burn=self.burn, time_value=self.time_value)
@@ -95,6 +108,22 @@ class SupplyHaulState(ContractState):
         for name in LIVE:
             if plan is not None and hasattr(plan, name):
                 setattr(self, name, getattr(plan, name))
+
+
+def _inflight(ctx: StepContext, s: SupplyHaulState) -> dict[str, int]:
+    """What the running batches have bought and sold so far, lot by lot (the finished ones are counted in the haul)."""
+    out = {"acquired": 0, "delivered": 0, "earned": 0}
+    for batch_id in s.batches:
+        live = ctx.supervisor.get(batch_id) if ctx.supervisor is not None else None
+        if live is None or live.finished:
+            continue
+        for node in {id(n): n for n in history(live)}.values():
+            if isinstance(node, BuyGoodState):
+                out["acquired"] += node.gained
+            elif isinstance(node, SellAtMarketState):
+                out["delivered"] += node.dropped
+                out["earned"] += node.earned
+    return out
 
 
 def _plan(ctx: StepContext, s: SupplyHaulState):

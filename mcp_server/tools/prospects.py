@@ -54,10 +54,13 @@ def register(mcp: MCPServer, hq: HQClient) -> None:
     @mcp.tool(annotations=READ)
     async def extraction_sites(system: str, ships: list[str] | None = None, drift: list[str] | None = None,
                                mode: Literal["MINE", "SIPHON"] = "MINE", limit: int = 15,
+                               offset: int = 0, type: str | None = None, has_surveys: bool | None = None,
                                detail: bool = False) -> str:
         """Asteroids (MINE) or gas giants (SIPHON) of `system` ranked by credits per hour per extractor, with the
         surveys, markets and, for each of `ships`, how it reaches the site (CRUISE, CARGO_FUEL, DRIFT, null = out of
-        reach; `drift`: ships that may drift one way)."""
-        params = {"mode": mode, "ships": ships, "drift": drift}
+        reach; `drift`: ships that may drift one way). A cut list says "+N more": page with `offset`; narrow it with
+        `type` (e.g. ENGINEERED_ASTEROID) and `has_surveys` (true: only surveyed, false: only unsurveyed)."""
+        params = {"mode": mode, "ships": ships, "drift": drift, "type": type, "has_surveys": has_surveys,
+                  "offset": offset or None}
         return await read(hq, f"/systems/{system}/extraction-sites", params=params, detail=detail, limit=limit,
                           shape=lambda rows: [views.extraction_site(r) for r in rows])

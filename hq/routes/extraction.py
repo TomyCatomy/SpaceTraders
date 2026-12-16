@@ -72,7 +72,10 @@ def extraction_sites(hq: Services, cache: Cache, system: str, mode: str = "MINE"
                      ships: Annotated[list[str] | None, Query()] = None,
                      drift: Annotated[list[str] | None, Query()] = None, extractor: str | None = None,
                      cooldown: Annotated[float | None, Query(gt=0)] = None,
-                     min_value_share: Annotated[float, Query(ge=0, le=1)] = DEFAULT_MIN_VALUE_SHARE) -> list[SiteRank]:
+                     min_value_share: Annotated[float, Query(ge=0, le=1)] = DEFAULT_MIN_VALUE_SHARE,
+                     type: str | None = None, has_surveys: bool | None = None,
+                     offset: Annotated[int, Query(ge=0)] = 0,
+                     limit: Annotated[int | None, Query(gt=0)] = None) -> list[SiteRank]:
     """Asteroids (`mode` MINE, by their valid surveys) or gas giants (SIPHON) ranked by expected net value per unit
     and per extraction of `yield_units`, net of hauling to the best market with a transport of `speed` and
     `capacity` whose time is worth `time_value` credits/s. Unsurveyed asteroids come last (run `survey_sites`).
@@ -85,14 +88,18 @@ def extraction_sites(hq: Services, cache: Cache, system: str, mode: str = "MINE"
     else the cached `extractor`'s mounts (strength + 1 each), else 4; `cooldown` seconds, else the extractor's last
     cached cooldown, else 70. `value_per_extraction` uses `yield_units` (default 10). `market_here`: a market at the
     site's coordinates listing a good it yields; `sell_here_markets`: those within SELL_HERE_DISTANCE (10), where a
-    site selling `here` would sell at."""
+    site selling `here` would sell at. Filters: `type` (the waypoint type, e.g. ENGINEERED_ASTEROID), `has_surveys`
+    (true: with a valid survey, false: without); then `offset` and `limit` page the ranking."""
     cached = [cache.ship(symbol) for symbol in ships or []]
     crafts = [craft_of(c.value, c.value.symbol in (drift or [])) for c in cached if c is not None]
     now, picked = hq.clock.now(), cache.ship(extractor) if extractor else None
     ranks = rank_sites(cache, system, now, mode.upper(), Hauler(speed, capacity), yield_units or 10, time_value,
                        crafts)
-    return with_earnings(cache, ranks, now, min_value_share, yield_units, cooldown,
-                         picked.value if picked is not None else None)
+    ranked = with_earnings(cache, ranks, now, min_value_share, yield_units, cooldown,
+                           picked.value if picked is not None else None)
+    kept = [r for r in ranked if (type is None or r.type == type.upper())
+            and (has_surveys is None or (r.surveys > 0) == has_surveys)]
+    return kept[offset:] if limit is None else kept[offset:offset + limit]
 
 
 @router.get("/systems/{system}/survey-candidates", response_model=list[str], tags=["cache"])

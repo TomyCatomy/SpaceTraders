@@ -37,7 +37,7 @@ async def start_operation(hq: Services, body: StartBody) -> Any:
     `role_full`, `role_not_live`, `no_market_data`, `no_shipyard`, `limit_one_running`, ...) and the requests that
     fix it. `title` and `labels` are stored and listed. `take: true` first takes ships that work in another
     operation's live role (a pool) out of it; the refusal's first `fix` is this very request with `take`."""
-    if body.take and (refused := await take_ships(hq, body.ship_symbols())):
+    if body.take and (refused := await take_ships(hq, body)):
         return command_response(refused)
     result = start_fix(hq, body, await hq.dispatcher.execute(body.command()))
     if not result.ok or result.actor_id is None:

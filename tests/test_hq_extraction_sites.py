@@ -1,6 +1,6 @@
 """HQ: winding a site down, and the far-site option of adding and moving extractors."""
 from support.dispatcher import wait_for
-from support.extraction import AST, FAR, GAS, seed, world
+from support.extraction import AST, FAR, GAS, SYSTEM, seed, world
 from support.hq import running_hq, start_operation
 
 from runtime.state import Status
@@ -40,3 +40,20 @@ async def test_far_sites_take_the_drift_option():
         sites = (await hq.http.get(f"/operations/{actor_id}/sites")).json()
         assert [s["waypoint"] for s in sites] == [AST, FAR]
         assert (await hq.http.delete(f"/operations/{actor_id}")).status_code == 200
+
+
+async def test_the_site_ranking_pages_and_filters_by_type_and_surveys():
+    async with running_hq(server=world()) as hq:
+        seed(hq.cache)
+        url = f"/systems/{SYSTEM}/extraction-sites"
+        every = [s["waypoint"] for s in (await hq.http.get(url)).json()]
+        assert {AST, FAR} <= set(every)
+        first = (await hq.http.get(url, params={"limit": 1})).json()
+        rest = (await hq.http.get(url, params={"offset": 1})).json()
+        assert [s["waypoint"] for s in [*first, *rest]] == every
+        typed = (await hq.http.get(url, params={"type": "asteroid"})).json()
+        assert typed and all(s["type"] == "ASTEROID" for s in typed)
+        assert (await hq.http.get(url, params={"type": "GAS_GIANT"})).json() == []
+        surveyed = {s["waypoint"] for s in (await hq.http.get(url, params={"has_surveys": True})).json()}
+        unsurveyed = {s["waypoint"] for s in (await hq.http.get(url, params={"has_surveys": False})).json()}
+        assert not surveyed & unsurveyed and surveyed | unsurveyed == set(every)

@@ -3,6 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from actors.extract import MINE, SIPHON
+from actors.extraction.refusals import StoreNeedsTransport
 from actors.extraction.site import TRANSPORT, SiteSpec
 from actors.extraction.state import ExtractionState
 from actors.multi_ship import AllocationError, NotAPool, ShipAlreadyHeld, ShipNotHeld
@@ -82,7 +83,7 @@ class AddRole:
         if self.role == "surveyor" and site.mode != MINE:
             raise AllocationError("only MINE sites have a surveyor")
         if self.role == "store" and site.self_selling():
-            raise AllocationError(f"site {site.waypoint} sells {site.sale}: no store (its extractors sell themselves)")
+            raise StoreNeedsTransport(s.actor_id, site, self.ships)
         return site
 
     def apply(self, s: ExtractionState, site: SiteSpec | None) -> None:

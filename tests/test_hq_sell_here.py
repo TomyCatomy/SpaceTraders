@@ -26,6 +26,10 @@ async def test_start_add_and_move_drones_to_a_sell_here_site():
         refused = await hq.http.post(f"/operations/{actor_id}/ships",
                                      json={"role": "store", "ships": ["ST2"], "site": GAS})
         assert refused.status_code == 422 and "no store" in refused.text
+        fix = refused.json()["fix"]  # sell by transport first, then add the store
+        assert [(f["method"], f["path"]) for f in fix] == [("PATCH", f"/operations/{actor_id}/sites/{GAS}"),
+                                                           ("POST", f"/operations/{actor_id}/ships")]
+        assert fix[0]["body"] == {"sale": "transport"} and fix[1]["body"]["role"] == "store"
         move = await hq.http.post(f"/operations/{actor_id}/ships/move",
                                   json={"ships": ["D2"], "site": GAS, "mode": "SIPHON", "sale": "here"})
         assert move.status_code == 200, move.text

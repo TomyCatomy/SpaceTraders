@@ -7,6 +7,7 @@ from actors.construction import SupplyConstructionState
 from actors.cyclical import Prepare
 from actors.routing import distance
 from actors.sell import SellCargoState
+from actors.sequence import SequenceState
 from actors.supply import IMPACT_MEMORY, DirectTradeSupplierState, observed_step, units_under
 from actors.travel import TravelState
 from runtime.actor import StepContext
@@ -106,6 +107,12 @@ def _go(s: BuildGateState, dest: str) -> TravelState:
     return TravelState(ship="", dest=dest, dock=False, allow_burn=s.burn, time_value=s.time_value)
 
 
+def _first_trip(s: BuildGateState, batch: GateBatch) -> SequenceState:
+    """`init` on a ship's first use: sell the foreign cargo aboard (all but FUEL and the good), then go to market."""
+    clear = SellCargoState(ship="", keep=["FUEL", batch.good], burn=s.burn, time_value=s.time_value)
+    return SequenceState(steps=[clear, _go(s, batch.market)])
+
+
 def _batch(s: BuildGateState, batch: GateBatch, units: int, prepare: Prepare | None = None) -> DirectTradeSupplierState:
     """A DirectTradeSupplier for `batch`: `init` and `reset` go to the market, `terminate` sells what is left; it
     stops buying above the batch's unit price and supplies the site."""
@@ -115,7 +122,7 @@ def _batch(s: BuildGateState, batch: GateBatch, units: int, prepare: Prepare | N
     return DirectTradeSupplierState(
         actor_id=uuid4().hex, good=batch.good, ship=batch.ship, market=batch.market, stop_above=batch.unit_price,
         units=units, pipeline=units, holds={batch.ship: s.holds.get(batch.ship, 0)}, dropoff=dropoff,
-        prepare=prepare, init=_go(s, batch.market), reset=_go(s, batch.market), burn=s.burn, time_value=s.time_value,
+        prepare=prepare, init=_first_trip(s, batch), reset=_go(s, batch.market), burn=s.burn, time_value=s.time_value,
         budget=BudgetTag(kind=ClaimKind.GATE, ref=s.gate or "", keep=s.credit_reserve, reason=f"gate {batch.good}"),
         terminate=SellCargoState(ship="", burn=s.burn, time_value=s.time_value))
 

@@ -6,7 +6,8 @@ from mcp.server.mcpserver import MCPServer
 from mcp_server import views
 from mcp_server.client import HQClient
 from mcp_server.compact import DEFAULT_LIMIT
-from mcp_server.entries import Entry, plain
+from mcp_server.entries import Entry
+from mcp_server.shapes import start_ships
 from mcp_server.tools.base import READ, STOP, WRITE, read, send
 
 
@@ -33,15 +34,16 @@ def register(mcp: MCPServer, hq: HQClient) -> None:
         return await read(hq, f"/operations/kinds/{kind}", detail=True)
 
     @mcp.tool(annotations=WRITE)
-    async def start_operation(kind: str, ships: dict[str, list[Entry]], params: dict[str, Any] | None = None,
-                              title: str | None = None, labels: list[str] | None = None,
-                              take: bool = False) -> str:
-        """Start an operation. `ships`: ROLE -> entries (a symbol, {"ship","site","mode"} or {"buy": {"type",
-        "count","site","mode","max_price","credit_reserve"}}: site/mode INSIDE buy). E.g. kind="extraction",
-        ships={"extractor":[{"ship":"M1","site":"X1-A-B"}],"transport":["T1"]}. Roles: operation_kinds. `title`,
-        `labels` are stored. `take`: ships in a pool leave it first. Refusals have `code` and `fix`."""
-        body = {"kind": kind, "ships": plain(ships), "params": params or {}, "title": title, "labels": labels,
-                "take": take or None}
+    async def start_operation(kind: str, ships: dict[str, list[Entry]] | list[Entry],
+                              params: dict[str, Any] | None = None, title: str | None = None,
+                              labels: list[str] | None = None, take: bool = False, role: str | None = None,
+                              site: str | None = None) -> str:
+        """Start an operation. `ships`: ROLE -> entries (a symbol, {"ship","site","mode"} or {"buy": {"type","count",
+        "site","mode","max_price","credit_reserve"}}: site/mode INSIDE buy), e.g. kind="extraction", ships={"extractor":
+        [{"ship":"M1","site":"X1-A-B"}],"transport":["T1"]}; or a list with `role` (`site`). Roles: operation_kinds.
+        `take`: ships in a pool leave it first. Refusals have `code` and `fix`."""
+        body = {"kind": kind, "ships": start_ships(ships, role, site), "params": params or {}, "title": title,
+                "labels": labels, "take": take or None}
         return await send(hq, "POST", "/operations", json={k: v for k, v in body.items() if v is not None},
                           shape=views.operation)
 

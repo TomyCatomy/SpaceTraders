@@ -2,7 +2,8 @@
 from datetime import timedelta
 from types import SimpleNamespace
 
-from support.gate import D44, F53, GATE, SUPPLY, build, gate_world, priced_cache
+from support.gate import A1, D44, F53, GATE, SUPPLY, build, gate_world, priced_cache
+from support.trade import seed
 
 from actors.build_gate import BuildGateState, GatePhase, gate_job, plan_batches, unit_budget
 from actors.build_gate.actor import plan as gate_plan
@@ -188,3 +189,13 @@ def test_the_step_is_measured_from_our_own_recent_purchases():
     reader = SimpleNamespace(ledger=lambda since, limit: ledger)
     assert round(observed_step(reader, F53, "FAB_MATS", 28, t0), 3) == 0.1  # +10 % a 28-unit lot
     assert observed_step(None, F53, "FAB_MATS", 28, t0) == 0.05
+
+
+async def test_a_buyer_sells_the_foreign_cargo_aboard_before_its_first_lot():
+    server = gate_world(fab=(10, 0), circuits=(0, 0))
+    server.add_good(A1, "IRON_ORE", "IMPORT", price=30, volume=40)
+    server.ships["SHIP-1"].cargo = {"IRON_ORE": 25}
+    final, _ = await run(server, build(), cache=lambda store: seed(SqlFetchCache(store.engine), server))
+    assert final.status is Status.DONE, final.last_error
+    assert "IRON_ORE" not in str(server.snapshot()["cargo"]["SHIP-1"]) and final.complete
+    assert any(call.endswith("/sell") for call in server.calls)

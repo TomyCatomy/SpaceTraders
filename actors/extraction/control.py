@@ -6,12 +6,14 @@ from actors.extraction.closing import stranded
 from actors.extraction.members import sell_at_for
 from actors.extraction.modes import available_modes, check_available
 from actors.extraction.moves import RemoveSite, SetSale
+from actors.extraction.refusals import check_return
 from actors.extraction.setsite import SetSite, given
 from actors.extraction.site import AUTO, HERE, JETTISON, KEEP
 from actors.extraction.state import ExtractionState
 from actors.jobs import ShipInfo
 from actors.members import MembersControl
 from actors.multi_ship import AllocationError
+from runtime.cache import system_of
 from runtime.state import BaseState
 from runtime.supervisor import Supervisor
 
@@ -86,7 +88,11 @@ class ExtractionControl:
             ctx = self._supervisor.ctx
             reader = getattr(ctx.cache, "reader", None)
             check_available(actor_id, site, new, given(backup), available_modes(s, site, reader, ctx.clock.now()))
-        needs = {sale and sale.lower(), *new.values(), *given(backup).values()} & {HERE, AUTO}
+        asked = {sale and sale.lower(), *new.values(), *given(backup).values()}
+        fleet, reader = self._fleet(), getattr(self._supervisor.ctx.cache, "reader", None)
+        check_return(actor_id, reader, s.system or system_of(waypoint), waypoint,
+                     [fleet.get(x) for x in site.extractors], asked)
+        needs = asked & {HERE, AUTO}
         sell_at = self._sell_at(s, waypoint, site.mode, HERE) if needs and not site.sell_at else []
         await self._update(actor_id, SetSite(waypoint, keep, prefer_goods, goods, backup, jettison, sale, sell_at))
 

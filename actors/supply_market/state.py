@@ -43,12 +43,15 @@ class SupplyPlanState(ContractPlanState):
         return self
 
     def live_counts(self) -> dict[str, int]:
-        """The counters as views show them: the running haul's (batch by batch), else the plan's own."""
+        """The counters as views show them: the running haul's, lot by lot (its finished batches' and what the running
+        ones did so far), else the plan's own."""
         haul = next((n for n in self.walk() if isinstance(n, SupplyHaulState)), None)
         if haul is None or haul.finished:
             return {}
-        return {"earned": haul.earned, "acquired": haul.acquired, "delivered": haul.delivered,
-                "sold": haul.delivered + sum(haul.diverted_done.values())}
+        live = {"acquired": 0, "delivered": 0, "earned": 0} | haul.live  # the running batches' lots so far
+        done = {"earned": haul.earned, "acquired": haul.acquired, "delivered": haul.delivered}
+        counts = {k: v + live[k] for k, v in done.items()}
+        return {**counts, "sold": counts["delivered"] + sum(haul.diverted_done.values())}
 
     def haul_state(self, suppliers: list) -> SupplyHaulState:
         seller = self.sellers.get(self.good)

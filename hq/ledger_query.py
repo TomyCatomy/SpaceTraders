@@ -6,8 +6,8 @@ from typing import Any
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
-from runtime.cache import GROUP_KEYS, CacheReader, LedgerEntry, LedgerGroup, LedgerGroups
-from runtime.cache.ledger_groups import hour_bucket
+from runtime.cache import GROUP_KEYS, CacheReader, LedgerEntry, LedgerGroups
+from runtime.cache.ledger_groups import grouped_ledger
 from runtime.cache_tables import LedgerRow
 
 
@@ -24,15 +24,19 @@ class LedgerFilter:
     def narrows(self) -> bool:
         return any(v is not None for v in (self.operation_id, self.ship, self.good, self.kind))
 
-    def select(self) -> Any:
-        columns = ((LedgerRow.ship, self.ship), (LedgerRow.good, self.good), (LedgerRow.kind, self.kind))
-        query = select(LedgerRow).order_by(LedgerRow.at.desc(), LedgerRow.id.desc())
-        if self.operation_id is not None:  # rows before `operation_id` was recorded: the actor that held the ship
-            query = query.where(or_(LedgerRow.operation_id == self.operation_id, and_(
+    def conditions(self) -> list[Any]:
+        """The narrowing conditions (not the window): the operation (rows before `operation_id` was recorded: the
+        actor that held the ship), ship, good and kind."""
+        found = [column == value for column, value in
+                 ((LedgerRow.ship, self.ship), (LedgerRow.good, self.good), (LedgerRow.kind, self.kind))
+                 if value is not None]
+        if self.operation_id is not None:
+            found.append(or_(LedgerRow.operation_id == self.operation_id, and_(
                 LedgerRow.operation_id.is_(None), LedgerRow.actor_id == self.operation_id)))
-        for column, value in columns:
-            if value is not None:
-                query = query.where(column == value)
+        return found
+
+    def select(self) -> Any:
+        query = select(LedgerRow).order_by(LedgerRow.at.desc(), LedgerRow.id.desc()).where(*self.conditions())
         if self.since is not None:
             query = query.where(LedgerRow.at >= self.since)
         if self.until is not None:
@@ -48,29 +52,9 @@ def entries(cache: CacheReader, found: LedgerFilter, limit: int | None) -> list[
 
 
 def groups(cache: CacheReader, group: list[str], found: LedgerFilter) -> LedgerGroups:
-    """The matching movements summed per `group` keys, highest net first (as `CacheReader.ledger_groups`)."""
-    if not found.narrows():
-        return cache.ledger_groups(group, found.since, found.until)
-    sums: dict[tuple, list[int]] = {}
-    total = [0, 0, 0, 0]
-    for entry in entries(cache, found, None):
-        key = tuple(hour_bucket(entry.at) if k == "hour" else getattr(entry, k) for k in group)
-        _add(sums.setdefault(key, [0, 0, 0, 0]), entry)
-        _add(total, entry)
-    rows = sorted((_row(dict(zip(group, key, strict=True)), s) for key, s in sums.items()), key=lambda r: -r.net)
-    return LedgerGroups(group=group, since=found.since, until=found.until, rows=rows, total=_row({}, total))
-
-
-def _add(sums: list[int], entry: LedgerEntry) -> None:
-    sums[0] += 1
-    sums[1] += entry.units
-    sums[2] += max(entry.amount, 0)
-    sums[3] += max(-entry.amount, 0)
-
-
-def _row(keys: dict[str, str | None], sums: list[int]) -> LedgerGroup:
-    count, units, income, spending = sums
-    return LedgerGroup(keys=keys, count=count, units=units, income=income, spending=spending, net=income - spending)
+    """The matching movements summed per `group` keys, highest net first (grouped in SQL, as
+    `CacheReader.ledger_groups`)."""
+    return grouped_ledger(cache.engine, group, found.since, found.until, found.conditions())
 
 
 def sold_goods(cache: CacheReader, ships: list[str] | None = None, operation_id: str | None = None) -> dict[str, int]:

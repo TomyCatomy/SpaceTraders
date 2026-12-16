@@ -4,8 +4,10 @@ from datetime import datetime, timedelta
 
 from actors.dispatcher.policy import SCAN_RETRY, Assignment, DispatcherState, job_backoff
 from actors.operations import adopt, refresh
+from client.errors import PERMANENT_ERROR_CODES
 from runtime.actor import StepContext
 from runtime.events import EventType
+from runtime.parts import history
 from runtime.state import BaseState, Status
 from runtime.store_queries import finished_since
 from runtime.supervisor import Supervisor
@@ -47,11 +49,23 @@ def _learn_outcome(s: DispatcherState, supervisor: Supervisor, ship: str, assign
         s.job_failures.pop(ship, None)
         s.retry_after.pop(ship, None)
     elif job.status is Status.FAILED:
+        _remember_refusals(s, assignment.job, job)
         _back_off(s, supervisor, ship, assignment, now)
     elif job.status is Status.CANCELLED and ship not in s.held:
         s.held.append(ship)
         supervisor.emit(EventType.SHIP_HELD, s, detail={"ship": ship, "job": assignment.job,
                                                         "job_actor_id": assignment.actor_id})
+
+
+def _remember_refusals(s: DispatcherState, name: str, job: BaseState) -> None:
+    """A target (waypoint) a failed job was refused for good (a permanent API error, or unreachable) is skipped from
+    now on by the jobs that choose their own targets (`JobContext.refused`)."""
+    for node in [job, *history(job)]:
+        text = (node.last_error or "").lower()
+        refused = node.error_code in PERMANENT_ERROR_CODES or "unreachable" in text or "norouteerror" in text
+        target = getattr(node, "waypoint", None)
+        if node.status is Status.FAILED and refused and target and target not in s.refused.get(name, []):
+            s.refused[name] = [*s.refused.get(name, []), target]
 
 
 def _back_off(s: DispatcherState, supervisor: Supervisor, ship: str, assignment: Assignment, now: datetime) -> None:

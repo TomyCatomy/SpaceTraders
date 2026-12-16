@@ -31,7 +31,7 @@ class _Preview:
         ctx, now = self._supervisor.ctx, self._supervisor.ctx.clock.now()
         idle = _idle(trial, self._supervisor.leases.snapshot(), now, _unseen(trial, self._supervisor.running()))
         context = JobContext(now=now, cache=ctx.cache, leases=self._supervisor.leases.snapshot(), idle_ships=idle,
-                             running_states=self._supervisor.running)
+                             running_states=self._supervisor.running, refused=trial.refused)
         found = [_entry(d) for d in decisions(trial, self._supervisor, context)
                  if rule_id is None or d.rule == rule_id]
         return {"enabled": state.policy.enabled, "ships": found, "targets": self._fills(trial, idle, now, rule_id)}

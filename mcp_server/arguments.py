@@ -7,16 +7,18 @@ from mcp_server.compact import dump
 
 MAX_PROBLEMS = 4
 TAGS = ("ship", "slot", "buy")
+WRONG_SHAPE = ("list_type", "dict_type")  # a union branch that does not fit the value at all
 EXAMPLES = {
-    "start_operation": 'ships = role -> list of symbols, e.g. kind="extraction", ships={"extractor": [{"ship": "M1", '
-                       '"site": "X1-A-B"}], "transport": ["T1"]}',
+    "start_operation": 'ships = role -> list of symbols (or a list with `role`), e.g. ships={"extractor": [{"ship": '
+                       '"M1", "site": "X1-A-B"}], "transport": ["T1"]}',
     "add_ships": 'e.g. operation_id="op-1", ships=["M2"], role="extractor", site="X1-A-B"',
 }
 
 
 def _where(loc: tuple[Any, ...]) -> str:
     """The path of an error without union tags (the name after a list index: `ships.miner.0.buy.type`)."""
-    kept = [p for i, p in enumerate(loc) if not (i > 0 and isinstance(loc[i - 1], int) and p in TAGS)]
+    kept = [p for i, p in enumerate(loc) if not (i > 0 and isinstance(loc[i - 1], int) and p in TAGS)
+            and "[" not in str(p)]  # a union branch's name (`dict[str,list[...]]`) is no part of the path
     return ".".join(str(p) for p in kept)
 
 
@@ -25,7 +27,8 @@ def short_problems(exc: ValidationError, given: dict[str, Any], takes: list[str]
     """`{ok, code: bad_arguments, error}`: unknown names (with what the tool takes) and the first few bad values."""
     unknown = sorted(set(given) - set(takes))
     problems: list[str] = []
-    for err in exc.errors():
+    errors = [e for e in exc.errors() if e["type"] not in WRONG_SHAPE] or exc.errors()  # the other branch's complaint
+    for err in errors:
         loc = tuple(err["loc"])
         text = "missing" if err["type"] == "missing" else str(err["msg"])
         problem = f"{_where(loc)}: {text}"

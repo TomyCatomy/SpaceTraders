@@ -30,7 +30,8 @@ async def plan(s: DispatcherState, ctx: StepContext) -> Outcome:
     _record_operations(s, supervisor, now)
     settle_targets(s, supervisor, now)
     if s.scan_error is None:
-        choice = choose(s, supervisor, JobContext(now=now, cache=ctx.cache, leases=supervisor.leases.snapshot()))
+        choice = choose(s, supervisor, JobContext(now=now, cache=ctx.cache, leases=supervisor.leases.snapshot(),
+                                          refused=s.refused))
         if choice is not None:
             _stage(s, choice)
             return DispatcherPhase.START

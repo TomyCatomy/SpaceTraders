@@ -56,12 +56,13 @@ def _group(keys: dict[str, str | None], sums: Any) -> LedgerGroup:
     return LedgerGroup(keys=keys, count=count, units=units, income=income, spending=spending, net=income - spending)
 
 
-def grouped_ledger(engine: Engine, group: list[str], since: datetime | None = None,
-                   until: datetime | None = None) -> LedgerGroups:
-    """Ledger movements in [since, until), summed per distinct combination of the `group` keys (GROUP_KEYS)."""
+def grouped_ledger(engine: Engine, group: list[str], since: datetime | None = None, until: datetime | None = None,
+                   where: list[Any] | None = None) -> LedgerGroups:
+    """Ledger movements in [since, until) that meet the `where` conditions, summed per distinct combination of the
+    `group` keys (GROUP_KEYS)."""
     columns = [_column(key, engine.dialect.name) for key in group]
     window = [c for c in (since is not None and LedgerRow.at >= since, until is not None and LedgerRow.at < until)
-              if c is not False]
+              if c is not False] + list(where or [])
     query = select(*columns, *_sums()).where(*window).group_by(*columns)
     with Session(engine) as session:
         rows = [_group({k: _text(k, v) for k, v in zip(group, row[:len(group)], strict=True)}, row[len(group):])

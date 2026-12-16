@@ -94,3 +94,18 @@ async def test_without_group_the_ledger_is_unchanged():
 def test_hour_bucket_is_pure():
     assert hour_bucket(T0) == "2026-01-01T10:00:00Z"
     assert hour_bucket("2026-01-01 23:59:59") == "2026-01-01T23:00:00Z"
+
+
+async def test_a_filtered_grouping_is_summed_in_sql_not_from_the_rows(monkeypatch):
+    def no_rows(*_args, **_kwargs):
+        raise AssertionError("the filtered groups must not read the ledger rows")
+
+    async with running_hq() as hq:
+        await seeded(hq)
+        monkeypatch.setattr("hq.ledger_query.entries", no_rows)
+        body = await groups(hq, "kind", "hour", ship="S1", good="IRON")
+        assert table(body) == {("PURCHASE", hour_bucket(T0)): (1, 10, 0, 400, -400),
+                               ("SELL", hour_bucket(T0)): (1, 10, 900, 0, 900)}
+        assert body["total"]["net"] == 500
+        assert table(await groups(hq, "ship", kind="SELL", since=(T0 + timedelta(minutes=45)).isoformat())) == {
+            ("S2",): (1, 5, 300, 0, 300), ("S3",): (1, 4, 200, 0, 200)}

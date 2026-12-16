@@ -128,8 +128,9 @@ async def test_member_errors_have_the_uniform_shape_and_point_at_the_new_routes(
         r = await refused(hq, "ship_in_operation", 409, "POST", f"/operations/{one}/ships", {"ships": ["SHIP-2"]})
         assert r["blocked_by"] == [other]
         assert [(f["method"], f["path"]) for f in r["fix"]] == [
-            ("POST", f"/operations/{other}/ships/remove"), ("DELETE", f"/operations/{other}")]
-        assert r["fix"][0]["body"] == {"ships": ["SHIP-2"]}
+            ("POST", f"/operations/{other}/ships/move"), ("POST", f"/operations/{other}/ships/remove"),
+            ("DELETE", f"/operations/{other}")]
+        assert r["fix"][0]["body"] == {"ships": ["SHIP-2"], "to": one} and r["fix"][1]["body"] == {"ships": ["SHIP-2"]}
 
 
 async def test_an_operation_that_takes_no_ships_refuses_with_a_code():

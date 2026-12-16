@@ -12,6 +12,7 @@ from actors.extraction.sale import sale_choice
 from actors.extraction.site import SURVEY_VALIDITY, TRANSPORT, SiteSpec
 from actors.extraction.stand import SiteRole, SiteStandState
 from actors.extraction.state import MAX_FAILURES, ExtractionState
+from actors.holdroom import max_recent, recent_yields
 from actors.market_drop import SellAtMarketState
 from actors.sell import SellCargoState
 from runtime.actor import StepContext
@@ -27,7 +28,7 @@ def absorb(s: ExtractionState, ctx: StepContext) -> bool:
     for leg in legs:
         _ended(s, ctx.clock.now(), leg)
         for node in history(leg):
-            _learn(s, leg.ship, node)
+            _learn(s, leg.ship, node, ctx.clock.now().timestamp())
     return bool(legs)
 
 
@@ -45,13 +46,13 @@ def _ended(s: ExtractionState, now: datetime, leg: CyclicalState) -> None:
     s.problems = [*s.problems, f"{ship}: {leg.last_error or leg.status.value}"][-KEEP_RECORDS:]
 
 
-def _learn(s: ExtractionState, ship: str, node) -> None:
+def _learn(s: ExtractionState, ship: str, node, now: float) -> None:
     if ship in s.extractors() and isinstance(node, (ExtractCargoState, SiteStandState, SellCargoState)):
         s.carried[ship] = {g: n for g, n in node.cargo.items() if n > 0}  # the leg's last node: what stayed aboard
     if isinstance(node, (DeliverContractState, SellAtMarketState)):
         learn_delivery(s, node)
     elif isinstance(node, ExtractCargoState):
-        s.max_yield[ship] = max(s.max_yield.get(ship, 0), node.max_yield)
+        _yields(s, ship, node, now)
         add_sample(s.rates, ship, sample_of(node))
         s.site_goods[node.at] = sorted(set(s.site_goods.get(node.at, [])) | set(node.extracted))
     elif isinstance(node, SiteStandState) and node.role is SiteRole.TAKE:
@@ -68,6 +69,15 @@ def _learn(s: ExtractionState, ship: str, node) -> None:
         s.trips = [*s.trips, trip][-KEEP_RECORDS:]
         s.trip_count += 1
         s.stopping = s.stopping or (s.max_trips is not None and s.trip_count >= s.max_trips)
+
+
+def _yields(s: ExtractionState, ship: str, node: ExtractCargoState, now: float) -> None:
+    """The extractor's largest single yield of the last hour (none measured: its nominal yield is the reserve)."""
+    s.yields[ship] = recent_yields(s.yields.get(ship, []), node.yields, now)
+    if best := max_recent(s.yields[ship]):
+        s.max_yield[ship] = best
+    else:
+        s.max_yield.pop(ship, None)
 
 
 def _site_of(s: ExtractionState, ship: str) -> str | None:

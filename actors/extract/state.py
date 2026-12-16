@@ -91,7 +91,8 @@ class ExtractCargoState(BaseState):
 
     # Bookkeeping (a request whose response was lost is not counted).
     extractions: int = 0
-    max_yield: int = 0  # the largest yield seen
+    max_yield: int = 0  # the largest single yield of the last hour
+    yields: list[list[float]] = []  # [time, units] of the extractions of the last hour
     extracted: dict[str, int] = {}
     jettisoned: dict[str, int] = {}
     surveys_used: int = 0

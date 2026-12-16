@@ -3,6 +3,7 @@ from typing import Any
 
 from actors.extract.state import SIPHON, SURVEY_MARGIN, ExtractCargoState, ExtractPhase, _next, cooldown_end
 from actors.extract.value import best_by_value
+from actors.holdroom import max_recent, recent_yields
 from actors.supply import see_cargo
 from client.errors import SURVEY_UNUSABLE_CODES, SURVEY_WRONG_WAYPOINT, error_code
 from runtime.actor import Outcome, StepContext
@@ -36,7 +37,9 @@ def _extracted(s: ExtractCargoState, ctx: StepContext, result: Any) -> Outcome:
     s.cooldown_until = cooldown_end(result.cooldown, ctx.clock.now())
     s.first_extract_at = s.first_extract_at or ctx.clock.now()
     s.extractions += 1
-    s.max_yield = max(s.max_yield, got.units)
+    now = ctx.clock.now().timestamp()
+    s.yields = recent_yields(s.yields, [[now, got.units]], now)
+    s.max_yield = max_recent(s.yields)
     s.extracted[got.symbol] = s.extracted.get(got.symbol, 0) + got.units
     s.surveys_used += s.survey_signature is not None
     s.survey_signature = None

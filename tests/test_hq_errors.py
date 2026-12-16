@@ -59,7 +59,9 @@ async def test_a_ship_in_a_pool_is_refused_with_who_holds_it_and_the_requests_th
         other = await pool(hq, ["SHIP-2"])
         r = await refused(hq, "ship_in_operation", 409, "POST", f"/operations/{other}/ships", {"ships": ["SHIP-1"]})
         assert r["blocked_by"] == [one]
-        assert [f["path"] for f in r["fix"]] == [f"/operations/{one}/ships/remove", f"/operations/{one}"]
+        assert [f["path"] for f in r["fix"]] == [f"/operations/{one}/ships/move", f"/operations/{one}/ships/remove",
+                                                 f"/operations/{one}"]
+        assert r["fix"][0]["body"] == {"ships": ["SHIP-1"], "to": other}  # one step: no remove-then-add
         r = await refused(hq, "ship_in_operation", 409, "POST", "/fleet/ships/hold", {"ships": ["SHIP-1"]})
         assert r["blocked_by"] == [one] and r["ships"] == ["SHIP-1"] and r["fix"][0]["method"] == "POST"
         await refused(hq, "unknown_ship", 404, "POST", "/fleet/ships/release", {"ships": ["NOPE"]})

@@ -4,8 +4,8 @@ from typing import Any
 from actors.extract import ExtractCargoState
 from actors.extraction.holding import held_in
 from actors.extraction.rates import site_rate
-from actors.extraction.sale import hauls
-from actors.extraction.site import SiteSpec
+from actors.extraction.sale import hauls, using
+from actors.extraction.site import TRANSPORT, SiteSpec
 from actors.extraction.stand import SiteRole, SiteStandState
 from actors.extraction.state import MAX_FAILURES, ExtractionState
 from actors.routing import distance, travel_seconds
@@ -40,9 +40,14 @@ def leg_node(s: ExtractionState, ctx: StepContext, ship: str) -> Any | None:
     return nodes[-1] if nodes else None
 
 
-def aboard(s: ExtractionState, ctx: StepContext, ship: str | None) -> int:
+def aboard(s: ExtractionState, ctx: StepContext, ship: str | None, site: SiteSpec | None = None) -> int:
+    """Units aboard a ship's leg node a transport would take. At a site whose default seller (as of its latest leg)
+    is not the transport, only the goods with an own transport mode: the rest the extractors sell themselves."""
     node = leg_node(s, ctx, ship) if ship else None
-    return 0 if node is None else sum(n for g, n in node.cargo.items() if g not in node.keep)
+    own = site is not None and using(s, site) != TRANSPORT
+    hauled = {g for g, m in site.goods.items() if m == TRANSPORT} if own else None
+    return 0 if node is None else sum(n for g, n in node.cargo.items()
+                                      if g not in node.keep and (hauled is None or g in hauled))
 
 
 def active_extractors(s: ExtractionState, site: SiteSpec) -> set[str]:
@@ -54,10 +59,10 @@ def site_outlook(s: ExtractionState, ctx: StepContext, site: SiteSpec) -> dict[s
     at most, and the free room of the transports already heading there. An extractor waiting to be emptied (GIVE)
     yields nothing more and holds only what it has until something takes it."""
     store = [site.store] if site.store and _parked(s, ctx, site.store) else []
-    held = sum(aboard(s, ctx, ship) for ship in [*store, *site.retiring, *site.extractors]) - held_in(s, site)
+    held = sum(aboard(s, ctx, ship, site) for ship in [*store, *site.retiring, *site.extractors]) - held_in(s, site)
     giving = {e for e in site.extractors if _giving(s, ctx, e)}
     capacity = sum(s.capacity.get(ship, 0) for ship in [*store, *site.extractors] if ship not in giving)
-    capacity += sum(aboard(s, ctx, e) for e in giving) - held_in(s, site)
+    capacity += sum(aboard(s, ctx, e, site) for e in giving) - held_in(s, site)
     return {"held": held, "rate": site_rate(s.rates, site, active_extractors(s, site) - giving),
             "capacity": capacity,
             "committed": sum(_room(s, ctx, t) for t in s.transports if s.heading.get(t) == site.waypoint)}

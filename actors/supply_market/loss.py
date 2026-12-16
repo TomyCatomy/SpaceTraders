@@ -19,6 +19,15 @@ def ledger_loss(reader: Any, root: str, good: str) -> int | None:
     return round(-sum(g.net for g in rows) - unsold)
 
 
+def loss_at_risk(reader: Any, root: str, good: str) -> int | None:
+    """Credits the top-level actor `root` has spent on `good` and its trips and not earned back: the ledger's net as a
+    loss with the units bought and not sold yet at their cost (they may still sell for less). None without a ledger."""
+    if reader is None or not hasattr(reader, "ledger_groups"):
+        return None
+    rows = [g for g in reader.ledger_groups(["actor_id"]).rows if g.keys["actor_id"] == root]
+    return round(-sum(g.net for g in rows))
+
+
 def sell_price(reader: Any, market: str, good: str, system: str) -> int | None:
     """What `market` last paid per unit of `good` as the cache knows it (our own sales keep it current)."""
     if reader is None or not hasattr(reader, "prices"):

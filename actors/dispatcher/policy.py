@@ -110,6 +110,7 @@ class DispatcherState(BaseState):
     held: list[str] = []
     loans: dict[str, Loan] = {}  # ship -> where it was lent from and to (kept across policies)
     handovers: dict[str, Handover] = {}  # ship -> a bought ship being handed to its receiver (held until it is)
+    refused: dict[str, list[str]] = {}  # job -> targets (waypoints) its ships were refused for good; skipped
     last_outcome: dict[str, str] = {}  # ship -> "<job> <status>: <error>" of its last finished dispatcher job
     operations: dict[str, Operation] = {}  # actor id -> its record (actors/operations); running and finished
     operations_cursor: datetime | None = None  # finished actors saved before this are recorded (see assign.py)
