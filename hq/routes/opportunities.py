@@ -5,7 +5,6 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query
 
-from actors.jump import DEFAULT_JUMP_COOLDOWN
 from actors.prospect.opportunities import (
     DEFAULT_MAX_JUMPS,
     OUTLIER_FACTOR,
@@ -49,7 +48,7 @@ def prospecting(hq: Services, cache: Cache,
                 max_age: Annotated[float | None, Query(gt=0, description="seconds; older prices are left out")] = None,
                 speed: Annotated[int | None, Query(gt=0)] = None, cargo: Annotated[int | None, Query(gt=0)] = None,
                 fuel_capacity: Annotated[int | None, Query(ge=0)] = None,
-                cooldown: Annotated[int, Query(ge=0, description="seconds per jump")] = DEFAULT_JUMP_COOLDOWN,
+                cooldown: Annotated[int | None, Query(ge=0, description="seconds per jump (default: observed)")] = None,
                 max_jumps: Annotated[int, Query(ge=1, le=4)] = DEFAULT_MAX_JUMPS) -> Prospecting:
     """The views' shared assumptions: the trade ship is our fleet's most common trader (else a light shuttle), with
     `speed`, `cargo`, `fuel_capacity` given here over it."""

@@ -65,7 +65,8 @@ def trade_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> Tr
     `price_max_age` (seconds, default 1 h), `rounds` (1; null: until no route clears min_profit), `burn` (true:
     legs are priced in BURN too and trips may fly it where the round's profit per second pays for the fuel; false:
     CRUISE only), `cross_system` (false; true: also buy and sell in the systems our gate links, jumping there),
-    `jump_cooldown` (seconds a jump is assumed to cost, DEFAULT_JUMP_COOLDOWN), `lean_margin` (LEAN_MARGIN; null:
+    `jump_cooldown` (seconds a jump costs: the observed cooldown, else DEFAULT_JUMP_COOLDOWN),
+    `lean_margin` (LEAN_MARGIN; null:
     off: below credit_reserve + this the round is lean, lean.py).
     Declines ships without a hold, without a cache to plan from, when the cache knows no route that clears
     `min_profit` for this ship (its free hold, the cached agent's credits, prices within `price_max_age`), and for

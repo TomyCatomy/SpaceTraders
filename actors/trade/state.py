@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Literal
 
-from actors.jump import DEFAULT_JUMP_COOLDOWN, JumpLink
+from actors.jump import JumpLink
 from actors.trade.history import RoundRecord, RoundStart
 from actors.trade.lean import LEAN_MARGIN
 from actors.trade.plan import TradePlan
@@ -45,7 +45,7 @@ class TradeState(BaseState):
     max_batches: int = MAX_BATCHES
     price_step: float = PRICE_STEP
     cross_system: bool = False  # also trade with the systems our gate links (cached prices; trips jump)
-    jump_cooldown: int = DEFAULT_JUMP_COOLDOWN  # seconds a jump is assumed to cost (its reactor cooldown)
+    jump_cooldown: int | None = None  # seconds a jump costs (None: the observed reactor cooldown, else the default)
 
     # The ship, as last seen. While in transit, `location` is where it is going.
     system: str | None = None

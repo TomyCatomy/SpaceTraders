@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from actors.extraction import Hauler
-from actors.jump import DEFAULT_JUMP_COOLDOWN, JumpLink
+from actors.jump import JumpLink, jump_cooldown
 from actors.prospect.opportunities.drones import measured_rates
 from actors.prospect.opportunities.extraction import extraction_prospects
 from actors.prospect.opportunities.fleet import fleet_spec
@@ -43,7 +43,7 @@ class Prospecting:
     now: datetime
     ship: ShipSpec | None = None
     max_age: timedelta | None = None
-    cooldown: int = DEFAULT_JUMP_COOLDOWN
+    cooldown: int | None = None
     max_jumps: int = DEFAULT_MAX_JUMPS
     actors: list[dict[str, Any]] = field(default_factory=list)
     ship_from: str | None = None  # the cached ship `ship` was taken from, if any
@@ -53,7 +53,8 @@ class Prospecting:
             self.ship, self.ship_from = fleet_spec(self.reader)
 
     def assumptions(self) -> Assumptions:
-        return Assumptions(ship=self.ship, ship_from=self.ship_from, jump_cooldown=self.cooldown,
+        cooldown = self.cooldown if self.cooldown is not None else jump_cooldown(self.reader)
+        return Assumptions(ship=self.ship, ship_from=self.ship_from, jump_cooldown=cooldown,
                            max_jumps=self.max_jumps, notes=NOTES,
                            max_age_seconds=None if self.max_age is None else self.max_age.total_seconds())
 

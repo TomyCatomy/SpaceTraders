@@ -15,7 +15,10 @@ finds the direct one between two systems (one jump only: the trade job and Trave
 system); `multi_jump_links` adds paths of several jumps as one link (costs summed, `jumps`), for the prospect views;
 `jump_path` lists the direct jumps of the fewest-jump path between two systems (TravelTo `via`, BuyShips).
 `DEFAULT_ANTIMATTER_PRICE` (5,000; about 5,057 live at X1-AN9-I59) where the cache knows no ANTIMATTER price at the
-origin gate; `DEFAULT_JUMP_COOLDOWN` (600 s) is an unmeasured guess.
+origin gate; `DEFAULT_JUMP_COOLDOWN` (600 s) is an unmeasured guess,
+used only where no jump was observed: the jump response's `cooldown.totalSeconds` is cached per pair of systems
+(`note_jump_cooldown`, table `jump_cooldowns`) and `jump_cooldown(reader, origin, dest)` (view.py) is the one reader the
+planners call (that pair, else the latest of any jump, else the default).
 
 View (`view.py`): `gate_view(reader, system)`: the system's gate, whether it is built (a cached complete construction
 read wins over the waypoint list) and each connection with its jump price both ways (HQ `GET
@@ -35,10 +38,18 @@ from actors.jump.links import (
     system_of,
 )
 from actors.jump.state import JumpPhase, JumpState
-from actors.jump.view import GateConnection, GateView, antimatter_price, cached_links, gate_view, known_links
+from actors.jump.view import (
+    GateConnection,
+    GateView,
+    antimatter_price,
+    cached_links,
+    gate_view,
+    jump_cooldown,
+    known_links,
+)
 
 __all__ = [
     "DEFAULT_ANTIMATTER_PRICE", "DEFAULT_JUMP_COOLDOWN", "GateConnection", "GateView", "JumpLink", "JumpPhase",
-    "JumpState", "JumpTo", "antimatter_price", "cached_links", "gate_view", "jump_path", "jump_systems", "known_links",
-    "link_between", "multi_jump_links", "system_of",
+    "JumpState", "JumpTo", "antimatter_price", "cached_links", "gate_view", "jump_cooldown", "jump_path",
+    "jump_systems", "known_links", "link_between", "multi_jump_links", "system_of",
 ]

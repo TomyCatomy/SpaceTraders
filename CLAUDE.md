@@ -66,7 +66,7 @@ may import each other's `_private` names; code outside a package imports from it
   (default off: NoRouteError) and then runs a `Journey` (`journey.py`: TravelTo our gate, `JumpTo`, TravelTo on; one
   jump only)), `jump/` (`JumpTo`, kind `jump`: one jump from the gate the ship is at, waiting out a cooldown, never
   repeated after a lost response; `JumpLink` / `cached_links` / `gate_view`: links and jump costs from the cache,
-  `DEFAULT_ANTIMATTER_PRICE`, `DEFAULT_JUMP_COOLDOWN` (a guess); HQ `/systems/{s}/jump-gate`), `sequence.py` (`SequenceBase`: steps run one after
+  `DEFAULT_ANTIMATTER_PRICE`, `DEFAULT_JUMP_COOLDOWN` (a guess, used only where no jump was observed: the jump response's cooldown is cached per system pair in `jump_cooldowns`, `jump_cooldown(reader, origin, dest)` is the one reader planners call); HQ `/systems/{s}/jump-gate`), `sequence.py` (`SequenceBase`: steps run one after
   the other as sub-actors, with hooks `build_step` / `step_done` / `step_failed` / `before_step`; `SequenceActor`
   (`SequenceState`, kind `sequence`): the plain one over a list of actor templates), `cyclical/` (`CyclicalActor`:
   one cycle of a ship's work, then it ends and its parent starts the next; parts `init` / `reset` / `terminate` /

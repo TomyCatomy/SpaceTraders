@@ -12,7 +12,7 @@ class Assumptions(BaseModel):
     """What the estimates assume, so that a number can be judged."""
     ship: ShipSpec  # trade routes: hold, engine speed and tank of the ship that would fly them
     ship_from: str | None  # the cached ship of ours the spec comes from (None: ShipSpec's defaults or the query's)
-    jump_cooldown: int  # seconds per jump, counted as time (DEFAULT_JUMP_COOLDOWN: not measured live)
+    jump_cooldown: int  # seconds per jump, counted as time (the latest observed, else DEFAULT_JUMP_COOLDOWN)
     max_jumps: int  # longest gate path priced between two systems
     max_age_seconds: float | None  # prices older than this were left out (None: any age)
     notes: list[str] = []  # the models behind the numbers, in a sentence each

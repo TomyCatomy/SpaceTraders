@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
-from actors.jump import DEFAULT_JUMP_COOLDOWN, GateView, gate_view
+from actors.jump import GateView, gate_view
 from actors.prospect import ShipSpec, SystemProspect, system_prospects
 from hq.deps import Cache, Services
 
@@ -24,7 +24,7 @@ def prospects(hq: Services, cache: Cache, system: str, speed: Annotated[int, Que
 
 @router.get("/systems/{system}/jump-gate", response_model=GateView, tags=["cache"])
 def jump_gate(cache: Cache, system: str,
-              cooldown: Annotated[int, Query(ge=0)] = DEFAULT_JUMP_COOLDOWN) -> GateView:
+              cooldown: Annotated[int | None, Query(ge=0)] = None) -> GateView:
     """The system's gate as the cache knows it: built or not, and each connection with whether its gate is built and
     what a jump there and back costs (the cached ANTIMATTER price at each gate, else DEFAULT_ANTIMATTER_PRICE;
     `price_known` says which). `cooldown`: the seconds assumed per jump (not measured live yet). Run a `prospect`

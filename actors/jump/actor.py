@@ -5,7 +5,7 @@ from client.errors import is_permanent_error
 from models.fleet.ship import Ship
 from runtime.actor import Actor, Call, Outcome, StepContext
 from runtime.state import finished_sub
-from runtime.writeback import note_response
+from runtime.writeback import note_jump_cooldown, note_response
 
 
 async def fetch_ship(s: JumpState, ctx: StepContext) -> Outcome:
@@ -40,6 +40,7 @@ async def orbit(s: JumpState, ctx: StepContext) -> Outcome:
 async def jump(s: JumpState, ctx: StepContext) -> Outcome:
     result = await ctx.api.fleet.jump(s.ship, s.gate)
     note_response(ctx, s.ship, result)  # nav, cooldown, credits; the ANTIMATTER into the ledger (kind JUMP)
+    note_jump_cooldown(ctx, s.location, result.nav.waypointSymbol, result.cooldown.totalSeconds)
     s.location, s.nav_status = result.nav.waypointSymbol, result.nav.status
     s.jumped, s.antimatter = True, result.transaction.totalPrice
     s.cooldown_until = result.cooldown.expiration

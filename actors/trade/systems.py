@@ -1,12 +1,12 @@
 """Which systems a trade plans over: the ship's alone, or (`cross_system`) those our gate links, from the cache."""
 from typing import Any
 
-from actors.jump import DEFAULT_JUMP_COOLDOWN, JumpLink, cached_links, jump_systems
+from actors.jump import JumpLink, cached_links, jump_systems
 from actors.trade.quotes import cached_coords
 
 
 def trade_links(reader: Any, home: str, cross_system: bool,
-                cooldown: int = DEFAULT_JUMP_COOLDOWN) -> list[JumpLink] | None:
+                cooldown: int | None = None) -> list[JumpLink] | None:
     """The jump links to plan with: None for one system (no cross-system, no cache, or no built link known)."""
     if not cross_system or reader is None or not hasattr(reader, "jump_gate"):
         return None

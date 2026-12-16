@@ -12,6 +12,7 @@ No migrations: after changing a column here, delete `state.cache.db` (it is rebu
 from runtime.cache_tables.columns import UTCDateTime
 from runtime.cache_tables.fleet import AgentRow, ContractRow, ListSnapshotRow, ShipRow
 from runtime.cache_tables.history import PriceHistoryRow
+from runtime.cache_tables.jumps import JumpCooldownRow
 from runtime.cache_tables.ledger import LedgerRow
 from runtime.cache_tables.markets import MarketGoodRow, MarketRow, ShipyardRow, ShipyardShipRow
 from runtime.cache_tables.systems import (
@@ -24,7 +25,8 @@ from runtime.cache_tables.systems import (
 )
 
 __all__ = [
-    "AgentRow", "ConstructionRow", "ContractRow", "JumpGateRow", "LedgerRow", "ListSnapshotRow", "MarketGoodRow",
-    "MarketRow", "PriceHistoryRow", "ShipRow", "ShipyardRow", "ShipyardShipRow", "SurveyDepositRow", "SurveyRow",
+    "AgentRow", "ConstructionRow", "ContractRow", "JumpCooldownRow", "JumpGateRow", "LedgerRow", "ListSnapshotRow",
+    "MarketGoodRow", "MarketRow", "PriceHistoryRow", "ShipRow", "ShipyardRow", "ShipyardShipRow", "SurveyDepositRow",
+    "SurveyRow",
     "UTCDateTime", "WaypointRow", "WaypointTraitRow",
 ]

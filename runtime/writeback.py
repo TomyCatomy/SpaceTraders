@@ -84,3 +84,9 @@ def note_cargo(ctx: StepContext, ship: str, cargo: Any) -> None:
     """Another ship's hold, as an action response showed it (a transfer's `targetCargo`)."""
     if cargo is not None and (patch := _method(ctx, "note_ship_parts")) is not None:
         patch(ship, ctx.clock.now(), cargo=cargo)
+
+
+def note_jump_cooldown(ctx: StepContext, origin: str, dest: str, seconds: int) -> None:
+    """The reactor cooldown a jump reported, from the system of `origin` to that of `dest` (waypoint symbols)."""
+    if (note := _method(ctx, "note_jump_cooldown")) is not None:
+        note("-".join(origin.split("-")[:2]), "-".join(dest.split("-")[:2]), seconds, ctx.clock.now())

@@ -15,6 +15,7 @@ from runtime.cache.store_fleet import _older, _store_agent, _store_contract, _st
 from runtime.cache.store_markets import _store_market
 from runtime.cache.store_systems import _store_construction, _store_survey
 from runtime.cache_tables import (
+    JumpCooldownRow,
     LedgerRow,
     MarketGoodRow,
     SurveyDepositRow,
@@ -36,6 +37,15 @@ class SqlFetchCache(_SqlCacheBase):
             new = [LedgerRow(**{**e, "at": e["at"] or at}) for e in entries if e["key"] not in known]
             session.add_all(new)
         return len(new)
+
+    def note_jump_cooldown(self, origin: str, dest: str, seconds: int, at: datetime) -> None:
+        """The cooldown a jump between two systems reported; a report older than the stored one changes nothing."""
+        with Session(self.engine) as session, session.begin():
+            row = session.get(JumpCooldownRow, (origin, dest))
+            if row is None:
+                session.add(JumpCooldownRow(origin=origin, dest=dest, seconds=seconds, observed_at=at))
+            elif at >= row.observed_at:
+                row.seconds, row.observed_at = seconds, at
 
     def note_ship(self, ship: Ship, at: datetime) -> None:
         """A full ship read made outside a fetch actor (e.g. a reconcile GET)."""

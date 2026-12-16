@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta
 from typing import Any, Iterable
 
-from actors.jump import DEFAULT_JUMP_COOLDOWN, JumpLink, known_links, link_between, multi_jump_links, system_of
+from actors.jump import JumpLink, known_links, link_between, multi_jump_links, system_of
 from actors.prospect.opportunities.cycle import Cycle, route_cycle
 from actors.prospect.opportunities.models import TradeProspect
 from actors.prospect.opportunities.reach import ship_reach, with_reach
@@ -21,7 +21,7 @@ from actors.trade import (
 DEFAULT_MAX_JUMPS = 2  # gate paths priced between two systems: one jump, or two through a middle system
 
 
-def trade_links(reader: Any, cooldown: int = DEFAULT_JUMP_COOLDOWN,
+def trade_links(reader: Any, cooldown: int | None = None,
                 max_jumps: int = DEFAULT_MAX_JUMPS) -> list[JumpLink]:
     """Every known built link of every known system, plus paths of up to `max_jumps` jumps."""
     return multi_jump_links(known_links(reader, reader.known_systems(), cooldown), max_jumps)
