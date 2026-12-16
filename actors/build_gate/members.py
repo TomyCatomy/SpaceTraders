@@ -2,12 +2,13 @@
 
 A joining ship has its hold read in the next planning step and buys from the round after. A leaving ship that is
 buying right now finishes its batch first (`leaving`: no new batch for it; it goes when the batch is taken over), so
-it is `finishing`. Ships lent by a pool (`borrowed`) go back with the loan, not through here."""
+it is `finishing`. A ship lent by a pool (`borrowed`) is released through `release_borrowed` (the borrower's remove,
+paused or not) the same way."""
 from typing import Any
 
 from actors.multi_ship.prerequisites import ShipPrerequisites
 from runtime.state import Member, Removal, RoleSpec
-from runtime.state.members import NotAPool, RoleNotLive, ShipAlreadyHeld
+from runtime.state.members import NotAPool, RoleNotLive, ShipAlreadyHeld, ShipNotHeld
 
 _BUYER = ShipPrerequisites(min_cargo_capacity=1)
 
@@ -37,7 +38,17 @@ class GateMembers:
         picked = self.pick_members(role, ships, count)
         lent = sorted(set(picked) & set(self.borrowed))
         if lent:
-            raise RoleNotLive(f"{lent} are on loan from a pool; they go back when the gate build ends")
+            raise RoleNotLive(f"{lent} are on loan from a pool; remove them as borrowed ships (release_loans)")
+        return self._leave(picked)
+
+    def release_borrowed(self, ships, **kw: Any) -> Removal:
+        missing = sorted(set(ships) - set(self.borrowed) - set(self.offered))
+        if missing:
+            raise ShipNotHeld(f"not borrowed by gate build {self.actor_id}: {missing}")
+        self.offered = [x for x in self.offered if x not in ships]
+        return self._leave([x for x in ships if x in self.borrowed])
+
+    def _leave(self, picked: list[str]) -> Removal:
         busy = {batch.ship for batch in self.batches.values()}
         for ship in picked:
             if ship in busy:

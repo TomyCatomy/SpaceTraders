@@ -94,6 +94,8 @@ class MemberShip(BaseModel):
     role: str
     site: str | None
     lent: bool
+    lent_from: str | None = None  # a borrowed ship: the operation that lent it (remove it here to give it back)
+    lent_to: str | None = None  # a pool's lent ship: the borrower (remove it there; here it is refused)
     state: str | None  # idle | working | incoming | held (None: not in the last scan)
     eligible_at: datetime | None
     location: dict[str, Any] | None

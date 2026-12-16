@@ -5,7 +5,8 @@ plan builds one supplier per buyer) and while the haul runs (one supplier per bo
 FulfillContract, which sends it batches from its next round). A buyer leaves before the haul starts at once; during
 the haul it is `leaving` (ContractState.leaving): its supplier finishes the batch it is on (what it carries is
 delivered, nothing is stranded), starts no new one, and once the batch is taken over the ship is `gone`, its lease
-released; an idle buyer is gone at once. Ships lent by a pool (`borrowed`) go back with the loan, not through here."""
+released; an idle buyer is gone at once. A ship lent by a pool (`borrowed`) leaves the same way
+through `release_borrowed` (the borrower's remove); the dispatcher then returns it to its lender."""
 from typing import Any
 
 from actors.contract import ContractState
@@ -13,7 +14,7 @@ from actors.multi_ship.prerequisites import ShipPrerequisites
 from actors.supply import DirectTradeSupplierState
 from runtime.parts import with_ship
 from runtime.state import Member, Removal, RoleSpec
-from runtime.state.members import AllocationError, NotAPool, RoleNotLive
+from runtime.state.members import AllocationError, NotAPool, RoleNotLive, ShipNotHeld
 
 _BUYER = ShipPrerequisites(min_cargo_capacity=1)  # a buyer carries what it buys
 
@@ -64,6 +65,18 @@ class ContractMembers:
         fixed = sorted(set(picked) - set(self.buyers) | set(picked) & set(self.borrowed))
         if fixed:
             raise RoleNotLive(f"only the plan's own buyers can leave, not {fixed} (the command ship, borrowed ships)")
+        return self._leave_plan(picked)
+
+    def release_borrowed(self, ships, **kw: Any) -> Removal:
+        missing = sorted(set(ships) - set(self.borrowed) - set(self.offered))
+        if missing:
+            raise ShipNotHeld(f"not borrowed by contract plan {self.actor_id}: {missing}")
+        self.offered = [x for x in self.offered if x not in ships]
+        mine = [x for x in ships if x in self.borrowed]
+        self.borrowed = [x for x in self.borrowed if x not in mine]
+        return self._leave_plan(mine)
+
+    def _leave_plan(self, picked: list[str]) -> Removal:
         self.buyers = [ship for ship in self.buyers if ship not in picked]
         haul = self._haul()
         if haul is None:

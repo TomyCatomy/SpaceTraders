@@ -69,6 +69,7 @@ class Loan(BaseModel):
     """A ship lent out of a pool to an actor that asked for it (lending.py); given back when the borrower ends."""
     pool: str
     borrower: str
+    released: bool = False  # the borrower let it go (a remove or move): given back once its lease is free
 
 
 class Handover(BaseModel):

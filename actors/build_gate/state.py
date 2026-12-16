@@ -102,6 +102,7 @@ class BuildGateState(GateMembers, BaseState):
             self.ship = None
         self.buyers = [x for x in self.buyers if x != ship]
         self.leaving = [x for x in self.leaving if x != ship]
+        self.borrowed = [x for x in self.borrowed if x != ship]
         self.last_batch.pop(ship, None)
         self.holds.pop(ship, None)
 

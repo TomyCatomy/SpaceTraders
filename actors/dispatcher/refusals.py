@@ -63,7 +63,7 @@ class _Refusals:
         if ship["state"] != "working":
             return []
         out = []
-        if self._live(ship) and not ship["lent"]:
+        if self._live(ship):
             out.append(request("take it out of its operation", "POST", f"/operations/{op}/ships/remove",
                                {"ships": [ship["symbol"]]}))
         return [*out, request("stop its operation", "DELETE", f"/operations/{op}")]

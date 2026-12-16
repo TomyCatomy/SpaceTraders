@@ -40,14 +40,28 @@ class ShipNotHeld(AllocationError):
     code = "ship_not_member"
 
 
-class NotEnoughShips(AllocationError):
-    """Asked to remove more ships than the operation holds."""
-    code = "not_enough_ships"
-
-
 class RoleNotLive(AllocationError):
     """The role cannot change while the operation runs (or not at this point of it)."""
     code = "role_not_live"
+
+
+class ShipOnLoan(ShipNotHeld):
+    """The ship is lent out: only its borrower can release it (`fix` names that request)."""
+    code = "ship_on_loan"
+
+    def __init__(self, message: str, fix: list | None = None, blocked_by: list[str] | None = None):
+        super().__init__(message)
+        self.fix, self.blocked_by = fix or [], blocked_by or []
+
+
+class ShipBusy(RoleNotLive):
+    """A lent ship is mid-lot for its borrower and the request cannot wait for it to finish."""
+    code = "ship_busy_for_borrower"
+
+
+class NotEnoughShips(AllocationError):
+    """Asked to remove more ships than the operation holds."""
+    code = "not_enough_ships"
 
 
 class Member(BaseModel):

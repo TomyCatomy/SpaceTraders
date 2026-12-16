@@ -19,9 +19,17 @@ def list_members(hq: Services, operation: Known) -> list[dict[str, Any]]:
     out = []
     for member in operation["ships"]:
         ship = hq.dispatcher.fleet_ship(member["ship"])
-        out.append({**member, "state": ship and ship["state"], "eligible_at": ship and ship["eligible_at"],
-                    "location": ship and ship["location"]})
+        out.append({**member, **_lent_with(operation["id"], ship), "state": ship and ship["state"],
+                    "eligible_at": ship and ship["eligible_at"], "location": ship and ship["location"]})
     return out
+
+
+def _lent_with(operation_id: str, ship: dict[str, Any] | None) -> dict[str, str | None]:
+    """Who a lent member is lent from (a borrowed ship) or to (a pool's lent ship), from the loan record."""
+    if ship is None or not ship["lent"]:
+        return {}
+    home = ship["home_operation_id"]
+    return {"lent_to": ship["operation_id"]} if home == operation_id else {"lent_from": home}
 
 
 @router.post("/ships", **RESULT)
