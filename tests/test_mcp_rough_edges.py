@@ -88,7 +88,7 @@ async def test_income_reads():
         assert (await agent.call("ledger", group=["ship"], since=since))["total"]["net"] == -400
         assert [e["kind"] for e in await agent.call("ledger", limit=1)] == ["PURCHASE"]  # the newest
         assert (await agent.refused("ledger", group=["nope"]))["code"] == "bad_params"
-        assert isinstance(await agent.call("price_history", good="IRON_ORE", hours=1, limit=5), list)
+        assert isinstance(await agent.call("price_history", good="IRON_ORE", hours=1, limit=5), dict)
         usage = await agent.call("api_usage", minutes=5)
         assert usage["limit_per_minute"] > 0 and "requests" in usage
 
@@ -122,3 +122,39 @@ def test_overview_attention_is_deduplicated_and_fix_bodies_trimmed():
     assert [(i["subject"]["id"], i.get("count")) for i in out] == [("op-1", 3), ("op-2", None)]
     assert out[0]["fix"][0]["path"] == "/operations/op-1" and out[0]["fix"][1]["body"].startswith("(+")
     assert views.attention([]) == []
+
+
+async def test_market_tools_and_price_history_newest_first_without_repeats():
+    async with running_hq(server=world()) as hq, agent_for(hq) as agent:
+        seed(hq.cache)
+        listed = await agent.call("markets", system=SYSTEM, good="IRON_ORE", role="import")
+        assert len(listed) == 2
+        assert all(m["goods"][0]["good"] == "IRON_ORE" for m in listed)
+        one = await agent.call("market", waypoint=listed[0]["market"])
+        assert "IRON_ORE" in one["imports"] and one["prices_at"] and one["goods"][0]["buy"] > 0
+        assert [g["good"] for g in (await agent.call("market", waypoint=one["market"], good="IRON_ORE"))["goods"]] \
+            == ["IRON_ORE"]
+        assert (await agent.refused("market", waypoint="X1-NOPE-A1"))["code"] == "not_cached"
+        assert await agent.call("markets", system=SYSTEM, good="IRON_ORE") == []
+
+
+def test_price_history_shape_drops_repeats_and_puts_the_newest_first():
+    from mcp_server.tools.income import _newest
+
+    def point(at, price, supply="MODERATE", market="M"):
+        return {"market": market, "good": "G", "at": at, "purchase_price": price, "sell_price": price - 1,
+                "supply": supply}
+    points = [point("t1", 10), point("t2", 10), point("t3", 12), point("t4", 12, "HIGH"), point("t5", 10),
+              point("t1", 10, market="N")]
+    out = _newest(3)(points)
+    assert [p["at"] for p in out["points"]] == ["t1", "t5", "t4"] and out["latest_at"] == "t1" and out["older"] == 2
+    assert _newest(0)([]) == {"latest_at": None, "points": []}
+
+
+async def test_operation_sites_show_what_a_site_yields():
+    async with running_hq(server=world()) as hq, agent_for(hq) as agent:
+        seed(hq.cache)
+        crew = {"extractor": [{"ship": "M1", "site": AST}]}
+        started = await agent.call("start_operation", kind="extraction", ships=crew)
+        sites = await agent.call("operation_sites", operation_id=started["id"])
+        assert sites[0]["yields"] == {"source": "unknown"}  # no valid survey cached: dropped empty goods

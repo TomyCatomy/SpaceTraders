@@ -10,12 +10,23 @@ from mcp_server.tools.base import READ, read
 GROUPS = ("actor_kind", "kind", "good", "ship", "actor_id", "hour")
 
 
-def _tail(limit: int):
-    """A shape keeping the newest `limit` points of an oldest-first list."""
-    def shape(points: list[dict[str, Any]]) -> list[Any]:
-        if limit <= 0 or len(points) <= limit:
-            return points
-        return [f"{len(points) - limit} earlier", *points[-limit:]]
+def _newest(limit: int):
+    """A shape for HQ's oldest-first points: consecutive repeats dropped (per market and good), the newest `limit`
+    first, with `latest_at` per list."""
+    def shape(points: list[dict[str, Any]]) -> dict[str, Any]:
+        last: dict[tuple, tuple] = {}
+        kept = []
+        for p in points:
+            state = (p["purchase_price"], p["sell_price"], p["supply"])
+            if last.get((p["market"], p["good"])) != state:
+                kept.append(p)
+            last[(p["market"], p["good"])] = state
+        kept.reverse()
+        out: dict[str, Any] = {"latest_at": kept[0]["at"] if kept else None,
+                               "points": kept[:limit] if limit > 0 else kept}
+        if limit > 0 and len(kept) > limit:
+            out["older"] = len(kept) - limit
+        return out
     return shape
 
 
@@ -43,10 +54,10 @@ def register(mcp: MCPServer, hq: HQClient) -> None:
     @mcp.tool(annotations=READ)
     async def price_history(market: str | None = None, good: str | None = None, system: str | None = None,
                             hours: float | None = None, limit: int = 40) -> str:
-        """Prices one market read showed, oldest first: how a good's price moves. Filter by `market` (waypoint),
-        `good`, `system`, last `hours`; the newest `limit` points are returned."""
+        """Prices market reads showed, newest first, repeats of unchanged prices dropped: how a good's price moves.
+        Filter by `market` (waypoint), `good`, `system`, last `hours`; `latest_at` is the newest point's time."""
         params = {"market": market, "good": good, "system": system, "hours": hours, "limit": 5000}
-        return render(await hq.request("GET", "/price-history", params=params), limit=0, shape=_tail(limit))
+        return render(await hq.request("GET", "/price-history", params=params), limit=0, shape=_newest(limit))
 
     @mcp.tool(annotations=READ)
     async def api_usage(minutes: int = 60, detail: bool = False) -> str:

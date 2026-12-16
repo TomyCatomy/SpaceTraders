@@ -4,7 +4,8 @@ from typing import Any
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from hq.deps import COMMAND_ERRORS, Services, command_response
+from actors.extraction import SIPHON_GOODS
+from hq.deps import COMMAND_ERRORS, Cache, Services, command_response
 from hq.errors import HQError
 from hq.operation_bodies import Known, SiteBody
 from runtime.control import CommandResult, RemoveExtractionSite, SetExtractionSale
@@ -14,12 +15,23 @@ RESULT: dict[str, Any] = {"response_model": CommandResult, "responses": COMMAND_
 
 
 @router.get("")
-def list_sites(hq: Services, operation: Known) -> list[dict[str, Any]]:
-    """The sites of a running operation that has them: ships by role, sale mode, measured rates."""
+def list_sites(hq: Services, cache: Cache, operation: Known) -> list[dict[str, Any]]:
+    """The sites of a running operation that has them: ships by role, sale mode, measured rates, and `yields`
+    (goods with their share: from the valid cached surveys for MINE, the gases for SIPHON; `unknown` if none)."""
     sites = hq.dispatcher.operation_sites(operation["id"])
     if sites is None:
         raise HQError(404, f"operation {operation['id']} has no sites (or is not running)", "no_sites")
-    return sites
+    return [{**site, "yields": _yields(hq, cache, site)} for site in sites]
+
+
+def _yields(hq: Services, cache: Cache, site: dict[str, Any]) -> dict[str, Any]:
+    if site["mode"] == "SIPHON":  # no surveys of gas giants exist: the gases are assumed at equal shares
+        return {"source": "assumed gases", "goods": {g: round(1 / len(SIPHON_GOODS), 3) for g in SIPHON_GOODS}}
+    deposits = [d for v in cache.surveys(waypoint=site["waypoint"], valid_at=hq.clock.now()) for d in v.deposits]
+    if not deposits:
+        return {"source": "unknown", "goods": {}}
+    return {"source": "valid cached surveys",
+            "goods": {g: round(deposits.count(g) / len(deposits), 3) for g in sorted(set(deposits))}}
 
 
 @router.patch("/{waypoint}", **RESULT)

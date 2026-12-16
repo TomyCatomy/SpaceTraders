@@ -57,7 +57,7 @@ the tool takes), not pydantic's dump.
   ...}}`: `site` and `mode` go inside `buy`. A malformed entry is a short `bad_arguments` error naming the field
   (`ships.extractor.0.buy.type: missing`).
 - Members and sites: `operation_ships`, `add_ships` (`buy` entries are the inner `{"type", ...}` objects),
-  `remove_ships`, `move_ships`, `operation_sites`, `set_site_sale`, `remove_site`.
+  `remove_ships`, `move_ships`, `operation_sites` (with `yields` per site), `set_site_sale`, `remove_site`.
 - Automation: `automation`, `set_automation`, `rules`, `add_rule`, `update_rule`, `delete_rule`, `order_rules`
   (`rule_ids`), `preview_rules`.
 - Prospects: `prospects` (kind all / trade / extraction / ships, `system`, `ship`, `drift`, `rank`, `limit`; with
@@ -66,7 +66,9 @@ the tool takes), not pydantic's dump.
   access).
 - Income: `earnings` (total, per ship / operation / kind), `earnings_rates` (net credits per hour per ship),
   `ledger` (`group` of actor_kind / kind / good / ship / actor_id / hour with `since` / `until`, else the newest
-  entries), `price_history` (market, good, system, hours; the newest `limit` points), `api_usage` (requests per
+  entries), `price_history` (market, good, system, hours; newest first, unchanged repeats dropped, `latest_at`),
+  `market` (one cached market: imports/exports/exchange, last prices), `markets` (system, good, role: who exports /
+  imports it), `api_usage` (requests per
   minute against the limit, by priority, source and status).
 
 Resources: `hq://operation-kinds`, `hq://overview`.
