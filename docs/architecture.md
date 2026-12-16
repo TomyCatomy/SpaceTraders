@@ -1612,6 +1612,13 @@ Then add a crash-replay test with `assert_crash_safe`.
   ranking, or feeds the ranking as a constraint) is deliberately left open: a mechanism for it will be decided when
   the allocator is built. Until then the only rule is today's: held ships and ships under a `hold` rule are never assigned
   automatically, and manual commands act at once.
+- **Rules over the whole operation lifecycle:** automation rules (`actors/automation/`: `match`, `do` = `join` /
+  `start` / `hold`) only add ships or start operations today. Extend them to create, edit (live params, sites, sale
+  modes, targets), pause, resume and cancel operations on conditions (e.g. pause trade when no route pays, switch a
+  site's sale when its spot price falls, cancel an extraction whose net per hour stays below a floor, start a
+  contract when one is offered), checked by the dispatcher's PLAN like the current rules, through the same commands
+  and limits as `/operations` (no kind-specific branches), with each action recorded in the operation's history and
+  previewable like `/automation/rules/preview`.
 - **Waiting for a lease:** a conflicting `Call`, `Spawn` or `add()` fails today. Queueing it until the ship is free
   would let work for one ship be submitted ahead of time (watch out for deadlocks between actors waiting on each
   other).
