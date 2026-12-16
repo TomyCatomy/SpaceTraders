@@ -4,7 +4,8 @@ The phases' decisions: for each phase, what to do now, as pure functions of the 
 to wait. Submodules: `common` (one-off reads, the credits refresh every phase makes), `early` (BOOT, PROBES, FLEET),
 `trade` (TRADE), `command` (the command ship's contracts-or-trading choice, every phase from TRADE), `extraction`
 (EXTRACTION), `late` (GATE, EARN), `refill` (the trade pool back to `trade_ships`, every phase from FLEET on),
-`labels` (the run's operations carry the `startup` label).
+`topup` (the probes the system still needs, every phase from TRADE on), `labels` (the run's operations carry the
+`startup` label).
 """
 from scripts.startup.actions import Action
 from scripts.startup.config import StartupConfig
@@ -16,6 +17,7 @@ from scripts.startup.phases.extraction import extraction
 from scripts.startup.phases.labels import label_operations
 from scripts.startup.phases.late import earn, gate
 from scripts.startup.phases.refill import refill
+from scripts.startup.phases.topup import topup
 from scripts.startup.phases.trade import trade
 from scripts.startup.progress import Phase, Progress
 
@@ -24,9 +26,13 @@ PHASES = {Phase.BOOT: boot, Phase.PROBES: probes, Phase.TRADE: trade, Phase.FLEE
 
 
 def decide(phase: Phase, obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Action]:
+    """The phase's actions and the refill, with the probe top-up (only when the others start no purchase this tick)."""
     command = command_ship(obs, progress, cfg) if phase.at_least(Phase.TRADE) and phase is not Phase.DONE else []
-    return refresh_agent(obs, progress, cfg) + command + PHASES[phase](obs, progress, cfg) + (
-        refill(obs, progress, cfg, phase) if phase.at_least(Phase.FLEET) else []) + (
+    refilling = refill(obs, progress, cfg, phase) if phase.at_least(Phase.FLEET) else []
+    later = PHASES[phase](obs, progress, cfg) + refilling
+    probes = [] if not phase.at_least(Phase.TRADE) or any(a.command is not None for a in later) else (
+        topup(obs, progress, cfg, phase))
+    return refresh_agent(obs, progress, cfg) + command + probes + later + (
         label_operations(obs, phase) if phase.at_least(Phase.TRADE) else [])
 
 

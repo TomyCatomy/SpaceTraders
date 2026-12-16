@@ -39,7 +39,8 @@ class StartupConfig:
       6k/h per shuttle). `trade_ships` (5) cargo ships trade in one pool from early on, and the command ship goes
       where the measured net per hour is higher (`choice.py`): contracts were 420k/h another week.
     - Probes are cheap (23-27k) and make purchases immediate: one parked at each shipyard we buy from (`stay`; at most
-      `parked_probes_max`, X1-AN9 had 3 yards), plus `scout_probes` keeping prices fresh (`scout`).
+      `parked_probes_max`, X1-AN9 had 3 yards), plus as many scouting probes as keep every market re-read within
+      `scout_refresh` (`scout`; `scouting.py`, from `scout_probes` up to `scout_probes_max`).
     - Extraction fleet (the shape running live): 2 mining drones in one operation, 1 siphon drone, 1 surveyor, a
       store ship per site and transports. Drones net about 5-8k/h each (journal "Decisions"): they never pay for the
       gate, so they come after the probes and only above the reserve.
@@ -73,8 +74,15 @@ class StartupConfig:
     contract_hours: float = 0.25  # how long one contract is assumed to take: its expected_margin / this = its rate
     switch_ratio: float = 1.25  # the other choice must be ahead by this factor to switch (no flapping)
     contract_retry: float = 7200.0  # seconds of trading before one contract is tried again (they vary week to week)
-    parked_probes_max: int = 3  # shipyards that get a parked probe
-    scout_probes: int = 1  # probes that scout markets besides the parked ones
+    parked_probes_max: int = 8  # shipyards that get a parked probe (one per yard we buy from; a system has a few)
+    scout_probes: int = 1  # the fewest probes that scout markets besides the parked ones (the floor)
+    # How often every market is re-read at the most. BuildGate and the planners trust a price only within an hour
+    # (`price_max_age` 1 h), so a re-read every half hour keeps one missed read from making every price stale. Live
+    # (X1-QN15: 30 markets, 3 yards): the one scout probe came round only every few hours, the only FAB_MATS price was
+    # 4 h old and the gate bought nothing for 4 h. `scouts_for` (scouting.py) takes the fewest probes whose balanced
+    # shares (actors/scout/split.py) have no rotation longer than this.
+    scout_refresh: float = 1800.0
+    scout_probes_max: int = 12  # at most this many scouting probes (25k each), whatever the system's size
     miners: int = 2  # SHIP_MINING_DRONE, both extractors of one mining site
     siphons: int = 1  # SHIP_SIPHON_DRONE, the extractor of a gas giant site
     surveyors: int = 1  # SHIP_SURVEYOR: surveys candidates first, then keeps the mining site's surveys valid

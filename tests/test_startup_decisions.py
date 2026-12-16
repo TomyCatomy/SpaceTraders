@@ -7,7 +7,7 @@ from support.startup_obs import NOW, observation, parked, progress
 
 from actors.buy_ships import BuyShipsState
 from runtime.control import StartActor, StartOperation
-from scripts.startup.buying import park_yards, probes_wanted, purchase
+from scripts.startup.buying import park_yards, probes_base, probes_wanted, purchase
 from scripts.startup.crew import extraction_crew
 from scripts.startup.phases import decide
 from scripts.startup.policy import EXTRACTION_STARTED, desired_policy
@@ -18,7 +18,7 @@ def test_probes_park_first_where_probes_are_sold_then_where_more_of_what_we_buy_
     obs = observation()
     assert park_yards(obs, config()) == [Y1, Y2]  # Y3 sells nothing we buy
     assert park_yards(obs, config(parked_probes_max=1)) == [Y1]
-    assert probes_wanted(obs, config(scout_probes=2)) == 4
+    assert probes_base(obs, config(scout_probes=2)) == 4 and probes_wanted(obs, config()) == 2  # no market known
 
 
 def test_a_purchase_waits_for_a_parked_probe_the_credits_the_running_order_and_the_retry_pace():
