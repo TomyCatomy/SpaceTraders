@@ -44,6 +44,8 @@ class Start(_Strict):
     kind: str
     role: str | None = None
     params: dict[str, Any] = {}
+    pool: bool = False  # a copies kind (`scout`, `trade`): start the pool `POST /operations` makes, not the bare job,
+    #                     so that later ships can join it with a `join` rule
 
 
 class Do(_Strict):
@@ -93,7 +95,8 @@ class Rule(BaseModel):
     # Short views of `match` and `do.start`, for front ends that read a policy back (the startup script's log).
     @property
     def job(self) -> str | None:
-        return self.do.start.kind if self.do.start else None
+        start = self.do.start or self.do.else_start
+        return start.kind if start else None
 
     @property
     def roles(self) -> list[str]:
@@ -109,7 +112,8 @@ class Rule(BaseModel):
 
     @property
     def params(self) -> dict[str, Any]:
-        return self.do.start.params if self.do.start else {}
+        start = self.do.start or self.do.else_start
+        return start.params if start else {}
 
     def matches(self, ship: ShipInfo) -> bool:
         return self.match.matches(ship)

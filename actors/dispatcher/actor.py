@@ -6,6 +6,7 @@ from actors.dispatcher.fill import settle_targets
 from actors.dispatcher.policy import Assignment, DispatcherPhase, DispatcherState
 from actors.fetch import FetchShipsState
 from actors.jobs import JobContext, ShipInfo
+from actors.multi_ship import MultiShipState
 from actors.operations import Origin, note
 from client.scheduler import Priority
 from runtime.actor import Actor, Call, Outcome, StepContext
@@ -66,7 +67,8 @@ async def start(s: DispatcherState, ctx: StepContext) -> Outcome:
 def _start_job(s: DispatcherState, supervisor: Supervisor, now) -> None:
     job, ship = s.pending, s.pending_ship
     if _started(s, supervisor, job, ship):
-        s.assignments[ship] = Assignment(actor_id=job.actor_id, job=s.pending_job, started_at=now)
+        if not isinstance(job, MultiShipState):  # a pool's ships come and go: its leases keep them
+            s.assignments[ship] = Assignment(actor_id=job.actor_id, job=s.pending_job, started_at=now)
         note(s.operations, job, now, origin=Origin(by="rule", rule_id=s.pending_rule), job=s.pending_job)
 
 

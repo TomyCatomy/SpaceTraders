@@ -6,6 +6,7 @@ from actors.dispatcher.policy import DispatcherState
 from actors.jobs import ShipInfo
 from actors.members import MembersControl
 from actors.operations import operation_kind
+from actors.operations.kinds import POOL_KINDS
 from runtime.state import BaseState
 from runtime.state.members import AllocationError
 from runtime.supervisor import Supervisor
@@ -19,9 +20,10 @@ def default_role(state: BaseState) -> str | None:
 
 def operations_of(supervisor: Supervisor) -> list[BaseState]:
     """The running, unpaused top-level actors that have committed a step (one still starting spawns its parts, and
-    ships added meanwhile would race with that)."""
-    return [st for st in supervisor.running()
-            if st.parent_id is None and not st.finished and not st.paused and st.progress_at is not None]
+    ships added meanwhile would race with that), and pools, which give a ship added before their first step its copy
+    there (so a rule's `else_start` of a pool is joined by the next ship at once)."""
+    return [st for st in supervisor.running() if st.parent_id is None and not st.finished and not st.paused
+            and (st.progress_at is not None or st.kind in POOL_KINDS)]
 
 
 def can_take(s: DispatcherState, supervisor: Supervisor, state: BaseState, role: str | None, ship: str) -> bool:

@@ -9,7 +9,8 @@ from actors.dispatcher.fill import fill_target
 from actors.dispatcher.join import find_join
 from actors.dispatcher.policy import DispatcherState, JoinChoice
 from actors.jobs import JOBS, JobContext, ShipInfo
-from actors.operations import check_limits
+from actors.multi_ship import MultiShipState, ShipPrerequisites
+from actors.operations import OPERATION_KINDS, check_limits
 from runtime.actor import actor_for
 from runtime.control import Conflict
 from runtime.leases import ship_lease
@@ -104,7 +105,19 @@ def _build(rule: Rule, start: Start, ship: ShipInfo, context: JobContext) -> Bas
     except Exception:  # noqa: BLE001 - a bad rule or factory must not stop the dispatcher
         log.exception("dispatcher: job %s failed to build for %s", start.kind, ship.symbol)
         return None
+    job = _pooled(start, ship, job) if job is not None and start.pool else job
     return job if job is not None and _runnable(rule, ship, job) else None
+
+
+def _pooled(start: Start, ship: ShipInfo, job: BaseState) -> BaseState | None:
+    """The job as the pool of copies `POST /operations` makes for the kind (None: the kind has no pool)."""
+    kind = OPERATION_KINDS.get(start.kind)
+    if kind is None or kind.run_mode != "copies":
+        log.error("dispatcher: kind %s runs no pool; a rule's `pool` start is skipped", start.kind)
+        return None
+    role = next(iter(kind.roles.values()))
+    return MultiShipState(template=job, prerequisites=ShipPrerequisites.model_validate(role.prerequisites),
+                          ships=[ship.symbol])
 
 
 def _runnable(rule: Rule, ship: ShipInfo, job: BaseState) -> bool:

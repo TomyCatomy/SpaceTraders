@@ -4,7 +4,8 @@ The phases' decisions: for each phase, what to do now, as pure functions of the 
 to wait. Submodules: `common` (one-off reads, the credits refresh every phase makes), `early` (BOOT, PROBES, FLEET),
 `trade` (TRADE), `command` (the command ship's contracts-or-trading choice, every phase from TRADE), `extraction`
 (EXTRACTION), `late` (GATE, EARN), `refill` (the trade pool back to `trade_ships`, every phase from FLEET on),
-`topup` (the probes the system still needs, every phase from TRADE on), `labels` (the run's operations carry the
+`topup` (the probes the system still needs, every phase from TRADE on), `scouts` (one scout operation per
+system), `labels` (the run's operations carry the
 `startup` label).
 """
 from scripts.startup.actions import Action
@@ -17,6 +18,7 @@ from scripts.startup.phases.extraction import extraction
 from scripts.startup.phases.labels import label_operations
 from scripts.startup.phases.late import earn, gate
 from scripts.startup.phases.refill import refill
+from scripts.startup.phases.scouts import consolidate_scouts
 from scripts.startup.phases.topup import topup
 from scripts.startup.phases.trade import trade
 from scripts.startup.phases.trickle import TRICKLE, trickle, tune
@@ -40,7 +42,8 @@ def decide(phase: Phase, obs: Observation, progress: Progress, cfg: StartupConfi
     later = PHASES[phase](obs, progress, cfg) + refilling + _gate_early(obs, progress, cfg, phase)
     probes = [] if not phase.at_least(Phase.TRADE) or any(a.command is not None for a in later) else (
         topup(obs, progress, cfg, phase))
-    return refresh_agent(obs, progress, cfg) + command + probes + later + (
+    scouts = consolidate_scouts(obs) if phase.at_least(Phase.PROBES) else []
+    return refresh_agent(obs, progress, cfg) + command + probes + scouts + later + (
         label_operations(obs, phase) if phase.at_least(Phase.TRADE) else [])
 
 

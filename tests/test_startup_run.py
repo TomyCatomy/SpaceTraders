@@ -81,7 +81,7 @@ def _shuttles(server) -> int:
 
 
 def _pools(store) -> list:
-    return [s for s in store.load() if s.kind == "multi_ship" and not s.finished]
+    return [s for s in store.load() if s.kind == "multi_ship" and not s.finished and s.template.kind == "trade"]
 
 
 KILL_POINTS = {
@@ -112,7 +112,7 @@ async def test_a_run_killed_in_the_trade_phase_resumes_with_one_pool_and_buys_on
     assert len(_pools(store)[0].ships) >= 2
     progress = await run_startup(run, hooks(server, store))
     assert progress.phase is Phase.DONE and progress.runs == 2 and _types(server) == FLEET
-    assert len([p for p in _pools(store) if p.template.kind == "trade"]) == 1
+    assert len(_pools(store)) == 1
 
 
 def _went_trading(run) -> bool:
