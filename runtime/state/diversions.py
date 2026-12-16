@@ -18,10 +18,11 @@ class DiversionItem(BaseModel):
 
 
 class DiversionRequest(BaseModel):
-    """What the holder (a contract plan, claiming `contract_id`) asks for now."""
+    """What the holder (a contract plan, claiming `contract_id`, or a supply plan with a `market`) asks for now."""
     holder: str
-    contract_id: str
+    contract_id: str  # the diversion's key (a supply plan: its own, no contract)
     items: list[DiversionItem]
+    market: str | None = None  # a market to sell the units at (a supply plan), instead of a contract to deliver to
 
 
 class DiversionHooks:
@@ -43,6 +44,10 @@ class DiversionHooks:
         """Units per good this operation still has to carry for the contract (claimed, not yet delivered, not
         lapsed): what the contract may count on."""
         return {}
+
+    def diverted_delivered(self, contract_id: str) -> int:
+        """Units this operation has delivered so far for the key (a supply plan counts them as sold)."""
+        return 0
 
     def release_diversion(self, holder: str) -> None:
         """A `Supervisor.update` change: stop carrying anything for `holder` (idempotent)."""

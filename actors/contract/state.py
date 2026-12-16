@@ -7,6 +7,7 @@ from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, SerializeAsAny, field_validator
 
+from actors.contract.hooks import ContractHooks
 from actors.supply import SupplierState
 from runtime.actor import Outcome, StepContext
 from runtime.clock import Clock
@@ -39,7 +40,7 @@ class Batch(BaseModel):
     good: str
 
 
-class ContractState(BaseState):
+class ContractState(ContractHooks, BaseState):
     kind: Literal["contract"] = "contract"
     phase: ContractPhase = ContractPhase.SHIPS
     schema_version: int = 2  # 2: supplied by suppliers (1 bought and delivered itself)
@@ -133,6 +134,7 @@ def _remembers_infeasible(step):
         try:
             return await step(s, ctx)
         except ContractError as error:
-            remember_infeasible(s.contract_id, ctx, str(error))
+            if s.remembers_infeasible:
+                remember_infeasible(s.contract_id, ctx, str(error))
             raise
     return wrapper

@@ -13,6 +13,8 @@ A contract plan (actors/contract_plan/) that decided to use this operation asks 
 - a diversion lapses (`lapse`, every RUN step) when its window is over (and no leg holds a reservation), or when its
   holder ended; `release_diversion` (the plan, when its haul ends) removes it at once. Legs already on the way
   deliver what they hold and then sell as usual.
+- a supply plan's diversion (`Diversion.market`, actors/supply_market) sells the units at that market instead
+  (`SellAtMarketState`, never across systems);
 - a contract in another system (`Diversion.cross`, with the gates to jump to, `via`, and back, `back`: the plan's
   route, actors/contract_plan/xsys.py): the DeliverContract flies with TravelTo `allow_jump` to the drop-off, delivers
   and, still in the contract's system, returns to where it started (the site) before the leg goes on to sell;
@@ -25,6 +27,7 @@ from actors.cyclical import CyclicalState
 from actors.deliver import DeliverContractState
 from actors.extraction.diversion_model import Diversion
 from actors.extraction.state import ExtractionState
+from actors.market_drop import SellAtMarketState
 from actors.sell import SellCargoState
 from actors.sequence import SequenceState
 from runtime.actor import StepContext
@@ -41,10 +44,14 @@ def reserve(s: ExtractionState, ship: str, now: datetime) -> Diversion | None:
     return None
 
 
-def deliver_for(s: ExtractionState, ship: str, d: Diversion | None) -> list[DeliverContractState]:
-    """The DeliverContract a leg runs before its sale (none without a diversion)."""
+def deliver_for(s: ExtractionState, ship: str, d: Diversion | None) -> list[DeliverContractState | SellAtMarketState]:
+    """The DeliverContract a leg runs before its sale (none without a diversion); for a supply plan's diversion
+    (`market`), a SellAtMarket there."""
     if d is None:
         return []
+    if d.market is not None:
+        return [SellAtMarketState(ship=ship, claim=d.contract_id, good=d.good, market=d.market,
+                                  max_units=d.reserved[ship], burn=s.burn, time_value=s.time_value)]
     return [DeliverContractState(ship=ship, contract_id=d.contract_id, good=d.good, max_units=d.reserved[ship],
                                  burn=s.burn, time_value=s.time_value, allow_jump=d.cross, via=d.via,
                                  back=d.back)]
@@ -70,7 +77,7 @@ async def attach_to_waiting(ctx: StepContext, s: ExtractionState) -> None:
             d.reserved.pop(ship, None)
 
 
-def _wrap(deliver: DeliverContractState, applied: list[bool]):
+def _wrap(deliver: DeliverContractState | SellAtMarketState, applied: list[bool]):
     def change(leg: BaseState) -> None:
         waiting = (isinstance(leg, CyclicalState) and not leg.finished and not leg.in_task() and not leg.ran_task
                    and isinstance(leg.task, SellCargoState))
@@ -86,9 +93,10 @@ def free(s: ExtractionState, ship: str) -> None:
         d.reserved.pop(ship, None)
 
 
-def learn_delivery(s: ExtractionState, node: DeliverContractState) -> None:
+def learn_delivery(s: ExtractionState, node: DeliverContractState | SellAtMarketState) -> None:
+    key = node.claim if isinstance(node, SellAtMarketState) else node.contract_id
     for d in s.diversions:
-        if d.contract_id == node.contract_id and d.good == node.good:
+        if d.contract_id == key and d.good == node.good:
             d.delivered += node.dropped
 
 

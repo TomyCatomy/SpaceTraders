@@ -54,6 +54,23 @@ class ContractParams(_Params):
     time_value: float | None = Field(default=20, description="credits per second (null: the fastest route)")
 
 
+class SupplyMarketParams(_Params):
+    market: str = Field(description="the marketplace waypoint to supply (in the command ship's system)")
+    good: str
+    units: int = Field(gt=0, description="the total to sell at the market")
+    source: Literal["auto", "buy", "extract"] = Field(default="auto", description="auto: buy or divert running "
+                                                      "extraction by the sourcing rule; buy; extract: only divert")
+    max_unit_price: int | None = _live(default=None, ge=0, description="hard limit on a purchase price")
+    max_loss_per_unit: int = _live(default=0, ge=0, description="stop buying once buy price + fuel per unit passes "
+                                   "the market's sell price by more than this")
+    max_total_loss: int | None = _live(default=None, ge=0, description="stop once the operation's ledger loss "
+                                       "exceeds this")
+    buyers: list[str] = []
+    borrow: int = Field(default=3, ge=0)
+    burn: bool = True
+    time_value: float | None = Field(default=20, description="credits per second (null: the fastest route)")
+
+
 class GateParams(_Params):
     gate: str | None = Field(default=None, description="the gate waypoint (default: our system's)")
     credit_reserve: int = _live(default=500_000, ge=0)

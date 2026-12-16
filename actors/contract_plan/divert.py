@@ -10,6 +10,9 @@ from actors.contract_plan.state import ContractPlanState
 from models.contracts.contract import ContractOrder
 from runtime.actor import StepContext
 
+ONLY_WINDOW = 3600  # mode `only` (nothing is bought): the claim lasts at least this many seconds ...
+ONLY_FACTOR = 10  # ... and this many times the operations' estimated time
+
 
 def _open_units(s: ContractPlanState) -> dict[str, tuple[int, str]]:
     """good -> (units still to deliver, where)."""
@@ -30,8 +33,11 @@ def decide_sourcing(s: ContractPlanState, ctx: StepContext) -> None:
     """Decide once, before borrowing and accepting, where each good comes from (sourcing.py) and keep it on the plan."""
     if s.sourcing is not None:
         return
-    goods = [decide(good, units, buy_option(s, good, dest), extraction_options(s, ctx, good, dest), s.extraction)
-             for good, (units, dest) in _open_units(s).items()]
+    only = s.extraction == "only"  # extraction supplies all of it: no buy option, so no window to compare with
+    goods = [decide(good, units, None if only else buy_option(s, good, dest), extraction_options(s, ctx, good, dest),
+                    s.extraction) for good, (units, dest) in _open_units(s).items()]
+    for good in goods if only else []:  # nothing else can supply it: the claim waits for the operations, generously
+        good.window_seconds = max(ONLY_WINDOW, ONLY_FACTOR * max([c.seconds for c in good.choices], default=0))
     s.sourcing = Sourcing(mode=s.extraction, goods=goods)
 
 

@@ -41,10 +41,10 @@ def note_response(ctx: StepContext, ship: str | None, response: Any) -> None:
     _note(ctx, "note_transaction", transaction if isinstance(transaction, Transaction) else None, now)
     _note(ctx, "note_contract", getattr(response, "contract", None), now)
     _note(ctx, "note_construction", getattr(response, "construction", None), now)
-    _note(ctx, "note_ledger", ledger_entries(ship, response, _holder(ctx, ship)) or None, now)
+    _note(ctx, "note_ledger", ledger_entries(ship, response, ledger_holder(ctx, ship)) or None, now)
 
 
-def _holder(ctx: StepContext, ship: str | None) -> tuple[str, str] | None:
+def ledger_holder(ctx: StepContext, ship: str | None) -> tuple[str, str] | None:
     """The top-level actor the movement counts for: the root of the ship's lease holders (the job or pool it works
     for), else the root of the actor whose step is running (a contract payment, a ship purchase)."""
     supervisor = ctx.supervisor

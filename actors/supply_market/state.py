@@ -1,0 +1,62 @@
+"""SupplyPlanState: the plan of a `supply_market` operation, a ContractPlanState whose "contract" is its own order."""
+from typing import ClassVar, Literal
+
+from pydantic import model_validator
+
+from actors.contract_plan import ContractPlanState
+from actors.contract_plan.margin import fuel_per_unit
+from actors.market_drop import SaleLot
+from actors.supply_market.haul import SupplyHaulState
+from models.contracts.contract import ContractOrder
+
+SOURCES = {"auto": "auto", "buy": "never", "extract": "only"}  # `source` -> the plan's extraction mode
+
+
+class SupplyPlanState(ContractPlanState):
+    kind: Literal["supply_plan"] = "supply_plan"
+    remembers_infeasible: ClassVar[bool] = False
+    cross_system: ClassVar[bool] = False  # the market and the buyers are in one system, and so are its extractions
+
+    market: str  # the waypoint to supply
+    good: str
+    units: int  # the total to sell there
+    source: Literal["auto", "buy", "extract"] = "auto"
+    max_loss_per_unit: int = 0  # buyers stop above the market's price + this - fuel per unit (loss.py)
+    max_total_loss: int | None = None  # the operation stops once its ledger loss passes this
+    negotiate: bool = False
+    accepted: bool = True  # there is no contract to accept
+
+    sold: int = 0  # units sold at the market, by the haul and the operations that carried units
+    reason: str | None = None  # why it ended before every unit was sold
+    lots: list[SaleLot] = []  # the haul's sales, kept when it ends (while it runs: `sale_lots()`)
+
+    @model_validator(mode="after")
+    def _own_order(self) -> "SupplyPlanState":
+        if self.units <= 0:
+            raise ValueError("units must be positive")
+        self.extraction = SOURCES[self.source]
+        if self.contract_id is None:  # the key its diversions and haul go by
+            self.contract_id = f"supply:{self.actor_id}"
+        if not self.deliveries:
+            self.deliveries = [ContractOrder(tradeSymbol=self.good, destinationSymbol=self.market,
+                                             unitsRequired=self.units, unitsFulfilled=self.sold)]
+        return self
+
+    def haul_state(self, suppliers: list) -> SupplyHaulState:
+        seller = self.sellers.get(self.good)
+        fuel = 0.0 if seller is None else fuel_per_unit(self, seller, self.market)
+        return SupplyHaulState(contract_id=self.contract_id, suppliers=suppliers, burn=self.burn,
+                               time_value=self.time_value, diverted=list(self.diversion.granted), market=self.market,
+                               good=self.good, units=self.units - self.sold, max_unit_price=self.max_unit_price,
+                               max_loss_per_unit=self.max_loss_per_unit, max_total_loss=self.max_total_loss,
+                               fuel_per_unit=fuel)
+
+    def budget_tag(self) -> None:
+        return None  # a trade-like spender: the loss cap bounds it, not a budget claim
+
+    def drop_market(self) -> str:
+        return self.market
+
+    def sale_lots(self) -> list[SaleLot]:
+        haul = self.sub if isinstance(self.sub, SupplyHaulState) else None
+        return haul.lots if haul is not None else self.lots

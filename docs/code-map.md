@@ -165,6 +165,24 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   the contract by the transports (or the extractors of a sell-here site) before they sell the rest, lapsing with its
   window or its holder. FakeServer: `add_gas_giant`.
 
+- `actors/supply_market/` + `actors/market_drop/` – the `supply_market` operation kind (several may run; roles `command`,
+  `buyer`): supply a market with a good, what the contract operation does with a different drop-off. The sharing is by
+  hooks: `ContractHooks` (`actors/contract/hooks.py`: read the target, what is still needed, a batch's drop-off, the
+  diverted units seen, when it is blocked on a price) on `ContractState`, `PlanHooks` (`actors/contract_plan/hooks.py`:
+  the haul to call, the budget tag, the market diverted goods are sold at, `cross_system`) on `ContractPlanState`; the
+  contract keeps the defaults. `SupplyPlanState` (kind `supply_plan`, a ContractPlanState whose one delivery term is
+  its own `market` / `good` / `units`; `source` `auto` / `buy` / `extract` = extraction mode `auto` / `never` / `only`,
+  `max_unit_price`, `max_loss_per_unit`, `max_total_loss`; one system) runs `PlanSupply` (PlanContract's steps without
+  the contract's: sources, sourcing rule, borrowing, DIVERT, then the haul); `SupplyHaulState` (kind `supply_haul`, run
+  by `FulfillSupply`) is the contract haul counting its own sales: batches' drop-off `SellAtMarketState`
+  (`market_drop/`, kind `market_drop`: fly there, sell lot by lot, `lots` = unit price per lot) and, for `extract`,
+  extraction's diversion sells there too (`Diversion.market`, `DiversionRequest.market`, `diverted_delivered`). The loss
+  cap (`loss.py`): buy limit = the market's last sell price + `max_loss_per_unit` - fuel per unit (BuyGood `stop_above`,
+  re-read every lot; batches sized under it by `BuyingRoom`); stops, DONE with a `reason`, when nothing can be bought
+  under it or `max_total_loss` is passed by the ledger net (unsold stock excluded). Live params are read from the plan
+  by the haul each round. Design notes in the packages' `__init__` docstrings; tests `test_supply_market*.py`,
+  `test_market_drop.py`, `test_operations_supply_market.py`, `test_mcp_supply_market.py`.
+
 ## `actors/operations/`
 
 - `actors/operations/` – the operation read model (design: `docs/design/operations.md`, step 1): `Operation` records in `DispatcherState.operations` (id = top-level actor id; kind, title, members by role, params, origin, one status enum, lifecycle history; kept by the dispatcher's PLAN step, which also backfills from the stored actors; immutable, pruned), `kinds.py` (operation kinds, roles, limits), `describe.py` (status, params per state kind; members come from `BaseState.members()`), `sync.py` (`note`, `adopt`, `refresh`), `views.py`; HQ `GET /operations`, `/operations/{id}`, `/operations/kinds`. Step 6 adds the start door: `OPERATION_KINDS` (`kinds.py`: roles, params models in `params.py` with `x-live`, `needs.py`,

@@ -9,10 +9,12 @@ from actors.explore import ExploreState
 from actors.operations import OPERATION_KINDS, Slot, job_params
 from actors.operations.params import live_fields
 from actors.scout import ScoutProbeState
+from actors.supply_market import SupplyPlanState
 from actors.trade import TradeState
 from runtime.state.members import AllocationError
 
-STATES = {"trade": TradeState, "scout": ScoutProbeState, "gate": BuildGateState, "explore": ExploreState}
+STATES = {"trade": TradeState, "scout": ScoutProbeState, "gate": BuildGateState, "explore": ExploreState,
+          "supply_market": SupplyPlanState}
 
 
 @pytest.mark.parametrize("kind", sorted(STATES))
@@ -30,6 +32,7 @@ def test_ships_by_role_become_the_params_of_the_job():
     slots = {"command": [Slot("C")], "buyer": [Slot("B1"), Slot("B2")]}
     assert job_params("contract", {"buyers": ["B0"]}, slots) == ("C", {
         "buyers": ["B0", "B1", "B2"]})
+    assert job_params("supply_market", {"market": "M"}, slots) == ("C", {"market": "M", "buyers": ["B1", "B2"]})
     assert job_params("gate", {"burn": False}, {"buyer": [Slot("B1"), Slot("B2")]}) == (
         "B1", {"burn": False, "buyers": ["B2"]})
     assert job_params("explore", {}, {"probe": [Slot("P1"), Slot("P2")]}) == ("P1", {"probes": ["P2"]})

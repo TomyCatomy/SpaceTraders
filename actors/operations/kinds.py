@@ -11,6 +11,7 @@ from actors.operations.params import (
     GateParams,
     ScoutParams,
     StationParams,
+    SupplyMarketParams,
     SurveyParams,
     TradeParams,
     live_fields,
@@ -64,6 +65,8 @@ OPERATION_KINDS: dict[str, KindInfo] = {k.name: k for k in [
            "transport": RoleInfo(live=True)}, params=ExtractionParams),
     _kind("contract", "Negotiate, supply and fulfill procurement contracts.",
           {"command": RoleInfo(1, 1), "buyer": RoleInfo(live=True)}, _ONE, params=ContractParams),
+    _kind("supply_market", "Supply a market with a good: buy it or divert extraction, sell it there (loss cap).",
+          {"command": RoleInfo(1, 1), "buyer": RoleInfo(live=True)}, params=SupplyMarketParams),
     _kind("gate", "Supply a jump gate's construction site.", {"buyer": RoleInfo(1, live=True)},
           {"code": "limit_one_per_site", "per": "params.gate"}, params=GateParams),
     _kind("explore", "Expand through the jump gates with probes, buying more on arrival.",
@@ -78,7 +81,8 @@ OPERATION_KINDS: dict[str, KindInfo] = {k.name: k for k in [
 ]}
 
 _BY_ACTOR = {"trade": "trade", "scout_markets": "scout", "scout_probe": "scout", "extraction": "extraction",
-             "contract_plan": "contract", "build_gate": "gate", "explore": "explore", "survey": "survey",
+             "contract_plan": "contract", "supply_plan": "supply_market",
+             "build_gate": "gate", "explore": "explore", "survey": "survey",
              "station": "station", "stay": "station", "buy_ships": "purchase", "acquire_mine": "mine",
              "contract_deliver": "deliver"}
 POOL_KINDS = ("multi_ship", "multi_ship_cyclical")

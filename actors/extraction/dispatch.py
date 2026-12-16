@@ -12,6 +12,7 @@ from actors.extraction.sale import sale_choice
 from actors.extraction.site import SURVEY_VALIDITY, TRANSPORT, SiteSpec
 from actors.extraction.stand import SiteRole, SiteStandState
 from actors.extraction.state import MAX_FAILURES, ExtractionState
+from actors.market_drop import SellAtMarketState
 from actors.sell import SellCargoState
 from runtime.actor import StepContext
 from runtime.parts import history
@@ -45,7 +46,7 @@ def _ended(s: ExtractionState, now: datetime, leg: CyclicalState) -> None:
 
 
 def _learn(s: ExtractionState, ship: str, node) -> None:
-    if isinstance(node, DeliverContractState):
+    if isinstance(node, (DeliverContractState, SellAtMarketState)):
         learn_delivery(s, node)
     elif isinstance(node, ExtractCargoState):
         s.max_yield[ship] = max(s.max_yield.get(ship, 0), node.max_yield)

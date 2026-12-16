@@ -36,6 +36,8 @@ def extraction_options(s: ContractPlanState, ctx: StepContext, good: str, dest: 
     ops, links = [op for op in ctx.supervisor.running() if _usable(op, s)], None
     found = []
     for op in ops:
+        if op.system != s.system and not s.cross_system:
+            continue
         if op.system != s.system and links is None:
             links = reachable_links(reader, s.system)
         route = None if op.system == s.system else route_between(links, op.system, s.system)

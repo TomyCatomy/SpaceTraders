@@ -7,6 +7,7 @@ from pydantic import model_validator
 
 from actors.contract import ContractError, remember_infeasible
 from actors.contract_plan.divert_state import ContractDiversions, DiversionState
+from actors.contract_plan.hooks import PlanHooks
 from actors.contract_plan.members import ContractMembers
 from actors.contract_plan.phase import MUTATING as MUTATING  # noqa: PLC0414
 from actors.contract_plan.phase import PlanPhase
@@ -30,7 +31,7 @@ CONTRACT_TIME_VALUE = 20.0
 DEFAULT_BORROW = 3  # the `contract` job borrows at most this many pool ships (a pool keeps one running copy)
 
 
-class ContractPlanState(ContractDiversions, ContractMembers, BaseState):
+class ContractPlanState(PlanHooks, ContractDiversions, ContractMembers, BaseState):
     kind: Literal["contract_plan"] = "contract_plan"
     phase: PlanPhase = PlanPhase.SHIP
 
@@ -128,6 +129,7 @@ def _remembers_infeasible(step):
         try:
             return await step(s, ctx)
         except ContractError as error:
-            remember_infeasible(s.contract_id, ctx, str(error))
+            if s.remembers_infeasible:
+                remember_infeasible(s.contract_id, ctx, str(error))
             raise
     return wrapper
