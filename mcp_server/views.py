@@ -27,6 +27,16 @@ def operation_row(op: dict[str, Any]) -> dict[str, Any]:
             "outcome": op.get("outcome"), "target": op.get("target")}
 
 
+def member_row(member: dict[str, Any]) -> dict[str, Any]:
+    """A member: role, site, state and where it is; a lent ship with `lent_from` (the lender) or `lent_to`."""
+    keys = ("ship", "role", "site", "lent_from", "lent_to", "state")
+    return {**{k: member.get(k) for k in keys}, "at": (member.get("location") or {}).get("waypoint")}
+
+
+def members(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [member_row(m) for m in rows]
+
+
 def operations(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [operation_row(o) for o in rows]
 

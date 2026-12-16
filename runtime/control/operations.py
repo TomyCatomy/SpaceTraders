@@ -101,7 +101,9 @@ class _Selection(BaseModel):
 
 
 class RemoveMembers(_Selection):
-    """Take ships out of a running operation. They are held (automation leaves them alone) unless `release`."""
+    """Take ships out of a running operation. They are held (automation leaves them alone) unless `release`. Ships
+    lent to the operation count too (a `count` takes its own ships first, then lent ones); they always go back to
+    their lender, `release` does not apply to them, and the operation's `borrow` falls by their number."""
     type: Literal["remove_members"] = "remove_members"
     operation_id: str
     release: bool = False

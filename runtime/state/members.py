@@ -92,6 +92,7 @@ class Removal:
     removed: list[str] = field(default_factory=list)
     copies: list[str] = field(default_factory=list)
     finishing: list[str] | None = None
+    note: str | None = None  # a loan release that lowered the borrower's `borrow`: what it says (for the history)
 
 
 class UnknownReceiver(AllocationError):

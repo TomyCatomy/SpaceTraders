@@ -8,6 +8,7 @@ from typing import Any
 
 from actors.multi_ship.prerequisites import ShipPrerequisites
 from runtime.state import Member, Removal, RoleSpec
+from runtime.state.borrow import cut_field
 from runtime.state.members import NotAPool, RoleNotLive, ShipAlreadyHeld, ShipNotHeld
 
 _BUYER = ShipPrerequisites(min_cargo_capacity=1)
@@ -40,6 +41,9 @@ class GateMembers:
         if lent:
             raise RoleNotLive(f"{lent} are on loan from a pool; remove them as borrowed ships (release_loans)")
         return self._leave(picked)
+
+    def cut_borrow(self, ships):
+        return cut_field(self, ships)
 
     def release_borrowed(self, ships, **kw: Any) -> Removal:
         missing = sorted(set(ships) - set(self.borrowed) - set(self.offered))

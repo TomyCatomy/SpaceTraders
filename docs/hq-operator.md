@@ -113,7 +113,8 @@ routes over reading the cache database by hand.
 ## Extraction
 - `GET /operations/{id}/sites`: sites, `units_per_hour` (units, not credits) and `credits_per_hour` (where a value per unit is known), extractors with measured `units_per_hour`, transports, `transports_needed`.
 - Add ships by role: `POST /operations/{id}/ships {"role": extractor|store|surveyor|transport, "ships": [...],
-  "site"}` (or `"buy": [{...}]` to buy them into it); remove (after their cycle): `.../ships/remove {ships, release}`;
+  "site"}` (or `"buy": [{...}]` to buy them into it); remove (after their cycle): `.../ships/remove {ships, release}`; a lent ship (`lent_from`) is released here too: it
+  always goes back to its lender (`release` ignored) and the operation's `borrow` / `transports_wanted` falls by one;
   move extractors: `.../ships/move {ships, site}`.
 - Sale modes per site (`sale`): `transport` (default: store and transports), `here` (a market at, or within 10
   units of, the site buys what it yields: no store, no transport, each drone fills its hold, docks there, sells,

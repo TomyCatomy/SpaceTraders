@@ -1,5 +1,6 @@
 """Releasing lent ships through the borrower's remove / move (any kind that borrows), and refusing it on the lender."""
 from actors.dispatcher.lending_back import _GivingBack
+from actors.dispatcher.loan_pick import pick_with_lent, released
 from actors.members import ReleaseLoans
 from runtime.control import CommandResult, MoveMembers, RemoveMembers, request
 from runtime.leases import ship_lease
@@ -12,7 +13,10 @@ class _LoanRelease(_GivingBack):
     protocol's `release_loans`, also while it is paused). A ship that is not mid-lot goes back to its lender (or on to
     the move's target) at once; one in the middle of a lot finishes it first, is marked `released` on its loan, and
     is returned when the borrower's lease on it is gone (`_return_freed`, after the borrower's next step or at start).
-    On the lender the same ships are refused (`ship_on_loan`) with the borrower's request as the fix."""
+    On the lender the same ships are refused (`ship_on_loan`) with the borrower's request as the fix. A lent ship
+    always goes back to its lender: `release` (idle instead of held) does not apply to it. With `count` / `role` the
+    operation's own ships are picked first, then lent ones. The borrower's `borrow` falls by the ships released
+    (`BaseState.cut_borrow`, noted in its history), so it does not borrow replacements."""
 
     def _loaned_to(self, operation_id: str, ships: list[str] | None) -> list[str]:
         loans = self._dispatcher_state().loans
@@ -28,7 +32,14 @@ class _LoanRelease(_GivingBack):
             raise ShipOnLoan(f"{sorted(out)} are lent out of {operation_id}: release them at the borrower", fix,
                              sorted({loan.borrower for loan in out.values()}))
 
+    def _counted(self, command):
+        """A `count` / `role` command as the explicit ships it means, lent ones included (after the own ones)."""
+        picked = pick_with_lent(self._members_control().state(command.operation_id), command,
+                                self._dispatcher_state().loans)
+        return command if picked is None else command.model_copy(update={"ships": picked, "count": None})
+
     async def _remove_members(self, command: RemoveMembers) -> CommandResult:
+        command = self._counted(command)
         self._refuse_lent_out(command.operation_id, command.ships)
         lent = self._loaned_to(command.operation_id, command.ships)
         if not lent:
@@ -41,6 +52,7 @@ class _LoanRelease(_GivingBack):
         return self._done(ships, command.operation_id, self._supervisor.get(command.operation_id), finishing)
 
     async def _move_members(self, command: MoveMembers) -> CommandResult:
+        command = self._counted(command)
         self._refuse_lent_out(command.operation_id, command.ships)
         lent = self._loaned_to(command.operation_id, command.ships)
         if not lent or command.to is None or command.to == command.operation_id:
@@ -65,10 +77,17 @@ class _LoanRelease(_GivingBack):
         change = ReleaseLoans(self._supervisor, ships, finish)
         await self._supervisor.update(borrower, change)
         await self._change_loans(lambda loans: [loans[s].__setattr__("released", True) for s in ships if s in loans])
+        if change.removal.note:
+            await self._change_dispatcher(lambda d: self._note_release(d, borrower, change.removal.note))
         self._supervisor.nudge(borrower)
         if give_back:
             await self._return_freed(self._supervisor.get(borrower))
         return change.removal
+
+    def _note_release(self, d, borrower: str, note: str) -> None:
+        record = d.operations.get(borrower)
+        if record is not None:
+            d.operations[borrower] = released(record, note, self._supervisor.ctx.clock.now())
 
     async def _return_freed(self, state: BaseState | None) -> None:
         """Give back the released ships of this borrower that it no longer holds (leases are the truth)."""

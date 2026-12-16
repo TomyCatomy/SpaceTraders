@@ -2,32 +2,13 @@
 from support.allocation import quiet, start_pool
 from support.dispatcher import policy, supervisor_for, wait_for
 from support.gate import build, gate_world
+from support.loans import LIMITS, POOL_SHIPS, LendableHoldState, lent_gate
 from support.multi_ship import HoldState
-from test_build_gate_borrow import LIMITS, GateLendableHoldState
 
 from actors.dispatcher import Dispatcher
 from hq.routes.operation_ships import _lent_with
 from runtime.control import MoveMembers, RemoveMembers
 from runtime.store import StateStore
-
-LENDABLE = GateLendableHoldState().model_dump(mode="json")
-POOL_SHIPS = ["SHIP-1", "SHIP-2", "SHIP-3"]
-
-
-async def lent_gate(supervisor, *, batches: bool):
-    """A running dispatcher with a pool of three, and a gate with two ships lent to it, paused: before its first
-    batch (`batches` False) or once both ships are in one."""
-    dispatcher = Dispatcher(supervisor, policy())
-    await dispatcher.start()
-    await quiet(supervisor, dispatcher)
-    pool_id = await start_pool(dispatcher, POOL_SHIPS, template=LENDABLE)
-    await quiet(supervisor, dispatcher)
-    gate = build(ship=None, borrow=2, max_unit_price=LIMITS)
-    supervisor.add(gate)
-    await wait_for(lambda: supervisor.get(gate.actor_id).borrowed and
-                   bool(supervisor.get(gate.actor_id).batches) is batches, limit=50_000)
-    await supervisor.pause(gate.actor_id)
-    return dispatcher, pool_id, gate.actor_id
 
 
 def remove(gate_id, ships):
@@ -100,7 +81,7 @@ async def test_a_lent_ship_moves_on_to_another_operation_unless_it_is_mid_batch(
         await quiet(supervisor, dispatcher)
         template = HoldState().model_dump(mode="json")
         other = await start_pool(dispatcher, ["SHIP-4"], template=template)
-        pool_id = await start_pool(dispatcher, POOL_SHIPS, template=LENDABLE)
+        pool_id = await start_pool(dispatcher, POOL_SHIPS, template=LendableHoldState().model_dump(mode="json"))
         await quiet(supervisor, dispatcher)
         gate = build(ship=None, borrow=2, max_unit_price=LIMITS)
         supervisor.add(gate)

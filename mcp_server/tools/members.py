@@ -3,6 +3,7 @@ from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 
+from mcp_server import views
 from mcp_server.client import HQClient
 from mcp_server.entries import Buy, Mode, plain
 from mcp_server.tools.base import READ, STOP, WRITE, read, send
@@ -16,9 +17,10 @@ def _body(**fields: Any) -> dict[str, Any]:
 
 def register(mcp: MCPServer, hq: HQClient) -> None:
     @mcp.tool(annotations=READ)
-    async def operation_ships(operation_id: str) -> str:
-        """The members of an operation with role and site."""
-        return await read(hq, f"/operations/{operation_id}/ships")
+    async def operation_ships(operation_id: str, detail: bool = False) -> str:
+        """The members of an operation with role, site, state and place; a lent ship has `lent_from` (its lender,
+        release it here) or `lent_to` (its borrower, release it there)."""
+        return await read(hq, f"/operations/{operation_id}/ships", detail=detail, shape=views.members)
 
     @mcp.tool(annotations=WRITE)
     async def add_ships(operation_id: str, ships: list[str] | None = None, buy: list[Buy] | None = None,
@@ -32,8 +34,8 @@ def register(mcp: MCPServer, hq: HQClient) -> None:
     @mcp.tool(annotations=STOP)
     async def remove_ships(operation_id: str, ships: list[str] | None = None, count: int | None = None,
                            role: str | None = None, finish_task: bool = False, release: bool = False) -> str:
-        """Take ships out of an operation: exactly one of `ships` / `count`. They are held (`release`: idle);
-        `finish_task`: a cyclical copy finishes its task first."""
+        """Take ships out of an operation: exactly one of `ships` / `count` (own first, then lent ones, which go
+        back to their lender whatever `release` says). Held (`release`: idle); `finish_task`: a copy finishes first."""
         body = _body(ships=ships, count=count, role=role, finish_task=finish_task, release=release)
         return await send(hq, "POST", f"/operations/{operation_id}/ships/remove", json=body)
 

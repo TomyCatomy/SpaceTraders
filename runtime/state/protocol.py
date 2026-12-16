@@ -1,5 +1,5 @@
 """The members protocol on BaseState: who is in an operation, and how ships join and leave it (design 4.4)."""
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from runtime.leases import SHIP_PREFIX
@@ -100,12 +100,21 @@ class MembersProtocol:
         """Give back ships this operation borrowed (also while it is paused): one in the middle of a lot for it
         finishes the lot first (`Removal.finishing`; nothing aboard is stranded), or with `finish=False` the
         request is refused (`ShipBusy`) before anything changes. Kinds that borrow in another way override
-        `release_borrowed`."""
+        `release_borrowed`. The operator took them away, so the operation's `borrow` falls by as many (`cut_borrow`,
+        `Removal.note`): it must not borrow replacements. A loan that ends by itself never comes through here."""
         if not finish:
             from runtime.state.copying import copy_state
             if copy_state(self).release_borrowed(ships, **kw).finishing:
                 raise ShipBusy(f"{ships} are busy with a lot of {self.actor_id}: remove them (they finish it first)")
-        return self.release_borrowed(ships, **kw)
+        cut = self.cut_borrow(ships)
+        removal = self.release_borrowed(ships, **kw)
+        removal.note = cut()
+        return removal
+
+    def cut_borrow(self, ships: list[str]) -> Callable[[], str | None]:
+        """Before `ships` are released: a function that lowers this operation's live `borrow` (never below 0) by
+        their number, and says so (None: nothing to lower, the kind does not borrow)."""
+        return lambda: None
 
     def release_borrowed(self, ships: list[str], **kw: Any) -> Removal:
         """Take borrowed `ships` out (default: as ordinary members, `remove_members`)."""

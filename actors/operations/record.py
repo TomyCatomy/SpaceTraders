@@ -37,7 +37,7 @@ class Outcome(BaseModel):
 
 class HistoryEntry(BaseModel):
     at: datetime | None  # None: not known (recorded from a stored actor)
-    event: Literal["started", "adopted", "paused", "resumed", "finished"]
+    event: Literal["started", "adopted", "paused", "resumed", "finished", "released"]
     status: OperationStatus
     note: str | None = None
 

@@ -14,6 +14,7 @@ from actors.multi_ship.prerequisites import ShipPrerequisites
 from actors.supply import DirectTradeSupplierState
 from runtime.parts import with_ship
 from runtime.state import Member, Removal, RoleSpec
+from runtime.state.borrow import cut_field
 from runtime.state.members import AllocationError, NotAPool, RoleNotLive, ShipNotHeld
 
 _BUYER = ShipPrerequisites(min_cargo_capacity=1)  # a buyer carries what it buys
@@ -66,6 +67,9 @@ class ContractMembers:
         if fixed:
             raise RoleNotLive(f"only the plan's own buyers can leave, not {fixed} (the command ship, borrowed ships)")
         return self._leave_plan(picked)
+
+    def cut_borrow(self, ships):
+        return cut_field(self, ships)
 
     def release_borrowed(self, ships, **kw: Any) -> Removal:
         missing = sorted(set(ships) - set(self.borrowed) - set(self.offered))

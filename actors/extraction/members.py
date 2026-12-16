@@ -11,6 +11,7 @@ from actors.extraction.site import AUTO, HERE
 from actors.multi_ship import AllocationError, ShipNotHeld
 from runtime.cache import system_of
 from runtime.state import Member, Removal, RoleSpec
+from runtime.state.borrow import cut_field
 
 
 def sell_at_for(s, reader: Any, now: datetime, waypoint: str | None, mode: str | None, sale: str | None,
@@ -81,6 +82,10 @@ class ExtractionMembers:
         change = Remove(self.pick_members(role, ships, count))
         change(self)
         return Removal(removed=change.ships, finishing=change.finishing)
+
+    def cut_borrow(self, ships: list[str]):
+        """A borrowed transport taken away lowers `transports_wanted` (a store goes with its site's `want_store`)."""
+        return cut_field(self, [x for x in ships if x in self.transports], "transports_wanted")
 
     def move_members(self, ships: list[str], *, site: str | None = None, **kw: Any) -> None:
         reader, now, fleet = kw.get("reader"), kw.get("now"), kw.get("fleet") or {}
