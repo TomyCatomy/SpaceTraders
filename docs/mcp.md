@@ -55,7 +55,12 @@ the tool takes), not pydantic's dump.
   `patch_operation` (title, labels, live params, `target`). `start_operation` `ships` is role -> entries, each a ship
   symbol, `{"ship", "site", "mode"}` or `{"buy": {"type", "count", "site", "mode", "max_price", "credit_reserve",
   ...}}`: `site` and `mode` go inside `buy`. A malformed entry is a short `bad_arguments` error naming the field
-  (`ships.extractor.0.buy.type: missing`).
+  (`ships.extractor.0.buy.type: missing`; the error gives an example `ships` shape). `start_operation` also takes
+  `title`, `labels` (stored, listed; `patch_operation` replaces them) and `take`: ships working in a pool leave it
+  first (a `ship_in_operation` refusal's first `fix` is this very request with `take`).
+- Writes (`add_ships`, `remove_ships`, `move_ships`, `set_site_sale`, `remove_site`, pause / resume / stop, hold /
+  release) answer a short confirmation (`ok`, `operation_id`, `ships`, `changed`); `detail=true`: HQ's full answer.
+  Tools answer one JSON text (no `structuredContent` copy of it as a string).
 - Members and sites: `operation_ships`, `add_ships` (`buy` entries are the inner `{"type", ...}` objects),
   `remove_ships`, `move_ships`, `operation_sites` (with `yields` per site), `set_site_sale`, `remove_site`.
 - Automation: `automation`, `set_automation`, `rules`, `add_rule`, `update_rule`, `delete_rule`, `order_rules`
@@ -67,8 +72,8 @@ the tool takes), not pydantic's dump.
 - Income: `earnings` (total, per ship / operation / kind), `earnings_rates` (net credits per hour per ship),
   `ledger` (`group` of actor_kind / kind / good / ship / actor_id / hour with `since` / `until`, else the newest
   entries), `price_history` (market, good, system, hours; newest first, unchanged repeats dropped, `latest_at`),
-  `market` (one cached market: imports/exports/exchange, last prices), `markets` (system, good, role: who exports /
-  imports it), `api_usage` (requests per
+  `market` (one cached market: imports/exports/exchange, last prices), `markets` (good, optional system, role: who exports /
+  imports it; no system: every cached one), `construction` (a site's materials required / fulfilled / remaining), `api_usage` (requests per
   minute against the limit, by priority, source and status).
 
 Resources: `hq://operation-kinds`, `hq://overview`.

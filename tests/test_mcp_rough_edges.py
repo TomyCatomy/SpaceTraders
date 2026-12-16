@@ -44,7 +44,8 @@ async def test_start_operation_buy_entries_are_typed_with_short_errors():
         assert "credit_reserve" in schema and "max_price" in schema and "INSIDE" in tools["start_operation"].description
         beside = await agent.refused("start_operation", kind="extraction",
                                      ships={"extractor": [{"buy": {"count": 1}, "site": AST}]})
-        assert beside["code"] == "bad_arguments" and len(beside["error"]) < 300
+        assert beside["code"] == "bad_arguments" and len(beside["error"]) < 400
+        assert 'ships={"extractor"' in beside["error"]  # the error gives an example of the shape
         assert "ships.extractor.0.buy.type: missing" in beside["error"] and "site" in beside["error"]
         flat = await agent.refused("start_operation", kind="extraction", ships={"extractor": [{"buy": "SHIP_X"}]})
         assert flat["code"] == "bad_arguments" and len(flat["error"]) < 300
@@ -86,7 +87,8 @@ async def test_income_reads():
         assert {r["keys"]["kind"] for r in grouped["rows"]} == {"SELL", "PURCHASE"} and grouped["total"]["net"] == 600
         since = (now - timedelta(minutes=90)).isoformat()
         assert (await agent.call("ledger", group=["ship"], since=since))["total"]["net"] == -400
-        assert [e["kind"] for e in await agent.call("ledger", limit=1)] == ["PURCHASE"]  # the newest
+        newest = await agent.call("ledger", limit=1)
+        assert [e["kind"] for e in newest["entries"]] == ["PURCHASE"] and "cut" in newest  # the newest, one cut
         assert (await agent.refused("ledger", group=["nope"]))["code"] == "bad_params"
         assert isinstance(await agent.call("price_history", good="IRON_ORE", hours=1, limit=5), dict)
         usage = await agent.call("api_usage", minutes=5)
@@ -148,7 +150,8 @@ def test_price_history_shape_drops_repeats_and_puts_the_newest_first():
               point("t1", 10, market="N")]
     out = _newest(3)(points)
     assert [p["at"] for p in out["points"]] == ["t1", "t5", "t4"] and out["latest_at"] == "t1" and out["older"] == 2
-    assert _newest(0)([]) == {"latest_at": None, "points": []}
+    assert _newest(0)([]) == {"latest_at": None, "points": [], "collapsed": None}
+    assert out["collapsed"] == 1 and [p.get("collapsed") for p in out["points"]] == [None, None, None]
 
 
 async def test_operation_sites_show_what_a_site_yields():

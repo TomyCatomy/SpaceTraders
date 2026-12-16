@@ -57,7 +57,8 @@ class FleetShip(BaseModel):
     held_reason: str | None
     eligible_at: datetime | None  # idle and backing off after a failed job: no new job before then
     job_failures: int
-    last_outcome: str | None
+    last_outcome: str | None = None  # idle / held ship: how its last dispatcher job ended
+    previous_outcome: str | None = None  # a ship working now: how an EARLIER job ended (not the current state)
     registration_role: str
     frame: str
     mounts: list[str] = []  # mount symbols (MOUNT_MINING_LASER_I, MOUNT_GAS_SIPHON_I, ...)

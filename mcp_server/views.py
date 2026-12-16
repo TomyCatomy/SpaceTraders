@@ -20,11 +20,24 @@ def ships(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [ship_row(s) for s in rows]
 
 
+def is_command_result(answer: Any) -> bool:
+    """HQ's `CommandResult` (every command route answers with one): it carries the actor's whole state."""
+    return isinstance(answer, dict) and {"ok", "actor_ids", "finishing", "cancelled"} <= answer.keys()
+
+
+def confirmation(result: dict[str, Any], changed: dict[str, Any] | None = None) -> dict[str, Any]:
+    """A command's short answer: ok, the operation, the ships it touched and what was changed (no state dump)."""
+    others = [a for a in result.get("actor_ids") or [] if a != result.get("actor_id")]
+    return {"ok": result["ok"], "operation_id": result.get("actor_id"), "ships": result.get("ships"),
+            "finishing": result.get("finishing"), "cancelled": result.get("cancelled"), "also": others,
+            "changed": changed, "more": "detail=true for HQ's full answer"}
+
+
 def operation_row(op: dict[str, Any]) -> dict[str, Any]:
     members = [f"{m['ship']}:{m['role']}" + ("(lent)" if m.get("lent") else "") for m in op.get("ships", [])]
     return {"id": op["id"], "kind": op["kind"], "title": op.get("title"), "status": op["status"],
             "waiting": (op.get("waiting_on") or {}).get("reason"), "ships": members,
-            "outcome": op.get("outcome"), "target": op.get("target")}
+            "outcome": op.get("outcome"), "target": op.get("target"), "labels": op.get("labels")}
 
 
 def member_row(member: dict[str, Any]) -> dict[str, Any]:
@@ -44,7 +57,8 @@ def operations(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def operation(op: dict[str, Any]) -> dict[str, Any]:
     """One operation: its row, its params and the last lifecycle entries."""
     return {**operation_row(op), "params": op.get("params"), "history": (op.get("history") or [])[-5:],
-            "loans": op.get("loans"), "origin": op.get("origin")}
+            "loans": op.get("loans"), "origin": op.get("origin"), "phase": op.get("phase"),
+            "waiting_since": (op.get("waiting_on") or {}).get("since"), "last_error": op.get("last_error")}
 
 
 def kind_row(kind: dict[str, Any]) -> dict[str, Any]:

@@ -21,6 +21,10 @@ INSTRUCTIONS = (
 class HQServer(MCPServer):
     """An MCPServer whose wrong-argument errors are one short line, not pydantic's dump."""
 
+    def tool(self, *args: Any, **kwargs: Any):
+        """Tools answer with one JSON text (no `structuredContent` wrapper holding the same JSON as a string)."""
+        return super().tool(*args, **{"structured_output": False, **kwargs})
+
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None):
         try:
             return await super().call_tool(name, arguments, context)
@@ -29,7 +33,7 @@ class HQServer(MCPServer):
                 raise
             tool = self._tool_manager.get_tool(name)
             takes = list((tool.parameters if tool else {}).get("properties", {}))
-            raise ToolError(render_problems(exc.__cause__, arguments, takes)) from exc
+            raise ToolError(render_problems(exc.__cause__, arguments, takes, name)) from exc
 
 
 def create_server(hq: HQClient) -> MCPServer:

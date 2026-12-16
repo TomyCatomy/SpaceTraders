@@ -10,7 +10,7 @@ EXPECTED_TOOLS = {
     "operation_sites", "set_site_sale", "remove_site", "automation", "set_automation", "rules", "add_rule",
     "update_rule", "delete_rule", "order_rules", "preview_rules", "prospects", "extraction_sites", "earnings",
     "earnings_rates", "ledger", "price_history", "api_usage",
-                  "market", "markets"}
+                  "market", "markets", "construction"}
 
 
 async def test_the_tool_set_and_descriptions():

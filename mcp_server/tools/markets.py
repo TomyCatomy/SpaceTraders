@@ -41,7 +41,10 @@ def register(mcp: MCPServer, hq: HQClient) -> None:
         return render(market_view(view, good), limit=0)
 
     @mcp.tool(annotations=READ)
-    async def markets(system: str, good: str, role: Literal["export", "import"] = "export",
+    async def markets(good: str, system: str | None = None, role: Literal["export", "import"] = "export",
                       limit: int = DEFAULT_LIMIT) -> str:
-        """The cached markets of `system` that export (or import) `good`, with its last known price there."""
+        """The cached markets that export (or import) `good`, with its last known price there. `system`: only that
+        one; without, every cached system is searched."""
+        if system is None:
+            return await read(hq, "/markets", params={"good": good}, shape=finder(role, good), limit=limit)
         return await read(hq, f"/systems/{system}/markets", shape=finder(role, good), limit=limit)

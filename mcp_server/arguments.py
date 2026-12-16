@@ -7,6 +7,11 @@ from mcp_server.compact import dump
 
 MAX_PROBLEMS = 4
 TAGS = ("ship", "slot", "buy")
+EXAMPLES = {
+    "start_operation": 'ships = role -> list of symbols, e.g. kind="extraction", ships={"extractor": [{"ship": "M1", '
+                       '"site": "X1-A-B"}], "transport": ["T1"]}',
+    "add_ships": 'e.g. operation_id="op-1", ships=["M2"], role="extractor", site="X1-A-B"',
+}
 
 
 def _where(loc: tuple[Any, ...]) -> str:
@@ -15,7 +20,8 @@ def _where(loc: tuple[Any, ...]) -> str:
     return ".".join(str(p) for p in kept)
 
 
-def short_problems(exc: ValidationError, given: dict[str, Any], takes: list[str]) -> dict[str, Any]:
+def short_problems(exc: ValidationError, given: dict[str, Any], takes: list[str],
+                   tool: str | None = None) -> dict[str, Any]:
     """`{ok, code: bad_arguments, error}`: unknown names (with what the tool takes) and the first few bad values."""
     unknown = sorted(set(given) - set(takes))
     problems: list[str] = []
@@ -27,8 +33,9 @@ def short_problems(exc: ValidationError, given: dict[str, Any], takes: list[str]
             problems.append(problem)
     cut = problems[:MAX_PROBLEMS] + ([f"+{len(problems) - MAX_PROBLEMS} more"] if len(problems) > MAX_PROBLEMS else [])
     error = "; ".join(([f"unknown argument {', '.join(unknown)}"] if unknown else []) + cut)
-    return {"ok": False, "code": "bad_arguments", "error": f"{error}. Takes: {', '.join(takes)}"}
+    hint = f". {EXAMPLES[tool]}" if tool in EXAMPLES else ""
+    return {"ok": False, "code": "bad_arguments", "error": f"{error}. Takes: {', '.join(takes)}{hint}"}
 
 
-def render_problems(exc: ValidationError, given: dict[str, Any], takes: list[str]) -> str:
-    return dump(short_problems(exc, given, takes))
+def render_problems(exc: ValidationError, given: dict[str, Any], takes: list[str], tool: str | None = None) -> str:
+    return dump(short_problems(exc, given, takes, tool))

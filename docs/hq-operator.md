@@ -17,7 +17,9 @@ routes over reading the cache database by hand.
 - Take an idle ship away from automation: `POST /fleet/ships/hold {"ships": [...]}`; give it back:
   `POST /fleet/ships/release`. A working ship is refused (409), the answer names the request that frees it.
 - Start an operation on a ship: `POST /operations {"kind": ..., "ships": {role: [ship]}, "params": {...}}`
-  (`GET /operations/kinds` lists kinds, roles and params).
+  (`GET /operations/kinds` lists kinds, roles and params). `title` and `labels` are stored and listed. A ship in a
+  pool is refused `ship_in_operation`; the first `fix` is the same request with `"take": true`, which first takes
+  the ships out of their operations' live roles (the members protocol), then starts.
 - Move a busy ship to another operation in one call: add `"replace": true`. The operation holding it (a station,
   stay, scout probe, contract or trade of its own) is stopped and the new one started. Ships in a pool or extraction
   are refused (409, `fix` names `/operations/{id}/ships/remove`), as are ships of a ship order, ScoutMarkets or a
@@ -55,7 +57,8 @@ routes over reading the cache database by hand.
 
 ## Market and shipyard data
 - A good everywhere: `GET /goods/{good}/prices`. One market: `GET /markets/{waypoint}`; a system's:
-  `GET /systems/{s}/markets`. History: `GET /price-history?good=`.
+  `GET /systems/{s}/markets`. History: `GET /price-history?good=&since=` (`hours` too). Markets of a good in every cached system:
+  `GET /markets?good=`. Construction progress: `GET /systems/{s}/waypoints/{w}/construction`.
 - Shipyards of a system (ship types even without a ship there): `GET /systems/{s}/shipyards`; one yard with prices
   (only after a ship of ours docked there): `GET /shipyards/{waypoint}`; a type everywhere: `GET /ship-types/{t}/prices`.
 - Gates: `GET /systems/{s}/jump-gate` (connections, built or not, jump prices); unknown links: `POST /actors
@@ -106,7 +109,7 @@ routes over reading the cache database by hand.
 
 ## Money and load
 - Credits: `GET /agent`. Ledger: `GET /ledger`; where the money went: `GET /ledger?group=actor_kind&group=kind&since=...&until=...`
-  (keys `actor_kind`, `kind`, `good`, `ship`, `actor_id`, `hour`; rows of `keys`, `count`, `units`, `income`,
+  (filters `operation_id`, `ship`, `good`, `kind`; header `X-Cut: true` when more than `limit` rows matched; keys `actor_kind`, `kind`, `good`, `ship`, `actor_id`, `hour`; rows of `keys`, `count`, `units`, `income`,
   `spending`, `net`, highest net first, plus `total`; an unknown key is 422); per ship or job: `GET /earnings`, `GET /earnings/rates`.
 - API usage: `GET /requests/summary`; health and scheduler: `GET /health`.
 

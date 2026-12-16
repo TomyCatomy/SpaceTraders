@@ -126,7 +126,8 @@ async def test_a_busy_ship_needs_replace_or_is_in_another_operation():
         trade = (await start(hq, {"kind": "trade", "ships": {"ship": ["SHIP-1"]}})).json()["id"]
         data = await refused(hq, again, "ship_in_operation", 409)
         assert data["blocked_by"] == [trade]
-        assert {f["path"] for f in data["fix"]} == {f"/operations/{trade}/ships/remove", f"/operations/{trade}"}
+        assert {f["path"] for f in data["fix"]} == {"/operations", f"/operations/{trade}/ships/remove",
+                                                    f"/operations/{trade}"}  # the first: this start with `take`
 
 
 async def test_limits_refuse_a_second_explore():

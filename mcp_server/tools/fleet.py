@@ -25,14 +25,14 @@ def register(mcp: MCPServer, hq: HQClient) -> None:
         return await read(hq, f"/fleet/ships/{ship}", detail=False)
 
     @mcp.tool(annotations=WRITE)
-    async def hold_ships(ships: list[str]) -> str:
+    async def hold_ships(ships: list[str], detail: bool = False) -> str:
         """Keep idle ships from automation until released. Working or incoming ships are refused."""
-        return await send(hq, "POST", "/fleet/ships/hold", json={"ships": ships})
+        return await send(hq, "POST", "/fleet/ships/hold", json={"ships": ships}, detail=detail)
 
     @mcp.tool(annotations=WRITE)
-    async def release_ships(ships: list[str]) -> str:
+    async def release_ships(ships: list[str], detail: bool = False) -> str:
         """Give held ships back to automation (held -> idle)."""
-        return await send(hq, "POST", "/fleet/ships/release", json={"ships": ships})
+        return await send(hq, "POST", "/fleet/ships/release", json={"ships": ships}, detail=detail)
 
     @mcp.tool(annotations=WRITE)
     async def buy_ships(ship_type: str, count: int = 1, then: Any = None, order: dict[str, Any] | None = None) -> str:

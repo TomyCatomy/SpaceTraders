@@ -6,8 +6,9 @@ from fastapi.responses import JSONResponse
 
 from hq.deps import COMMAND_ERRORS, Services, command_response
 from hq.errors import HQError
+from hq.operation_fixes import StartBody, start_fix, take_ships
 from hq.operation_schemas import KindView, OperationItem, OperationView
-from runtime.control import CommandResult, StartOperation
+from runtime.control import CommandResult
 
 router = APIRouter(tags=["operations"])
 
@@ -28,14 +29,17 @@ def get_kind(hq: Services, kind: str) -> dict[str, Any]:
 
 @router.post("/operations", status_code=201, response_model=OperationView,
              responses={**COMMAND_ERRORS, 409: {"model": CommandResult}})
-async def start_operation(hq: Services, body: StartOperation) -> Any:
+async def start_operation(hq: Services, body: StartBody) -> Any:
     """Start an operation of a kind (`GET /operations/kinds`): `ships` by role (existing ships, or `{buy: {type, ...}}`
     entries bought into it; with only buy entries it exists as `starting` until its first ship arrives), `params` by
     the kind's schema. Returns the operation (201, `Location`). Everything is checked first; refusals have a `code`
     (`unknown_kind`, `bad_params`, `unknown_ship`, `prerequisites_not_met`, `ship_in_operation`, `needs_replace`,
     `role_full`, `role_not_live`, `no_market_data`, `no_shipyard`, `limit_one_running`, ...) and the requests that
-    fix it."""
-    result = await hq.dispatcher.execute(body)
+    fix it. `title` and `labels` are stored and listed. `take: true` first takes ships that work in another
+    operation's live role (a pool) out of it; the refusal's first `fix` is this very request with `take`."""
+    if body.take and (refused := await take_ships(hq, body.ship_symbols())):
+        return command_response(refused)
+    result = start_fix(hq, body, await hq.dispatcher.execute(body.command()))
     if not result.ok or result.actor_id is None:
         return command_response(result)
     return JSONResponse(hq.dispatcher.operation(result.actor_id), 201,

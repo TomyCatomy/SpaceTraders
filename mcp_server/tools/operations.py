@@ -33,32 +33,39 @@ def register(mcp: MCPServer, hq: HQClient) -> None:
         return await read(hq, f"/operations/kinds/{kind}", detail=True)
 
     @mcp.tool(annotations=WRITE)
-    async def start_operation(kind: str, ships: dict[str, list[Entry]], params: dict[str, Any] | None = None) -> str:
-        """Start an operation. `ships`: role -> entries, each a ship symbol, {"ship", "site", "mode"} or
-        {"buy": {"type", "count", "site", "mode", "max_price", "credit_reserve"}}: site and mode go INSIDE `buy`.
-        Roles: see operation_kinds. `params` by the kind's schema. Refusals carry a `code` and `fix`."""
-        body = {"kind": kind, "ships": plain(ships), "params": params or {}}
-        return await send(hq, "POST", "/operations", json=body, shape=views.operation)
+    async def start_operation(kind: str, ships: dict[str, list[Entry]], params: dict[str, Any] | None = None,
+                              title: str | None = None, labels: list[str] | None = None,
+                              take: bool = False) -> str:
+        """Start an operation. `ships`: ROLE -> entries (a symbol, {"ship","site","mode"} or {"buy": {"type",
+        "count","site","mode","max_price","credit_reserve"}}: site/mode INSIDE buy). E.g. kind="extraction",
+        ships={"extractor":[{"ship":"M1","site":"X1-A-B"}],"transport":["T1"]}. Roles: operation_kinds. `title`,
+        `labels` are stored. `take`: ships in a pool leave it first. Refusals have `code` and `fix`."""
+        body = {"kind": kind, "ships": plain(ships), "params": params or {}, "title": title, "labels": labels,
+                "take": take or None}
+        return await send(hq, "POST", "/operations", json={k: v for k, v in body.items() if v is not None},
+                          shape=views.operation)
 
     @mcp.tool(annotations=STOP)
-    async def stop_operation(operation_id: str, release: bool = False) -> str:
+    async def stop_operation(operation_id: str, release: bool = False, detail: bool = False) -> str:
         """Stop an operation; its ships are held (`release`: left idle for automation)."""
-        return await send(hq, "DELETE", f"/operations/{operation_id}", params={"release": release or None})
+        return await send(hq, "DELETE", f"/operations/{operation_id}", params={"release": release or None},
+                          detail=detail, changed={"release": release})
 
     @mcp.tool(annotations=WRITE)
-    async def pause_operation(operation_id: str) -> str:
+    async def pause_operation(operation_id: str, detail: bool = False) -> str:
         """Pause after the step in flight; it keeps its ships."""
-        return await send(hq, "POST", f"/operations/{operation_id}/pause")
+        return await send(hq, "POST", f"/operations/{operation_id}/pause", detail=detail)
 
     @mcp.tool(annotations=WRITE)
-    async def resume_operation(operation_id: str) -> str:
+    async def resume_operation(operation_id: str, detail: bool = False) -> str:
         """Undo a pause."""
-        return await send(hq, "POST", f"/operations/{operation_id}/resume")
+        return await send(hq, "POST", f"/operations/{operation_id}/resume", detail=detail)
 
     @mcp.tool(annotations=WRITE)
     async def patch_operation(operation_id: str, title: str | None = None, labels: list[str] | None = None,
                               params: dict[str, Any] | None = None, target: dict[str, Any] | None = None) -> str:
-        """Change `title`, `labels`, live `params` (marked * in operation_kinds), or the automation `target`
+        """Change `title`, `labels` (replace them; both shown by operation / operations), live `params` (marked *
+        in operation_kinds), or the automation `target`
         ({"ships": 6, "roles": {...}, "buy": {"ship_type", "credit_reserve", "max_price"}}; {} removes it)."""
         body = {k: v for k, v in {"title": title, "labels": labels, "params": params, "target": target}.items()
                 if v is not None}
