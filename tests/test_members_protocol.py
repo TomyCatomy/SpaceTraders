@@ -27,6 +27,7 @@ from actors.multi_ship import (
 from actors.operations import kind_info, operation_kind
 from actors.scout import ScoutProbeState
 from actors.supply import DirectTradeSupplierState
+from actors.supply_market import SupplyPlanState
 from runtime.leases import SHIP_PREFIX, ship_lease
 from runtime.state import BaseState, HandActor
 from runtime.state.members import ReceiverRefuses, RoleNotLive
@@ -55,6 +56,8 @@ KINDS = [
                                                paused=True), "extractor", "H1", AST, label="extraction",
          leaves_later=True),
     Kind("contract", lambda: ContractPlanState(ship="H2", buyers=["H1"], paused=True), "buyer", "H1", unfit="TINY"),
+    Kind("supply market", lambda: SupplyPlanState(ship="H2", buyers=["H1"], market="X1-TEST-D4", good="IRON_ORE",
+                                                  units=50, paused=True), "buyer", "H1", unfit="TINY"),
     Kind("gate", lambda: BuildGateState(ship=None, system="X1-TEST", gate="X1-TEST-I59", buyers=["H1"], paused=True),
          "buyer", "H1", unfit="TINY"),
     Kind("explore", lambda: ExploreState(probes=["H1"], paused=True), "probe", "H1"),
@@ -214,12 +217,18 @@ async def test_a_pool_that_lent_a_ship_shows_it_as_lent(world):
     assert NEW not in claimed(supervisor, actor_id)
 
 
-async def test_a_contract_buyer_may_leave_the_running_haul_and_goes_after_its_batch():
-    haul = ContractState(contract_id="C1", suppliers=[
-        DirectTradeSupplierState(good="IRON_ORE", ship=ship, market="X1-TEST-S1") for ship in ("H2", "H1")])
+@pytest.mark.parametrize("supply", [False, True], ids=["contract", "supply market"])
+async def test_a_buyer_may_leave_the_running_haul_and_goes_after_its_batch(supply):
+    suppliers = [DirectTradeSupplierState(good="IRON_ORE", ship=ship, market="X1-TEST-S1") for ship in ("H2", "H1")]
+    order = dict(market="X1-TEST-D4", good="IRON_ORE", units=5)
+    if supply:
+        haul = SupplyPlanState(ship="H2", **order).haul_state(suppliers)
+    else:
+        haul = ContractState(contract_id="C1", suppliers=suppliers)
     haul.batches = {"b1": Batch(supplier=1, good="IRON_ORE")}  # H1 is buying
     async with supervisor_for() as supervisor:
-        state = ContractPlanState(ship="H2", buyers=["H1"], paused=True, sub=haul)
+        state = SupplyPlanState(ship="H2", buyers=["H1"], paused=True, sub=haul, **order) if supply else \
+            ContractPlanState(ship="H2", buyers=["H1"], paused=True, sub=haul)
         supervisor.add(state)
         removal = await MembersControl(supervisor, lambda: FLEET).remove(state.actor_id, ships=["H1"])
         assert (removal.removed, removal.finishing) == (["H1"], ["H1"])

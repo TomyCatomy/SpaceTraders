@@ -4,7 +4,6 @@ from uuid import uuid4
 from actors.contract.impact import BuyingRoom, share
 from actors.contract.state import ContractError, ContractPhase, ContractState
 from actors.cyclical import Prepare
-from actors.deliver import DeliverContractState
 from actors.supply import WAKE, SupplierState, cut_supply
 from runtime.actor import Outcome, Spawn, StepContext
 from runtime.parts import apply_to_parts
@@ -15,8 +14,7 @@ def _batch(s: ContractState, index: int, units: int) -> SupplierState:
     """A copy of supplier `index` for `units`. Its buyer asks the budget (the supplier's `budget` tag) per lot."""
     template = s.suppliers[index]
     holds = {ship: s.holds.get(ship, 0) for ship in template.ships()}
-    dropoff = DeliverContractState(contract_id=s.contract_id, good=template.good, burn=s.burn,
-                                   time_value=s.time_value)
+    dropoff = s.dropoff_for(template.good)
     prepare = Prepare.RESET if index in s.started else Prepare.INIT  # a supplier's first batch initializes
     if index not in s.started:
         s.started.append(index)

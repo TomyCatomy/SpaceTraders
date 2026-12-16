@@ -59,6 +59,9 @@ def _plan_sources(s: ContractPlanState, ctx: StepContext) -> None:
     yields it, sourcing.py), or ContractError."""
     from actors.contract_plan.divert import has_extraction  # divert.py needs the state, which needs this module
     for term in _open_goods(s):
-        if choose_seller(s, term.tradeSymbol, term.destinationSymbol) is None and not has_extraction(s, ctx, term):
+        if s.extraction == "only":
+            if not has_extraction(s, ctx, term):
+                raise ContractError(f"no running extraction yields {term.tradeSymbol} (buying is off)")
+        elif choose_seller(s, term.tradeSymbol, term.destinationSymbol) is None and not has_extraction(s, ctx, term):
             raise ContractError(f"{term.tradeSymbol} is not sold in {s.system} (no market exports or exchanges it)"
                                 " and no running extraction yields it")

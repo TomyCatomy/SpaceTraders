@@ -14,7 +14,7 @@ def job_params(kind: str, params: dict[str, Any], slots: Slots) -> tuple[str, di
     out = dict(params)
     if kind == "extraction":
         return _extraction(out, slots)
-    if kind == "contract":
+    if kind in ("contract", "supply_market"):
         out["buyers"] = [*params.get("buyers", []), *names.get("buyer", [])]
         return names["command"][0], out
     for role, key in (("buyer", "buyers"), ("probe", "probes")):  # gate buyers, explore probes: the first leads

@@ -22,12 +22,17 @@ async def fetch_ship(s: ContractPlanState, ctx: StepContext) -> Outcome:
     return Call(FetchShipState(ship=s.ship), then=PlanPhase.SAW_SHIP)
 
 
-async def saw_ship(s: ContractPlanState, ctx: StepContext) -> Outcome:
+def see_ship(s: ContractPlanState) -> None:
+    """Take over the ship that was just read (position, hold, speed)."""
     ship = finished_sub(s, FetchShipState).result
     nav, s.cargo_capacity, s.speed = ship.nav, ship.cargo.capacity, ship.engine.speed
     s.system, s.location, s.nav_status = nav.systemSymbol, nav.waypointSymbol, nav.status
     if nav.status == "IN_TRANSIT":
         s.location = nav.route.destination.symbol
+
+
+async def saw_ship(s: ContractPlanState, ctx: StepContext) -> Outcome:
+    see_ship(s)
     if s.contract_id is not None:
         return Call(FetchContractState(contract_id=s.contract_id), then=PlanPhase.SAW_CONTRACT)
     return Call(FetchContractsState(), then=PlanPhase.SAW_CONTRACTS)

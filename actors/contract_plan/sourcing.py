@@ -18,8 +18,8 @@ when the contract ends. The rule, per good (`decide`):
    least MIN_WINDOW): rate x (window - lead), lead being the first unit's haul to the contract. The operations with
    the lowest opportunity cost per unit come first. If they cover every unit within the window nothing is bought;
    otherwise the rest is bought at once (supplement), as the plan always did.
-4. No known seller, or no known price: extraction (every operation yielding the good, whatever it costs) is the
-   only source; with `never`, or no operation yields the good, the plan buys only.
+4. No known seller, or no known price (or mode `only`): extraction (every operation yielding the good, whatever
+   it costs) is the only source; with `never`, or no operation yields the good, the plan buys only.
 Every claim lapses at the end of the window (the contract then buys what is still missing). The result is recorded
 on the plan (`Sourcing`: per good the choices, the units to buy, the numbers compared and why).
 """
@@ -29,7 +29,7 @@ from datetime import timedelta
 
 from actors.contract_plan.sourcing_models import Choice, GoodSourcing
 
-EXTRACTION_MODES = ("auto", "never")
+EXTRACTION_MODES = ("auto", "never", "only")  # `only`: no buying at all, running extraction operations supply it
 WINDOW_FACTOR = 2.0  # extraction may take this many times the buy-only time to cover the contract
 MIN_WINDOW = timedelta(minutes=10)  # but never plans for less than this
 

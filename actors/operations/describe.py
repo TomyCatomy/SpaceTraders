@@ -49,8 +49,10 @@ def params_of(state: BaseState) -> dict[str, Any]:
         params["sites"] = [{"waypoint": s.waypoint, "mode": s.mode, "sale": s.sale, "drift": s.drift}
                            for s in state.sites]
         params["diversions"] = [d.model_dump(mode="json") for d in state.diversions]
-    if state.kind == "contract_plan" and state.sourcing is not None:
+    if state.kind in ("contract_plan", "supply_plan") and state.sourcing is not None:
         params["sourcing"] = state.sourcing.model_dump(mode="json")  # which operations carry what, and why
+    if state.kind == "supply_plan":
+        params["lots"] = [lot.model_dump(mode="json") for lot in state.sale_lots()[-20:]]  # what each sale got
     return params
 
 
@@ -64,7 +66,7 @@ def title_of(state: BaseState, members: list[Member]) -> str:
     """"Trade (SHIP-1)": the kind and what it is about: its waypoint or system, else its first ships."""
     kind = operation_kind(state)
     params = params_of(state)
-    subject = next((str(params[k]) for k in ("waypoint", "dest", "system", "gate") if params.get(k)), None)
+    subject = next((str(params[k]) for k in ("waypoint", "dest", "market", "system", "gate") if params.get(k)), None)
     if subject is None and state.kind == "extraction":
         subject = ", ".join(s["waypoint"] for s in params["sites"][:2])
     if subject is None and members:

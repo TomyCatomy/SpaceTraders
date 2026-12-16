@@ -51,3 +51,9 @@ def note_margin(s: ContractPlanState) -> None:
         s.expected_margin = expected_margin(s)
     if not s.accepted:
         s.accepted_at_loss = s.expected_margin is not None and s.expected_margin < 0
+
+
+def fuel_per_unit(s: ContractPlanState, source: str, dest: str) -> float:
+    """Credits of CRUISE fuel per unit carried from `source` to `dest` (a full hold per round trip)."""
+    hold = max(1, s.cargo_capacity)
+    return _fuel(s, source, dest, hold) / hold

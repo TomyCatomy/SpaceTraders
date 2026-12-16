@@ -26,7 +26,8 @@ class ContractDiversions:
         items = [DiversionItem(op_id=c.op_id, good=good, units=c.units, until=d.claim_until, seconds=c.seconds,
                              cross=c.cross, via=c.via, back=c.back)
                  for good, c in self.sourcing.choices()]
-        return DiversionRequest(holder=self.actor_id, contract_id=self.contract_id, items=items) if items else None
+        return DiversionRequest(holder=self.actor_id, contract_id=self.contract_id, items=items,
+                                market=self.drop_market()) if items else None
 
     def diversions_granted(self, op_ids: list[str]) -> None:
         if self.diversion.asked_until is not None and not self.diversion.done:

@@ -51,6 +51,8 @@ def sample_diverted(s: ContractState, ctx: StepContext) -> None:
         for good, units in owed.items():
             s.sampled[good] = s.sampled.get(good, 0) + units
             s.diverted_units += units
+        if live is not None:
+            s.note_diverted(op_id, live)
 
 
 def _absorb_batch(s: ContractState, batch: SupplierState, info: Batch) -> None:
@@ -61,6 +63,7 @@ def _absorb_batch(s: ContractState, batch: SupplierState, info: Batch) -> None:
         s.batch_failures[info.supplier] = 0
     if batch.status is not Status.DONE:
         _count_failure(s, batch, info)
+    s.batch_done(batch, info)
 
 
 def _count_failure(s: ContractState, batch: SupplierState, info: Batch) -> None:
@@ -99,6 +102,9 @@ def _spawn_batches(s: ContractState, ctx: StepContext, new: list[tuple[int, Supp
 def _poll(s: ContractState, ctx: StepContext) -> Outcome:
     """Plan again when a batch finishes, or after `poll`; with no batch running and nothing waiting for a lower
     price, nothing can supply the rest."""
+    if not running_children(s) and not s.diverted_units and s.waiting and s.blocked():
+        s.busy_until = None
+        return ContractPhase.PLAN  # it stops: the next round winds the suppliers down
     if not running_children(s) and not s.waiting and not s.diverted_units:
         raise ContractError(f"cannot supply {s.remaining}: {'; '.join(s.problems[-3:]) or 'no idle supplier'}")
     s.busy_until = ctx.clock.now() + s.poll

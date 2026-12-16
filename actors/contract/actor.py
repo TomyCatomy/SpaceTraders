@@ -4,9 +4,9 @@ import math
 
 from actors.contract.batches import _cuts, _plan, _terminate
 from actors.contract.impact import note_pipeline
-from actors.contract.progress import CONTINUE, _absorb, _ending, _poll, _see_contract, _spawn_batches, sample_diverted
+from actors.contract.progress import CONTINUE, _absorb, _ending, _poll, _spawn_batches, sample_diverted
 from actors.contract.state import ContractError, ContractPhase, ContractState, _remembers_infeasible
-from actors.fetch import FetchContractState, FetchShipsState
+from actors.fetch import FetchShipsState
 from actors.supply import SupplierState
 from client.errors import is_permanent_error
 from client.scheduler import Priority
@@ -39,13 +39,13 @@ async def plan(s: ContractState, ctx: StepContext) -> Outcome:
         s.sampled[info.good] = s.sampled.get(info.good, 0) + pipeline
         note_pipeline(s, info, pipeline)
     sample_diverted(s, ctx)
-    return Call(FetchContractState(contract_id=s.contract_id), then=ContractPhase.SAW_CONTRACT)
+    return s.read_target()
 
 
 @_remembers_infeasible
 async def saw_contract(s: ContractState, ctx: StepContext) -> Outcome:
     absorbed = _absorb(s)
-    _see_contract(s, finished_sub(s, FetchContractState).result)
+    s.see_target(ctx)
     ended = _ending(s, ctx, absorbed, _terminate)
     if ended is not CONTINUE:
         return ended
