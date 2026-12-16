@@ -48,8 +48,10 @@ class _Starting(_Buying):
         return await self._with_buys(command, plan, state.actor_id, state)
 
     async def _start_pending(self, command: StartOperation, plan: Plan) -> CommandResult:
-        operation_id = await self._new_pending(plan, command.title, command.labels, self._plan_system(plan))
-        return await self._with_buys(command, plan, operation_id, None)
+        async with self._starts_lock:
+            operation_id = await self._new_pending(plan, command.title, command.labels, self._plan_system(plan),
+                                                  plan.buys)
+            return await self._with_buys(command, plan, operation_id, None)
 
     async def _with_buys(self, command: StartOperation, plan: Plan, operation_id: str,
                          state: BaseState | None) -> CommandResult:

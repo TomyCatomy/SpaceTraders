@@ -12,4 +12,5 @@ class PendingStart(BaseModel):
     title: str | None = None  # the operator's; else made from the first ship
     params: dict[str, Any] = {}
     orders: list[str] = []
+    buys: list[dict[str, Any]] = []  # its buy entries ({role, detail}), to place the orders again after a crash
     system: str | None = None  # where its first ship will work (resolves an unset `gate` for the limits)

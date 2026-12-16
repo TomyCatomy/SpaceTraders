@@ -61,8 +61,13 @@ class Dispatcher(_Preview, _Automation, _Refusals, _Starting, _StalledViews, _Op
         self.actor_id = await self._adopt(stored) if stored else self._create()
         self._supervisor.add_finish_listener(self._on_finish)
         self._start_lending()
-        self._in_background(self._settle_handovers())
+        self._in_background(self._recover())
         return self.actor_id
+
+    async def _recover(self) -> None:
+        """Once, at start: settle the handovers, then the pending starts a crash left without orders."""
+        await self._settle_handovers()
+        await self._recover_starts()
 
     async def _adopt(self, stored: list[DispatcherState]) -> str:
         """The most recently saved dispatcher actor; any others (there should be none) are cancelled."""

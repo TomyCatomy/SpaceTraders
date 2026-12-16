@@ -3,7 +3,7 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from actors.operations.kinds import OPERATION_KINDS, operation_kind
-from actors.operations.limit_values import limit_value
+from actors.operations.limit_values import limit_value, same_limit_value
 from actors.operations.pending import PendingStart
 from runtime.control import Conflict, request
 from runtime.state import BaseState
@@ -33,7 +33,7 @@ def check_kind_limits(kind: str, value_of: Callable[[str], Any], running: Iterab
         want = limit_value(per, value_of(per), system, reader)
 
         def same_value(value: Any, where: str | None) -> bool:
-            return not per or limit_value(per, value, where, reader) == want
+            return not per or same_limit_value(per, limit_value(per, value, where, reader), want)
         same = [s.actor_id for s in same_kind if same_value(getattr(s, per, None), getattr(s, "system", None))]
         same += [i for i, p in pending.items() if p.kind == kind and same_value(p.params.get(per), p.system)]
         if same:

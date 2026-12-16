@@ -137,3 +137,65 @@ async def test_a_delivery_to_a_start_stopped_meanwhile_builds_nothing_and_holds_
             await hq.dispatcher._deliver(record)
         assert hq.supervisor.get(operation) is None
         assert sorted(dispatcher_state(hq.dispatcher).held) == bought(server)
+
+
+async def test_a_pending_start_with_no_orders_after_a_crash_places_them_again_at_start(monkeypatch):
+    real = Dispatcher._order
+
+    async def crash(self, command):
+        raise Crashed  # the record exists, no order was placed
+    monkeypatch.setattr(Dispatcher, "_order", crash)
+    server = priced()
+    async with running_hq(server) as hq:
+        seed(hq.cache, server)
+        with pytest.raises(Crashed):
+            await hq.dispatcher.execute(StartOperation(kind="trade", ships={"ship": [{"buy": BUY}]}))
+        [operation] = dispatcher_state(hq.dispatcher).starts
+        assert hq.dispatcher.orders() == []
+        monkeypatch.setattr(Dispatcher, "_order", real)
+        await hq.dispatcher._recover_starts()
+        [order] = [o["actor_id"] for o in hq.dispatcher.orders()]
+        assert dispatcher_state(hq.dispatcher).starts[operation].orders == [order]
+        await hq.dispatcher._recover_starts()  # never doubled
+        assert [o["actor_id"] for o in hq.dispatcher.orders()] == [order]
+
+
+async def test_a_pending_start_whose_orders_are_all_gone_is_failed_at_start(monkeypatch):
+    server = priced()
+    async with running_hq(server) as hq:
+        seed(hq.cache, server)
+        operation = (await hq.http.post("/operations", json={"kind": "trade", "ships": {"ship": [{"buy": BUY}]}})
+                     ).json()["id"]
+        [order] = dispatcher_state(hq.dispatcher).starts[operation].orders
+        await hq.supervisor.cancel(order)
+        await hq.dispatcher._change_dispatcher(lambda d: d.starts.__setitem__(operation, d.starts[operation]))
+        await hq.dispatcher._recover_starts()
+        d = dispatcher_state(hq.dispatcher)
+        assert operation not in d.starts and d.operations[operation].status.value == "failed"
+
+
+async def test_a_pending_start_with_a_running_order_is_kept_at_start(monkeypatch):
+    real = Dispatcher._order
+
+    async def crash_after(self, command):
+        await real(self, command)
+        raise Crashed
+    monkeypatch.setattr(Dispatcher, "_order", crash_after)
+    server = priced()
+    async with running_hq(server) as hq:
+        seed(hq.cache, server)
+        with pytest.raises(Crashed):
+            await hq.dispatcher.execute(StartOperation(kind="trade", ships={"ship": [{"buy": BUY}]}))
+        [operation] = dispatcher_state(hq.dispatcher).starts
+        await hq.dispatcher._recover_starts()
+        assert operation in dispatcher_state(hq.dispatcher).starts
+
+
+def test_an_unresolved_unset_gate_matches_a_named_gate_of_its_system_both_ways():
+    uncached = Waypoints({})
+    with pytest.raises(LimitReached):  # pending unset, new one names the real gate
+        check_kind_limits("gate", lambda per: "X1-A-G1", [], pending("X1-A"), "X1-A", uncached)
+    running = [BuildGateState(ship="S1", system="X1-A", gate="X1-A-G1")]
+    with pytest.raises(LimitReached):  # running names it, new one unset and unresolved
+        check_limits(BuildGateState(ship="S2", system="X1-A", gate=None), running, None, uncached)
+    check_limits(BuildGateState(ship="S2", system="X1-B", gate=None), running, None, uncached)

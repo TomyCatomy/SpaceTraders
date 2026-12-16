@@ -1,4 +1,5 @@
 """The buy entries of `StartOperation`, and operations that exist before their first ship does (design 2.4)."""
+import asyncio
 from uuid import uuid4
 
 from actors.buy_ships import BuyShipsState
@@ -15,7 +16,7 @@ from actors.operations import (
     PendingStart,
     Plan,
 )
-from runtime.control import BuyShipsOrder, CommandResult
+from runtime.control import BuyDetail, BuyShipsOrder, CommandResult
 from runtime.state import BaseState, HandActor, Status
 
 
@@ -23,6 +24,15 @@ def _adopt(d: DispatcherState, order: str, operation_id: str) -> None:
     d.operation_orders[operation_id] = [*d.operation_orders.get(operation_id, []), order]
     if operation_id in d.starts and order not in d.starts[operation_id].orders:
         d.starts[operation_id].orders.append(order)
+
+
+def _dump(buy: Buy) -> dict:
+    return {"role": buy.role, "detail": buy.detail.model_dump(mode="json")}
+
+
+def _adopt_all(d: DispatcherState, orders: list[str], operation_id: str) -> None:
+    for order in orders:
+        _adopt(d, order, operation_id)
 
 
 class _Buying(_Orders):
@@ -52,7 +62,8 @@ class _Buying(_Orders):
             if state is not None and not state.finished:
                 await self._supervisor.cancel(actor_id)
 
-    async def _new_pending(self, plan: Plan, title: str | None, labels: list[str], system: str | None = None) -> str:
+    async def _new_pending(self, plan: Plan, title: str | None, labels: list[str], system: str | None = None,
+                           buys: list[Buy] = ()) -> str:
         """The record of an operation with no ship yet (status `starting`) and what builds it; returns its id."""
         operation_id, now = uuid4().hex, self._supervisor.ctx.clock.now()
         record = Operation(
@@ -65,7 +76,7 @@ class _Buying(_Orders):
         def record_it(d: DispatcherState) -> None:
             d.operations[operation_id] = record
             d.starts[operation_id] = PendingStart(kind=plan.kind.name, title=title, params=plan.params,
-                                              system=system)
+                                              system=system, buys=[_dump(b) for b in buys])
         await self._change_dispatcher(record_it)
         return operation_id
 
@@ -84,9 +95,42 @@ class _Buying(_Orders):
         if found:
             await self._change_dispatcher(lambda d: [_adopt(d, order, op) for order, op in found.items()])
 
+    @property
+    def _starts_lock(self) -> asyncio.Lock:
+        """Held while a pending start is recorded and ordered, and while a restart recovers them: the recovery never
+        sees a start whose orders are still being placed."""
+        return self.__dict__.setdefault("_starts_lock_", asyncio.Lock())
+
+    async def _recover_starts(self) -> None:
+        async with self._starts_lock:
+            await self._recover_starts_locked()
+
+    async def _recover_starts_locked(self) -> None:
+        """At start: a pending start that lost its orders to a crash (the record exists, the orders were not all
+        placed) places the missing ones again, counting the orders it has (recorded or running, adopted first), so
+        none is doubled. One with every order placed, none live and no handover in flight never gets a ship: it
+        ends `failed`."""
+        for operation_id, pending in list(self._dispatcher_state().starts.items()):
+            if self._supervisor.get(operation_id) is not None or self._handing_to(operation_id):
+                continue
+            have = {*pending.orders, *self._orders_for(operation_id)}
+            live = any((o := self._supervisor.get(a)) is not None and not o.finished for a in have)
+            missing = [Buy(b["role"], BuyDetail.model_validate(b["detail"])) for b in pending.buys[len(have):]]
+            if missing:
+                ordered = await self._order_buys(operation_id, missing)
+                if isinstance(ordered, CommandResult):
+                    await self._drop_pending(operation_id, ordered.error or "its ships could not be ordered",
+                                             OperationStatus.FAILED)
+                else:
+                    await self._change_dispatcher(lambda d, ids=ordered: _adopt_all(d, ids, operation_id))
+            elif not live:
+                await self._drop_pending(operation_id, "its ships were not bought (no order is running)",
+                                         OperationStatus.FAILED)
+
     def _operations_with_orders(self) -> set[str]:
         return {getattr(t, "actor", None) for s in self._supervisor.running() if isinstance(s, BuyShipsState)
                 for t in then_entries(s.then)} - {None}
+
     async def _drop_pending(self, operation_id: str, why: str, status: OperationStatus) -> None:
         """The operation never got a ship: it ends (`stopped` by the operator, else `failed`), its record kept."""
         now = self._supervisor.ctx.clock.now()
