@@ -198,6 +198,11 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   handover machinery, an operation with only buy entries is a record plus `DispatcherState.starts` until its first ship
   builds the actor), `PATCH` of live params (`live.py`); trade and scout are pools, `station` with `stay` parks a ship.
 
+## `actors/outcomes/` and `runtime/outcomes/`
+
+- `runtime/outcomes/` – the opportunity log: `OutcomeRow` (`cache_tables/outcomes.py`, table `outcomes`, keyed, idempotent), `note_outcome` / `close_outcome` (duck-typed cache writes; actual = `ledger_net` by `operation_id`, ship and window), `read_outcomes` / `summarize` (`CacheReader.outcomes(now, kind, since, operation_id)`); HQ `GET /opportunities/outcomes`, MCP `outcomes`. Ledger rows carry `operation_id` (`runtime/writeback.py` `operation_of`: the root of the actor whose step runs); `runtime/db.py` `add_missing_columns` adds nullable columns to existing databases.
+- `actors/outcomes/` – `OutcomeLogger` (started by the Dispatcher; follows supervisor events, no step changes): opens / refines / closes `op:<id>` rows from `estimate.py` (contract margin, supply loss cap, gate budget, extraction credits per hour); `purchases.py` logs bought ships. Trade rounds log themselves in `actors/trade/history.py` `_log_round`.
+
 ## `actors/automation/`
 
 - `actors/automation/` – automation (design: `docs/design/operations.md`, "Step 7 as built"): `Rule` (`match`, `do` = one of `join` / `start` / `hold`, `limits`) in `DispatcherPolicy.rules`, and `Target` (ships / per-role counts, optional `buy` with a required `credit_reserve`) in `DispatcherState.targets`. The dispatcher's PLAN (`actors/dispatcher/choose.py`, `fill.py`, `join.py`) fills a target's shortfall from idle ships, then by one purchase, before it tries the rules; a rule's start passes `check_limits` like `POST /operations`; START (`execute.py`) joins or orders. HQ: `/automation`, `/automation/rules*` (CRUD, order, preview), `PATCH /operations/{id}` `target`. There is no whole-policy route: rules are edited one by one.

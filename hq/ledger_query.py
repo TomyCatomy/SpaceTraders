@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from runtime.cache import GROUP_KEYS, CacheReader, LedgerEntry, LedgerGroup, LedgerGroups
@@ -13,7 +13,7 @@ from runtime.cache_tables import LedgerRow
 
 @dataclass(frozen=True)
 class LedgerFilter:
-    """Which movements: `operation_id` (the top-level actor that held the ship), `ship`, `good`, `kind`, a window."""
+    """Which movements: `operation_id` (the operation the movement was made for), `ship`, `good`, `kind`, a window."""
     operation_id: str | None = None
     ship: str | None = None
     good: str | None = None
@@ -25,9 +25,11 @@ class LedgerFilter:
         return any(v is not None for v in (self.operation_id, self.ship, self.good, self.kind))
 
     def select(self) -> Any:
-        columns = ((LedgerRow.actor_id, self.operation_id), (LedgerRow.ship, self.ship), (LedgerRow.good, self.good),
-                   (LedgerRow.kind, self.kind))
+        columns = ((LedgerRow.ship, self.ship), (LedgerRow.good, self.good), (LedgerRow.kind, self.kind))
         query = select(LedgerRow).order_by(LedgerRow.at.desc(), LedgerRow.id.desc())
+        if self.operation_id is not None:  # rows before `operation_id` was recorded: the actor that held the ship
+            query = query.where(or_(LedgerRow.operation_id == self.operation_id, and_(
+                LedgerRow.operation_id.is_(None), LedgerRow.actor_id == self.operation_id)))
         for column, value in columns:
             if value is not None:
                 query = query.where(column == value)

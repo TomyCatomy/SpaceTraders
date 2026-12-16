@@ -21,6 +21,7 @@ from runtime.cache_tables import (
     SurveyDepositRow,
     SurveyRow,
 )
+from runtime.outcomes.store import close, upsert
 
 
 class SqlFetchCache(_SqlCacheBase):
@@ -37,6 +38,14 @@ class SqlFetchCache(_SqlCacheBase):
             new = [LedgerRow(**{**e, "at": e["at"] or at}) for e in entries if e["key"] not in known]
             session.add_all(new)
         return len(new)
+
+    def note_outcome(self, key: str, **fields: Any) -> None:
+        """Log an opportunity, or refine one still open (runtime/outcomes/; `at` is its start)."""
+        upsert(self.engine, key, fields)
+
+    def close_outcome(self, key: str, at: datetime, status: str, actual: int | None) -> None:
+        """Finish a logged opportunity: its actual (the ledger's net unless given), duration and status."""
+        close(self.engine, key, at, status, actual)
 
     def note_jump_cooldown(self, origin: str, dest: str, seconds: int, at: datetime) -> None:
         """The cooldown a jump between two systems reported; a report older than the stored one changes nothing."""

@@ -21,6 +21,7 @@ class LedgerEntry(BaseModel):
     waypoint: str | None
     actor_id: str | None  # the top-level actor (job or pool) that held the ship
     actor_kind: str | None
+    operation_id: str | None = None  # the operation it was made for (None: before this was recorded)
 
 
 class Bucket(BaseModel):

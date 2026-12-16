@@ -19,7 +19,7 @@ def get_ledger(hq: Services, cache: Cache, response: Response, hours: Hours = No
                since: Annotated[datetime | None, Query(description="from this time on")] = None,
                until: Annotated[datetime | None, Query(description="before this time")] = None,
                group: Annotated[list[str] | None, Query(description=f"sum per these keys: {', '.join(GROUP_KEYS)}")]
-               = None, operation_id: Annotated[str | None, Query(description="the operation that held the ship")]
+               = None, operation_id: Annotated[str | None, Query(description="the operation it was made for")]
                = None, ship: str | None = None, good: str | None = None,
                kind: Annotated[str | None, Query(description="PURCHASE, SELL, SHIP_PURCHASE, CONTRACT, JUMP")]
                = None) -> list[LedgerEntry] | LedgerGroups:

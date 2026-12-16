@@ -41,7 +41,8 @@ def note_response(ctx: StepContext, ship: str | None, response: Any) -> None:
     _note(ctx, "note_transaction", transaction if isinstance(transaction, Transaction) else None, now)
     _note(ctx, "note_contract", getattr(response, "contract", None), now)
     _note(ctx, "note_construction", getattr(response, "construction", None), now)
-    _note(ctx, "note_ledger", ledger_entries(ship, response, ledger_holder(ctx, ship)) or None, now)
+    _note(ctx, "note_ledger", ledger_entries(ship, response, ledger_holder(ctx, ship), operation_of(ctx, ship)) or None,
+          now)
 
 
 def ledger_holder(ctx: StepContext, ship: str | None) -> tuple[str, str] | None:
@@ -52,9 +53,25 @@ def ledger_holder(ctx: StepContext, ship: str | None) -> tuple[str, str] | None:
         return None
     holders = supervisor.leases.holders(ship_lease(ship)) if ship else []
     state = supervisor.get(holders[0] if holders else current_actor.get() or "")
-    while state is not None and state.parent_id and (parent := supervisor.get(state.parent_id)) is not None:
-        state = parent
+    state = _root(supervisor, state) if state is not None else None
     return (state.actor_id, state.kind) if state is not None else None
+
+
+def operation_of(ctx: StepContext, ship: str | None = None) -> str | None:
+    """The operation the running step works for: the root of the actor whose step it is (a lent pool ship counts for
+    its borrower, and a contract payment for the contract), else of the ship's lease holder."""
+    supervisor = ctx.supervisor
+    if supervisor is None:
+        return None
+    holders = supervisor.leases.holders(ship_lease(ship)) if ship else []
+    state = supervisor.get(current_actor.get() or (holders[0] if holders else ""))
+    return _root(supervisor, state).actor_id if state is not None else None
+
+
+def _root(supervisor, state):
+    while state.parent_id and (parent := supervisor.get(state.parent_id)) is not None:
+        state = parent
+    return state
 
 
 def _note(ctx: StepContext, method: str, value: Any, now: datetime) -> None:

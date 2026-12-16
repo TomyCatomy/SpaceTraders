@@ -109,8 +109,19 @@ routes over reading the cache database by hand.
 
 ## Money and load
 - Credits: `GET /agent`. Ledger: `GET /ledger`; where the money went: `GET /ledger?group=actor_kind&group=kind&since=...&until=...`
-  (filters `operation_id`, `ship`, `good`, `kind`; header `X-Cut: true` when more than `limit` rows matched; keys `actor_kind`, `kind`, `good`, `ship`, `actor_id`, `hour`; rows of `keys`, `count`, `units`, `income`,
+  (filters `operation_id`, `ship`, `good`, `kind`; header `X-Cut: true` when more than `limit` rows matched; keys `actor_kind`, `kind`, `good`, `ship`, `actor_id`, `operation_id`, `hour`; rows of `keys`, `count`, `units`, `income`,
   `spending`, `net`, highest net first, plus `total`; an unknown key is 422); per ship or job: `GET /earnings`, `GET /earnings/rates`.
+  Every ledger row carries `operation_id`, the operation (top-level actor) it was made for, even when a lent pool ship
+  or a buyer sub-actor made it (`actor_id` stays the job or pool that held the ship); rows from before are null, and
+  the `operation_id` filter falls back to `actor_id` for them.
+- Opportunity log: `GET /opportunities/outcomes` (filters `kind`, `operation_id`, `since` / `hours`, `limit`): one row per
+  opportunity taken, with `expected`, `expected_per_hour`, `source` (planner, measured, model, loss_cap), `inputs`
+  (JSON), and `actual` (the ledger's net for the operation in its window), `duration_seconds`, `error_pct`, `status`
+  (open rows show the actual so far). Kinds: `trade` (one row per round, the plan's profit against this ship's ledger
+  net), `contract` (the margin check), `supply_market` (expected is the loss cap, as a loss), `extraction` (sites'
+  credits per hour; expected counts for the time it ran), `gate` (budgeted spend as a loss), `purchase` (per ship
+  bought: rate x 6 h less price, judged after 6 h). `summary`: per kind count, expected / actual sums, mean error %.
+  The log lives in the cache database like the ledger (deleting `state.cache.db` loses it).
 - API usage: `GET /requests/summary`; health and scheduler: `GET /health`.
 
 ## Extraction

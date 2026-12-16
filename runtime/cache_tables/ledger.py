@@ -28,3 +28,6 @@ class LedgerRow(CacheBase):
     waypoint: Mapped[str | None] = mapped_column(String, nullable=True)
     actor_id: Mapped[str | None] = mapped_column(String, index=True, nullable=True)
     actor_kind: Mapped[str | None] = mapped_column(String, nullable=True)
+    # The top-level operation (the dispatcher's operation id) the movement was made for: the root of the actor that
+    # made it, so a pool ship lent to a contract's buyer counts for the contract. None in rows written before it.
+    operation_id: Mapped[str | None] = mapped_column(String, index=True, nullable=True)

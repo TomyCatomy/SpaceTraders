@@ -7,7 +7,7 @@ from mcp_server.client import HQClient
 from mcp_server.compact import DEFAULT_LIMIT, render
 from mcp_server.tools.base import READ, read
 
-GROUPS = ("actor_kind", "kind", "good", "ship", "actor_id", "hour")
+GROUPS = ("actor_kind", "kind", "good", "ship", "actor_id", "operation_id", "hour")
 
 
 def _newest(limit: int):
@@ -36,6 +36,20 @@ def _newest(limit: int):
     return shape
 
 
+def _outcomes(limit: int):
+    """Rows as short lists under `cols`, the newest `limit`; the summary as it is."""
+    cols = ["started", "kind", "operation", "ship", "status", "expected", "actual", "error_pct", "source", "hours"]
+
+    def shape(body: dict[str, Any]) -> dict[str, Any]:
+        rows = [[r["started_at"][:16], r["kind"], r["operation_id"], r["ship"], r["status"], r["expected"],
+                 r["actual"], r["error_pct"], r["source"],
+                 None if r["duration_seconds"] is None else round(r["duration_seconds"] / 3600, 2)]
+                for r in body["rows"]]
+        return {"summary": body["summary"], "cols": cols, "rows": [r for r in rows[:limit]],
+                "older": max(len(rows) - limit, 0) or None}
+    return shape
+
+
 def register(mcp: MCPServer, hq: HQClient) -> None:
     @mcp.tool(annotations=READ)
     async def earnings(hours: float | None = None, detail: bool = False, limit: int = 10) -> str:
@@ -52,8 +66,8 @@ def register(mcp: MCPServer, hq: HQClient) -> None:
     async def ledger(group: list[str] | None = None, since: str | None = None, until: str | None = None,
                      hours: float | None = None, operation_id: str | None = None, ship: str | None = None,
                      good: str | None = None, kind: str | None = None, limit: int = DEFAULT_LIMIT) -> str:
-        """Credit movements. With `group` (any of actor_kind, kind, good, ship, actor_id, hour) sums per those keys
-        (income, spending, net), best net first; `since`/`until` are ISO times. Without: the newest entries
+        """Credit movements. With `group` (any of actor_kind, kind, good, ship, actor_id, operation_id, hour) sums per
+        those keys (income, spending, net), best net first; `since`/`until` are ISO times. Without: the newest entries
         (`cut` says when more rows matched than `limit`). Filters: `operation_id`, `ship`, `good`, `kind`."""
         params: dict[str, Any] = {"group": group, "since": since, "until": until, "hours": hours, "ship": ship,
                                   "operation_id": operation_id, "good": good, "kind": kind}
@@ -65,6 +79,17 @@ def register(mcp: MCPServer, hq: HQClient) -> None:
         if cut:
             out["cut"] = f"more than {limit} rows match: older ones left out; raise limit or narrow the filters"
         return render(out, limit=0)
+
+    @mcp.tool(annotations=READ)
+    async def outcomes(kind: str | None = None, operation_id: str | None = None, since: str | None = None,
+                       hours: float | None = None, limit: int = DEFAULT_LIMIT) -> str:
+        """Opportunities we took, expected against actual profit: trade rounds, contracts, supply_market runs,
+        extraction operations, gate builds and ship purchases. `summary` per kind (count, expected and actual sums,
+        mean error %); rows newest first as [started, kind, operation, ship, status, expected, actual, error %,
+        source, hours]. Filters: `kind`, `operation_id`, `since` (ISO) or last `hours`."""
+        params = {"kind": kind, "operation_id": operation_id, "since": since, "hours": hours, "limit": 5000}
+        return render(await hq.request("GET", "/opportunities/outcomes", params=params), limit=0,
+                      shape=_outcomes(limit))
 
     @mcp.tool(annotations=READ)
     async def price_history(market: str | None = None, good: str | None = None, system: str | None = None,

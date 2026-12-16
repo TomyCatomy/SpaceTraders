@@ -2,7 +2,7 @@
 
 from actors.fetch import FetchAgentState, FetchMarketState, FetchShipState, FetchWaypointsState
 from actors.trade.budget import paid, refresh_cash, reserve_round, settle
-from actors.trade.history import _end_round, _start_round
+from actors.trade.history import _end_round, _log_round, _start_round
 from actors.trade.quotes import MAX_REPLANS
 from actors.trade.reading import _bought, _plans, _purchase_price, _sale_price, _sold
 from actors.trade.rounds import (
@@ -100,6 +100,7 @@ async def sell(s: TradeState, ctx: StepContext) -> Outcome:
     note_response(ctx, s.ship, result)
     _sold(s, result)
     if s.cargo.get(s.plan.good, 0) == 0:
+        _log_round(s, ctx)
         _end_round(s, ctx.clock.now())
     refresh_cash(s, ctx)
     outcome = _next(s)

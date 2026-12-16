@@ -17,6 +17,7 @@ from hq.routes import (
     operations,
     opportunities,
     orders,
+    outcomes,
     overview,
     prospects,
     requests,
@@ -30,6 +31,6 @@ from hq.routes import (
 ROUTERS = [health.router, stalled.router, actors.router, events.router, automation.router,
            operations.router, operation_lifecycle.router, operation_ships.router, operation_sites.router,
            fleet.router, overview.router, budget.router, orders.router, cache.router, ledger.router, shipyards.router,
-           prospects.router, opportunities.router,
+           prospects.router, opportunities.router, outcomes.router,
            scouting.router, explore.router, requests.router, construction.router,
            extraction.router, supply_chain.router]

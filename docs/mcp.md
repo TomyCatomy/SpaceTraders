@@ -72,8 +72,9 @@ the tool takes), not pydantic's dump.
   ship may drift one way), `extraction_sites` (`system`, `ships`, `drift`, `mode`: ranked sites with each ship's
   access).
 - Income: `earnings` (total, per ship / operation / kind), `earnings_rates` (net credits per hour per ship),
-  `ledger` (`group` of actor_kind / kind / good / ship / actor_id / hour with `since` / `until`, else the newest
-  entries), `price_history` (market, good, system, hours; newest first, unchanged repeats dropped, `latest_at`),
+  `ledger` (`group` of actor_kind / kind / good / ship / actor_id / operation_id / hour with `since` / `until`, else the
+  newest entries), `outcomes` (opportunities taken: expected vs actual profit; `kind`, `operation_id`, `since` / `hours`;
+  `summary` per kind, rows as short lists under `cols`), `price_history` (market, good, system, hours; newest first, unchanged repeats dropped, `latest_at`),
   `market` (one cached market: imports/exports/exchange, last prices), `markets` (good, optional system, role: who exports /
   imports it; no system: every cached one), `construction` (a site's materials required / fulfilled / remaining), `api_usage` (requests per
   minute against the limit, by priority, source and status).

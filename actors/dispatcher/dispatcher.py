@@ -11,6 +11,7 @@ from actors.dispatcher.stalled import _StalledViews
 from actors.dispatcher.start import _Starting
 from actors.jobs import JOBS, JobRegistry
 from actors.operations import check_limits
+from actors.outcomes import OutcomeLogger
 from runtime.control import (
     ALLOCATION_COMMANDS,
     AUTOMATION_COMMANDS,
@@ -53,6 +54,7 @@ class Dispatcher(_Preview, _Automation, _Refusals, _Starting, _StalledViews, _Op
         self._init_lending()
         self._init_handovers()
         self._init_operations()
+        self._outcomes = OutcomeLogger(supervisor)
 
     async def start(self) -> str:
         """Resume the stored actors and start (or find) the dispatcher actor. Returns its actor_id."""
@@ -61,6 +63,7 @@ class Dispatcher(_Preview, _Automation, _Refusals, _Starting, _StalledViews, _Op
         self.actor_id = await self._adopt(stored) if stored else self._create()
         self._supervisor.add_finish_listener(self._on_finish)
         self._start_lending()
+        self._outcomes.start()
         self._in_background(self._recover())
         return self.actor_id
 

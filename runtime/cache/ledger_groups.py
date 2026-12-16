@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from runtime.cache_tables import LedgerRow
 
-GROUP_KEYS = ("actor_kind", "kind", "good", "ship", "actor_id", "hour")
+GROUP_KEYS = ("actor_kind", "kind", "good", "ship", "actor_id", "operation_id", "hour")
 
 
 class LedgerGroup(BaseModel):
