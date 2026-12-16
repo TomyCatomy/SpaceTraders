@@ -5,8 +5,10 @@ from scripts.startup.actions import Action, start, wait
 from scripts.startup.buying import owned, purchase
 from scripts.startup.config import SHUTTLE, StartupConfig
 from scripts.startup.fleet import HAULERS
+from scripts.startup.gate_caps import full_cap
 from scripts.startup.observe import Observation
 from scripts.startup.phases.common import GATE_COMPLETE, TARGET_REACHED, extracting
+from scripts.startup.phases.trickle import tune
 from scripts.startup.progress import Phase, Progress
 
 LABELS = ["startup", "startup:EARN"]
@@ -24,7 +26,7 @@ def gate(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Actio
         what = "no jump gate in the home system" if obs.gate is None else f"the gate {obs.gate} is complete"
         return [Action("gate", what, advance=Phase.EARN, milestone=GATE_COMPLETE if obs.gate else None)]
     if obs.of_kind("build_gate"):
-        return [wait("gate", "BuildGate runs")]
+        return tune(obs, progress, cfg, Phase.GATE) or [wait("gate", "BuildGate runs")]
     pool = obs.trade_pool()
     target = cfg.stores + cfg.transports + cfg.gate_buyers
     if pool is None and SHUTTLE in {t for types in obs.yards.values() for t in types} and owned(obs, SHUTTLE) < target:
@@ -37,10 +39,10 @@ def gate(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Actio
         return [wait("gate", f"BuildGate ended {since:.0f} s ago with the gate unfinished; retry later")]
     borrow = cfg.gate_buyers if pool is not None else 0
     state = BuildGateState(system=obs.system, gate=obs.gate, buyers=buyers, borrow=borrow,
-                           credit_reserve=cfg.gate_reserve, max_unit_price=cfg.gate_max_unit_price)
+                           credit_reserve=cfg.gate_reserve, max_unit_price=full_cap(cfg, obs.resting, obs.gate_goods))
     return [start("gate", f"build the gate {obs.gate} with {buyers or 'ships borrowed from the pool'} (borrowing "
                           f"{borrow}), credits {obs.credits}, reserve {cfg.gate_reserve}, max unit price "
-                          f"{cfg.gate_max_unit_price}", state)]
+                          f"{state.max_unit_price}", state)]
 
 
 def earn(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Action]:

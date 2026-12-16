@@ -10,6 +10,7 @@ from scripts.startup.cargo import CargoOption
 from scripts.startup.config import StartupConfig
 from scripts.startup.fleet import COMMAND, HAULERS, by_class
 from scripts.startup.income import Income
+from scripts.startup.observe_gate import observe_gate
 from scripts.startup.observe_trade import observe_trade
 from scripts.startup.progress import Phase
 from scripts.startup.runtime import StartupRuntime
@@ -38,6 +39,8 @@ class Observation:
     surveys: int = 0  # valid surveys cached in the system
     cargo: dict[str, CargoOption] = field(default_factory=dict)  # cargo ship types sold, with their credits/h (TRADE)
     income: Income = field(default_factory=Income)  # measured contract and trade rates (from TRADE on)
+    gate_goods: list[str] | None = None  # the gate's materials still missing (None: the site was never read)
+    resting: dict[str, int] = field(default_factory=dict)  # gate good -> its lowest recent price (observe_gate.py)
     sites: dict[str, SiteView] | None = None  # per extraction mode, where its ships can go (in EXTRACTION only)
 
     def classes(self) -> dict[str, list[str]]:
@@ -105,6 +108,8 @@ def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: Phase |
     obs.surveys = reader.survey_count(system=obs.system, valid_at=now)
     if cfg is not None and phase is not None and phase.at_least(Phase.TRADE):
         observe_trade(obs, reader, cfg, phase)
+    if cfg is not None and phase is not None and phase.at_least(Phase.FLEET) and obs.gate_complete is not True:
+        observe_gate(obs, reader, cfg)
     if cfg is not None and phase is Phase.EXTRACTION:
         obs.sites = site_views(reader, obs.system, now, cfg, crews_of(obs.classes(), cfg))
     return obs

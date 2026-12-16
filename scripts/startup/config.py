@@ -47,6 +47,9 @@ class StartupConfig:
     - The gate cost 1,171,428 live (FAB_MATS 335 units at 1,270-2,784, ADVANCED_CIRCUITRY 79 at 5,912-8,555) and took
       about 2 h of running with 3 shuttles. A price cap of 2,000 stalled it for 30 min (our own buying lifted FAB_MATS
       from 1,270 to 2,003), so by default no cap: BuildGate pays at most the known price x 1.25 each round.
+    - The next gate's ~800 FAB_MATS were bought in one burst in the GATE phase: our buying drove FAB_MATS from its
+      resting 1,391 to 2,400+ (x1.7) within an hour. Hence the trickle (phases/trickle.py): from FLEET on BuildGate
+      runs alongside growth, within the `gate_*` fields below.
     """
     target_credits: int = 1_000_000  # spare cash to reach once the gate is complete (the CLI's --target-credits)
     # The budget (docs/design/budget.md) ranks the spenders; these reserves are what each leaves untouched:
@@ -96,6 +99,19 @@ class StartupConfig:
     gate_start_credits: int = 400_000  # start BuildGate at this many credits (it spends only above gate_reserve)
     gate_reserve: int = 100_000  # BuildGate never spends below this (BuildGate's default, as live)
     gate_max_unit_price: dict[str, int] | int | None = None  # None: known price x 1.25 per round (see above)
+    # The trickle. Share 25 %: growth keeps 75 % of the net (the budget ranks ship purchases above the gate anyway),
+    # and the market recovers between lots. Premium 1.15: a few lots (about +0.1 %/unit live: 1,391 -> 2,400 over 800
+    # units) stay under 1,600. Window = `scout_refresh`: one price read steers one allowance. Resting window 12 h: the
+    # market recovers over hours, so its lowest price in half a day is where it rests. Borrow 1: one pool ship.
+    gate_trickle: bool = True  # run BuildGate alongside growth from FLEET on (False: only in the GATE phase)
+    gate_trickle_share: float = 0.25  # of the measured net credits per hour (contracts + the pool's trading)
+    gate_trickle_premium: float = 1.15  # the first stage's cap, x the resting price
+    gate_trickle_borrow: int = 1  # pool ships the trickle may borrow
+    gate_trickle_window: float = 1800.0  # seconds between allowance refreshes (a stage change: at once)
+    gate_resting_window: float = 12 * 3600.0  # the resting price: the lowest priced read this many seconds back
+    # (credits, cap x resting price); GATE takes the highest. Resting 1,391, seen up to 2,784: x1.4 = 1,950 (under the
+    # 2,000 that stalled the last gate), x1.75 = 2,430 (where the burst peaked), x2.2 = 3,060 (above all seen).
+    gate_stages: tuple[tuple[int, float], ...] = ((250_000, 1.4), (500_000, 1.75), (1_000_000, 2.2))
     earn_trade: bool = True  # after the gate, the gate's shuttles trade in a pool contracts borrow from
     trade_reserve: int = 40_000  # credit_reserve of the pool's trades and the budget's working_cash (the cash trading
     # compounds from while a contract's goods are not fully funded: as the purchases, little cash sits idle)

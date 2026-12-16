@@ -59,7 +59,7 @@ class GateParams(_Params):
     credit_reserve: int = _live(default=500_000, ge=0)
     max_unit_price: int | dict[str, int] | None = _live(default=None)
     buyers: list[str] = []
-    borrow: int = Field(default=3, ge=0)
+    borrow: int = _live(default=3, ge=0)
     burn: bool = True
     time_value: float | None = Field(default=20)
     price_max_age: float | None = Field(default=None, gt=0)
