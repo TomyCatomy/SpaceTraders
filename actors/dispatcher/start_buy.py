@@ -15,6 +15,7 @@ from actors.operations import (
     Outcome,
     PendingStart,
     Plan,
+    order_groups,
 )
 from runtime.control import BuyDetail, BuyShipsOrder, CommandResult
 from runtime.state import BaseState, HandActor, Status
@@ -43,13 +44,15 @@ class _Buying(_Orders):
         """Start one order per entry with `then` = the operation; the orders' ids, or the first refusal (the orders
         started before it are cancelled)."""
         ids: list[str] = []
-        for buy in buys:
-            detail = buy.detail
-            then = HandActor(actor=operation_id, role=buy.role, site=detail.site, mode=detail.mode)
+        for group in order_groups(buys):
+            detail = group[0].detail
+            then = [HandActor(actor=operation_id, role=b.role, site=b.detail.site, mode=b.detail.mode)
+                    for b in group for _ in range(b.detail.count)]
             result = await self._order(BuyShipsOrder(
-                ship_type=detail.type, count=detail.count, shipyard=detail.shipyard, system=detail.system,
+                ship_type=detail.type, count=len(then), shipyard=detail.shipyard, system=detail.system,
                 delivery=detail.delivery, deliver_to=detail.deliver_to, time_value=detail.time_value,
-                credit_reserve=detail.credit_reserve, max_price=detail.max_price, then=then))
+                credit_reserve=detail.credit_reserve, max_price=detail.max_price,
+                then=then[0] if len(then) == 1 else then))
             if not result.ok:
                 await self._cancel_all(ids)
                 return result
@@ -115,7 +118,8 @@ class _Buying(_Orders):
                 continue
             have = {*pending.orders, *self._orders_for(operation_id)}
             live = any((o := self._supervisor.get(a)) is not None and not o.finished for a in have)
-            missing = [Buy(b["role"], BuyDetail.model_validate(b["detail"])) for b in pending.buys[len(have):]]
+            buys = [Buy(b["role"], BuyDetail.model_validate(b["detail"])) for b in pending.buys]
+            missing = [b for group in order_groups(buys)[len(have):] for b in group]
             if missing:
                 ordered = await self._order_buys(operation_id, missing)
                 if isinstance(ordered, CommandResult):
