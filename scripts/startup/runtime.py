@@ -16,7 +16,7 @@ from client.scheduler import ApiScheduler
 from client.systems import Systems
 from hq.services import import_actor_modules
 from runtime.actor import StepContext
-from runtime.api_usage import ApiUsageRecorder
+from runtime.api_usage import ApiUsageReader, ApiUsageRecorder
 from runtime.budget import Budget
 from runtime.cache import SqlFetchCache
 from runtime.clock import Clock, RealClock
@@ -34,6 +34,7 @@ class StartupRuntime:
     agent_symbol: str
     scheduler: ApiScheduler | None = None
     budget: Budget | None = None
+    api_usage: ApiUsageReader | None = None  # for HQ's /requests* when the run serves HQ
 
 
 @asynccontextmanager
@@ -60,7 +61,8 @@ async def startup_runtime(token: str, store: StateStore, policy: DispatcherPolic
             dispatcher = Dispatcher(supervisor, policy)
             try:
                 await dispatcher.start()
-                yield StartupRuntime(supervisor, dispatcher, cache, clock, agent.symbol, scheduler, budget)
+                yield StartupRuntime(supervisor, dispatcher, cache, clock, agent.symbol, scheduler, budget,
+                                     ApiUsageReader(store.engine, recorder))
             finally:
                 supervisor.events.close()  # ends the dispatcher's lending task (and any other subscriber)
 

@@ -22,7 +22,8 @@ pytest --crash-full          # crash-replay tests crash at EVERY request, both m
 pytest tests/test_internal_client.py::test_get_unwraps_data_envelope   # single test
 python -m scripts.startup --symbol NEW1 --faction COSMIC --token-file tokens/NEW1.token --target-credits 1000000
                              # register a new agent (account token: $SPACETRADERS_ACCOUNT_TOKEN or .env) and run it
-                             # to a complete gate + spare cash; run the same command again to resume (--help)
+                             # to a complete gate + spare cash; run the same command again to resume (--help).
+                             # --serve-hq [HOST:]PORT also serves HQ's HTTP API on the run (for the MCP server)
 ```
 
 HQ (the headquarters HTTP API, FastAPI + uvicorn): `python -m hq` from the repo root. Env vars: `HQ_HOST` (default `127.0.0.1`), `HQ_PORT` (8000), `HQ_DB` (`state.db`; HQ resumes every unfinished actor stored there, so one process per database), `HQ_CORS_ORIGINS` (comma-separated), `HQ_INITIAL_POLICY` (JSON; only used when no dispatcher is stored), `HQ_ENV_FILE` (`.env`), `HQ_EVENTS_HEARTBEAT` (15 s), `HQ_EVENTS_QUEUE` (1000), `SPACETRADERS_AGENT_TOKEN` (else read from the env file; HQ never registers an agent). OpenAPI docs at `/docs`. **No authentication**: never bind it beyond localhost until auth exists.

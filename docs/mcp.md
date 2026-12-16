@@ -2,7 +2,9 @@
 
 `mcp_server/` lets an LLM agent operate the fleet through HQ's operations interface with few tokens. It is a thin
 front end: every tool is one HTTP request to a running HQ, so HQ stays the single source of truth (validation,
-refusals, state); the MCP layer only trims outputs and passes errors through. Start HQ first (`python -m hq`).
+refusals, state); the MCP layer only trims outputs and passes errors through. Start HQ first (`python -m hq`), or, for a live run through the startup script (which owns its database, so no
+separate HQ can run on it), `python -m scripts.startup ... --serve-hq 8000`: it serves the same HQ app on the run's own
+runtime (local hosts only).
 
 ## Run
 
@@ -19,12 +21,12 @@ until HQ has auth.
 
 ## Client config
 
-Claude Code, `.mcp.json` in the repository root:
+Claude Code, `.mcp.json` in the repository root (checked in; the server is named `spacetraders-hq`):
 
 ```json
 {
   "mcpServers": {
-    "spacetraders": {
+    "spacetraders-hq": {
       "command": "python",
       "args": ["-m", "mcp_server"],
       "env": {"HQ_URL": "http://127.0.0.1:8000"}
@@ -33,7 +35,7 @@ Claude Code, `.mcp.json` in the repository root:
 }
 ```
 
-Or against the HTTP transport: `claude mcp add --transport http spacetraders http://127.0.0.1:8765/mcp`.
+Or against the HTTP transport: `claude mcp add --transport http spacetraders-hq http://127.0.0.1:8765/mcp`.
 
 ## Tools
 

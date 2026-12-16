@@ -10,6 +10,7 @@ from pathlib import Path
 from scripts.startup.app import StartupOptions, run_startup
 from scripts.startup.config import StartupConfig
 from scripts.startup.register import ACCOUNT_TOKEN_VARIABLE, RegistrationError, account_token
+from scripts.startup.serve import parse_bind
 
 
 def parser() -> argparse.ArgumentParser:
@@ -26,6 +27,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--account-token-file", help=f"account token for registering (else ${ACCOUNT_TOKEN_VARIABLE}, "
                                                 f"else that key in --env-file)")
     p.add_argument("--env-file", default=".env", help="dotenv file read for the account token (default .env)")
+    p.add_argument("--serve-hq", metavar="[HOST:]PORT", help="also serve HQ's HTTP API (what the MCP server talks to) "
+                   "on this run's runtime; local hosts only (default 127.0.0.1), no authentication; off by default")
     p.add_argument("--log-level", default="INFO")
     return p
 
@@ -37,7 +40,8 @@ def options(args: argparse.Namespace) -> StartupOptions:
     return StartupOptions(symbol=symbol, faction=args.faction.upper(), token_file=args.token_file,
                           db=args.db or Path(f"startup-{symbol}.db"),
                           report=args.report or Path(f"startup-{symbol}.json"),
-                          config=config, account_token=account_token(args.account_token_file, args.env_file))
+                          config=config, account_token=account_token(args.account_token_file, args.env_file),
+                          serve_hq=parse_bind(args.serve_hq) if args.serve_hq else None)
 
 
 def main(argv: list[str] | None = None) -> int:

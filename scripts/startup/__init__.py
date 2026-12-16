@@ -2,7 +2,7 @@
 The startup script: register a new agent and run it, unattended, to a complete jump gate plus spare cash.
 
     python -m scripts.startup --symbol NEWAGENT --faction COSMIC --token-file tokens/NEWAGENT.token \
-        --target-credits 1000000 [--db ...] [--report ...] [--config overrides.json]
+        --target-credits 1000000 [--db ...] [--report ...] [--config overrides.json] [--serve-hq 8000]
 
 Design. It runs on HQ's runtime **in this process** (`runtime.py`: the wiring of `hq/services.py` `live_services`:
 scheduler, client, store, SQL cache, Supervisor, Dispatcher), not by driving an HQ over HTTP: one process, no port,
@@ -13,6 +13,10 @@ for what is no operation: one-off reads, the fleet purchases and the gate, which
 Everything the actors do is in the run's database, so a restart (the same command) resumes every actor mid-step, as
 HQ does (also a store the controller before step 8 wrote: `tests/test_startup_resume.py`); the database can later be
 handed to HQ (`HQ_DB=<db> python -m hq`) to keep the agent running.
+
+`--serve-hq [HOST:]PORT` (off by default, local hosts only) also serves HQ's HTTP API (`serve.py`: uvicorn in this
+event loop, `create_app` over this run's services) so HQ clients, e.g. the MCP server, can watch and command the run;
+HQ itself cannot share the database (one process per db).
 
 The controller (`controller.py`) is a front end, not an actor: each tick it observes (`observe.py`: cached agent,
 waypoints, shipyards, gate construction, surveys; the dispatcher's scan; running actors and leases), sets the

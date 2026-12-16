@@ -1,4 +1,5 @@
 """`run_startup`: register (once), start the runtime on the run's database, and let the controller drive it to DONE."""
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from scripts.startup.policy import contract_rule
 from scripts.startup.progress import Progress, load_progress
 from scripts.startup.register import RegistrationError, ensure_agent_token
 from scripts.startup.runtime import startup_runtime
+from scripts.startup.serve import serving_hq
 
 
 @dataclass
@@ -25,6 +27,7 @@ class StartupOptions:
     report: Path  # the JSON report (and controller memory); a markdown summary goes next to it
     config: StartupConfig = field(default_factory=StartupConfig)
     account_token: str | None = field(default=None, repr=False)  # only needed for the first run (registration)
+    serve_hq: tuple[str, int] | None = None  # (host, port): also serve HQ's HTTP API on the run's runtime (serve.py)
 
 
 @dataclass
@@ -36,6 +39,7 @@ class RunHooks:
     store: StateStore | None = None
     rate_limited: bool = True
     idle_seconds: float | None = None
+    hq_serving: Callable[[str], Awaitable[None]] | None = None  # awaited with HQ's base URL once it is bound
 
 
 def initial_policy(cfg: StartupConfig) -> DispatcherPolicy:
@@ -68,4 +72,7 @@ async def run_startup(options: StartupOptions, hooks: RunHooks | None = None) ->
         if rt.agent_symbol != options.symbol.upper():
             raise RegistrationError(f"{options.token_file} is the token of {rt.agent_symbol}, not {options.symbol}")
         controller = StartupController(rt, progress, options.config, options.report)
-        return await controller.run(hooks.idle_seconds)
+        async with serving_hq(rt, options.serve_hq) as url:
+            if url and hooks.hq_serving:
+                await hooks.hq_serving(url)
+            return await controller.run(hooks.idle_seconds)
