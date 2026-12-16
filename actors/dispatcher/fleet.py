@@ -59,6 +59,7 @@ class _FleetViews:
 def _view(info: ShipInfo, derived: dict[str, Any]) -> dict[str, Any]:
     state, eligible_at = derived.pop("state"), derived.pop("eligible_at")
     return {"symbol": info.symbol, "state": state, **derived, "registration_role": info.role, "frame": info.frame,
+            "mounts": list(info.mounts),
             "eligible_at": eligible_at,
             "location": {"system": info.system, "waypoint": info.waypoint},
             "nav": {"status": info.nav_status, "arrival": info.arrival.isoformat() if info.arrival else None},

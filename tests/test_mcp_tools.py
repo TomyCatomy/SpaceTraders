@@ -8,7 +8,8 @@ EXPECTED_TOOLS = {
     "operations", "operation", "operation_kinds", "start_operation", "stop_operation", "pause_operation",
     "resume_operation", "patch_operation", "operation_ships", "add_ships", "remove_ships", "move_ships",
     "operation_sites", "set_site_sale", "remove_site", "automation", "set_automation", "rules", "add_rule",
-    "update_rule", "delete_rule", "order_rules", "preview_rules", "prospects"}
+    "update_rule", "delete_rule", "order_rules", "preview_rules", "prospects", "extraction_sites", "earnings",
+    "earnings_rates", "ledger", "price_history", "api_usage"}
 
 
 async def test_the_tool_set_and_descriptions():
@@ -38,12 +39,12 @@ async def test_fleet_tools_list_one_hold_release():
         assert "actions" not in rows[0] and "registration_role" not in rows[0]
         full = await agent.call("ships", detail=True)
         assert "actions" in full[0]
-        assert (await agent.call("ship", symbol="SHIP-1"))["actions"]
+        assert (await agent.call("ship", ship="SHIP-1"))["actions"]
         await agent.call("hold_ships", ships=["SHIP-1"])
         assert [r["symbol"] for r in await agent.call("ships", state="held")] == ["SHIP-1"]
         await agent.call("release_ships", ships=["SHIP-1"])
         assert await agent.call("ships", state="held") == []
-        assert (await agent.refused("ship", symbol="NOPE"))["code"] == "unknown_ship"
+        assert (await agent.refused("ship", ship="NOPE"))["code"] == "unknown_ship"
 
 
 async def test_operation_tools_start_get_pause_resume_patch_stop():
@@ -58,15 +59,15 @@ async def test_operation_tools_start_get_pause_resume_patch_stop():
         op = started["id"]
         listed = await agent.call("operations")
         assert [(o["id"], o["kind"]) for o in listed] == [(op, "station")] and listed[0]["ships"] == ["SHIP-1:ship"]
-        assert [o["ship"] for o in await agent.call("operation_ships", id=op)] == ["SHIP-1"]
-        one = await agent.call("operation", id=op)
+        assert [o["ship"] for o in await agent.call("operation_ships", operation_id=op)] == ["SHIP-1"]
+        one = await agent.call("operation", operation_id=op)
         assert one["id"] == op and one["params"]
-        assert (await agent.call("pause_operation", id=op))["ok"]
-        assert (await agent.call("operation", id=op))["status"] == "paused"
-        await agent.call("resume_operation", id=op)
-        patched = await agent.call("patch_operation", id=op, title="parked", labels=["x"])
+        assert (await agent.call("pause_operation", operation_id=op))["ok"]
+        assert (await agent.call("operation", operation_id=op))["status"] == "paused"
+        await agent.call("resume_operation", operation_id=op)
+        patched = await agent.call("patch_operation", operation_id=op, title="parked", labels=["x"])
         assert patched["title"] == "parked"
-        stopped = await agent.call("stop_operation", id=op)
+        stopped = await agent.call("stop_operation", operation_id=op)
         assert stopped["ok"] and stopped["ships"] == ["SHIP-1"]
         assert await agent.call("operations") == []
         assert (await agent.call("operations", finished=True))[0]["status"] == "stopped"
@@ -75,12 +76,12 @@ async def test_operation_tools_start_get_pause_resume_patch_stop():
 async def test_member_tools_add_remove_move():
     async with running_hq() as hq, agent_for(hq) as agent:
         a = await park(hq, "SHIP-1", A)
-        added = await agent.refused("add_ships", id=a, ships=["SHIP-2"])  # a station takes one ship
+        added = await agent.refused("add_ships", operation_id=a, ships=["SHIP-2"])  # a station takes one ship
         assert added["code"]
-        removed = await agent.refused("remove_ships", id=a, ships=["SHIP-1"])
+        removed = await agent.refused("remove_ships", operation_id=a, ships=["SHIP-1"])
         assert removed["code"] == "role_not_live" and removed["http"] == 409
-        assert (await agent.refused("operation_sites", id=a))["code"] == "no_sites"
-        moved = await agent.refused("move_ships", id=a, ships=["SHIP-1"], to="nope")
+        assert (await agent.refused("operation_sites", operation_id=a))["code"] == "no_sites"
+        moved = await agent.refused("move_ships", operation_id=a, ships=["SHIP-1"], to_operation_id="nope")
         assert moved["code"]
 
 
@@ -93,13 +94,13 @@ async def test_automation_rule_tools():
         assert added["id"] == "r1"
         await agent.call("add_rule", rule={**rule, "id": "r2"}, position=0)
         assert [r["id"] for r in await agent.call("rules")] == ["r2", "r1"]
-        assert [r["id"] for r in await agent.call("order_rules", ids=["r1", "r2"])] == ["r1", "r2"]
-        assert (await agent.call("update_rule", id="r1", changes={"enabled": False}))["enabled"] is False
-        assert await agent.call("preview_rules", id="r1") is not None
+        assert [r["id"] for r in await agent.call("order_rules", rule_ids=["r1", "r2"])] == ["r1", "r2"]
+        assert (await agent.call("update_rule", rule_id="r1", changes={"enabled": False}))["enabled"] is False
+        assert await agent.call("preview_rules", rule_id="r1") is not None
         assert await agent.call("preview_rules") is not None
         assert await agent.call("preview_rules", rule=rule) is not None
-        assert (await agent.call("delete_rule", id="r1"))["ok"]
-        assert (await agent.refused("update_rule", id="r1", changes={"enabled": True}))["code"] == "unknown_rule"
+        assert (await agent.call("delete_rule", rule_id="r1"))["ok"]
+        assert (await agent.refused("update_rule", rule_id="r1", changes={"enabled": True}))["code"] == "unknown_rule"
 
 
 async def test_prospects_and_orders():

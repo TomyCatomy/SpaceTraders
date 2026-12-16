@@ -1,6 +1,10 @@
 """Per-view shapes: what an agent needs from a list row, the rest is a `detail=true` away."""
 from typing import Any
 
+from mcp_server.compact import dump
+
+FIX_BODY_MAX = 120
+
 
 def ship_row(ship: dict[str, Any]) -> dict[str, Any]:
     fuel, cargo = ship.get("fuel") or {}, ship.get("cargo") or {}
@@ -56,5 +60,39 @@ def prospects(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def overview(data: dict[str, Any]) -> dict[str, Any]:
-    return {**data, "operations": [{k: o.get(k) for k in ("id", "kind", "title", "status", "ships", "net_last_hour")}
-                                   for o in data.get("operations", [])]}
+    out = {**data, "operations": [{k: o.get(k) for k in ("id", "kind", "title", "status", "ships", "net_last_hour")}
+                                  for o in data.get("operations", [])]}
+    if data.get("attention"):
+        out["attention"] = attention(data["attention"])
+    return out
+
+
+def attention(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Identical items (same code, subject and message) once with a `count`; fix bodies trimmed."""
+    seen: dict[str, dict[str, Any]] = {}
+    for item in items:
+        key = dump({k: item.get(k) for k in ("code", "subject", "message")})
+        if key in seen:
+            seen[key]["count"] = seen[key].get("count", 1) + 1
+        else:
+            seen[key] = {**item, "fix": [_fix(f) for f in item.get("fix") or []]}
+    return list(seen.values())
+
+
+def _fix(fix: dict[str, Any]) -> dict[str, Any]:
+    """A fix request with its body kept only when short (`detail=true` has it whole)."""
+    body = fix.get("body")
+    size = len(dump(body)) if body else 0
+    return {**fix, "body": body if size <= FIX_BODY_MAX else f"(+{size} chars, detail=true)"}
+
+
+def extraction_site(site: dict[str, Any]) -> dict[str, Any]:
+    """A ranked extraction site: value, rate and how each given ship reaches it."""
+    keys = ("waypoint", "type", "mode", "surveys", "credits_per_hour", "value_per_unit", "yield_units",
+            "reachable", "trip_seconds", "market_here", "sell_here_markets")
+    return {**{k: site.get(k) for k in keys}, "access": [reach(a) for a in site.get("access") or []]}
+
+
+def reach(access: dict[str, Any]) -> dict[str, Any]:
+    keys = ("ship", "how", "reachable", "fuel_units", "seconds", "leave_seconds")
+    return {k: access.get(k) for k in keys}

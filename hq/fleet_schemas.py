@@ -60,6 +60,7 @@ class FleetShip(BaseModel):
     last_outcome: str | None
     registration_role: str
     frame: str
+    mounts: list[str] = []  # mount symbols (MOUNT_MINING_LASER_I, MOUNT_GAS_SIPHON_I, ...)
     location: ShipLocation
     nav: ShipNav
     fuel: FuelView

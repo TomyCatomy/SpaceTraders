@@ -31,26 +31,26 @@ def register(mcp: MCPServer, hq: HQClient) -> None:
         return await send(hq, "POST", "/automation/rules", json={**rule, "position": position})
 
     @mcp.tool(annotations=WRITE)
-    async def update_rule(id: str, changes: dict[str, Any]) -> str:
+    async def update_rule(rule_id: str, changes: dict[str, Any]) -> str:
         """Replace fields of a rule: name, enabled, match, do, limits (each as a whole)."""
-        return await send(hq, "PATCH", f"/automation/rules/{id}", json=changes)
+        return await send(hq, "PATCH", f"/automation/rules/{rule_id}", json=changes)
 
     @mcp.tool(annotations=STOP)
-    async def delete_rule(id: str) -> str:
+    async def delete_rule(rule_id: str) -> str:
         """Remove a rule; the operations it started go on."""
-        return await send(hq, "DELETE", f"/automation/rules/{id}")
+        return await send(hq, "DELETE", f"/automation/rules/{rule_id}")
 
     @mcp.tool(annotations=WRITE)
-    async def order_rules(ids: list[str]) -> str:
+    async def order_rules(rule_ids: list[str]) -> str:
         """Put the rules in this order (every id once)."""
-        return await send(hq, "POST", "/automation/rules/order", json={"ids": ids})
+        return await send(hq, "POST", "/automation/rules/order", json={"ids": rule_ids})
 
     @mcp.tool(annotations=READ)
-    async def preview_rules(id: str | None = None, rule: dict[str, Any] | None = None,
+    async def preview_rules(rule_id: str | None = None, rule: dict[str, Any] | None = None,
                             position: int | None = None) -> str:
-        """Dry run, nothing is started: a stored rule (`id`), a draft `rule` at `position`, or with neither what
+        """Dry run, nothing is started: a stored rule (`rule_id`), a draft `rule` at `position`, or with neither what
         all rules would do with every idle ship."""
-        if id is not None:
-            return await send(hq, "POST", f"/automation/rules/{id}/preview")
+        if rule_id is not None:
+            return await send(hq, "POST", f"/automation/rules/{rule_id}/preview")
         body = {"rule": rule, "position": position} if rule is not None else None
         return await send(hq, "POST", "/automation/rules/preview", json=body)

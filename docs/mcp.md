@@ -41,16 +41,33 @@ Or against the HTTP transport: `claude mcp add --transport http spacetraders-hq 
 
 Reads are marked read-only; stop / remove / delete are marked destructive.
 
-- Status: `overview` (start here; `attention` items carry `fix` requests), `budget`, `stalled`.
-- Fleet: `ships` (filters `state`, `operation`, `system`), `ship`, `hold_ships`, `release_ships`, `buy_ships`,
-  `ship_orders`.
-- Operations: `operations`, `operation`, `operation_kinds` (with `kind`: the full params schema), `start_operation`,
-  `stop_operation`, `pause_operation`, `resume_operation`, `patch_operation` (title, labels, live params, `target`).
-- Members and sites: `operation_ships`, `add_ships`, `remove_ships`, `move_ships`, `operation_sites`,
-  `set_site_sale`, `remove_site`.
-- Automation: `automation`, `set_automation`, `rules`, `add_rule`, `update_rule`, `delete_rule`, `order_rules`,
-  `preview_rules`.
-- Prospects: `prospects` (kind all / trade / extraction / ships, `system`, `ship`, `rank`, `limit`).
+Argument names are the same everywhere: `ship` is a ship symbol (`ship`, `prospects`, `extraction_sites` `ships`),
+`operation_id` an operation's id (every operation tool; `to_operation_id` in `move_ships`), `rule_id` a rule's,
+`waypoint` a site. A wrong or missing name is one short error (`code: bad_arguments`, what is unknown or missing, what
+the tool takes), not pydantic's dump.
+
+- Status: `overview` (start here; `attention` items carry `fix` requests; identical items are listed once with a
+  `count`, and fix bodies over 120 characters are cut: `detail=true` has them whole), `budget`, `stalled`.
+- Fleet: `ships` (filters `state`, `operation_id`, `system`), `ship` (with `mounts`: mining laser vs gas siphon),
+  `hold_ships`, `release_ships`, `buy_ships`, `ship_orders`.
+- Operations: `operations`, `operation` (params include each extraction site's `drift`), `operation_kinds` (with
+  `kind`: the full params schema), `start_operation`, `stop_operation`, `pause_operation`, `resume_operation`,
+  `patch_operation` (title, labels, live params, `target`). `start_operation` `ships` is role -> entries, each a ship
+  symbol, `{"ship", "site", "mode"}` or `{"buy": {"type", "count", "site", "mode", "max_price", "credit_reserve",
+  ...}}`: `site` and `mode` go inside `buy`. A malformed entry is a short `bad_arguments` error naming the field
+  (`ships.extractor.0.buy.type: missing`).
+- Members and sites: `operation_ships`, `add_ships` (`buy` entries are the inner `{"type", ...}` objects),
+  `remove_ships`, `move_ships`, `operation_sites`, `set_site_sale`, `remove_site`.
+- Automation: `automation`, `set_automation`, `rules`, `add_rule`, `update_rule`, `delete_rule`, `order_rules`
+  (`rule_ids`), `preview_rules`.
+- Prospects: `prospects` (kind all / trade / extraction / ships, `system`, `ship`, `drift`, `rank`, `limit`; with
+  `ship` and kind extraction every site has `reach`: how that ship gets there, seconds, FUEL kept; `drift` = the
+  ship may drift one way), `extraction_sites` (`system`, `ships`, `drift`, `mode`: ranked sites with each ship's
+  access).
+- Income: `earnings` (total, per ship / operation / kind), `earnings_rates` (net credits per hour per ship),
+  `ledger` (`group` of actor_kind / kind / good / ship / actor_id / hour with `since` / `until`, else the newest
+  entries), `price_history` (market, good, system, hours; the newest `limit` points), `api_usage` (requests per
+  minute against the limit, by priority, source and status).
 
 Resources: `hq://operation-kinds`, `hq://overview`.
 

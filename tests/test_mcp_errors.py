@@ -27,12 +27,12 @@ async def test_a_refusal_passes_hq_error_body_with_fix_and_blocked_by():
 
 async def test_unknown_things_and_bad_bodies_are_tool_errors_with_a_code():
     async with running_hq() as hq, agent_for(hq) as agent:
-        assert (await agent.refused("operation", id="nope"))["code"] == "unknown_operation"
-        assert (await agent.refused("pause_operation", id="nope"))["code"] == "unknown_operation"
+        assert (await agent.refused("operation", operation_id="nope"))["code"] == "unknown_operation"
+        assert (await agent.refused("pause_operation", operation_id="nope"))["code"] == "unknown_operation"
         assert (await agent.refused("operation_kinds", kind="nope"))["code"] == "unknown_kind"
         bad = await agent.refused("start_operation", kind="nope", ships={})
         assert bad["code"] == "unknown_kind"
-        invalid = await agent.refused("patch_operation", id="x")  # nothing to change
+        invalid = await agent.refused("patch_operation", operation_id="x")  # nothing to change
         assert invalid["code"] and "detail" not in invalid
 
 

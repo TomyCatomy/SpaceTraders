@@ -11,17 +11,18 @@ from mcp_server.tools.base import READ, WRITE, read, send
 
 def register(mcp: MCPServer, hq: HQClient) -> None:
     @mcp.tool(annotations=READ)
-    async def ships(state: str | None = None, operation: str | None = None, system: str | None = None,
+    async def ships(state: str | None = None, operation_id: str | None = None, system: str | None = None,
                     limit: int = DEFAULT_LIMIT, detail: bool = False) -> str:
         """Ships with state (idle, working, incoming, held), operation, role, place, fuel, cargo. Filters: `state`,
-        `operation` id, `system`."""
-        params = {"state": state, "operation": operation, "system": system}
+        `operation_id`, `system`."""
+        params = {"state": state, "operation": operation_id, "system": system}
         return await read(hq, "/fleet/ships", params=params, detail=detail, limit=limit, shape=views.ships)
 
     @mcp.tool(annotations=READ)
-    async def ship(symbol: str) -> str:
-        """One ship in full, with the requests that fit it now (`actions`)."""
-        return await read(hq, f"/fleet/ships/{symbol}", detail=False)
+    async def ship(ship: str) -> str:
+        """One ship in full: state, operation, role, place, fuel, cargo, mounts (mining laser vs gas siphon), and the
+        requests that fit it now (`actions`)."""
+        return await read(hq, f"/fleet/ships/{ship}", detail=False)
 
     @mcp.tool(annotations=WRITE)
     async def hold_ships(ships: list[str]) -> str:
