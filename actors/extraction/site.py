@@ -23,6 +23,7 @@ class SiteSpec(BaseModel):
     want_store: bool = True  # without `store`, borrow one (false: the site runs without a store)
     surveyor: str | None = None  # keeps `surveys` valid surveys of the site in stock (MINE only)
     surveys: int = DEFAULT_SURVEYS
+    prefer_goods: list[str] = []  # the surveyor keeps `surveys` valid surveys with one of these goods (empty: any)
     drift: bool = False  # far site: its ships' trips there keep only the fuel to DRIFT out where no CRUISE escape fits
     min_value: float | None = None  # keep mined goods worth at least this per unit (None: from `min_value_share`)
     retiring: list[str] = []  # a replaced or removed store or surveyor: gives its cargo away, then leaves

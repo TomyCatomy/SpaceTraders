@@ -70,8 +70,8 @@ def test_the_survey_tour_leaves_out_what_the_surveyor_cannot_reach_unless_it_may
     cache_ship(cache, server, "SV", server.clock.now())
     surveyor = info("SV", mounts=["MOUNT_SURVEYOR_I"])
     assert within_reach(cache.reader, "X1-TEST", "SV", [FAR, LOST]) == []
-    assert survey_sites_job(surveyor, {}, context(cache)) is None  # every candidate is beyond its tank
-    tour = survey_sites_job(surveyor, {"one_way": True}, context(cache))
+    assert survey_sites_job(surveyor, {"drift": False}, context(cache)) is None  # all are beyond its tank
+    tour = survey_sites_job(surveyor, {}, context(cache))  # drift is the default
     assert [(s.waypoint, s.one_way) for s in tour.steps] == [(FAR, True), (LOST, True)]
     given = survey_sites_job(surveyor, {"waypoints": [FAR]}, context(cache))  # named sites are taken as given
     assert [s.waypoint for s in given.steps] == [FAR]

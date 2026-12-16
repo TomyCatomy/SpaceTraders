@@ -9,6 +9,12 @@ from actors.trade import cached_coords
 DEFAULT_SPEED = 10  # a ship the cache has not seen: only the seconds of its trip depend on it
 
 
+class SiteUnreachable(AllocationError):
+    """A ship cannot get to the site and leave it again, even drifting."""
+    code = "site_unreachable"
+    fix: list = []  # no ready-made request: use another waypoint (`extraction_sites` lists the reachable ones)
+
+
 def site_drift(reader: Any, system: str, waypoint: str, ships: list[ShipInfo], drift: bool | None) -> bool:
     """Whether the site's trips need `drift` (the ships' tanks cannot keep a CRUISE escape from the nearest FUEL
     seller; `access.py`): None takes what `site_access` finds, True forces it, False refuses a site that needs it.
@@ -20,7 +26,8 @@ def site_drift(reader: Any, system: str, waypoint: str, ships: list[ShipInfo], d
     for ship in ships:
         access = site_access(coords, stations, waypoint, _craft(reader, ship))
         if access.how is None:
-            raise AllocationError(f"{ship.symbol} cannot reach {waypoint} and leave it again (even drifting)")
+            raise SiteUnreachable(f"{ship.symbol} cannot reach {waypoint} and leave it again (even drifting); "
+                                  "pick a site nearer a FUEL market")
         if access.how == "DRIFT":
             needed.append(ship.symbol)
     if needed and drift is False:

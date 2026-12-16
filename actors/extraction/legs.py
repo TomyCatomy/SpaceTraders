@@ -59,7 +59,7 @@ def store_leg(s: ExtractionState, ship: str, site: SiteSpec) -> CyclicalState:
 def surveyor_leg(s: ExtractionState, ship: str, site: SiteSpec) -> CyclicalState:
     """Survey the site until `site.surveys` valid surveys are cached."""
     survey = SurveyState(ship=ship, waypoint=site.waypoint, target_valid=site.surveys, min_validity=SURVEY_VALIDITY,
-                         one_way=site.drift)
+                         one_way=site.drift, goods=list(site.prefer_goods))
     return _cycle(s, ship, init=_trip(s, ship, site), task=survey)
 
 

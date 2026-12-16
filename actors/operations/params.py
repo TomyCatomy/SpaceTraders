@@ -101,7 +101,9 @@ class SurveyParams(_Params):
     target: int | None = None
     max_surveys: int | None = None
     min_validity: float | None = None
-    one_way: bool = False
+    drift: bool = Field(default=True, description="a far site: fly there keeping only the fuel to DRIFT out where no "
+                        "CRUISE escape fits (as extraction's drift)")
+    one_way: bool | None = Field(default=None, description="old name of drift")
 
 
 class StationParams(_Params):

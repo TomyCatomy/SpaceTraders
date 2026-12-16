@@ -19,7 +19,9 @@ def extraction_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) 
     Run extraction sites. Params: `sites`, a list of {`extractor` (or `extractors`), `mode` (MINE / SIPHON; default
     from the extractor's mounts if it is idle, else MINE), `waypoint` (default "auto": the best ranked site of the
     mode that the site's named ships can reach, `rank_sites`, from cached surveys and prices), `store`, `surveyor`,
-    `surveys` (valid surveys to keep, default DEFAULT_SURVEYS), `drift` (a far site: its extractors, store and
+    `surveys` (valid surveys to keep, default DEFAULT_SURVEYS), `prefer_goods` (the surveyor keeps its surveys with
+    one of these goods; the extractors already use the survey worth most), `drift` (a far site: its extractors, store
+    and
     surveyor fly there keeping only the fuel to DRIFT out where no CRUISE escape fits, in the tank or as FUEL in
     the hold; default false), `want_store` (default true: without `store`, borrow one; false: no store), `min_value`
     (keep goods worth at least this per unit; default `min_value_share` x the site's best good), `sale`
@@ -71,6 +73,7 @@ def _site(spec: dict[str, Any], ship: ShipInfo, context: JobContext, hauler: Hau
     sell_at = resolve_sell_at(context.reader, ship.system, waypoint, mode, context.now) if sale in (HERE, AUTO) else []
     return SiteSpec(waypoint=waypoint, mode=mode, extractors=extractors, store=spec.get("store"),
                     surveyor=spec.get("surveyor"), surveys=int(spec.get("surveys", DEFAULT_SURVEYS)),
+                    prefer_goods=list(spec.get("prefer_goods") or []),
                     drift=bool(spec.get("drift", False)), want_store=bool(spec.get("want_store", True)),
                     min_value=spec.get("min_value"), sale=sale, sell_at=sell_at)
 
@@ -99,7 +102,7 @@ def _best_site(context: JobContext, system: str, mode: str, hauler: Hauler, time
 JOBS.register("extraction", extraction_job,
               "extraction sites: extractors mine or siphon, a parked store buffers, transports sell on the best "
               "sale route (params: sites [{extractor, mode, waypoint|auto, store, want_store, surveyor, surveys, "
-              "drift, min_value, sale}], transports, transports_wanted, burn, time_value, max_trips, "
+              "prefer_goods, drift, min_value, sale}], transports, transports_wanted, burn, time_value, max_trips, "
               "hauler_speed, hauler_capacity, min_value_share)",
               wants_context=True)
 
@@ -108,8 +111,8 @@ def survey_sites_job(ship: ShipInfo, params: dict[str, Any], context: JobContext
     """
     Survey the candidate mining sites once each with a surveyor: `waypoints` (default: `survey_candidates`, the
     cached asteroids within `max_distance` (default DEFAULT_MAX_DISTANCE) of a market with fewer than `per_site`
-    (default 1) valid surveys, in a tour from the ship), `surveys` survey requests per site (default 1), `one_way`
-    (default false; true: far sites are flown to keeping only the fuel to DRIFT out, `SurveyState.one_way`). Of the
+    (default 1) valid surveys, in a tour from the ship), `surveys` survey requests per site (default 1), `drift`
+    (alias `one_way`; default true: far sites are flown to keeping only the fuel to DRIFT out). Of the
     default candidates only those the surveyor can reach and leave (`within_reach`) are toured, the ones it cruises to
     first, those only a drift reaches (with `one_way`) after them; explicit `waypoints` are taken as given. Declines
     ships without a surveyor, without a cache, or with no candidate left.
@@ -117,7 +120,8 @@ def survey_sites_job(ship: ShipInfo, params: dict[str, Any], context: JobContext
     reader = context.reader
     if not ship.can_survey or reader is None or not hasattr(reader, "survey_count"):
         return None
-    surveys, one_way = int(params.get("surveys", 1)), bool(params.get("one_way", False))
+    drift = params.get("drift", params.get("one_way"))
+    surveys, one_way = int(params.get("surveys", 1)), True if drift is None else bool(drift)
     waypoints = list(params.get("waypoints") or within_reach(reader, ship.system, ship.symbol, survey_candidates(
         reader, ship.system, context.now, ship.waypoint, float(params.get("max_distance", DEFAULT_MAX_DISTANCE)),
         int(params.get("per_site", 1))), one_way))
@@ -129,4 +133,4 @@ def survey_sites_job(ship: ShipInfo, params: dict[str, Any], context: JobContext
 
 JOBS.register("survey_sites", survey_sites_job,
               "survey candidate mining sites once each, to rank them (params: waypoints, max_distance, per_site, "
-              "surveys, one_way)", wants_context=True)
+              "surveys, drift)", wants_context=True)

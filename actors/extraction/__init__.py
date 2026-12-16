@@ -88,6 +88,7 @@ from actors.extraction.job import extraction_job, survey_sites_job
 from actors.extraction.nearby import SELL_HERE_DISTANCE, market_here, nearby_markets
 from actors.extraction.rank import HAUL_TIME_VALUE, SIPHON_GOODS, Hauler, SiteRank, good_values, rank_sites
 from actors.extraction.rates import DEFAULT_RATE, rate_of
+from actors.extraction.reach import SiteUnreachable
 from actors.extraction.sell_here import NoSaleMarket, resolve_sell_at, sale_values, site_goods
 from actors.extraction.site import SiteSpec
 from actors.extraction.stand import SiteRole, SiteStand, SiteStandState
@@ -101,5 +102,5 @@ __all__ = [
     "HAUL_TIME_VALUE", "Hauler", "NoSaleMarket", "SELL_HERE_DISTANCE", "SIPHON_GOODS", "SiteAccess", "SiteRank",
     "SiteRole", "SiteSpec", "SiteStand", "SiteStandState", "craft_of", "extraction_job", "extraction_view",
     "fuel_stations", "good_values", "nearby_markets", "rank_sites", "resolve_sell_at", "site_access",
-    "stop_extraction", "survey_candidates", "survey_sites_job", "within_reach",
+    "SiteUnreachable", "stop_extraction", "survey_candidates", "survey_sites_job", "within_reach",
 ]
