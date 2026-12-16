@@ -389,7 +389,7 @@ Each step merged alone and kept tests green; step 9 removed the old routes. Size
    from idle, then bought, never two open purchases, crash replay), old stored policy migration.
 8. **Startup script** (M). Section 6. Tests: `test_startup_*` updated, live dry run via `scripts/live_smoke.py`.
 9. **Removals and docs** (S, done: see "Step 9 as built"). Deleted the old routes and the `Command` variants only they
-   served; CLAUDE.md and `docs/architecture.md` / `docs/hq-operator.md` describe operations only. Tests: a 404 test per
+   served; CLAUDE.md, `docs/code-map.md` and `docs/architecture.md` / `docs/hq-operator.md` describe operations only. Tests: a 404 test per
    removed path (`tests/test_hq_removed_routes.py`).
 
 Steps 1-2 are additive and enough for a read-only UI; 3 is the structural change (no visible behaviour change); 5-7 are

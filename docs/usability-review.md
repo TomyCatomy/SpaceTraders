@@ -1,7 +1,7 @@
 # HQ usability review (suggestions only, 2026-12-15)
 
 Question: could a human make sense of HQ's functional blocks without mastering them first, given a reasonable UI on
-top of the API? Basis: CLAUDE.md, docs/hq-operator.md, hq/routes/*, the dispatcher policy model, ~62 OpenAPI paths.
+top of the API? Basis: CLAUDE.md, docs/code-map.md, docs/hq-operator.md, hq/routes/*, the dispatcher policy model, ~62 OpenAPI paths.
 
 ## Verdict
 
