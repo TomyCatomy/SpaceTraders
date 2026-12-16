@@ -14,8 +14,11 @@ ship) or directly (`POST /actors`, no ship: it then works with borrowed ships on
    `uncovered = required - fulfilled - pipelines`. Excess is cut off running batches (`cut_supply`; all of it once
    the site is complete). With some uncovered, read the credits fresh; the budget is credits - `credit_reserve` -
    what the running batches may still spend (pipeline x unit price, erring high). Per material, the seller is the
-   cheapest price the cache knows within `price_max_age` (scouts and every fresh read keep it current), else the
-   market selling it nearest the gate; the **unit price** a batch may pay is `max_unit_price` (capped at the known
+   cheapest price the cache knows within `price_max_age` (rule `fresh`), else the cheapest older one of any age (rule
+   `stale`: bought anyway, its stop price from the old price x margin; BuyGood re-reads the market before every lot,
+   so the first trip refreshes it and nothing deadlocks on a gate without ships), else the market selling it nearest
+   the gate (rule `nearest`: bought only under a `max_unit_price`); `price_rules` records the rule per good;
+   the **unit price** a batch may pay is `max_unit_price` (capped at the known
    price x PRICE_MARGIN), or the known price x PRICE_MARGIN (1.25) without a limit. A known price above the limit,
    no known price and no limit, or no seller: none is bought this round (`waiting` says why). Each idle ship gets a
    batch of at most its hold and what the budget buys at the unit price: a DirectTradeSupplier (init / reset: the trip

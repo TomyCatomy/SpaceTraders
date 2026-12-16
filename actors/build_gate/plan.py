@@ -13,20 +13,22 @@ from runtime.actor import StepContext
 from runtime.budget import BudgetTag, ClaimKind
 
 
-def choose_seller(s: BuildGateState, ctx: StepContext, good: str) -> tuple[str, int | None, int | None] | None:
-    """Where to buy `good` now, with its price and trade volume: the cheapest known recent price
-    (`CacheReader.cheapest`, at most `price_max_age` old) at a market selling it (export or exchange); else the market
-    selling it nearest the gate, price unknown. None if no market of the system sells it."""
+def choose_seller(s: BuildGateState, ctx: StepContext, good: str) -> tuple[str, int | None, int | None, str] | None:
+    """Where to buy `good` now: (market, price, trade volume, rule). Rules: `fresh` (the cheapest known price at most
+    `price_max_age` old), `stale` (no fresh price: the cheapest older known price, any age: the first buyer re-reads
+    the market before every lot, so the trip refreshes it), `nearest` (no price known at all: the market selling it
+    nearest the gate). None if no market of the system sells it."""
     candidates = sorted(m for m in s.marketplaces if good in s.sells.get(m, {}))
     if not candidates:
         return None
     reader = getattr(ctx.cache, "reader", None)
     if reader is not None and hasattr(reader, "cheapest"):
-        for price in reader.cheapest(good, system=s.system, since=ctx.clock.now() - s.price_max_age):
-            if price.market in candidates and price.listing != "IMPORT":
-                return price.market, price.purchase_price, price.trade_volume
+        for rule, since in (("fresh", ctx.clock.now() - s.price_max_age), ("stale", None)):
+            for price in reader.cheapest(good, system=s.system, since=since):
+                if price.market in candidates and price.listing != "IMPORT":
+                    return price.market, price.purchase_price, price.trade_volume, rule
     gate = s.coords[s.gate]
-    return min(candidates, key=lambda m: (distance(s.coords.get(m, gate), gate), m)), None, None
+    return min(candidates, key=lambda m: (distance(s.coords.get(m, gate), gate), m)), None, None, "nearest"
 
 
 def unit_budget(s: BuildGateState, good: str, price: int | None) -> int | str:
@@ -37,7 +39,8 @@ def unit_budget(s: BuildGateState, good: str, price: int | None) -> int | str:
     if limit is not None:
         return limit if price is None else min(limit, math.ceil(price * PRICE_MARGIN))
     if price is None:
-        return f"no known price for {good} (scout its market, or give a max_unit_price)"
+        return (f"no known price for {good} (it is sold nowhere we have read: scout its market, "
+                "or give a max_unit_price)")
     return math.ceil(price * PRICE_MARGIN)
 
 
@@ -48,7 +51,7 @@ def plan_batches(s: BuildGateState, ctx: StepContext) -> list[DirectTradeSupplie
     busy = {batch.ship for batch in s.batches.values()}
     idle = [ship for ship in s.all_ships() if ship not in busy and ship not in s.given_up and s.holds.get(ship)
             and ship not in s.leaving]
-    new, wanted, s.waiting = [], 0, {}
+    new, wanted, s.waiting, s.price_rules = [], 0, {}, {}
     for good, remaining in s.remaining.items():
         uncovered = remaining - s.sampled.get(good, 0)
         if uncovered <= 0:
@@ -65,6 +68,8 @@ def _batches_for(s: BuildGateState, ctx: StepContext, good: str, uncovered: int,
                  idle: list[str]) -> tuple[list[DirectTradeSupplierState], int, int]:
     seller = choose_seller(s, ctx, good)
     unit = unit_budget(s, good, seller[1]) if seller else f"no market in {s.system} sells {good}"
+    if seller:
+        s.price_rules[good] = seller[3]
     if isinstance(unit, str):
         s.waiting[good] = unit
         return [], uncovered, budget
@@ -84,7 +89,9 @@ def _batches_for(s: BuildGateState, ctx: StepContext, good: str, uncovered: int,
 def _under_limit(s: BuildGateState, ctx: StepContext, good: str, seller: tuple, unit: int) -> int | float:
     """Units more the seller sells us before our own buying lifts its price past `unit` (actors/supply/impact.py),
     less what the running batches will still buy; unlimited without a known price and trade volume."""
-    market, price, volume = seller
+    market, price, volume, rule = seller
+    if rule == "stale":
+        return math.inf  # the old price says nothing of the price now: the buyer's own read decides
     if price is None or not volume:
         return math.inf
     since = ctx.clock.now() - IMPACT_MEMORY
