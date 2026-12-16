@@ -59,15 +59,21 @@ def register(mcp: MCPServer, hq: HQClient) -> None:
 
     @mcp.tool(annotations=READ)
     async def operation_sites(operation_id: str) -> str:
-        """The sites of an extraction operation: ships by role, sale mode, measured rates, `yields` (source: surveys,
-        assumed gases, or `ledger` = goods its ships actually sold)."""
+        """The sites of an extraction operation: ships by role, sale mode, `keep` and the store's `held` stock,
+        measured rates, `yields` (source: surveys, assumed gases, or `ledger` = goods its ships actually sold)."""
         return await read(hq, f"/operations/{operation_id}/sites")
 
     @mcp.tool(annotations=WRITE)
-    async def set_site_sale(operation_id: str, waypoint: str, sale: Sale, detail: bool = False) -> str:
-        """Switch who sells a site's yield: transport, here, auto (here, or transports once 25% better), best."""
-        return await send(hq, "PATCH", f"/operations/{operation_id}/sites/{waypoint}", json={"sale": sale},
-                          detail=detail, changed={"waypoint": waypoint, "sale": sale})
+    async def set_site_sale(operation_id: str, waypoint: str, sale: Sale | None = None,
+                            keep: list[str] | None = None, prefer_goods: list[str] | None = None,
+                            detail: bool = False) -> str:
+        """Change a site live, only what is given: `sale` (who sells its yield: transport, here, auto = here or
+        transports once 25% better, best), `keep` (goods held in the site's store, not sold; carried out only to a
+        contract / supply diversion, sold again where the store is full; a list replaces the old, [] clears) and
+        `prefer_goods` (the surveyor's goods). operation_sites shows `keep` and the store's `held` stock."""
+        body = {k: v for k, v in {"sale": sale, "keep": keep, "prefer_goods": prefer_goods}.items() if v is not None}
+        return await send(hq, "PATCH", f"/operations/{operation_id}/sites/{waypoint}", json=body,
+                          detail=detail, changed={"waypoint": waypoint, **body})
 
     @mcp.tool(annotations=STOP)
     async def remove_site(operation_id: str, waypoint: str, release: bool = False, detail: bool = False) -> str:

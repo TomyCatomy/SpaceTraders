@@ -2,6 +2,7 @@
 from typing import Any
 
 from actors.extract import ExtractCargoState
+from actors.extraction.holding import held_in
 from actors.extraction.rates import site_rate
 from actors.extraction.sale import using
 from actors.extraction.site import TRANSPORT, SiteSpec
@@ -53,10 +54,10 @@ def site_outlook(s: ExtractionState, ctx: StepContext, site: SiteSpec) -> dict[s
     at most, and the free room of the transports already heading there. An extractor waiting to be emptied (GIVE)
     yields nothing more and holds only what it has until something takes it."""
     store = [site.store] if site.store and _parked(s, ctx, site.store) else []
-    held = sum(aboard(s, ctx, ship) for ship in [*store, *site.retiring, *site.extractors])
+    held = sum(aboard(s, ctx, ship) for ship in [*store, *site.retiring, *site.extractors]) - held_in(s, site)
     giving = {e for e in site.extractors if _giving(s, ctx, e)}
     capacity = sum(s.capacity.get(ship, 0) for ship in [*store, *site.extractors] if ship not in giving)
-    capacity += sum(aboard(s, ctx, e) for e in giving)
+    capacity += sum(aboard(s, ctx, e) for e in giving) - held_in(s, site)
     return {"held": held, "rate": site_rate(s.rates, site, active_extractors(s, site) - giving),
             "capacity": capacity,
             "committed": sum(_room(s, ctx, t) for t in s.transports if s.heading.get(t) == site.waypoint)}

@@ -1,29 +1,18 @@
 """An extraction carries a contract's good to the contract instead of selling it (a diversion, see diversion.py)."""
 import pytest
 from support.dispatcher import wait_for
-from support.extraction import A1, LATER, T0, extraction, seeded_cache, world
+from support.extraction import LATER, T0, extraction, seeded_cache
+from support.extraction_diversion import OP, claim, contract_world
 from support.sell_here import GM, sell_here_world, selling_here
 from support.sell_here_cache import sell_here_cache
 
 from actors.extraction import ExtractionState
-from actors.extraction.diversion import Diversion, free, lapse, learn_delivery, reserve
+from actors.extraction.diversion import free, lapse, learn_delivery, reserve
 from harness.crash import assert_crash_safe, make_api, run_actor
 from runtime.actor import StepContext
 from runtime.state import DiversionItem, DiversionRequest, Status
 from runtime.store import StateStore
 from runtime.supervisor import Supervisor
-
-OP = "EX1"
-
-
-def claim(good="IRON_ORE", units=8, holder=OP, until=T0 + LATER * 24, **kw) -> Diversion:
-    return Diversion(holder=holder, contract_id="C1", good=good, units=units, until=until, **kw)
-
-
-def contract_world(good="IRON_ORE", dest=A1, units=8):
-    server = world()
-    server.contract("C1", (good, dest, units), accepted=True)
-    return server
 
 
 def delivered(server) -> int:

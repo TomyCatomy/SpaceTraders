@@ -40,8 +40,14 @@ def _yields(hq: Services, cache: Cache, site: dict[str, Any], operation_id: str)
 async def set_site(hq: Services, operation: Known, waypoint: str, body: SiteBody) -> JSONResponse:
     """Switch who sells the site's yield, from each extractor's next cycle: `transport` (dedicated transports),
     `here` (the extractors sell at the market next to the site), `auto` (here, or transports once they net 25%
-    more), `best` (extractors carry it away: manual only, discouraged). A site's drift is set when its ships join."""
-    command = SetExtractionSale(actor_id=operation["id"], site=waypoint, sale=body.sale)
+    more), `best` (extractors carry it away: manual only, discouraged). Also, live: `keep` (goods held in the
+    site's store, not sold: carried out only to a contract or supply diversion, sold again where the store is full)
+    and `prefer_goods` (the surveyor's goods); only the fields given change. A site's drift is set when its ships
+    join."""
+    try:
+        command = SetExtractionSale(actor_id=operation["id"], site=waypoint, **body.model_dump(exclude_none=True))
+    except ValueError as error:
+        raise HQError(422, str(error), "nothing_to_set") from error
     return command_response(await hq.dispatcher.execute(command))
 
 

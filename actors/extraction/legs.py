@@ -5,6 +5,7 @@ from actors.cyclical import CyclicalState, Prepare
 from actors.extract import ExtractCargoState
 from actors.extraction.diversion import deliver_for
 from actors.extraction.diversion_model import Diversion
+from actors.extraction.holding import kept_of
 from actors.extraction.sale import SaleChoice
 from actors.extraction.site import BEST, HERE, SURVEY_VALIDITY, TRANSPORT, SiteSpec
 from actors.extraction.stand import SiteRole, SiteStandState
@@ -41,7 +42,7 @@ def extractor_leg(s: ExtractionState, ship: str, site: SiteSpec, choice: SaleCho
     the diverted good to the contract before selling; `kept` goods are never jettisoned (diversion.py)."""
     extract = ExtractCargoState(ship=ship, at=site.waypoint, mode=site.mode, values=choice.values,
                                 min_value=choice.keep_above, min_room=s.max_yield.get(ship) or None, burn=s.burn,
-                                keep=["FUEL", *(kept or [])],
+                                keep=["FUEL", *(kept or []), *kept_of(site)],
                                 time_value=s.time_value, drift_escape=site.drift)
     then = {TRANSPORT: lambda: _stand(s, ship, site, SiteRole.GIVE),
             HERE: lambda: SellCargoState(ship=ship, markets=list(site.sell_at), jettison_unsold=True),

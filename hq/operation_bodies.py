@@ -85,7 +85,9 @@ class MoveBody(RemoveBody):
 
 
 class SiteBody(_Body):
-    sale: Sale  # who sells the site's yield, from each extractor's next cycle
+    sale: Sale | None = None  # who sells the site's yield, from each extractor's next cycle
+    keep: list[str] | None = None  # goods held in the site's store, not sold (a list replaces the old one)
+    prefer_goods: list[str] | None = None  # the goods the site's surveyor keeps its surveys for
 
 
 class MemberShip(BaseModel):

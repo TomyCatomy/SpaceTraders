@@ -10,7 +10,7 @@ from actors.extraction.loans import take_offered
 from actors.extraction.sizing import transport_sizing
 from actors.extraction.stand import set_cargo
 from actors.extraction.state import MAX_FAILURES, POLL, ExtractionError, ExtractionPhase, ExtractionState
-from actors.extraction.transfers import idle_takers, pick_transfer
+from actors.extraction.transfers import held_stock, idle_takers, pick_transfer
 from actors.fetch import FetchShipsState
 from actors.multi_step import StandByState, release_stand_by, reread_stand_by
 from actors.supply import WAKE
@@ -41,6 +41,7 @@ async def saw_ships(s: ExtractionState, ctx: StepContext) -> Outcome:
 
 
 async def run(s: ExtractionState, ctx: StepContext) -> Outcome:
+    s.held = held_stock(s, ctx)
     if absorb(s, ctx) or not s.sizing:
         s.sizing = transport_sizing(s, ctx)  # rates or sale points may have changed
     settle_leaving(s)

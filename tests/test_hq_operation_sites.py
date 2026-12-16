@@ -79,3 +79,15 @@ async def test_an_operation_without_sites_has_none():
         op = await start_pool(hq.dispatcher, ["SHIP-1"])
         response = await hq.http.get(f"/operations/{op}/sites")
         assert response.status_code == 404 and response.json()["code"] == "no_sites"
+
+
+async def test_keep_and_prefer_goods_are_set_live_and_shown():
+    async with running_hq(server=world()) as hq:
+        op = await start(hq)
+        url = f"/operations/{op}/sites/{AST}"
+        response = await hq.http.patch(url, json={"keep": ["IRON_ORE"], "prefer_goods": ["COPPER_ORE"]})
+        assert response.status_code == 200, response.text
+        [site] = (await hq.http.get(f"/operations/{op}/sites")).json()
+        assert site["keep"] == ["IRON_ORE"] and site["prefer_goods"] == ["COPPER_ORE"] and "held" in site
+        assert (await hq.http.patch(url, json={})).status_code == 422
+        assert (await hq.http.delete(f"/operations/{op}")).status_code == 200

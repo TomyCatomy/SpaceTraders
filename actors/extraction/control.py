@@ -4,7 +4,7 @@ from collections.abc import Callable, Iterable, Mapping
 from actors.extraction.changes import NotAnExtraction, running_extraction
 from actors.extraction.closing import stranded
 from actors.extraction.members import sell_at_for
-from actors.extraction.moves import RemoveSite, SetSale
+from actors.extraction.moves import RemoveSite, SetSale, SetSite
 from actors.extraction.state import ExtractionState
 from actors.jobs import ShipInfo
 from actors.members import MembersControl
@@ -66,6 +66,15 @@ class ExtractionControl:
         mode = site.mode if site is not None else None
         sell_at = self._sell_at(s, waypoint, mode, sale) if site and not site.sell_at else []
         await self._update(actor_id, SetSale(waypoint, sale, sell_at))
+
+    async def set_site(self, actor_id: str, waypoint: str, sale: str | None = None, keep: list[str] | None = None,
+                       prefer_goods: list[str] | None = None) -> None:
+        """Change a site live: its `sale` (as set_sale), `keep` (goods held in its store, not sold: holding.py) and
+        `prefer_goods` (the surveyor's goods); only what is given. A refused `sale` changes nothing."""
+        if sale is not None:
+            await self.set_sale(actor_id, waypoint, sale)
+        if keep is not None or prefer_goods is not None:
+            await self._update(actor_id, SetSite(waypoint, keep, prefer_goods))
 
     def state(self, actor_id: str) -> ExtractionState:
         state = self._supervisor.get(actor_id)
