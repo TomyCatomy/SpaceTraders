@@ -18,7 +18,7 @@ def scout_pools(obs: Observation) -> list[MultiShipState]:
 
 
 def bare_scouts(obs: Observation) -> list[ScoutProbeState]:
-    """Balanced scout jobs running on their own (what a rule started before scout operations were pools); a stopped one is gone."""
+    """Balanced scout jobs running on their own (rule-started before scouts were pools); a stopped one is gone."""
     return [s for s in obs.of_kind("scout_probe") if s.balanced and not s.finished]
 
 
