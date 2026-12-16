@@ -86,7 +86,8 @@ async def test_without_group_the_ledger_is_unchanged():
         plain = (await hq.http.get("/ledger")).json()
         assert [e["at"][:16] for e in plain] == ["2026-01-01T11:35", "2026-01-01T11:25", "2026-01-01T11:05",
                                                   "2026-01-01T10:25", "2026-01-01T10:15"]
-        assert set(plain[0]) == {"at", "kind", "amount", "ship", "good", "units", "waypoint", "actor_id", "actor_kind"}
+        assert set(plain[0]) == {"at", "kind", "amount", "ship", "good", "units", "waypoint", "actor_id", "actor_kind",
+                              "operation_id"}
         assert len((await hq.http.get("/ledger", params={"limit": 2})).json()) == 2
 
 
