@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any, Literal
 
+from actors.holdroom import excess_units
 from actors.supply import free_room
 from actors.travel import TravelState
 from models.fleet.ship import ShipCooldown
@@ -72,6 +73,9 @@ class ExtractCargoState(BaseState):
     burn: bool = False
     time_value: float | None = None
     drift_escape: bool = False  # its trip to `at` may keep only the fuel to DRIFT out (TravelState.drift_escape)
+    dump: list[str] = []  # goods jettisoned as soon as they are aboard (never FUEL, never a `keep` good)
+    hold: list[str] = []  # kept goods the ship keeps in its own hold, in priority order, up to capacity - room_needed
+    overflow: list[str] = []  # of `hold`: the goods whose units beyond that are jettisoned
 
     # The ship, as last seen (`good` and `held` only for see_ship / see_cargo).
     good: str = ""
@@ -109,12 +113,14 @@ class ExtractCargoState(BaseState):
         return self.min_room if self.min_room is not None else max(1, self.max_yield, self.guess)
 
 
-def _junk(s: ExtractCargoState) -> list[str]:
-    """Goods aboard no market is known to buy (not in `values`) or worth less than `min_value`, but `keep`."""
-    if not s.values:
-        return []
+def _junk(s: ExtractCargoState) -> dict[str, int]:
+    """good -> units to jettison now: `dump` goods, goods aboard no market is known to buy (not in `values`) or worth
+    less than `min_value`, and the `overflow` goods beyond what the hold may keep; never FUEL or `keep` goods."""
     values = s.kept_values()
-    return sorted(g for g, n in s.cargo.items() if n > 0 and g not in s.keep and values.get(g, 0) <= 0)
+    out = {g: n for g, n in sorted(s.cargo.items()) if n > 0 and g != "FUEL" and g not in s.keep and
+           (g in s.dump or (s.values and values.get(g, 0) <= 0))}
+    beyond = excess_units(s.cargo, s.hold, s.cargo_capacity, s.room_needed())
+    return out | {g: n for g, n in beyond.items() if g in s.overflow}
 
 
 def _next(s: ExtractCargoState, ctx: StepContext) -> Outcome:

@@ -5,7 +5,7 @@ from support.extraction_diversion import OP, claim, contract_world
 
 from actors.extraction import ExtractionControl, extraction_view
 from actors.extraction.holding import kept_of, pick, to_store
-from actors.extraction.moves import SetSite
+from actors.extraction.setsite import SetSite
 from actors.multi_ship import AllocationError
 from harness.crash import assert_crash_safe, run_actor
 from runtime.state import Status
@@ -52,7 +52,7 @@ def test_what_a_giver_hands_over_and_what_goes_to_the_store():
     assert pick(goods, {}, kept) == ("COPPER_ORE", 2) and pick({"IRON_ORE": 5}, {}, kept) is None
     assert pick(goods, {"IRON_ORE": 3}, kept) == ("IRON_ORE", 3)
     assert to_store(goods, kept) == ("IRON_ORE", 5) and to_store({"COPPER_ORE": 2}, kept) == ("COPPER_ORE", 2)
-    assert kept_of(mine_site(keep=["X"])) == {"X"} and kept_of(mine_site(keep=["X"], store=None)) == set()
+    assert kept_of(mine_site(keep=["X"])) == {"X"} and kept_of(mine_site(keep=["X"], store=None)) == {"X"}
 
 
 def test_set_site_replaces_keep_and_prefer_goods():
@@ -69,6 +69,7 @@ def test_the_view_shows_the_keep_list_and_the_held_stock():
     state = kept_state(held={"X1-TEST-AST": {"IRON_ORE": 6}})
     [site] = extraction_view(state)["sites"]
     assert site["keep"] == ["IRON_ORE"] and site["held"] == {"IRON_ORE": 6} and site["prefer_goods"] == []
+    assert site["goods"] == {"IRON_ORE": "keep"} and "keep" in site["available"]
 
 
 async def test_keep_is_set_live_through_the_control():
@@ -91,7 +92,15 @@ async def test_keep_is_set_live_through_the_control():
         await supervisor.wait(OP)
 
 
+def pooled_iron(snapshot: dict) -> dict:
+    """The kept good counted over every hold: a full store makes the extractor keep the rest, and how much each holds
+    at the end depends on timing between the actors."""
+    cargo = {ship: [(g, n) for g, n in goods if g != "IRON_ORE"] for ship, goods in snapshot["cargo"].items()}
+    iron = sum(n for goods in snapshot["cargo"].values() for g, n in goods if g == "IRON_ORE")
+    return snapshot | {"cargo": cargo, "iron": iron}
+
+
 @pytest.mark.slow
 async def test_an_extraction_with_a_kept_good_is_crash_safe():
-    report = await assert_crash_safe(world, kept_state, cache=seeded_cache, extra_actors=1)
+    report = await assert_crash_safe(world, kept_state, cache=seeded_cache, extra_actors=1, compare=pooled_iron)
     assert report.scenarios == report.expected_scenarios

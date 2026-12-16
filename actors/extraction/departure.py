@@ -4,8 +4,8 @@ from typing import Any
 from actors.extract import ExtractCargoState
 from actors.extraction.holding import held_in
 from actors.extraction.rates import site_rate
-from actors.extraction.sale import using
-from actors.extraction.site import TRANSPORT, SiteSpec
+from actors.extraction.sale import hauls
+from actors.extraction.site import SiteSpec
 from actors.extraction.stand import SiteRole, SiteStandState
 from actors.extraction.state import MAX_FAILURES, ExtractionState
 from actors.routing import distance, travel_seconds
@@ -93,7 +93,7 @@ def departs_for(s: ExtractionState, ctx: StepContext, ship: str, coords: dict) -
     down: whatever is left in its stores), most expected first."""
     room = s.capacity.get(ship, 0) - sum(s.cargo.get(ship, {}).values())
     due = []
-    for site in [x for x in s.sites if using(s, x) == TRANSPORT]:  # others: the extractors sell themselves
+    for site in [x for x in s.sites if hauls(s, x)]:  # others: the extractors sell themselves
         outlook, start = site_outlook(s, ctx, site), s.location.get(ship)
         units, full = expected(outlook, trip_seconds(s, coords, s.speed.get(ship, 1), start, site.waypoint))
         take_all = (full or not site.extractors) and not outlook["committed"] and outlook["held"] > 0

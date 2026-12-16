@@ -36,6 +36,11 @@ async def test_write_tools_confirm_briefly_and_give_the_full_answer_with_detail(
         short = await agent.call("set_site_sale", operation_id=op, waypoint=AST, sale="transport")
         assert short["ok"] is True and short["operation_id"] == op
         assert short["changed"] == {"waypoint": AST, "sale": "transport"} and "state" not in short
+        goods = await agent.call("set_site_sale", operation_id=op, waypoint=AST, goods={"ICE_WATER": "jettison"},
+                                 keep=["COPPER_ORE"])
+        assert goods["changed"]["goods"] == {"ICE_WATER": "jettison"} and goods["ok"] is True
+        refused = await agent.refused("set_site_sale", operation_id=op, waypoint=AST, goods={"IRON_ORE": "here"})
+        assert refused["code"] == "mode_unavailable" and refused["fix"]
         full = await agent.call("set_site_sale", operation_id=op, waypoint=AST, sale="transport", detail=True)
         assert "state" in full and len(json.dumps(full)) > len(json.dumps(short))
         added = await agent.call("add_ships", operation_id=op, ships=["ST2"], role="transport")

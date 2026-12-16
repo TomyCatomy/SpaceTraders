@@ -38,14 +38,15 @@ def _yields(hq: Services, cache: Cache, site: dict[str, Any], operation_id: str)
 
 @router.patch("/{waypoint}", **RESULT)
 async def set_site(hq: Services, operation: Known, waypoint: str, body: SiteBody) -> JSONResponse:
-    """Switch who sells the site's yield, from each extractor's next cycle: `transport` (dedicated transports),
-    `here` (the extractors sell at the market next to the site), `auto` (here, or transports once they net 25%
-    more), `best` (extractors carry it away: manual only, discouraged). Also, live: `keep` (goods held in the
-    site's store, not sold: carried out only to a contract or supply diversion, sold again where the store is full)
-    and `prefer_goods` (the surveyor's goods); only the fields given change. A site's drift is set when its ships
-    join."""
+    """Change a site live, only the fields given (from each extractor's next cycle): `sale`, who sells its yield by
+    default (`transport`, `here`, `auto`: here, or transports once they net 25% more, `best`: manual only,
+    discouraged); `goods`, a mode per good (those, or `keep` / `jettison`; null clears it), only the modes available
+    for the operation's ships at the site (`available` in the sites view; else 422 `mode_unavailable`, the available
+    ones as `fix`); `keep` / `jettison`, lists of the goods with that mode (replacing the old list); `backup`, per kept
+    good what happens with no room to keep it (`transport`, `here`, `best`, `jettison`; default the site's sale);
+    `prefer_goods`, the surveyor's goods. A site's drift is set when its ships join."""
     try:
-        command = SetExtractionSale(actor_id=operation["id"], site=waypoint, **body.model_dump(exclude_none=True))
+        command = SetExtractionSale(actor_id=operation["id"], site=waypoint, **body.model_dump(exclude_unset=True))
     except ValueError as error:
         raise HQError(422, str(error), "nothing_to_set") from error
     return command_response(await hq.dispatcher.execute(command))

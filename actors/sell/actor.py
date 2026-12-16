@@ -1,6 +1,6 @@
 """The SellCargo actor and its steps."""
 from actors.fetch import FetchMarketState, FetchShipState
-from actors.sell.plan import SellCargoState, SellPhase, _next, _plan
+from actors.sell.plan import SellCargoState, SellPhase, _next, _plan, left
 from actors.sell.planning import plan_route
 from actors.travel import TravelState
 from client.errors import is_permanent_error
@@ -21,7 +21,7 @@ async def saw_ship(s: SellCargoState, ctx: StepContext) -> Outcome:
     if nav.status == "IN_TRANSIT":
         s.location = nav.route.destination.symbol
     s.cargo = {item.symbol: item.units for item in ship.cargo.inventory}
-    s.speed = ship.engine.speed
+    s.speed, s.capacity = ship.engine.speed, ship.cargo.capacity
     if not s.planned:
         (plan_route if s.route else _plan)(s, ctx)
     return _next(s)
@@ -52,8 +52,8 @@ async def saw_market(s: SellCargoState, ctx: StepContext) -> Outcome:
 
 
 async def sell(s: SellCargoState, ctx: StepContext) -> Outcome:
-    good = min(g for g, at in s.plan.items() if at == s.location and s.cargo.get(g, 0) > 0)
-    units = min(s.cargo[good], s.trade_volume[good])
+    good = min(g for g, at in s.plan.items() if at == s.location and left(s, g) > 0)
+    units = min(left(s, good), s.trade_volume[good])
     result = await ctx.api.fleet.sell(s.ship, good, units)
     note_response(ctx, s.ship, result)
     s.cargo = {item.symbol: item.units for item in result.cargo.inventory}
@@ -63,8 +63,8 @@ async def sell(s: SellCargoState, ctx: StepContext) -> Outcome:
 
 
 async def jettison(s: SellCargoState, ctx: StepContext) -> Outcome:
-    good = next(g for g in s.to_jettison if s.cargo.get(g, 0) > 0)
-    units = s.cargo[good]
+    good = next(g for g in s.to_jettison if left(s, g, s.jettisoned) > 0)
+    units = left(s, good, s.jettisoned)
     result = await ctx.api.fleet.jettison(s.ship, good, units)
     note_response(ctx, s.ship, result)
     s.cargo = {item.symbol: item.units for item in result.cargo.inventory}

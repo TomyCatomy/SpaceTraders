@@ -56,6 +56,8 @@ class ExtractionState(ExtractionMembers, ExtractionDiversions, BaseState):
     legs: dict[str, str] = {}  # ship -> its running leg's actor id
     heading: dict[str, str] = {}  # transport -> the site its running cycle serves
     max_yield: dict[str, int] = {}  # extractor -> largest yield seen
+    guess: dict[str, int] = {}  # extractor -> its guessed yield per extraction (from its mounts), until one is seen
+    carried: dict[str, dict[str, int]] = {}  # extractor -> its hold as its latest leg ended (kept goods stay aboard)
     rates: dict[str, list[list[float]]] = {}  # extractor -> its latest cycles' [kept units, extracting seconds]
     site_goods: dict[str, list[str]] = {}  # site -> the goods its extractors have yielded there
     location: dict[str, str] = {}  # transport -> its waypoint as last seen (between cycles)

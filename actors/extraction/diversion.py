@@ -12,7 +12,11 @@ A contract plan (actors/contract_plan/) that decided to use this operation asks 
   freed (`free`); `diverted_outstanding` is what the contract counts on (units less delivered, 0 once lapsed);
 - a diversion lapses (`lapse`, every RUN step) when its window is over (and no leg holds a reservation), or when its
   holder ended; `release_diversion` (the plan, when its haul ends) removes it at once. Legs already on the way
-  deliver what they hold and then sell as usual.
+  deliver what they hold and then sell as usual;
+- an extractor that holds a diverted good itself (kept goods stay aboard its hold: `site.keep`, actors/extraction/
+  holding.py) delivers it in its next cycle, whatever its site's sale mode (`reserve_held`): the extraction actor never
+  hands cargo from one ship to another but through the transports it fills (store -> transport), so the extractor's
+  own delivery is how the diversion collects what extractors hold;
 - a supply plan's diversion (`Diversion.market`, actors/supply_market) sells the units at that market instead
   (`SellAtMarketState`, never across systems);
 - a contract in another system (`Diversion.cross`, with the gates to jump to, `via`, and back, `back`: the plan's
@@ -38,6 +42,17 @@ def reserve(s: ExtractionState, ship: str, now: datetime) -> Diversion | None:
     """The first diversion with units open for `ship`'s next leg, reserving up to its hold for it."""
     for d in s.diversions:
         n = min(d.open_units(now), s.capacity.get(ship, 0))
+        if n > 0:
+            d.reserved[ship] = n
+            return d
+    return None
+
+
+def reserve_held(s: ExtractionState, ship: str, now: datetime) -> Diversion | None:
+    """The first diversion with units open of a good the extractor `ship` holds (kept goods stay aboard between its
+    cycles): reserving what it holds, up to the open units, for its next leg to deliver."""
+    for d in s.diversions:
+        n = min(d.open_units(now), s.carried.get(ship, {}).get(d.good, 0), s.capacity.get(ship, 0))
         if n > 0:
             d.reserved[ship] = n
             return d

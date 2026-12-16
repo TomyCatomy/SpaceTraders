@@ -60,8 +60,7 @@ async def orbit(s: ExtractCargoState, ctx: StepContext) -> Outcome:
 
 
 async def jettison(s: ExtractCargoState, ctx: StepContext) -> Outcome:
-    good = _junk(s)[0]
-    units = s.cargo[good]
+    good, units = next(iter(_junk(s).items()))
     result = await ctx.api.fleet.jettison(s.ship, good, units)
     note_response(ctx, s.ship, result)
     see_cargo(s, result.cargo)

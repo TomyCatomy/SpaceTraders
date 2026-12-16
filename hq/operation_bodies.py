@@ -86,7 +86,10 @@ class MoveBody(RemoveBody):
 
 class SiteBody(_Body):
     sale: Sale | None = None  # who sells the site's yield, from each extractor's next cycle
-    keep: list[str] | None = None  # goods held in the site's store, not sold (a list replaces the old one)
+    keep: list[str] | None = None  # goods held back, not sold (a list replaces the old one; [] clears)
+    jettison: list[str] | None = None  # goods dumped right after extraction (a list replaces the old one)
+    goods: dict[str, str | None] | None = None  # good -> own mode (transport, here, best, auto, keep, jettison)
+    backup: dict[str, str | None] | None = None  # kept good -> what happens with no room (transport|here|best|jettison)
     prefer_goods: list[str] | None = None  # the goods the site's surveyor keeps its surveys for
 
 

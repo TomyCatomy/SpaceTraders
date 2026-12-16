@@ -62,7 +62,9 @@ the tool takes), not pydantic's dump.
   release) answer a short confirmation (`ok`, `operation_id`, `ships`, `changed`); `detail=true`: HQ's full answer.
   Tools answer one JSON text (no `structuredContent` copy of it as a string).
 - Members and sites: `operation_ships`, `add_ships` (`buy` entries are the inner `{"type", ...}` objects),
-  `remove_ships`, `move_ships`, `operation_sites` (with `yields` per site), `set_site_sale`, `remove_site`.
+  `remove_ships`, `move_ships`, `operation_sites` (with `yields` per site, the `available` modes and each good's `effective` mode),
+  `set_site_sale` (`sale`, `goods` {GOOD: transport|here|best|auto|keep|jettison}, `keep` / `jettison` lists, `backup`
+  per kept good, `prefer_goods`; an unavailable mode is refused with the available ones as `fix`), `remove_site`.
 - Automation: `automation`, `set_automation`, `rules`, `add_rule`, `update_rule`, `delete_rule`, `order_rules`
   (`rule_ids`), `preview_rules`.
 - Prospects: `prospects` (kind all / trade / extraction / ships, `system`, `ship`, `drift`, `rank`, `limit`; with

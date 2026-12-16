@@ -19,8 +19,8 @@ from typing import Any
 
 from actors.extraction.departure import active_extractors, coords_of, trip_seconds
 from actors.extraction.rates import site_rate
-from actors.extraction.sale import using
-from actors.extraction.site import TRANSPORT, SiteSpec
+from actors.extraction.sale import hauls
+from actors.extraction.site import SiteSpec
 from actors.extraction.state import ExtractionState
 from actors.extraction.worth import rates
 from actors.routing import distance
@@ -44,7 +44,7 @@ def transport_sizing(s: ExtractionState, ctx: StepContext) -> dict[str, Any]:
 def site_need(s: ExtractionState, coords: dict, markets: list[str], site: SiteSpec, speed: int,
               hold: int) -> dict[str, Any]:
     rate = site_rate(s.rates, site, active_extractors(s, site))
-    if using(s, site) != TRANSPORT:  # its extractors sell themselves: no transport
+    if not hauls(s, site):  # its extractors sell themselves: no transport
         return {**rates(s, site, rate), "sale_point": next(iter(site.sell_at), None),
                 "sale": site.sale, "cycle_seconds": 0, "hold": hold, "needed": 0.0,
                 "needed_by_hold": {str(h): 0.0 for h in REFERENCE_HOLDS}}

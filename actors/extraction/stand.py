@@ -2,6 +2,7 @@
 from enum import StrEnum
 from typing import Callable, Literal
 
+from actors.holdroom import excess_units
 from actors.multi_step import StandByActor, StandByState
 from actors.supply import free_room
 from runtime.actor import Actor
@@ -21,9 +22,18 @@ class SiteStandState(StandByState):
     kind: Literal["site_stand"] = "site_stand"
     role: SiteRole = SiteRole.STORE
     keep: list[str] = ["FUEL"]
+    only: list[str] | None = None  # offer only these goods (None: all but `keep`): a site that sells itself by default
+    keeping: list[str] = []  # kept goods the extractor holds in its own hold, in priority order (up to its room)
+    give_excess: list[str] = []  # of `keeping`: the goods whose units beyond the room are offered (backup transport)
+    reserve: int = 0  # the room one more extraction needs
 
     def goods(self) -> dict[str, int]:
-        return {g: n for g, n in self.cargo.items() if n > 0 and g not in self.keep}
+        """What may be taken: the goods aboard but `keep` and `keeping` (within `only`), and of the `give_excess`
+        goods what the hold cannot keep."""
+        out = {g: n for g, n in self.cargo.items() if n > 0 and g not in self.keep and g not in self.keeping
+               and (self.only is None or g in self.only)}
+        beyond = excess_units(self.cargo, self.keeping, self.cargo_capacity, self.reserve)
+        return out | {g: n for g, n in beyond.items() if g in self.give_excess}
 
     def over(self) -> bool:
         if self.stop_requested or self.released:
@@ -40,6 +50,15 @@ class SiteStandState(StandByState):
 
 class SiteStand(StandByActor, Actor[SiteStandState]):
     State = SiteStandState
+
+
+def set_keeping(ship: str, goods: list[str]) -> Callable[[BaseState], None]:
+    """A `Supervisor.update` change: the kept `goods` the extractor `ship` holds in its own hold from now on."""
+    def change(node: BaseState) -> None:
+        if isinstance(node, SiteStandState) and node.ship == ship and node.sub is None and not node.finished:
+            node.keeping = list(goods)
+            wake(node)
+    return apply_to_parts(SiteStandState, change)
 
 
 def set_cargo(ship: str, cargo: dict[str, int]) -> Callable[[BaseState], None]:

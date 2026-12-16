@@ -13,8 +13,9 @@ class _SiteOps(_Members):
         return ExtractionControl(self._supervisor, lambda: self._dispatcher_state().ships)
 
     async def _set_extraction_sale(self, command: SetExtractionSale):
-        await self._extraction_control().set_site(command.actor_id, command.site, command.sale, command.keep,
-                                                  command.prefer_goods)
+        await self._extraction_control().set_site(
+            command.actor_id, command.site, command.sale, command.keep, command.prefer_goods, command.goods,
+            command.backup, command.jettison)
         return self._done([], command.actor_id, self._supervisor.get(command.actor_id))
 
     async def _remove_extraction_site(self, command: RemoveExtractionSite):

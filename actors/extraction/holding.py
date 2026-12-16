@@ -1,4 +1,5 @@
-"""A site's hold (`site.keep`): goods kept in the store instead of sold, and what a transfer may take of them."""
+"""A site's kept goods (`site.keep`, the goods with mode keep): held in the store, else in their extractor's hold, and
+what a transfer may take of them."""
 from typing import Any
 
 from actors.extraction.site import SiteSpec
@@ -6,8 +7,8 @@ from actors.extraction.stand import SiteStandState
 
 
 def kept_of(site: SiteSpec) -> set[str]:
-    """The goods the site holds back: `site.keep`, but only where a store can hold them (else they are sold)."""
-    return set(site.keep) if site.store is not None and not site.self_selling() else set()
+    """The goods the site holds back: `site.keep` (in the store, else its extractor's hold, else the backup)."""
+    return set(site.keep)
 
 
 def wanted(diversions: list[Any], node: SiteStandState) -> dict[str, int]:
@@ -35,15 +36,11 @@ def _max(goods: dict[str, int]) -> tuple[str, int]:
     return good, goods[good]
 
 
-def fallback(goods: dict[str, int]) -> tuple[str, int] | None:
-    """The store cannot take the kept goods: the most plentiful good, to be sold with the rest."""
-    return _max({g: n for g, n in goods.items() if n > 0}) if any(n > 0 for n in goods.values()) else None
-
-
 def to_store(goods: dict[str, int], kept: set[str]) -> tuple[str, int] | None:
     """What a giver puts into the store: kept goods first, else the most plentiful good."""
     mine = {g: n for g, n in goods.items() if g in kept and n > 0}
-    return _max(mine) if mine else fallback(goods)
+    rest = {g: n for g, n in goods.items() if n > 0}
+    return _max(mine) if mine else _max(rest) if rest else None
 
 
 def held_in(s: Any, site: SiteSpec) -> int:
