@@ -1,4 +1,5 @@
 """The drones an extraction site needs: where to buy one, and the yield rates our own extractions measured."""
+from datetime import datetime
 from typing import Any, Iterable
 
 from actors.extract import MINE, SIPHON
@@ -40,3 +41,22 @@ def measured_rates(states: Iterable[Any]) -> dict[str, float]:
         for site in s.sites:
             found.setdefault(site.waypoint, []).extend(rate_of(s.rates, e) for e in site.extractors if s.rates.get(e))
     return {site: sum(rates) / len(rates) for site, rates in found.items() if rates}
+
+
+MIN_MEASURED_SECONDS = 1800  # a ship's ledger must span this long before its net per hour counts (one cycle does not)
+
+
+def measured_credits(states: Iterable[Any], reader: Any, now: datetime) -> dict[str, float]:
+    """site -> mean net credits per hour per extractor there (the ledger, as GET /earnings/rates), for the extractors
+    whose ledger spans at least MIN_MEASURED_SECONDS."""
+    entries = reader.ledger(None, limit=None)
+    first = {e.ship: min(x.at for x in entries if x.ship == e.ship) for e in entries if e.ship}
+    net = {b.key: b.net for b in reader.earnings(None).by_ship}
+    found: dict[str, list[float]] = {}
+    for state in states:
+        s = state if isinstance(state, ExtractionState) else ExtractionState.model_validate(state)
+        for site in s.sites:
+            found.setdefault(site.waypoint, []).extend(
+                net[e] * 3600 / (now - first[e]).total_seconds() for e in site.extractors
+                if e in first and e in net and (now - first[e]).total_seconds() >= MIN_MEASURED_SECONDS)
+    return {site: round(sum(v) / len(v), 1) for site, v in found.items() if v}

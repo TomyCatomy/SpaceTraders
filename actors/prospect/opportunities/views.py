@@ -5,7 +5,7 @@ from typing import Any
 
 from actors.extraction import Hauler
 from actors.jump import JumpLink, jump_cooldown
-from actors.prospect.opportunities.drones import measured_rates
+from actors.prospect.opportunities.drones import measured_credits, measured_rates
 from actors.prospect.opportunities.extraction import extraction_prospects
 from actors.prospect.opportunities.fleet import fleet_spec
 from actors.prospect.opportunities.models import (
@@ -69,9 +69,10 @@ class Prospecting:
         return TradeList(assumptions=self.assumptions(), routes=routes[:limit])
 
     def extraction(self, system: str | None = None, mode: str | None = None, limit: int = 50) -> ExtractionList:
-        measured = measured_rates(a for a in self.actors if a.get("kind") == "extraction")
+        running = [a for a in self.actors if a.get("kind") == "extraction"]
         sites = extraction_prospects(self.reader, self.now, Hauler(self.ship.speed, self.ship.cargo), system, mode,
-                                     measured, self.max_age)
+                                     measured_rates(running), self.max_age,
+                                     measured_credits(running, self.reader, self.now))
         return ExtractionList(assumptions=self.assumptions(), sites=sites[:limit])
 
     def ships(self, system: str | None = None, ship_type: str | None = None,

@@ -20,14 +20,17 @@ price age limit and the running actors' states. Its views:
   what they buy of the yield at which trade volume (`spots.py`), the per-drone credits per hour both hauled and
   sold on the spot (`sale_values`), the drone's rate (`drones.py`: measured by our running extraction at the site,
   else our drone's mounts and cooldown, else earnings.py's defaults) and the nearest seller of a mining or siphon
-  drone with its payback time. Asteroids without valid surveys have `value_known` false.
+  drone with its payback time. On the spot a drone's rate is `sale_model.py`'s cycle (hold-full of whole extractions,
+  the sale in lots of the market's tradeVolume with our own price impact, the stop and flight); transports' lots
+  move prices too; `source` is `measured` (our extraction's rate, or `measured_credits`: the ledger's net per hour
+  once it spans 30 min) or `model`. Asteroids without valid surveys have `value_known` false.
 - `ships(system, ship_type, factor)` (ships.py): each ship type's price at every yard, the cheapest and the
   outliers (over `factor` x the median, or under the median / `factor`).
 - `all(system, kind, limit)` (ranked.py): one list of every kind, rates first, then ship price spreads by saving.
 Each estimate carries the age of the oldest price it rests on; `Assumptions.notes` names the models. HQ: `GET
 /prospects`, `/prospects/trade`, `/prospects/extraction`, `/prospects/ships`.
 """
-from actors.prospect.opportunities.drones import DRONE_TYPES, drone_offer, measured_rates
+from actors.prospect.opportunities.drones import DRONE_TYPES, drone_offer, measured_credits, measured_rates
 from actors.prospect.opportunities.extraction import extraction_prospects
 from actors.prospect.opportunities.fleet import fleet_extractor, fleet_spec
 from actors.prospect.opportunities.models import (
@@ -54,6 +57,6 @@ __all__ = [
     "Assumptions", "DEFAULT_MAX_JUMPS", "DRONE_TYPES", "DroneOffer", "ExtractionList", "ExtractionProspect",
     "NoShipPosition", "OUTLIER_FACTOR", "Opportunity", "ProspectList", "Prospecting", "ShipList", "ShipTypePrices",
     "SpotGood", "SpotMarket", "TradeList", "TradeProspect", "UnknownShip", "YardPrice", "drone_offer",
-    "extraction_prospects", "fleet_extractor", "fleet_spec", "measured_rates", "ship_prospects", "trade_links",
-    "trade_prospects",
+    "extraction_prospects", "fleet_extractor", "fleet_spec", "measured_credits", "measured_rates",
+    "ship_prospects", "trade_links", "trade_prospects",
 ]

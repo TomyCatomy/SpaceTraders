@@ -77,7 +77,9 @@ class ExtractionProspect(BaseModel):
     markets_here: list[SpotMarket]  # nearest first
     rate_per_hour: float  # units one drone keeps per hour
     rate_source: Literal["measured", "fleet", "default"]  # our extraction there, our drone's mounts, or defaults
-    credits_per_hour: float | None  # one drone, sold by transports (net of hauling)
+    source: Literal["measured", "model"]  # measured: our own extraction's rate or earnings there; else the model
+    measured_credits_per_hour: float | None = None  # net per hour per drone of ours at the site (ledger), if any
+    credits_per_hour: float | None  # one drone, sold by transports (net of hauling and of its own sale impact)
     here_credits_per_hour: float | None  # one drone selling on the spot (None: no market there)
     best_credits_per_hour: float | None
     drone: DroneOffer | None
