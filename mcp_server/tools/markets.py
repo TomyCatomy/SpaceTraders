@@ -6,6 +6,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp_server.client import HQClient
 from mcp_server.compact import DEFAULT_LIMIT, render
 from mcp_server.tools.base import READ, read
+from mcp_server.tools.supply_chain import known_chain, made_from
 
 
 def _symbols(items: list[dict[str, Any]] | None) -> list[str]:
@@ -36,9 +37,13 @@ def register(mcp: MCPServer, hq: HQClient) -> None:
     @mcp.tool(annotations=READ)
     async def market(waypoint: str, good: str | None = None) -> str:
         """One cached market: imports, exports, exchange and the last known trade goods (`buy` = price we pay,
-        `sell` = price we get, supply, activity, trade_volume, `prices_at` = when seen). `good`: only that one."""
+        `sell` = price we get, supply, activity, trade_volume, `prices_at` = when seen). `good`: only that one.
+        `made_from`: per export, its supply-chain `inputs` and which of them this market imports."""
         view = await hq.request("GET", f"/markets/{waypoint}")
-        return render(market_view(view, good), limit=0)
+        shown = market_view(view, good)
+        if (chain := await known_chain(hq)) is not None:
+            shown["made_from"] = made_from(chain, shown["exports"], shown["imports"])
+        return render(shown, limit=0)
 
     @mcp.tool(annotations=READ)
     async def markets(good: str, system: str | None = None, role: Literal["export", "import"] = "export",

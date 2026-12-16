@@ -10,6 +10,7 @@ from actors.fetch.states import (
     FetchShipsState,
     FetchShipState,
     FetchShipyardState,
+    FetchSupplyChainState,
     FetchWaypointsState,
 )
 from actors.fetch.steps import (
@@ -22,6 +23,7 @@ from actors.fetch.steps import (
     fetch_ship,
     fetch_ships,
     fetch_shipyard,
+    fetch_supply_chain,
     fetch_waypoints,
 )
 from runtime.actor import Actor
@@ -75,3 +77,8 @@ class FetchJumpGate(Actor[FetchJumpGateState]):
 class FetchConstruction(Actor[FetchConstructionState]):
     State = FetchConstructionState
     steps = {FetchPhase.FETCH: fetch_construction}
+
+
+class FetchSupplyChain(Actor[FetchSupplyChainState]):
+    State = FetchSupplyChainState
+    steps = {FetchPhase.FETCH: fetch_supply_chain}

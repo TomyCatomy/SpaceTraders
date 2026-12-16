@@ -8,6 +8,9 @@ class DispatcherControl(Protocol):
     async def execute(self, command: Command) -> CommandResult:
         """Carry out a command. Expected failures are reported as ok=False, not raised."""
 
+    async def read(self, state: Any) -> Any:
+        """Run a one-shot actor (a fetch) to its end; its final state."""
+
     def actors(self) -> list[dict[str, Any]]:
         """Live state of every running (incl. paused) top-level actor, JSON-ready (`Supervisor.snapshot()`)."""
 

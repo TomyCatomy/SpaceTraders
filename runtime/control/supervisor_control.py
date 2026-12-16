@@ -39,6 +39,11 @@ class SupervisorControl:
         return failure(f"{command.type} is not supported without a dispatcher", ErrorKind.UNSUPPORTED,
                        code="unsupported")
 
+    async def read(self, state: BaseState) -> BaseState:
+        """Run a one-shot actor (a fetch) to its end and return its final state."""
+        self._supervisor.add(state)
+        return await self._supervisor.wait(state.actor_id)
+
     def _check_start(self, command: StartActor, state: BaseState) -> None:
         """Raise ValueError (or LookupError) if `state` may not be started. Subclasses add their own checks."""
         actor_for(state)

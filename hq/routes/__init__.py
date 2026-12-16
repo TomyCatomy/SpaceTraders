@@ -23,6 +23,7 @@ from hq.routes import (
     scouting,
     shipyards,
     stalled,
+    supply_chain,
 )
 
 # stalled before actors: `/actors/stalled` must match before `/actors/{actor_id}`.
@@ -31,4 +32,4 @@ ROUTERS = [health.router, stalled.router, actors.router, events.router, automati
            fleet.router, overview.router, budget.router, orders.router, cache.router, ledger.router, shipyards.router,
            prospects.router, opportunities.router,
            scouting.router, explore.router, requests.router, construction.router,
-           extraction.router]
+           extraction.router, supply_chain.router]

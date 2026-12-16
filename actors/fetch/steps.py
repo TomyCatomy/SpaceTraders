@@ -10,6 +10,7 @@ from actors.fetch.states import (
     FetchShipState,
     FetchShipyardState,
     FetchState,
+    FetchSupplyChainState,
     FetchWaypointsState,
 )
 from runtime.actor import Outcome, StepContext
@@ -106,4 +107,11 @@ async def fetch_jump_gate(s: FetchJumpGateState, ctx: StepContext) -> Outcome:
 
 async def fetch_construction(s: FetchConstructionState, ctx: StepContext) -> Outcome:
     s.result = await ctx.api.systems.get_construction(s.system, s.waypoint)
+    return _fetched(s, ctx)
+
+
+async def fetch_supply_chain(s: FetchSupplyChainState, ctx: StepContext) -> Outcome:
+    if _from_cache(s, ctx):
+        return None
+    s.result = await ctx.api.systems.get_supply_chain()
     return _fetched(s, ctx)

@@ -1,6 +1,6 @@
 """
 Fetch actors: read one thing from the game (a ship, a system's waypoints, a market, a shipyard, a jump gate, a
-construction site, our agent, our contracts) as a sub-actor.
+construction site, the supply chain, our agent, our contracts) as a sub-actor.
 
     return Call(FetchShipState(ship=s.ship), then=Phase.SAW_SHIP)
     ...
@@ -27,6 +27,7 @@ from actors.fetch.actors import (
     FetchShip,
     FetchShips,
     FetchShipyard,
+    FetchSupplyChain,
     FetchWaypoints,
 )
 from actors.fetch.states import (
@@ -40,6 +41,7 @@ from actors.fetch.states import (
     FetchShipState,
     FetchShipyardState,
     FetchState,
+    FetchSupplyChainState,
     FetchWaypointsState,
 )
 
@@ -47,5 +49,6 @@ __all__ = [
     "FetchAgent", "FetchAgentState", "FetchConstruction", "FetchConstructionState", "FetchContract",
     "FetchContracts", "FetchContractsState", "FetchContractState", "FetchJumpGate", "FetchJumpGateState",
     "FetchMarket", "FetchMarketState", "FetchShip", "FetchShips", "FetchShipsState", "FetchShipState",
-    "FetchShipyard", "FetchShipyardState", "FetchState", "FetchWaypoints", "FetchWaypointsState",
+    "FetchShipyard", "FetchShipyardState", "FetchState", "FetchSupplyChain", "FetchSupplyChainState",
+    "FetchWaypoints", "FetchWaypointsState",
 ]

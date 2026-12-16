@@ -9,6 +9,7 @@ from models.fleet.ship import Ship
 from models.systems.jump_gate import Construction, JumpGate
 from models.systems.market import Market
 from models.systems.shipyard import Shipyard
+from models.systems.supply_chain import SupplyChain
 from models.systems.waypoint import Waypoint
 from runtime.state import BaseState
 
@@ -125,3 +126,9 @@ class FetchConstructionState(FetchState):
     system: str
     waypoint: str
     result: Construction | None = None
+
+
+class FetchSupplyChainState(FetchState):
+    """The game's supply chain (global; rarely changes: callers accept a day-old answer)."""
+    kind: Literal["fetch_supply_chain"] = "fetch_supply_chain"
+    result: SupplyChain | None = None

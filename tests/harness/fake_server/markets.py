@@ -16,6 +16,9 @@ class _Markets(_Json):
                     if (wanted is None or wanted in self._traits(wp)) and _system_of(wp.symbol) == system]
         return _page(params, [self._waypoint_json(wp) for wp in matching])
 
+    def _supply_chain(self, params) -> httpx.Response:
+        return _ok({"exportToImportMap": self.supply_chain})
+
     def _market(self, params, symbol: str) -> httpx.Response:
         wp = self.waypoints.get(symbol)
         if wp is None or not wp.marketplace:

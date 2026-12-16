@@ -34,6 +34,8 @@ class FakeServer(_Register):
             return _ok(self._agent_json())
         if request.method == "POST" and path == "/register":
             return self._register(request, body)
+        if request.method == "GET" and path == "/market/supply-chain":
+            return self._supply_chain(request.url.params)
         if request.method == "GET" and path in lists:
             return _page(request.url.params, lists[path]())
         return self._purchase_ship(body) if request.method == "POST" and path == "/my/ships" else None
