@@ -16,21 +16,25 @@ the site's choice (`using`) is kept in `sale_view`, read by departure and sizing
   extractor sells on a sale route (SellCargo `route`); values = each good's best price less the extractor's own
   round trip there per hold unit, its time worth its measured rate (rates.py) x the mean `here` value (else the
   actor's `time_value`).
+Per good (`site.goods`, modes.py): a good with its own mode is handled by it instead: sold by TRANSPORT / HERE / BEST,
+AUTO per good, kept (KEEP: in the store, else in its extractor's hold up to its capacity less one extraction's
+yield; what there is no room for goes by its `site.backup`, default the site's sale), or JETTISONed right after
+extraction (never FUEL, never a good a diversion wants). The choice's `sellers` and `backups` are what the legs
+(legs.py) are built from; the site's `hauls` says whether any of it needs transports.
 """
 from dataclasses import dataclass, field
 from statistics import mean
 from typing import Any
 
+from actors.extraction.modes import AUTO_MARGIN, available_modes, resolve
 from actors.extraction.rank import Hauler, good_values, keep_values
 from actors.extraction.rates import rate_of
 from actors.extraction.sell_here import sale_values, site_goods
-from actors.extraction.site import AUTO, BEST, HERE, TRANSPORT, SiteSpec
+from actors.extraction.site import AUTO, BEST, HERE, JETTISON, KEEP, TRANSPORT, SiteSpec
 from actors.extraction.state import ExtractionState
 from runtime.actor import StepContext
 
-# AUTO turns to transports once they net at least 25% more per unit than the local market, after their haul: a
-# small gap is not worth the transports' ships (they could run contracts) nor the risk of prices moving meanwhile.
-AUTO_MARGIN = 0.25
+__all__ = ["AUTO_MARGIN", "SaleChoice", "hauls", "sale_choice", "using", "view"]
 DEFAULT_SPEED, DEFAULT_HOLD = 10, 40
 
 
@@ -40,6 +44,8 @@ class SaleChoice:
     values: dict[str, float] = field(default_factory=dict)  # good -> value per unit (empty: keep everything)
     keep_above: float = 0.0  # goods worth less per unit are jettisoned
     time_value: float | None = None  # BEST: the sale route's value of time, credits/s
+    sellers: dict[str, str] = field(default_factory=dict)  # goods with an own mode -> how this cycle handles them
+    backups: dict[str, str] = field(default_factory=dict)  # kept goods -> what happens to them with no room to keep
 
 
 def using(s: ExtractionState, site: SiteSpec) -> str:
@@ -47,24 +53,50 @@ def using(s: ExtractionState, site: SiteSpec) -> str:
     return s.sale_view.get(site.waypoint, {}).get("using") or (HERE if site.sale == AUTO else site.sale)
 
 
+def hauls(s: ExtractionState, site: SiteSpec) -> bool:
+    """Whether the site's latest leg needs transports (its default, or a good's own mode or backup, is TRANSPORT)."""
+    return bool(s.sale_view.get(site.waypoint, {}).get("hauls")) or using(s, site) == TRANSPORT
+
+
 def sale_choice(s: ExtractionState, ctx: StepContext, site: SiteSpec, ship: str) -> SaleChoice:
-    reader = getattr(ctx.cache, "reader", None)
+    reader, now = getattr(ctx.cache, "reader", None), ctx.clock.now()
     if reader is None or not hasattr(reader, "system_prices") or s.system is None:
-        return SaleChoice(_settle(s, site, using(s, site)))
-    found = site_goods(reader, site.waypoint, site.mode, ctx.clock.now(), s.site_goods.get(site.waypoint, []))
+        return _finish(s, site, SaleChoice(_settle(s, site, using(s, site))), {}, [], [])
+    found = site_goods(reader, site.waypoint, site.mode, now, s.site_goods.get(site.waypoint, []))
     first = s.transports[0] if s.transports else None
     hauled = _values(reader, s, site, found, Hauler(s.speed.get(first, 15), s.capacity.get(first, 40)), s.time_value)
     here = sale_values(reader, s.system, site.sell_at, found) if site.sell_at else {}
     sale = _settle(s, site, _auto(here, hauled, found) if site.sale == AUTO else site.sale)
-    if sale == BEST:
+    values, time_value = {HERE: here, TRANSPORT: hauled}, s.time_value
+    if BEST in {sale, *site.goods.values(), *site.backup.values()}:
         known = [here[g] for g in found if g in here]
         time_value = rate_of(s.rates, ship) * mean(known) if known else s.time_value
         hauler = Hauler(s.speed.get(ship, DEFAULT_SPEED), s.capacity.get(ship, DEFAULT_HOLD))
-        return _choice(s, site, BEST, _values(reader, s, site, found, hauler, time_value), found, time_value)
+        values[BEST] = _values(reader, s, site, found, hauler, time_value)
     if site.sell_at:
         s.sale_view[site.waypoint]["prices"] = {g: {"here": round(here.get(g, 0.0), 2),
                                                     "transport": round(hauled.get(g, 0.0), 2)} for g in found}
-    return _choice(s, site, sale, here if sale == HERE else hauled, found, s.time_value)
+    choice = _choice(s, site, sale, values[sale], found, time_value if sale == BEST else s.time_value)
+    return _finish(s, site, choice, values, found, available_modes(s, site, reader, now))
+
+
+def _finish(s: ExtractionState, site: SiteSpec, choice: SaleChoice, values: dict[str, dict[str, float]],
+            found: list[str], available: list[str] | None = None) -> SaleChoice:
+    """The site's goods with an own mode: how each is handled this cycle (modes.resolve), valued by it (never worth
+    less than the jettison threshold, so they stay), and recorded in the site's view with the available modes."""
+    choice.sellers, choice.backups = resolve(s, site, choice.sale, values)
+    for good, mode in choice.sellers.items():
+        by = choice.backups.get(good, mode) if mode == KEEP else mode
+        if choice.values and mode != JETTISON:
+            choice.values[good] = max(values.get(by, {}).get(good, 0.0), choice.keep_above, 1.0)
+        elif mode == JETTISON:
+            choice.values.pop(good, None)
+    view = s.sale_view[site.waypoint]
+    view["hauls"] = TRANSPORT in {choice.sale, *choice.sellers.values(), *choice.backups.values()}
+    view["effective"] = {g: choice.sellers.get(g, choice.sale) for g in sorted({*found, *choice.sellers})}
+    view["backups"] = dict(choice.backups)
+    view["available"] = available if available is not None else available_modes(s, site)
+    return choice
 
 
 def _settle(s: ExtractionState, site: SiteSpec, sale: str) -> str:
@@ -97,5 +129,8 @@ def _choice(s: ExtractionState, site: SiteSpec, sale: str, values: dict[str, flo
 
 
 def view(s: ExtractionState, site: SiteSpec) -> dict[str, Any]:
-    """The site's sale mode for HQ: as set, as used by the latest leg, and here vs transport net per good."""
-    return {"sale": site.sale, "using": using(s, site), **s.sale_view.get(site.waypoint, {})}
+    """The site's sale mode for HQ: as set, as used by the latest leg, here vs transport net per good, the goods'
+    own modes (`goods`, `backup`; `keep` and `jettison` as lists), the modes `available` and each good's `effective`."""
+    return {"sale": site.sale, "using": using(s, site), "goods": dict(site.goods), "backup": dict(site.backup),
+            "keep": site.keep, "jettison": site.jettison, "available": available_modes(s, site),
+            **s.sale_view.get(site.waypoint, {})}

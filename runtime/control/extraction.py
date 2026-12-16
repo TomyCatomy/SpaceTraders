@@ -19,22 +19,28 @@ class RemoveExtractionSite(BaseModel):
 
 
 class SetExtractionSale(BaseModel):
-    """Change a site of a running extraction live, only what is given: `sale`, who sells its yield, from each
-    extractor's next cycle (never mid-sale; here / auto need a market nearby in the cache; a site with a store cannot
-    sell here, remove the store first); `keep`, goods held in the site's store instead of sold (carried out only to
-    a contract or supply diversion; sold again where the store is full); `prefer_goods`, the goods the surveyor
-    keeps its surveys for. A list replaces the old one (empty clears it)."""
+    """Change a site of a running extraction live, only what is given: `sale`, who sells its yield by default, from
+    each extractor's next cycle (never mid-sale; here / auto need a market nearby in the cache; a site with a store
+    cannot sell here, remove the store first); `goods`, a mode per good (transport, here, best, auto, keep, jettison;
+    `null` or "default" clears it; only the modes available for the operation's ships at the site); `keep` and
+    `jettison`, lists of the goods with that mode (a list replaces the old one, empty clears it; keep: held in the
+    store, else in the extractors' holds, carried out only to a contract or supply diversion; jettison: dumped right
+    after extraction, never FUEL); `backup`, per kept good what happens to it with no room to keep it (transport,
+    here, best, jettison; default the site's sale); `prefer_goods`, the goods the surveyor keeps its surveys for."""
     type: Literal["set_extraction_sale"] = "set_extraction_sale"
     actor_id: str
     site: str
     sale: Sale | None = None
     keep: list[str] | None = None
+    jettison: list[str] | None = None
+    goods: dict[str, str | None] | None = None
+    backup: dict[str, str | None] | None = None
     prefer_goods: list[str] | None = None
 
     @model_validator(mode="after")
     def _something(self) -> "SetExtractionSale":
-        if self.sale is None and self.keep is None and self.prefer_goods is None:
-            raise ValueError("give at least one of sale, keep, prefer_goods")
+        if all(v is None for k, v in self if k not in ("type", "actor_id", "site")):
+            raise ValueError("give at least one of sale, keep, jettison, goods, backup, prefer_goods")
         return self
 
 

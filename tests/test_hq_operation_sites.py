@@ -91,3 +91,25 @@ async def test_keep_and_prefer_goods_are_set_live_and_shown():
         assert site["keep"] == ["IRON_ORE"] and site["prefer_goods"] == ["COPPER_ORE"] and "held" in site
         assert (await hq.http.patch(url, json={})).status_code == 422
         assert (await hq.http.delete(f"/operations/{op}")).status_code == 200
+
+
+async def test_goods_modes_are_set_live_and_unavailable_ones_refused_with_the_available_as_fix():
+    async with running_hq(server=world()) as hq:
+        op = await start(hq)
+        url = f"/operations/{op}/sites/{AST}"
+        body = {"goods": {"ICE_WATER": "jettison", "COPPER_ORE": "keep"}, "backup": {"COPPER_ORE": "best"}}
+        response = await hq.http.patch(url, json=body)
+        assert response.status_code == 200, response.text
+        [site] = (await hq.http.get(f"/operations/{op}/sites")).json()
+        assert site["goods"] == body["goods"] and site["backup"] == body["backup"] and site["keep"] == ["COPPER_ORE"]
+        assert site["jettison"] == ["ICE_WATER"] and {"transport", "keep", "jettison"} <= set(site["available"])
+
+        refused = await hq.http.patch(url, json={"goods": {"IRON_ORE": "here"}})  # no market within reach of AST
+        data = refused.json()
+        assert refused.status_code == 422 and data["code"] == "mode_unavailable" and "here" not in site["available"]
+        assert {f["body"]["goods"]["IRON_ORE"] for f in data["fix"]} >= {"transport", "keep", "jettison"}
+        assert (await hq.http.patch(url, json={"backup": {"ICE_WATER": "best"}})).status_code == 422  # not kept
+        assert (await hq.http.patch(url, json={"jettison": ["FUEL"]})).status_code == 422
+        cleared = await hq.http.patch(url, json={"goods": {"ICE_WATER": None, "COPPER_ORE": "default"}})
+        assert cleared.status_code == 200 and (await hq.http.get(f"/operations/{op}/sites")).json()[0]["goods"] == {}
+        assert (await hq.http.delete(f"/operations/{op}")).status_code == 200

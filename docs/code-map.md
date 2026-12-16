@@ -161,7 +161,15 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   `NoSaleMarket`), `auto` (here, or transports once they net 25% more; never extractors travelling), `best` (manual
   only: extractors carry their cargo away; discouraged); job param / `AddMembers` / `MoveMembers` `sale`,
   switched live by `set_extraction_sale` (HQ `PATCH /operations/{id}/sites/{w}`); HQ `extraction-sites`
-  `market_here`); `diversion.py`: a contract plan's claim on units of a good (`ExtractionState.diversions`), carried to
+  `market_here`); per good (`site.goods`, `backup`; `modes.py`: `available_modes`, `check_available` ->
+  `ModeUnavailable` code `mode_unavailable` with a fix per available mode, `resolve`: the cycle's `SaleChoice.sellers`
+  / `backups`; `selling.py`: the steps after extracting, per mode: `SellCargo(only=, hold=, reserve=)` here / best,
+  a GIVE stand-by for transports, `ExtractCargo(dump=, hold=, overflow=)`; `setsite.py`: the `SetSite` change;
+  `actors/holdroom.py`: `excess_units`, what a hold keeps of its kept goods, capacity less one yield) the modes are
+  transport, here, best, auto, keep (store, else the extractor's hold, else the backup) and jettison; legacy `keep`
+  lists map onto `goods`; `sale.hauls` says whether a site needs transports; `transfers.hold_kept` makes an extractor
+  hold kept goods once the store is full; `diversion.reserve_held`: an extractor delivers a diverted good it holds;
+  `diversion.py`: a contract plan's claim on units of a good (`ExtractionState.diversions`), carried to
   the contract by the transports (or the extractors of a sell-here site) before they sell the rest, lapsing with its
   window or its holder. FakeServer: `add_gas_giant`.
 

@@ -1,7 +1,7 @@
 """SellCargo's route planning (`route=True`): the sale route from cached prices, moved by our own trades."""
 from typing import Any, Iterable
 
-from actors.sell.plan import SellCargoState
+from actors.sell.plan import SellCargoState, sellable
 from actors.sell.route import plan_sales
 from actors.trade import (
     PRICE_STEP,
@@ -20,7 +20,7 @@ def plan_route(s: SellCargoState, ctx: StepContext) -> None:
     """Plan once, at the first read: the route's markets in order, each good's market; goods no known market buys
     are jettisoned (`jettison_unsold`) or kept."""
     reader = getattr(ctx.cache, "reader", None)
-    goods = {g: n for g, n in s.cargo.items() if g not in s.keep and n > 0}
+    goods = s.limit = sellable(s)
     s.planned = True
     if reader is None or not hasattr(reader, "system_prices"):
         s.kept.update(goods)

@@ -7,10 +7,11 @@ from actors.extraction.dispatch import absorb, due_legs
 from actors.extraction.diversion import attach_to_waiting
 from actors.extraction.leaving import settle_leaving, stand_bys_to_release
 from actors.extraction.loans import take_offered
+from actors.extraction.rates import note_guess
 from actors.extraction.sizing import transport_sizing
 from actors.extraction.stand import set_cargo
 from actors.extraction.state import MAX_FAILURES, POLL, ExtractionError, ExtractionPhase, ExtractionState
-from actors.extraction.transfers import held_stock, idle_takers, pick_transfer
+from actors.extraction.transfers import held_stock, hold_kept, idle_takers, pick_transfer
 from actors.fetch import FetchShipsState
 from actors.multi_step import StandByState, release_stand_by, reread_stand_by
 from actors.supply import WAKE
@@ -31,6 +32,7 @@ async def saw_ships(s: ExtractionState, ctx: StepContext) -> Outcome:
     for symbol in [x for x in s.all_ships() if x in ships]:
         ship = ships[symbol]
         s.capacity[symbol], s.speed[symbol] = ship.cargo.capacity, ship.engine.speed
+        note_guess(s, symbol, ship)
         s.system = s.system or ship.nav.systemSymbol
         if symbol in s.transports and symbol not in s.legs:
             s.cargo[symbol] = {item.symbol: item.units for item in ship.cargo.inventory}
@@ -57,6 +59,7 @@ async def run(s: ExtractionState, ctx: StepContext) -> Outcome:
     if new:
         s.busy_until = WAKE  # then look for a transfer
         return Spawn(new, then=ExtractionPhase.RUN, wait="any")
+    await hold_kept(ctx, s)  # a full store: the extractors hold the kept goods themselves
     s.transfer = pick_transfer(s, ctx)
     if s.transfer is not None:
         s.busy_until = WAKE

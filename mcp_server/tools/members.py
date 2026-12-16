@@ -65,13 +65,16 @@ def register(mcp: MCPServer, hq: HQClient) -> None:
 
     @mcp.tool(annotations=WRITE)
     async def set_site_sale(operation_id: str, waypoint: str, sale: Sale | None = None,
-                            keep: list[str] | None = None, prefer_goods: list[str] | None = None,
-                            detail: bool = False) -> str:
-        """Change a site live, only what is given: `sale` (who sells its yield: transport, here, auto = here or
-        transports once 25% better, best), `keep` (goods held in the site's store, not sold; carried out only to a
-        contract / supply diversion, sold again where the store is full; a list replaces the old, [] clears) and
-        `prefer_goods` (the surveyor's goods). operation_sites shows `keep` and the store's `held` stock."""
-        body = {k: v for k, v in {"sale": sale, "keep": keep, "prefer_goods": prefer_goods}.items() if v is not None}
+                            goods: dict[str, str | None] | None = None, backup: dict[str, str | None] | None = None,
+                            keep: list[str] | None = None, jettison: list[str] | None = None,
+                            prefer_goods: list[str] | None = None, detail: bool = False) -> str:
+        """Change a site live, only what is given: `sale` (default seller: transport, here, auto, best), `goods`
+        ({GOOD: transport|here|best|auto|keep|jettison, null clears}; only the site's `available` modes, else the
+        error's `fix` lists them), `keep` / `jettison` (goods with that mode; [] clears), `backup` (kept good ->
+        transport|here|best|jettison when no room to keep it), `prefer_goods` (surveyor)."""
+        given = {"sale": sale, "goods": goods, "backup": backup, "keep": keep, "jettison": jettison,
+                 "prefer_goods": prefer_goods}
+        body = {k: v for k, v in given.items() if v is not None}
         return await send(hq, "PATCH", f"/operations/{operation_id}/sites/{waypoint}", json=body,
                           detail=detail, changed={"waypoint": waypoint, **body})
 

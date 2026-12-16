@@ -135,6 +135,22 @@ routes over reading the cache database by hand.
   {"sale": "transport"}` (or `"here"`, `"auto"`). Leaving `here`, use transports: add some (`.../ships` role
   `transport`) or the extraction borrows one; until one comes the drones keep selling here (`no_transport` in
   `GET /operations/{id}/sites`, which also shows per good the `here` and `transport` net values).
+- Per good (`PATCH /operations/{id}/sites/{waypoint}`, live, from each drone's next cycle; only the fields given change):
+  `goods` gives a good its own mode over the site's default `sale`: `{"goods": {"QUARTZ_SAND": "keep",
+  "ALUMINUM_ORE": "here", "ICE_WATER": "jettison"}}` (modes `transport`, `here`, `best`, `auto`, `keep`, `jettison`;
+  `null` or `"default"` clears one). Only the modes available for the operation's ships at the site are accepted:
+  `transport` needs transports (or a store), `here` a market within reach, `auto` both, `best` always (discouraged:
+  the extractor leaves the site), `keep` and `jettison` always. Another one is refused with 422 `mode_unavailable`
+  and a `fix` with the same request in each available mode. `GET .../sites` shows per site `available` (the modes),
+  `goods` (the explicit ones), `effective` (each known good's mode as the latest cycle used it), `keep`, `jettison`,
+  `backup` and the store's `held` stock. `keep` / `jettison` are list shortcuts (`{"keep": ["ICE_WATER"]}`: exactly
+  these goods have that mode; `[]` clears; the old `sale` and `keep` params keep working).
+  - `jettison`: dumped right after extraction; never FUEL, never a good a diversion (contract / supply plan) wants.
+  - `keep`: held in the site's store, else (no store, or the store is full) in the extractor's own hold, up to its
+    capacity less one extraction's yield, so extraction never stalls. What there is no room for goes by the good's
+    `backup` (`{"backup": {"QUARTZ_SAND": "jettison"}}`; `transport`, `here`, `best` or `jettison`; default the site's
+    `sale`). Kept goods leave only to a contract / supply diversion: carried out of the store by a transport, or
+    delivered by the extractor holding them (no cargo is handed between ships otherwise).
 - Far sites (farther from a FUEL seller than the tank holds): add / move take `"drift"` like the job's site: leave it
   out and `access.py` decides per ship and site (FUEL carried in the hold, else DRIFT, set on the site for every
   ship there; also when adding a surveyor or a new site); `false` refuses a site that needs drifting; `true` forces it.

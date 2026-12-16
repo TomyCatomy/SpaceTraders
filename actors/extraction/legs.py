@@ -2,12 +2,11 @@
 from uuid import uuid4
 
 from actors.cyclical import CyclicalState, Prepare
-from actors.extract import ExtractCargoState
 from actors.extraction.diversion import deliver_for
 from actors.extraction.diversion_model import Diversion
-from actors.extraction.holding import kept_of
 from actors.extraction.sale import SaleChoice
-from actors.extraction.site import BEST, HERE, SURVEY_VALIDITY, TRANSPORT, SiteSpec
+from actors.extraction.selling import after_extracting, extract_state
+from actors.extraction.site import SURVEY_VALIDITY, SiteSpec
 from actors.extraction.stand import SiteRole, SiteStandState
 from actors.extraction.state import ExtractionState
 from actors.sell import SellCargoState
@@ -35,20 +34,14 @@ def _trip(s: ExtractionState, ship: str, site: SiteSpec) -> TravelState:
 
 def extractor_leg(s: ExtractionState, ship: str, site: SiteSpec, choice: SaleChoice,
                   divert: Diversion | None = None, kept: list[str] | None = None) -> CyclicalState:
-    """Extract until one more yield could overflow the hold (jettisoning goods worth less than the choice's
-    `keep_above`), then by `choice.sale` (sale.py): stand by (GIVE) until emptied (TRANSPORT), or sell it all at the
-    site's markets (HERE) or on a sale route (BEST). The next cycle's extraction waits out the cooldown the last one
-    started, so a sale at the site costs no extraction time. With a `divert` (a self-selling extractor), it delivers
-    the diverted good to the contract before selling; `kept` goods are never jettisoned (diversion.py)."""
-    extract = ExtractCargoState(ship=ship, at=site.waypoint, mode=site.mode, values=choice.values,
-                                min_value=choice.keep_above, min_room=s.max_yield.get(ship) or None, burn=s.burn,
-                                keep=["FUEL", *(kept or []), *kept_of(site)],
-                                time_value=s.time_value, drift_escape=site.drift)
-    then = {TRANSPORT: lambda: _stand(s, ship, site, SiteRole.GIVE),
-            HERE: lambda: SellCargoState(ship=ship, markets=list(site.sell_at), jettison_unsold=True),
-            BEST: lambda: SellCargoState(ship=ship, route=True, jettison_unsold=True, burn=s.burn,
-                                         time_value=choice.time_value)}[choice.sale]()
-    steps = [extract, *deliver_for(s, ship, divert if choice.sale != TRANSPORT else None), then]
+    """Extract until one more yield could overflow the hold, then what the site's sale choice calls for
+    (selling.py): sell it at the site's markets (HERE), stand by (GIVE) until emptied (TRANSPORT) or sell it on a
+    sale route (BEST), per good as set. The next cycle's extraction waits out the cooldown the last one started,
+    so a sale at the site costs no extraction time. With a `divert` (an extractor selling itself, or holding the
+    diverted good), it delivers the diverted good to the contract before selling; `kept` goods are never jettisoned
+    (diversion.py)."""
+    steps = [extract_state(s, ship, site, choice, kept or []), *deliver_for(s, ship, divert),
+             *after_extracting(s, ship, site, choice)]
     return _cycle(s, ship, init=_trip(s, ship, site), task=SequenceState(ship=ship, steps=steps))
 
 

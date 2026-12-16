@@ -1,9 +1,9 @@
 """Which transfer to make next at a site, and which waiting transports to send off: from the legs' live nodes."""
 from typing import Any
 
-from actors.extraction.holding import fallback, kept_of, pick, to_store, wanted
+from actors.extraction.holding import kept_of, pick, to_store, wanted
 from actors.extraction.site import SiteSpec
-from actors.extraction.stand import SiteRole, SiteStandState
+from actors.extraction.stand import SiteRole, SiteStandState, set_keeping
 from actors.extraction.state import ExtractionState
 from actors.multi_step import StandPhase
 from actors.supply import free_room
@@ -51,7 +51,8 @@ def held_stock(s: ExtractionState, ctx: StepContext) -> dict[str, dict[str, int]
 def _site_transfer(s: ExtractionState, site: SiteSpec, nodes: dict[str, Any]) -> dict[str, Any] | None:
     """Store -> transport first, then extractor -> transport, then extractor -> store. The transport with the least
     room left is filled first, so it leaves soonest. Kept goods (holding.py) go to the store, and out of it only to
-    a transport that carries them to a diversion; where the store is full they go to the transports and are sold."""
+    a transport that carries them to a diversion; where the store is full the extractor holds them (`hold_kept`)
+    and only what it has no room for goes to a transport (backup transport)."""
     store, givers, takers = nodes["store"], nodes["givers"], nodes["takers"]
     kept = kept_of(site)
     taker = min(takers, key=lambda n: (free_room(n), n.ship), default=None)
@@ -60,13 +61,32 @@ def _site_transfer(s: ExtractionState, site: SiteSpec, nodes: dict[str, Any]) ->
         return _move(store, taker, *p)
     if taker is not None:
         for giver in givers:
-            if p := pick(giver.goods(), want, kept if giver.role is SiteRole.GIVE else set()):
+            if p := pick(giver.goods(), want, _bound(giver, kept)):
                 return _move(giver, taker, *p)
-        if givers and (store is None or free_room(store) <= 0):
-            return _move(givers[0], taker, *fallback(givers[0].goods()))  # the hold is full: sold with the rest
-    if store is not None and givers and free_room(store) > 0:
-        return _move(givers[0], store, *to_store(givers[0].goods(), kept))
+    if store is not None and free_room(store) > 0:
+        for giver in givers:
+            if p := to_store(giver.goods(), _bound(giver, kept)):
+                return _move(giver, store, *p)
     return None
+
+
+def _bound(giver: SiteStandState, kept: set[str]) -> set[str]:
+    """The kept goods a giver passes on to the store (not the ones its extractor holds itself)."""
+    return kept - set(giver.keeping) if giver.role is SiteRole.GIVE else set()
+
+
+async def hold_kept(ctx: StepContext, s: ExtractionState) -> None:
+    """Where a site's store is full, its extractors hold their kept goods themselves (up to the room they keep for
+    one more extraction; what is beyond goes by the good's backup). Writes the legs' stand-bys; no request."""
+    for site in s.sites:
+        nodes = site_nodes(s, ctx, site)
+        if nodes["store"] is None or free_room(nodes["store"]) > 0:
+            continue
+        for giver in nodes["givers"]:
+            held = [g for g in site.keep if giver.cargo.get(g, 0) > 0 and g not in giver.keeping]
+            if giver.role is SiteRole.GIVE and held:
+                keeping = [g for g in site.keep if g in {*giver.keeping, *held}]
+                await ctx.supervisor.update(s.legs[giver.ship], set_keeping(giver.ship, keeping))
 
 
 def _move(giver: SiteStandState, receiver: SiteStandState, good: str, units: int) -> dict[str, Any]:

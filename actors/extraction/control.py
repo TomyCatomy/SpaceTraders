@@ -4,7 +4,10 @@ from collections.abc import Callable, Iterable, Mapping
 from actors.extraction.changes import NotAnExtraction, running_extraction
 from actors.extraction.closing import stranded
 from actors.extraction.members import sell_at_for
-from actors.extraction.moves import RemoveSite, SetSale, SetSite
+from actors.extraction.modes import available_modes, check_available
+from actors.extraction.moves import RemoveSite, SetSale
+from actors.extraction.setsite import SetSite, given
+from actors.extraction.site import AUTO, HERE, JETTISON, KEEP
 from actors.extraction.state import ExtractionState
 from actors.jobs import ShipInfo
 from actors.members import MembersControl
@@ -68,13 +71,24 @@ class ExtractionControl:
         await self._update(actor_id, SetSale(waypoint, sale, sell_at))
 
     async def set_site(self, actor_id: str, waypoint: str, sale: str | None = None, keep: list[str] | None = None,
-                       prefer_goods: list[str] | None = None) -> None:
-        """Change a site live: its `sale` (as set_sale), `keep` (goods held in its store, not sold: holding.py) and
-        `prefer_goods` (the surveyor's goods); only what is given. A refused `sale` changes nothing."""
-        if sale is not None:
-            await self.set_sale(actor_id, waypoint, sale)
-        if keep is not None or prefer_goods is not None:
-            await self._update(actor_id, SetSite(waypoint, keep, prefer_goods))
+                       prefer_goods: list[str] | None = None, goods: dict[str, str | None] | None = None,
+                       backup: dict[str, str | None] | None = None, jettison: list[str] | None = None) -> None:
+        """Change a site live, only what is given (SetSite): its `sale`, the goods with their own mode (`goods`, and
+        `keep` / `jettison` lists, holding.py), the kept goods' `backup` and the surveyor's `prefer_goods`. A mode or
+        backup the site's ships cannot use there is refused (ModeUnavailable, with the available ones as fix), as is
+        any change that does not hold together; a refusal changes nothing."""
+        s = self.state(actor_id)
+        site = s.site_of(waypoint)
+        if site is None:
+            raise AllocationError(f"no site {waypoint} in extraction {actor_id}")
+        new = {**given(goods), **{g.upper(): KEEP for g in keep or []}, **{g.upper(): JETTISON for g in jettison or []}}
+        if new or given(backup):
+            ctx = self._supervisor.ctx
+            reader = getattr(ctx.cache, "reader", None)
+            check_available(actor_id, site, new, given(backup), available_modes(s, site, reader, ctx.clock.now()))
+        needs = {sale and sale.lower(), *new.values(), *given(backup).values()} & {HERE, AUTO}
+        sell_at = self._sell_at(s, waypoint, site.mode, HERE) if needs and not site.sell_at else []
+        await self._update(actor_id, SetSite(waypoint, keep, prefer_goods, goods, backup, jettison, sale, sell_at))
 
     def state(self, actor_id: str) -> ExtractionState:
         state = self._supervisor.get(actor_id)

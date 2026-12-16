@@ -5,7 +5,7 @@ from actors.cyclical import CyclicalState
 from actors.deliver import DeliverContractState
 from actors.extract import MINE, ExtractCargoState
 from actors.extraction.departure import coords_of, departs_for
-from actors.extraction.diversion import free, kept_goods, lapse, learn_delivery, reserve
+from actors.extraction.diversion import free, kept_goods, lapse, learn_delivery, reserve, reserve_held
 from actors.extraction.legs import extractor_leg, store_leg, surveyor_leg, transport_leg
 from actors.extraction.rates import add_sample, sample_of
 from actors.extraction.sale import sale_choice
@@ -46,6 +46,8 @@ def _ended(s: ExtractionState, now: datetime, leg: CyclicalState) -> None:
 
 
 def _learn(s: ExtractionState, ship: str, node) -> None:
+    if ship in s.extractors() and isinstance(node, (ExtractCargoState, SiteStandState, SellCargoState)):
+        s.carried[ship] = {g: n for g, n in node.cargo.items() if n > 0}  # the leg's last node: what stayed aboard
     if isinstance(node, (DeliverContractState, SellAtMarketState)):
         learn_delivery(s, node)
     elif isinstance(node, ExtractCargoState):
@@ -101,7 +103,7 @@ def due_legs(s: ExtractionState, ctx: StepContext) -> list[CyclicalState]:
 def _extractor_leg(s: ExtractionState, ctx: StepContext, site: SiteSpec, ship: str) -> CyclicalState:
     """The extractor's next cycle; one selling its own cargo also delivers a diverted good (diversion.py)."""
     choice, now = sale_choice(s, ctx, site, ship), ctx.clock.now()
-    divert = reserve(s, ship, now) if choice.sale != TRANSPORT else None
+    divert = (reserve if choice.sale != TRANSPORT else reserve_held)(s, ship, now)
     return extractor_leg(s, ship, site, choice, divert, kept_goods(s, now))
 
 

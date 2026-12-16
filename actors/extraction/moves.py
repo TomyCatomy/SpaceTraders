@@ -59,26 +59,6 @@ class SetSale:
 
 
 @dataclass
-class SetSite:
-    """The site's `keep` (goods held in its store, not sold) and `prefer_goods` (the surveyor's goods), as given;
-    each takes effect from the next leg that reads it (the extractors' next cycle, the surveyor's next survey)."""
-    waypoint: str
-    keep: list[str] | None = None
-    prefer_goods: list[str] | None = None
-
-    def __call__(self, state: BaseState) -> None:
-        s = running_extraction(state)
-        site = s.site_of(self.waypoint)
-        if site is None:
-            raise AllocationError(f"no site {self.waypoint} in extraction {s.actor_id}")
-        if self.keep is not None:
-            site.keep = list(dict.fromkeys(g.upper() for g in self.keep))
-        if self.prefer_goods is not None:
-            site.prefer_goods = list(dict.fromkeys(g.upper() for g in self.prefer_goods))
-        _look_now(s)
-
-
-@dataclass
 class RemoveSite:
     """Wind the site at `waypoint` down: its extractors are removed (each finishes its cycle), then its store gives
     its cargo away and leaves with the surveyor, and the site is dropped (closing.py). `finishing`: extractors still
