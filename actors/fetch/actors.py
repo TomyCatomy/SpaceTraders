@@ -1,23 +1,29 @@
 """The fetch actors, one per state."""
 from actors.fetch.states import (
     FetchAgentState,
+    FetchConstructionState,
     FetchContractsState,
     FetchContractState,
+    FetchJumpGateState,
     FetchMarketState,
     FetchPhase,
     FetchShipsState,
     FetchShipState,
     FetchShipyardState,
+    FetchSupplyChainState,
     FetchWaypointsState,
 )
 from actors.fetch.steps import (
     fetch_agent,
+    fetch_construction,
     fetch_contract,
     fetch_contracts,
+    fetch_jump_gate,
     fetch_market,
     fetch_ship,
     fetch_ships,
     fetch_shipyard,
+    fetch_supply_chain,
     fetch_waypoints,
 )
 from runtime.actor import Actor
@@ -61,3 +67,18 @@ class FetchContract(Actor[FetchContractState]):
 class FetchContracts(Actor[FetchContractsState]):
     State = FetchContractsState
     steps = {FetchPhase.FETCH: fetch_contracts}
+
+
+class FetchJumpGate(Actor[FetchJumpGateState]):
+    State = FetchJumpGateState
+    steps = {FetchPhase.FETCH: fetch_jump_gate}
+
+
+class FetchConstruction(Actor[FetchConstructionState]):
+    State = FetchConstructionState
+    steps = {FetchPhase.FETCH: fetch_construction}
+
+
+class FetchSupplyChain(Actor[FetchSupplyChainState]):
+    State = FetchSupplyChainState
+    steps = {FetchPhase.FETCH: fetch_supply_chain}

@@ -45,6 +45,11 @@ async def arrived(s: DeliverContractState, ctx: StepContext) -> Outcome:
     return DeliverPhase.SHIP  # where it is and what the trip left in the hold, from a fresh read
 
 
+async def came_home(s: DeliverContractState, ctx: StepContext) -> Outcome:
+    finished_sub(s, TravelState)
+    return None
+
+
 async def deliver(s: DeliverContractState, ctx: StepContext) -> Outcome:
     term, units = _pick(s)
     result = await ctx.api.contracts.deliver(s.contract_id, s.ship, term.tradeSymbol, units)
@@ -63,6 +68,7 @@ class DeliverContract(Actor[DeliverContractState]):
         DeliverPhase.SAW_CONTRACT: saw_contract,
         DeliverPhase.ARRIVED: arrived,
         DeliverPhase.DELIVER: deliver,
+        DeliverPhase.HOME: came_home,
     }
     priority = Priority.INCOME
 

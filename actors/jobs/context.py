@@ -45,6 +45,7 @@ class JobContext:
     now: datetime
     cache: Any = None  # the StepContext's FetchCache (e.g. SqlFetchCache), or None
     leases: Mapping[str, list[str]] = field(default_factory=dict)  # resource -> holders (LeaseTable.snapshot())
+    refused: Mapping[str, list[str]] = field(default_factory=dict)  # job -> targets it failed on for good (skipped)
     # The ships the dispatcher considers idle right now (this one included), for jobs that share work among ships.
     idle_ships: Mapping[str, ShipInfo] = field(default_factory=dict)
     # Returns the live states of the running top-level actors (e.g. to see what other jobs already cover).

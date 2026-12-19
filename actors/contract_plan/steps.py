@@ -1,5 +1,7 @@
 """PlanContract's steps: one API call or sub-actor each."""
 from actors.contract import ContractError, ContractState
+from actors.contract_plan.divert import divert_wait, release
+from actors.contract_plan.loans import _take_offered
 from actors.contract_plan.sources import _see_contract, pick_contract
 from actors.contract_plan.state import ContractPlanState, PlanPhase, _remembers_infeasible
 from actors.contract_plan.suppliers import _learn_cached_prices, _next, _see_market
@@ -10,7 +12,6 @@ from actors.fetch import (
     FetchShipState,
     FetchWaypointsState,
 )
-from actors.survey import SURVEYABLE_TYPES
 from actors.travel import STATIC_MAX_AGE
 from runtime.actor import Call, Outcome, StepContext
 from runtime.state import finished_sub
@@ -21,11 +22,17 @@ async def fetch_ship(s: ContractPlanState, ctx: StepContext) -> Outcome:
     return Call(FetchShipState(ship=s.ship), then=PlanPhase.SAW_SHIP)
 
 
-async def saw_ship(s: ContractPlanState, ctx: StepContext) -> Outcome:
-    nav = finished_sub(s, FetchShipState).result.nav
+def see_ship(s: ContractPlanState) -> None:
+    """Take over the ship that was just read (position, hold, speed)."""
+    ship = finished_sub(s, FetchShipState).result
+    nav, s.cargo_capacity, s.speed = ship.nav, ship.cargo.capacity, ship.engine.speed
     s.system, s.location, s.nav_status = nav.systemSymbol, nav.waypointSymbol, nav.status
     if nav.status == "IN_TRANSIT":
         s.location = nav.route.destination.symbol
+
+
+async def saw_ship(s: ContractPlanState, ctx: StepContext) -> Outcome:
+    see_ship(s)
     if s.contract_id is not None:
         return Call(FetchContractState(contract_id=s.contract_id), then=PlanPhase.SAW_CONTRACT)
     return Call(FetchContractsState(), then=PlanPhase.SAW_CONTRACTS)
@@ -74,8 +81,6 @@ async def saw_waypoints(s: ContractPlanState, ctx: StepContext) -> Outcome:
     waypoints = finished_sub(s, FetchWaypointsState).result
     s.coords = {w.symbol: (w.x, w.y) for w in waypoints}
     s.marketplaces = sorted(w.symbol for w in waypoints if any(t.symbol == "MARKETPLACE" for t in w.traits or []))
-    s.asteroids = {w.symbol: sorted({t.symbol for t in w.traits or []} | {m.symbol for m in w.modifiers or []})
-                   for w in waypoints if w.type in SURVEYABLE_TYPES}
     s.market_cursor = 0
     if s.marketplaces:
         return PlanPhase.MARKETS
@@ -109,8 +114,23 @@ async def accept(s: ContractPlanState, ctx: StepContext) -> Outcome:
     return _next(s, ctx)
 
 
+async def borrow(s: ContractPlanState, ctx: StepContext) -> Outcome:
+    """Woken by the lender's nudge or at BORROW_WAIT: go on with whatever was lent."""
+    if _take_offered(s, ctx):
+        return PlanPhase.BORROW
+    return _next(s, ctx)
+
+
+async def divert(s: ContractPlanState, ctx: StepContext) -> Outcome:
+    """Woken by the dispatcher's answer (the operations took their share) or at DIVERT_WAIT."""
+    if await divert_wait(s, ctx):
+        return PlanPhase.DIVERT
+    return _next(s, ctx)
+
+
 async def hauled(s: ContractPlanState, ctx: StepContext) -> Outcome:
     haul = finished_sub(s, ContractState)  # a failed haul fails the plan
+    await release(ctx, s, s.diversion.granted)  # the operations go back to selling (a failed haul: they lapse)
     s.fulfilled = haul.fulfilled
     s.earned += haul.earned
     s.acquired, s.delivered = haul.acquired, haul.delivered

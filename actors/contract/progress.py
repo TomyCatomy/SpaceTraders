@@ -29,7 +29,30 @@ def _absorb(s: ContractState) -> int:
         info = s.batches.pop(batch.actor_id, None)
         if info is not None:
             _absorb_batch(s, batch, info)
+    _release_leaving(s)
     return len(finished)
+
+
+def _release_leaving(s: ContractState) -> None:
+    """Buyers taken out while buying leave once their batch has been taken over (their lease goes with `gone`)."""
+    busy = {ship for info in s.batches.values() for ship in s.suppliers[info.supplier].ships()}
+    done = [ship for ship in s.leaving if ship not in busy]
+    s.leaving = [ship for ship in s.leaving if ship in busy]
+    s.gone = [*s.gone, *done]
+
+
+def sample_diverted(s: ContractState, ctx: StepContext) -> None:
+    """What the operations carrying units for the contract still owe, per good, counts as pipeline (as a batch's
+    does: taken before the contract is read, so a delivery in between counts twice and the plan errs on too little)."""
+    s.diverted_units, now = 0, ctx.clock.now()
+    for op_id in s.diverted:
+        live = ctx.supervisor.get(op_id)
+        owed = {} if live is None or live.finished else live.diverted_outstanding(s.contract_id, now)
+        for good, units in owed.items():
+            s.sampled[good] = s.sampled.get(good, 0) + units
+            s.diverted_units += units
+        if live is not None:
+            s.note_diverted(op_id, live)
 
 
 def _absorb_batch(s: ContractState, batch: SupplierState, info: Batch) -> None:
@@ -40,6 +63,7 @@ def _absorb_batch(s: ContractState, batch: SupplierState, info: Batch) -> None:
         s.batch_failures[info.supplier] = 0
     if batch.status is not Status.DONE:
         _count_failure(s, batch, info)
+    s.batch_done(batch, info)
 
 
 def _count_failure(s: ContractState, batch: SupplierState, info: Batch) -> None:
@@ -76,8 +100,12 @@ def _spawn_batches(s: ContractState, ctx: StepContext, new: list[tuple[int, Supp
 
 
 def _poll(s: ContractState, ctx: StepContext) -> Outcome:
-    """Plan again when a batch finishes, or after `poll`; with no batch running, nothing can supply the rest."""
-    if not running_children(s):
+    """Plan again when a batch finishes, or after `poll`; with no batch running and nothing waiting for a lower
+    price, nothing can supply the rest."""
+    if not running_children(s) and not s.diverted_units and s.waiting and s.blocked():
+        s.busy_until = None
+        return ContractPhase.PLAN  # it stops: the next round winds the suppliers down
+    if not running_children(s) and not s.waiting and not s.diverted_units:
         raise ContractError(f"cannot supply {s.remaining}: {'; '.join(s.problems[-3:]) or 'no idle supplier'}")
     s.busy_until = ctx.clock.now() + s.poll
     return ContractPhase.PLAN

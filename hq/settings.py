@@ -36,6 +36,8 @@ class HQSettings:
     - HQ_ENV_FILE (.env): where SPACETRADERS_AGENT_TOKEN is read from when it is not in the environment.
     - HQ_EVENTS_HEARTBEAT (15): seconds between keep-alive comments on an idle `GET /events` stream.
     - HQ_EVENTS_QUEUE (1000): events queued per `GET /events` client before it lags (and must resync).
+    - HQ_WORKING_CASH (0): credits the budget keeps for trading while a ranked claim is not fully funded
+      (docs/design/budget.md).
     - SPACETRADERS_AGENT_TOKEN: required. HQ never registers a new agent.
     """
     host: str = "127.0.0.1"
@@ -46,6 +48,7 @@ class HQSettings:
     agent_token: str | None = field(default=None, repr=False)
     events_heartbeat_seconds: float = 15.0
     events_queue_size: int = 1000
+    working_cash: int = 0
 
     @classmethod
     def from_env(cls, environ: dict[str, str] | None = None) -> "HQSettings":
@@ -59,4 +62,5 @@ class HQSettings:
                    initial_policy=json.loads(policy) if policy else None,
                    agent_token=token or None,
                    events_heartbeat_seconds=float(env.get("HQ_EVENTS_HEARTBEAT", "15")),
-                   events_queue_size=int(env.get("HQ_EVENTS_QUEUE", "1000")))
+                   events_queue_size=int(env.get("HQ_EVENTS_QUEUE", "1000")),
+                   working_cash=int(env.get("HQ_WORKING_CASH", "0")))

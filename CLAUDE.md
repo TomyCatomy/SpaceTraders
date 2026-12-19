@@ -4,9 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Async Python client library for the [SpaceTraders v2 API](https://api.spacetraders.io/v2). Early stage: no README yet; the one entry point is the HQ HTTP API (`python -m hq`). Uses `typing.Self`, so Python 3.11+. `.gitignore` excludes `.idea/`, `Scripts/` (a Windows venv), `.env`, `state.db*` and `state.cache.db*`.
-
-Imports are absolute from the repo root (`from client...`, `from models...`), so run code from the repository root.
+Async Python client library for the [SpaceTraders v2 API](https://api.spacetraders.io/v2). Early stage, no README; entry points: HQ HTTP API (`python -m hq`) and `python -m scripts.startup`. Python 3.11+ (`typing.Self`). `.gitignore` excludes `.idea/`, `Scripts/`, `.env`, `state.db*`, `state.cache.db*`. Imports are absolute from the repo root (`from client...`), so run code from the repository root.
 
 ## Commands
 
@@ -15,16 +13,24 @@ pip install -e ".[dev]"      # dependencies are declared in pyproject.toml
 ruff check .                 # lint (rules E, F, I; line length 120)
 pytest                       # all tests, in parallel (pytest-xdist, -n auto); asyncio_mode=auto, so async tests need no decorator
 pytest -n0 --pdb             # serially, e.g. to debug
+pytest -m "not slow"         # skip the heaviest crash-replay tests (marker `slow`) for a quick loop
+pytest --crash-full          # crash-replay tests crash at EVERY request, both modes (CI does this; CRASH_FULL=1 works too).
+                             # By default each replay samples at most 8 evenly spread requests per mode
+                             # (`tests/harness/sampling.py`); reports expose `expected_scenarios` for the asserts
 pytest tests/test_internal_client.py::test_get_unwraps_data_envelope   # single test
+python -m scripts.startup --symbol NEW1 --faction COSMIC --token-file tokens/NEW1.token --target-credits 1000000
+                             # register a new agent (account token: $SPACETRADERS_ACCOUNT_TOKEN or .env) and run it
+                             # to a complete gate + spare cash; run the same command again to resume (--help).
+                             # --serve-hq [HOST:]PORT also serves HQ's HTTP API on the run (for the MCP server)
 ```
 
-HQ (the headquarters HTTP API, FastAPI + uvicorn): `python -m hq` from the repo root. Env vars: `HQ_HOST` (default `127.0.0.1`), `HQ_PORT` (8000), `HQ_DB` (`state.db`; HQ resumes every unfinished actor stored there, so one process per database), `HQ_CORS_ORIGINS` (comma-separated), `HQ_INITIAL_POLICY` (JSON; only used when no dispatcher is stored), `HQ_ENV_FILE` (`.env`), `HQ_EVENTS_HEARTBEAT` (15 s), `HQ_EVENTS_QUEUE` (1000), `SPACETRADERS_AGENT_TOKEN` (else read from the env file; HQ never registers an agent). OpenAPI docs at `/docs`. **No authentication**: never bind it beyond localhost until auth exists.
-
-CI (`.github/workflows/ci.yml`) runs `ruff check .` and `pytest` on pushes to `master` and on PRs. Tests use `httpx.MockTransport`; no network access is needed. `scripts/live_smoke.py` runs against the real API with the agent token from `.env`.
+- HQ (FastAPI + uvicorn): `python -m hq`. Env: `HQ_HOST` (127.0.0.1), `HQ_PORT` (8000), `HQ_DB` (`state.db`; HQ resumes every unfinished actor in it, so one process per database), `HQ_CORS_ORIGINS`, `HQ_INITIAL_POLICY` (JSON; only when no dispatcher is stored), `HQ_ENV_FILE` (`.env`), `HQ_EVENTS_HEARTBEAT` (15 s), `HQ_EVENTS_QUEUE` (1000), `SPACETRADERS_AGENT_TOKEN` (else from the env file; HQ never registers an agent). Docs at `/docs`. **No authentication**: never bind beyond localhost.
+- MCP server (`mcp_server/`, usage `docs/mcp.md`): `python -m mcp_server` (stdio) or `--http` (`127.0.0.1:8765/mcp`; `--host`/`--port`, `MCP_HOST`/`MCP_PORT`). Calls a running HQ over HTTP (`HQ_URL`, default `http://127.0.0.1:8000`); nothing in it imports `hq`/`runtime`/`actors`; no authentication, keep on localhost. Tools in `mcp_server/tools/` (one module per group, `register(mcp, hq)`), `views.py`, `compact.py`; tests `tests/test_mcp_*.py` (helpers `tests/support/mcp.py`).
+- CI (`.github/workflows/ci.yml`): `ruff check .` and `pytest --crash-full` on pushes to `master` and PRs. Tests use `httpx.MockTransport`, no network. `scripts/live_smoke.py` runs against the real API with the agent token from `.env`.
 
 ## Architecture
 
-Five top-level packages (design and roadmap: `docs/architecture.md`):
+Design and roadmap: `docs/architecture.md`; live run journals: `docs/live-runs/`. **Full per-package descriptions are in `docs/code-map.md`: read the relevant section there before changing a package.**
 
 Code layout: files stay small (at most 150 lines; test files at most 250) and functions short (about 10 lines; a
 function that needs much shared state becomes a class). A module that outgrew that is a package of the same name:
@@ -34,71 +40,19 @@ Large classes are split into a chain of layers, one per submodule, each extendin
 `Supervisor`, `ActorRunner`, `ApiScheduler`, `CacheReader`, `SqlFetchCache`, `FakeServer`). Submodules of one package
 may import each other's `_private` names; code outside a package imports from its `__init__`.
 
-- `client/` – API wrappers. `Client.get_client(auth_token, faction, agent_symbol)` is the async factory entry point. It builds one shared `InternalClient` and injects it into the per-domain wrappers exposed as attributes: `agent`, `contracts`, `fleet`, `systems`. If the given token is invalid or missing (`is_valid_auth_token` probes `/my/agent` and treats 401 as invalid), it registers a new agent with a random symbol and sets the returned token.
-- `models/` – pydantic models for requests and responses, grouped by domain (`agents/{requests,responses}`, `contracts`, `factions`, `fleet`, `systems`). Checked against the official OpenAPI spec (`https://api.spacetraders.io/v2/documentation/json`); some class names differ from the spec's.
-- `runtime/` – actor runtime: `state/` (persistent `BaseState` trees), `actor/` (`Actor` base, `ActorRunner`, `Call`, `Spawn`), `store.py` (SQLAlchemy `StateStore`: `actors` and `leases` tables), `db.py` (`RuntimeBase`/`CacheBase`: `runtime` and `cache` schemas; on SQLite the cache is `state.cache.db`, attached), `cache_tables/` (cache tables: ships, systems, waypoints, waypoint traits, markets, market goods with prices, shipyards and their ship types with prices, agents, contracts), `fetch_cache.py` (`FetchCache` hook, set as `StepContext.cache`), `cache/` (`SqlFetchCache(store.engine)`, the persistent `FetchCache`, with `invalidate_list(key)`; `CacheReader` queries such as `cheapest(good)`; write-back `note_*` methods), `writeback.py` (`note_response` / `note_ship` / ...: steps write what action responses show into the cache, if it takes them), `control/` (`Command`s and `DispatcherControl`, the dispatcher's control API), `events/` (`supervisor.events`: a non-blocking `EventBus` of `RuntimeEvent`s, published after every committed step, control change, start and finish; bounded per-subscriber queues that drop and send `lagged` instead of blocking), `supervisor/`, `leases.py`, `clock.py`, `step_lint/`.
-- `actors/` – concrete actors: `fetch/` (`FetchShip`, `FetchShips`, `FetchWaypoints`, `FetchMarket`, `FetchShipyard`, `FetchAgent`, `FetchContract`, `FetchContracts`: one read each as a `Call`-able sub-actor with a typed `result` and a `max_age`), `navigate/` (`NavigateTo`, one hop; sets the flight mode, buys FUEL as cargo and refuels from it when told), `travel/` (`TravelTo`, multi-hop with refuel
-  stops, FUEL carried in the hold, an escape fuel reserve on arrival and DRIFT when CRUISE cannot get there; a
-  `SequenceBase` whose steps are its hops, one `NavigateTo` each), `sequence.py` (`SequenceBase`: steps run one after
-  the other as sub-actors, with hooks `build_step` / `step_done` / `step_failed` / `before_step`; `SequenceActor`
-  (`SequenceState`, kind `sequence`): the plain one over a list of actor templates), `cyclical/` (`CyclicalActor`:
-  one cycle of a ship's work, then it ends and its parent starts the next; parts `init` / `reset` / `terminate` /
-  `start` (a `ConditionState`) / `task`, each an actor or None (skipped); the `prepare` flag INIT / RESET (default) /
-  TERMINATE picks init or reset before the condition and task, or terminate instead of them, once no more work
-  will come), `sell/` (`SellCargo`: sell what is aboard, each good at the best known market; the suppliers'
-  `terminate` part), `contract_plan/` (`PlanContract`: picks or negotiates a PROCUREMENT
-  contract, finds a seller per good (cheapest known, else nearest) or an asteroid for `miners`, builds one supplier
-  per source, accepts, then `Call`s FulfillContract; the `contract` job, and `mine_contract`, which starts it with idle
-  miners and haulers), `contract/` (`FulfillContract`: receives an accepted contract and supplier templates; spawns
-  capped batches of them so that the batches' reported `pipeline` covers what is still needed, cuts them
-  (`cut_supply`) when too much flows, fulfills, then winds the suppliers down with a TERMINATE batch each;
-  `stop_contract` gets there early), `supply/` (the interfaces: `SupplierState` (a good, a cap `units`,
-  a `dropoff`, the reported `pipeline`, the `prepare` flag for its cyclical actors), `DropOffState` ("do Y with the
-  good on this ship") and `AcquireState`; `BuyGood`; `DirectTradeSupplier`: one cyclical actor whose task is
-  `SequenceActor([BuyGood, drop-off])`), `multi_step/` (`MultiStepSupplier`: a list of steps of `CyclicalState`
-  templates, one per ship; first-step tasks acquire then `OfferState` (stand by at the meeting point), later steps
-  wait on a `ReceiveState` condition there; the last step's task ends with the drop-off; the supplier itself does
-  every transfer between ready legs and restarts haulers while their givers run), `deliver/` (`DeliverContract`, the contract drop-off; the
-  `deliver` job), `trade/` (`TradeRoute`: the pure planner `plan_trades` picks the best
-  good/buy/sell route from cached prices, then buys, travels and sells in rounds; DONE with a `reason` when no route
-  pays; the `trade` job), `dispatcher/` (`DispatcherActor`, a persistent actor assigning jobs to idle
-  ships per policy, and `Dispatcher`, the long-running object implementing `DispatcherControl`), `jobs/` (`JOBS`
-  registry: job kind -> state factory; register new job kinds there, never edit the dispatcher; a factory registered
-  with `wants_context=True` also gets a `JobContext` with the cache reader, the idle ships and the running actors),
-  `scout/` (`ScoutMarkets` spawns one `ScoutProbe` per probe with `wait="any"` and restarts failed ones with
-  backoff; each probe parks at or rotates through its markets and re-reads them once per `refresh` at BACKGROUND
-  priority (and the shipyard, where the market is one), so prices reach the cache; the `scout` job gives each idle probe the markets no running probe covers),
-  `buy_ships/` (`BuyShips`: buys an order of
-  ship types with a "presence" ship at the shipyard (the cheapest known per type, or one given as `shipyard`), one purchase per step; counts what is still needed from the
-  fleet listing, never from counters; the `buy_ships` job grows the fleet to a target), `multi_ship/` (`MultiShipState` pools: an actor template run once on each ship of a changing set
-  that meets `ShipPrerequisites`, DONE when every copy has ended; `CyclicalMultiShipState` takes only cyclical
-  templates, with an optional init actor per ship; `MultiShipControl` adds ships by id or id list, removes them by
-  id or by count (returning the freed ids; `allow_finish_task` lets a cyclical copy finish its task first), and
-  raises an `AllocationError` on any erroneous request; the base for allocating ships by utility),
-  `routing/` holds
-  the pure fuel/time formulas and the Dijkstra planner; the test FakeServer uses the same formulas. `survey/`
-  (`SurveyWaypoint` + `survey` job): a surveyor ship surveys an asteroid, paced by its cooldown, into the cache's
-  `surveys` tables (`CacheReader.best_survey` / `waypoint_yield`, `SqlFetchCache.drop_survey`). `mining/`
-  (`MineGood`, the mining acquisition: extract at an asteroid with the best cached survey, survey when it can and none
-  has the good, jettison other yields, until `units` gained or the hold is full).
-- `hq/` – the headquarters HTTP API (FastAPI): `app.py` (`create_app(services=None, settings=None)`: lifespan and routers), `routes/` (the endpoints, one module per area: health, actors, events, dispatcher, cache), `deps.py` (dependencies; `CommandResult.error_kind` maps to 404/409/422/503/501), `sse.py` (the `/events` stream), `services.py` (`HQServices`: dispatcher, `CacheReader`, scheduler, clock; `live_services(settings)` wires the real process), `settings.py` (env vars), `schemas.py` (response models), `__main__.py` (uvicorn; `HQServer` ends event streams on the shutdown signal). `GET /events` streams the event bus as Server-Sent Events (snapshot first, `Last-Event-ID` replay from a 1000-event history, heartbeat comments). HQ calls the `Dispatcher`; nothing in `runtime/` or `actors/` imports `hq`. Tests (`tests/test_hq_*.py`, helpers in `tests/support/hq.py`) pass their own services factory (FakeServer, in-memory store) and call the app over `httpx.ASGITransport` (which buffers whole responses, so the `/events` tests drive the ASGI app directly with `EventStream`).
-
-Tests share a harness in `tests/harness/` (`FakeServer`, a package of one mixin per area under `fake_server/`; crash injection, `assert_crash_safe`), imported as `harness.*`. Helpers shared by test files live in `tests/support/<topic>.py` (imported as `support.<topic>`); test files never import each other (except `test_writeback`, which still uses `test_contract`). Every actor gets a crash-replay test, and `tests/test_step_lint.py` checks its steps.
-
-### Request flow (spans several files)
-
-Domain wrappers (`client/agent.py`, etc.) call `InternalClient` (`client/httpx_wrapping/internal_client.py`) with a pydantic `response_type`. `InternalClient`:
-- Validates every response against the `Data` envelope (`models/data.py`: `{data, meta}`), then validates `data` into `response_type`. `raise_for_status()` is called first, so errors surface as `httpx.HTTPStatusError`.
-- `get_paginated_list` uses `Meta.total` from page 1, then fetches pages 2..N via a `page` query param. It builds a dynamic `RootModel` list type per call and supports `max_count`.
-- `post_data` wraps the body in `Data(data=...)`, while `post` sends the model as is. Bodies are serialized with `exclude_none=True`.
-
-Rate limiting: `client/scheduler/` defines `ApiScheduler`, a process-wide priority queue with a per-second token bucket plus the server's 30-request burst pool. `InternalClient` routes requests through it when constructed with one (`Client.get_client(..., scheduler=...)`). The API limit is per IP, so share one scheduler per process. Every response's `X-RateLimit-*` headers (and a 429's `error.data`) sync the per-second estimate; the burst pool is not reported, so a new scheduler starts with an empty pool (`initial_pool`) and one request in flight until the first response (measured semantics: `docs/architecture.md`). Request priority comes from the `request_priority` ContextVar, set per actor by the runner.
+- `client/` – API wrappers (`Client.get_client(...)`, `InternalClient`, `scheduler/` rate limiting).
+- `models/` – pydantic request/response models by domain, checked against the official OpenAPI spec.
+- `runtime/` – actor runtime: state, `Actor`/`ActorRunner`/`Supervisor`, `StateStore`, cache tables and `FetchCache`, write-back, ledger, control commands, events, api_usage; `runtime/budget/` owns the agent's credits.
+- `actors/` – concrete actors: fetch, navigate/travel/jump, contracts, supply, trade, dispatcher, jobs, scout/explore, buy_ships, prospect, construction/build_gate, mining/extraction, `operations/` (read model), `automation/` (rules, targets).
+- `hq/` – FastAPI headquarters HTTP API (routes, SSE events, services, settings); calls the `Dispatcher`; nothing in `runtime/` or `actors/` imports `hq`.
+- `scripts/startup/` – startup script (phases BOOT -> ... -> DONE) running an agent on HQ's runtime in-process.
+- Tests: shared harness in `tests/harness/` (`FakeServer`, crash injection, `assert_crash_safe`; import as `harness.*`); helpers in `tests/support/<topic>.py` (`support.<topic>`); test files never import each other. Every actor gets a crash-replay test, and `tests/test_step_lint.py` checks its steps.
 
 ### Actor rules
 
 - Steps do one thing (at most one API call, no `await` in loops) and return the next phase, `Call(...)` (sub-actor, for reuse), `Spawn([...])` (parallel top-level children, for parallelism; needs a Supervisor; `wait="any"` resumes whenever any child finishes or `busy_until` passes, or on a `Supervisor.nudge` if the step set `awaiting_nudge`, see `newly_finished_children`, and may spawn more), or `None`. Anything that must survive a restart goes on the state, never in locals.
 - API calls are written only directly in a step or `reconcile` (`await ctx.api.fleet.dock(...)`), never in helpers, aliases or nested functions. A step may live in another module than its actor's `steps` dict (the lint follows `from X import step`). `runtime/step_lint/` enforces all of this.
-- Each step runs on a deep copy of the state and commits only on success; `reconcile` runs after a load and after any failed step.
+- Each step runs on a deep copy of the state (`runtime/state/copying.py` `copy_state`: rebuilds models and containers, shares immutable leaves, about 2x faster than `model_copy(deep=True)`) and commits only on success; `reconcile` runs after a load and after any failed step.
 - Step errors whose API error code is in `client/errors.py` `PERMANENT_ERROR_CODES` fail the node at once; others retry with backoff after a reconcile. `busy_until` is waited out plus `StepContext.wait_margin` (1 s).
 - Pause/resume/cancel (`Supervisor.pause/resume/cancel`, recursive over spawned actors) apply between steps via `Supervisor.update`; paused actors keep leases and stay paused across restarts; cancel marks the tree `CANCELLED` and keeps rows. `finished_sub`/`finished_children` treat CANCELLED like FAILED.
 - New state `kind`s must be unique, and their modules must be imported before stored states are loaded.
@@ -107,9 +61,23 @@ Rate limiting: `client/scheduler/` defines `ApiScheduler`, a process-wide priori
   with a `SequenceActor`. Composite actors expose their parts with `BaseState.pending_parts()` / `done_parts()`;
   reach them with the helpers in `runtime/parts.py` (`for_each_part`, `apply_to_parts`, `history`), never by
   naming another composite's type.
+- **Members protocol:** every operation state says which ships it has and takes them live through `BaseState`
+  (`runtime/state/protocol.py`): `members()`, `roles()` (`RoleSpec`: live, site, prerequisites), `check_add_members`,
+  `add_members`, `pick_members`, `remove_members`, `move_members`, `dependents`. They run inside one
+  `Supervisor.update` change, check before they mutate, and are driven only by `MembersControl` (`actors/members/`),
+  which leases the result; the dispatcher's add / remove / move commands and handovers (`Handed.to` pool / extraction /
+  operation) go through it and never branch on the kind (`actors/dispatcher/members.py`). A new kind implements them on
+  its state (a mixin in its package, like `actors/contract_plan/members.py`), keeps `claims()` equal to its members, and
+  is added to `tests/test_members_protocol.py`. Design: `docs/design/operations.md`, 4.4 and "Step 3 as built".
+- **Errors are uniform:** a refusal is `runtime/control/errors.py` `failure(...)` (or an exception with a `code`, and
+  `blocked_by` / `fix`): `CommandResult.code`, `fix` (ready-made requests) and `blocked_by`; HQ routes raise
+  `hq/errors.py` `HQError(status, text, code)` instead of a bare `HTTPException`. Every error body has `ok`, `error_kind`,
+  `code`, `error`, `fix`, `blocked_by`. Kind limits (`actors/operations/limits.py`) are checked when an actor is started.
 - **Ship allocation (the direction):** ships should move between jobs and actors by a utility score, through
   multi-ship actors (`actors/multi_ship/`); see the Roadmap's "Ship allocation by utility" in `docs/architecture.md`.
-  The pool interface is built; utility scores and the allocator are not. Next: cyclical pools replace single
+  The pool interface and manual allocation (the operation member commands and routes, the earnings ledger) are built;
+  utility scores and the allocator are not, nor how automatic ranking and manual overrides settle (decided when the
+  allocator is built). Next: cyclical pools replace single
   cyclical actors, and re-running a cycle (and how) is asked of the pool, not of the cyclical actor.
 - Where a cyclical actor's task is an intra-system trip, by default give it `init` = a `TravelTo` to the trip's
   beginning point and `reset` = the trip back there (the opposite direction). Set them where the cyclical actor is
@@ -131,13 +99,24 @@ Rate limiting: `client/scheduler/` defines `ApiScheduler`, a process-wide priori
 - A `Survey` must go back to the API verbatim to extract with it: use `Survey.to_api()` (the raw JSON it was parsed
   from), never a re-dump of the model.
 - A ship's flight mode (`fleet.set_flight_mode`) persists for every later navigate. NavigateTo sets the mode of each
-  hop (CRUISE unless TravelTo planned DRIFT) when the ship is not known to be in it, so a ship may be left in DRIFT
-  after a trip; anything that navigates without NavigateTo must set the mode itself.
+  hop (CRUISE unless TravelTo planned BURN or DRIFT) when the ship is not known to be in it, so a ship may be left in
+  BURN or DRIFT after a trip; anything that navigates without NavigateTo must set the mode itself.
+- BURN (2x fuel, `max(2, 2*round(d))`; time multiplier 12.5) matched a live flight exactly
+  (time and fuel). Trips that allow it (`TravelState.allow_burn`, the contract's `burn`) refuel more often; the escape reserve
+  stays CRUISE fuel. A tankless ship (probe) is never planned in BURN. A `time_value` prices only fuel burned (at
+  `fuel_price`, default the cheapest cached FUEL price, else 100); without one BURN is taken wherever it is faster.
 - TravelTo may buy FUEL into the hold (as much as the trip uses, within the free room) and leaves little or none
-  there; actors that count free cargo should read the cargo after a trip rather than assume it is as before.
+  there; actors that count free cargo should read the cargo after a trip rather than assume it is as before. At a
+  destination farther from fuel than the tank holds it keeps the escape reserve as FUEL in the hold
+  (`escape_cargo` units; `TravelState.escape` CARGO_FUEL), or with `drift_escape` 1 fuel to DRIFT out: never sell,
+  jettison or transfer FUEL (`keep`). An 80-fuel tank takes one whole FUEL unit and wastes the rest
+  (`pour_units`); whether the live API allows `fromCargo` refuels away from a marketplace is unchecked.
 - Cache tables have no migrations: after changing `runtime/cache_tables/`, delete `state.cache.db` (it is rebuilt from the API). A cached `FetchMarket` answer is the latest read as returned (price-less unless a ship was there); last known prices are in `CacheReader.market()`/`prices()` with their own `prices_at`. List fetches are served only from complete list snapshots, never from item rows; call `invalidate_list` after changing a list's membership (buying a ship).
 - `FakeClock.sleep` jumps the shared time forward for every sleeper, so parallel actors in tests interleave step by
   step rather than in real time order; an outcome that depends on timing between parallel actors is not stable under
   crash replay (see `MiningWorld` in `tests/test_mining_lines.py`).
 - Transfers need both ships at the same waypoint and both docked or both in orbit (4271); extract and survey share the
-  reactor cooldown.
+  reactor cooldown, and so does a jump.
+- Leaving the system: `navigate` never does (4202); a jump (`fleet.jump`) needs orbit at a built gate and a built,
+  connected destination gate, buys one ANTIMATTER at the origin gate (ledger kind JUMP, about 5,000) and starts a
+  cooldown. Only actors given `allow_jump` / `cross_system` / `jump` ever jump.

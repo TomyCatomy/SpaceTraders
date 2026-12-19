@@ -1,7 +1,7 @@
 """ScoutMarkets' state, and the backoff before a failed probe restarts."""
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Literal
+from typing import ClassVar, Literal
 
 from actors.scout.assign import DEFAULT_REFRESH, MAX_RESTART_BACKOFF, RESTART_BACKOFF
 from runtime.leases import ship_lease
@@ -21,6 +21,7 @@ class ScoutPhase(StrEnum):
 
 
 class ScoutMarketsState(BaseState):
+    member_role: ClassVar[str] = "probe"  # what its ship is in an operation (the members protocol)
     kind: Literal["scout_markets"] = "scout_markets"
     phase: ScoutPhase = ScoutPhase.SHIPS
 

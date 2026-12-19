@@ -18,6 +18,9 @@ class _Pending:
     attempts: int = field(default=0, compare=False)
     sent_at: datetime | None = field(default=None, compare=False)
     send_seq: int = field(default=0, compare=False)  # dispatch order of the latest attempt
+    source: str | None = field(default=None, compare=False)  # request_source at submit
+    asked_priority: int | None = field(default=None, compare=False)  # `priority` before a 429 retry changed it
+    waiting_since: datetime | None = field(default=None, compare=False)  # queued (or requeued after a 429) at
 
 
 @dataclass

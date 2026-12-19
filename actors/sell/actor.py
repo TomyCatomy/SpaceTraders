@@ -1,6 +1,7 @@
 """The SellCargo actor and its steps."""
 from actors.fetch import FetchMarketState, FetchShipState
-from actors.sell.plan import SellCargoState, SellPhase, _next, _plan
+from actors.sell.plan import SellCargoState, SellPhase, _next, _plan, left
+from actors.sell.planning import plan_route
 from actors.travel import TravelState
 from client.errors import is_permanent_error
 from client.scheduler import Priority
@@ -20,8 +21,9 @@ async def saw_ship(s: SellCargoState, ctx: StepContext) -> Outcome:
     if nav.status == "IN_TRANSIT":
         s.location = nav.route.destination.symbol
     s.cargo = {item.symbol: item.units for item in ship.cargo.inventory}
+    s.speed, s.capacity = ship.engine.speed, ship.cargo.capacity
     if not s.planned:
-        _plan(s, ctx)
+        (plan_route if s.route else _plan)(s, ctx)
     return _next(s)
 
 
@@ -50,13 +52,23 @@ async def saw_market(s: SellCargoState, ctx: StepContext) -> Outcome:
 
 
 async def sell(s: SellCargoState, ctx: StepContext) -> Outcome:
-    good = min(g for g, at in s.plan.items() if at == s.location and s.cargo.get(g, 0) > 0)
-    units = min(s.cargo[good], s.trade_volume[good])
+    good = min(g for g, at in s.plan.items() if at == s.location and left(s, g) > 0)
+    units = min(left(s, good), s.trade_volume[good])
     result = await ctx.api.fleet.sell(s.ship, good, units)
     note_response(ctx, s.ship, result)
     s.cargo = {item.symbol: item.units for item in result.cargo.inventory}
     s.sold[good] = s.sold.get(good, 0) + result.transaction.units
     s.earned += result.transaction.totalPrice
+    return _next(s)
+
+
+async def jettison(s: SellCargoState, ctx: StepContext) -> Outcome:
+    good = next(g for g in s.to_jettison if left(s, g, s.jettisoned) > 0)
+    units = left(s, good, s.jettisoned)
+    result = await ctx.api.fleet.jettison(s.ship, good, units)
+    note_response(ctx, s.ship, result)
+    s.cargo = {item.symbol: item.units for item in result.cargo.inventory}
+    s.jettisoned[good] = s.jettisoned.get(good, 0) + units
     return _next(s)
 
 
@@ -69,13 +81,14 @@ class SellCargo(Actor[SellCargoState]):
         SellPhase.MARKET: fetch_market,
         SellPhase.SAW_MARKET: saw_market,
         SellPhase.SELL: sell,
+        SellPhase.JETTISON: jettison,
     }
     priority = Priority.INCOME
 
     @staticmethod
     async def reconcile(s: SellCargoState, ctx: StepContext) -> None:
         """A sale may have been applied unseen: read the ship again (and the market, for its volumes)."""
-        if s.sub is None and s.phase is SellPhase.SELL:
+        if s.sub is None and s.phase in (SellPhase.SELL, SellPhase.JETTISON):
             s.phase, s.market_read = SellPhase.SHIP, None
 
     @staticmethod

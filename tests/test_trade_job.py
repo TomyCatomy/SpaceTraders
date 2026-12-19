@@ -6,7 +6,8 @@ import pytest
 from support.dispatcher import settle
 from support.trade import A1, B1, S1, SHIP, SYSTEM, T0, seed, world
 
-from actors.dispatcher import Dispatcher, DispatcherPolicy, JobRule
+from actors.automation import Rule
+from actors.dispatcher import Dispatcher, DispatcherPolicy
 from actors.fetch import FetchWaypointsState
 from actors.jobs import JOBS, Job, JobContext, ShipInfo
 from actors.trade import (
@@ -62,6 +63,7 @@ def test_trade_job_declines_without_a_profitable_cached_route():
                     context)
     assert (job.ship, job.min_profit, job.credit_reserve, job.rounds) == ("SHIP-1", 700, 5, None)
     assert job.price_max_age == timedelta(minutes=10) and "ship:SHIP-1" in job.tree_claims()
+    assert job.burn is True and trade_job(ship_info(), {"burn": False}, context).burn is False
     assert trade_job(ship_info(cargo_capacity=0), {}, context) is None
     assert trade_job(ship_info(cargo_units=40), {}, context) is None  # hold full
     assert trade_job(ship_info(), {"min_profit": 100_000}, context) is None
@@ -109,7 +111,7 @@ async def test_dispatcher_starts_trade_jobs_until_nothing_pays():
     server, store = world(price_step=20, sell_step=20), StateStore.in_memory()
     cache = seed(SqlFetchCache(store.engine), server)
     seed_waypoints(cache, server)
-    rule = JobRule(job="trade", params={"min_profit": 1_000})
+    rule = Rule.starting("trade", params={"min_profit": 1_000})
     async with Supervisor(StepContext(make_api(server.transport()), server.clock, cache=cache), store) as supervisor:
         dispatcher = Dispatcher(supervisor, DispatcherPolicy(rules=[rule], rescan_seconds=None))
         await dispatcher.start()

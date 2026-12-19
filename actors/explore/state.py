@@ -1,0 +1,110 @@
+"""Explore's state: the probes, the claimed systems, what the gates showed, and the purchase rules."""
+from datetime import datetime, timedelta
+from enum import StrEnum
+from typing import Literal
+
+from pydantic import BaseModel
+
+from actors.explore.members import ExploreMembers
+from runtime.leases import ship_lease
+from runtime.state import BaseState
+
+EXPLORE_LEASE = "explore"  # held by every Explore actor: claims of systems live in one actor, so one runs at a time
+PROBE = "SHIP_PROBE"
+DEFAULT_CREDIT_RESERVE = 500_000  # credits Explore never spends on probes
+DEFAULT_MAX_PROBE_PRICE = 60_000  # never pay more than this for a probe (about twice the usual live price)
+OUTLIER_FACTOR = 3.0  # a yard asking more than this times the median known probe price is not "normal"
+DEFAULT_MAX_PROBES = 4  # most probes bought in one order
+DEFAULT_MAX_SYSTEMS = 30
+DEFAULT_MAX_DEPTH = 6  # jumps from where the first probe started
+POLL = timedelta(minutes=5)  # plan again this often when nothing else wakes it (a finishing leg or trip does)
+POLL_LEG = timedelta(minutes=1)  # a leg looks again this often while the system's other probes read
+SUPPLY_RETRY = timedelta(hours=1)  # after a supply order bought less than asked: no new one for this long
+MAX_FAILURES = 3  # failed legs or trips of one probe before it is given up
+
+
+class ExploreError(Exception):
+    """Explore cannot go on (a seed probe is missing, no cache). Permanent."""
+
+
+class ExplorePhase(StrEnum):
+    SHIPS = "SHIPS"  # list the fleet: where the seed probes are
+    SAW_SHIPS = "SAW_SHIPS"
+    SAW_WAYPOINTS = "SAW_WAYPOINTS"  # map the next reached system: its waypoints (the gate)
+    SAW_GATE = "SAW_GATE"  # its gate's connections
+    SAW_NEIGHBOUR = "SAW_NEIGHBOUR"  # a neighbour's waypoints: is its gate built?
+    PLAN = "PLAN"  # take finished legs, trips and orders; map what was reached
+    SAW_CREDITS = "SAW_CREDITS"  # decide: buy, scout, send on; spawn
+
+
+class Step(StrEnum):
+    ARRIVED = "ARRIVED"  # in a system with nothing running: buy first (once per system), then scout
+    SCOUTING = "SCOUTING"  # a leg reads the system until its first read is complete
+    READY = "READY"  # the first read is complete: send on (or settle)
+    TRAVELLING = "TRAVELLING"
+    SETTLED = "SETTLED"  # stays in its system, scouting it for good (a `forever` leg) or parked (keep_scouting off)
+    LOST = "LOST"  # given up after MAX_FAILURES; no longer claimed
+
+
+class ProbeRec(BaseModel):
+    ship: str
+    system: str  # where it is, or where its trip ends
+    role: Literal["stay", "onward"]  # stay: the probe that claimed the system; onward: bought here, goes on
+    step: Step = Step.ARRIVED
+    child: str | None = None  # the running trip, order or leg
+    target: str | None = None  # the system a trip goes to
+    supply: int = 0  # probes to buy at this system for other systems' needs (not its own arrival order)
+    failures: int = 0
+    note: str | None = None
+    removed: bool = False  # taken out by hand: LOST once its running child ends
+
+
+class SystemRec(BaseModel):
+    system: str
+    claimed_by: str  # the probe sent there, or that started there
+    depth: int  # jumps from the start
+    reached: bool = False  # the claimant has arrived
+    bought: bool = False  # the arrival purchase was decided (made, or not wanted)
+    mapped: bool = False  # its gate and connections are in `gates`
+
+
+class GateRec(BaseModel):
+    gate: str | None  # the system's JUMP_GATE waypoint
+    built: bool | None  # None: not read
+    links: dict[str, str] = {}  # connected system -> its gate (known once the system is mapped)
+
+
+class ExploreState(ExploreMembers, BaseState):
+    kind: Literal["explore"] = "explore"
+    phase: ExplorePhase = ExplorePhase.SHIPS
+
+    probes: list[str] = []  # the probes it starts with (any system; the first in each system stays there)
+    credit_reserve: int = DEFAULT_CREDIT_RESERVE
+    max_probe_price: int = DEFAULT_MAX_PROBE_PRICE
+    probes_per_system: int | None = None  # bought on arrival; None: one per unclaimed neighbour
+    max_probes: int = DEFAULT_MAX_PROBES  # cap of one order
+    max_systems: int = DEFAULT_MAX_SYSTEMS  # claimed systems, the first ones included
+    max_depth: int = DEFAULT_MAX_DEPTH
+    keep_scouting: bool = True  # probes that stay keep scouting (until cancelled); False: end when nothing is left
+    handover: bool = True  # bought probes are held by the dispatcher until claimed (needs a running Dispatcher)
+    poll: timedelta = POLL
+
+    systems: dict[str, SystemRec] = {}
+    fleet: dict[str, ProbeRec] = {}
+    gates: dict[str, GateRec] = {}
+    to_map: list[str] = []
+    neighbour_todo: list[str] = []
+    credits: int | None = None
+    spent: int = 0
+    bought: int = 0
+    buying: str | None = None  # the probe whose purchase order runs (one at a time: BuyShips holds one lease)
+    supply_after: datetime | None = None  # no supply order before this
+    waiting: str | None = None  # why something waits (a purchase turn, ...)
+    problems: list[str] = []
+
+    def claims(self) -> set[str]:
+        ships = {p.ship for p in self.fleet.values() if p.step is not Step.LOST}
+        return {EXPLORE_LEASE} | {ship_lease(ship) for ship in ships | (set(self.probes) - set(self.fleet))}
+
+    def note(self, text: str) -> None:
+        self.problems = [*self.problems[-19:], text]

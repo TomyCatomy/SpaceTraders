@@ -194,7 +194,8 @@ async def test_a_pool_is_crash_safe():
     report = await assert_crash_safe(
         two_ship_world,
         lambda: MultiShipState(template=NavigateState(ship="", dest="X1-TEST-B2"), ships=["H1", "H2"]))
-    assert report.scenarios == 2 * report.reference_calls > 0
+    assert report.scenarios == report.expected_scenarios
+    assert report.reference_calls > 0
 
 
 async def test_a_cyclical_pool_with_a_personal_init_is_crash_safe():
@@ -202,4 +203,5 @@ async def test_a_cyclical_pool_with_a_personal_init_is_crash_safe():
         two_ship_world,
         lambda: CyclicalMultiShipState(template=CyclicalState(ship="", task=NavigateState(ship="", dest="X1-TEST-B2")),
                                        ships=["H1", "H2"], inits={"H1": NavigateState(ship="", dest="X1-TEST-C3")}))
-    assert report.scenarios == 2 * report.reference_calls > 0
+    assert report.scenarios == report.expected_scenarios
+    assert report.reference_calls > 0

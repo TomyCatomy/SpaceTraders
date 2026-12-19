@@ -1,18 +1,36 @@
 """Dispatcher: the long-running object implementing DispatcherControl."""
-from typing import Any, Callable
-
-from pydantic import ValidationError
 
 from actors.dispatcher.assign import log
+from actors.dispatcher.automation import _Automation
+from actors.dispatcher.fleet import _FleetViews
+from actors.dispatcher.operations import _OperationViews
 from actors.dispatcher.policy import DispatcherPolicy, DispatcherState
-from actors.jobs import JOBS, JobRegistry, ShipInfo
-from runtime.control import CommandResult, Conflict, ErrorKind, SetPolicy, StartActor, SupervisorControl
-from runtime.leases import ship_lease
+from actors.dispatcher.preview import _Preview
+from actors.dispatcher.refusals import _Refusals
+from actors.dispatcher.stalled import _StalledViews
+from actors.dispatcher.start import _Starting
+from actors.jobs import JOBS, JobRegistry
+from actors.operations import check_limits
+from actors.outcomes import OutcomeLogger
+from runtime.control import (
+    ALLOCATION_COMMANDS,
+    AUTOMATION_COMMANDS,
+    BUY_COMMANDS,
+    EXTRACTION_COMMANDS,
+    OPERATION_COMMANDS,
+    CommandResult,
+    Conflict,
+    ErrorKind,
+    StartActor,
+    SupervisorControl,
+    failure,
+)
 from runtime.state import BaseState, Status
 from runtime.supervisor import Supervisor
 
 
-class Dispatcher(SupervisorControl):
+class Dispatcher(_Preview, _Automation, _Refusals, _Starting, _StalledViews, _OperationViews, _FleetViews,
+                 SupervisorControl):
     """
     The long-running dispatcher a front end holds and calls (`DispatcherControl`):
 
@@ -22,15 +40,21 @@ class Dispatcher(SupervisorControl):
             ...                               # hand `dispatcher` to the front end
             await dispatcher.execute(parse_command(json))
 
-    `policy` is used only when no dispatcher actor is stored yet; afterwards the stored policy wins (SetPolicy).
+    `policy` is used only when no dispatcher actor is stored yet; afterwards the stored policy wins (the rule
+    routes edit it).
     """
 
-    def __init__(self, supervisor: Supervisor, policy: DispatcherPolicy | None = None,
-                 jobs: JobRegistry = JOBS):
+    def __init__(self, supervisor: Supervisor, policy: DispatcherPolicy | None = None, jobs: JobRegistry = JOBS):
         super().__init__(supervisor)
         self._initial_policy = policy or DispatcherPolicy()
         self._jobs = jobs
         self.actor_id: str | None = None
+        self._init_manual()
+        self._init_waiting()
+        self._init_lending()
+        self._init_handovers()
+        self._init_operations()
+        self._outcomes = OutcomeLogger(supervisor)
 
     async def start(self) -> str:
         """Resume the stored actors and start (or find) the dispatcher actor. Returns its actor_id."""
@@ -38,7 +62,15 @@ class Dispatcher(SupervisorControl):
         stored = [s for s in self._supervisor.store.load(Status.RUNNING) if isinstance(s, DispatcherState)]
         self.actor_id = await self._adopt(stored) if stored else self._create()
         self._supervisor.add_finish_listener(self._on_finish)
+        self._start_lending()
+        self._outcomes.start()
+        self._in_background(self._recover())
         return self.actor_id
+
+    async def _recover(self) -> None:
+        """Once, at start: settle the handovers, then the pending starts a crash left without orders."""
+        await self._settle_handovers()
+        await self._recover_starts()
 
     async def _adopt(self, stored: list[DispatcherState]) -> str:
         """The most recently saved dispatcher actor; any others (there should be none) are cancelled."""
@@ -54,77 +86,38 @@ class Dispatcher(SupervisorControl):
         return state.actor_id
 
     def _on_finish(self, state: BaseState) -> None:
+        self._note_ended(state)
+        self._on_buyer_finished(state)  # first: its ships are held before the nudge below wakes the dispatcher
+        self._expire_pending(state)
         if state.actor_id != self.actor_id and state.tree_claims():  # it held a ship, which may now be idle
             self._supervisor.nudge(self.actor_id)
+        self._on_borrower_finished(state)
 
     def rescan(self) -> None:
-        """Scan the ships now (e.g. after buying one), instead of at the next event or rescan time."""
+        """Scan the ships now (e.g. after buying one), instead of at the next event or rescan."""
         self._supervisor.nudge(self.actor_id)
 
     # --- DispatcherControl ---
 
     async def execute(self, command) -> CommandResult:
         if self.actor_id is None:
-            return CommandResult(ok=False, error="the dispatcher has not been started",
-                                 error_kind=ErrorKind.UNAVAILABLE)
-        if isinstance(command, SetPolicy):
-            return await self._set_policy(command)
-        if getattr(command, "actor_id", None) == self.actor_id and command.type == "cancel":
-            return CommandResult(ok=False, actor_id=self.actor_id,
-                                 error="the dispatcher cannot be cancelled; pause it or disable its policy",
-                                 error_kind=ErrorKind.CONFLICT)
-        return await super().execute(command)
+            return failure("the dispatcher has not been started", ErrorKind.UNAVAILABLE, code="dispatcher_not_started")
+        if isinstance(command, AUTOMATION_COMMANDS):
+            return await self._automate(command)
+        if isinstance(command, ALLOCATION_COMMANDS + EXTRACTION_COMMANDS + OPERATION_COMMANDS):
+            return await self._allocate(command)
+        if isinstance(command, BUY_COMMANDS):
+            return await self._order(command)
+        return self._refuse_cancel(command) or await super().execute(command)
 
     def _check_start(self, command: StartActor, state: BaseState) -> None:
         super()._check_start(command, state)
         if isinstance(state, DispatcherState):
-            raise Conflict("the dispatcher is already running")
-
-    async def _set_policy(self, command: SetPolicy) -> CommandResult:
-        try:
-            policy = DispatcherPolicy.model_validate(command.policy)
-            policy.check_jobs(self._jobs)
-        except (ValidationError, ValueError) as error:
-            return CommandResult(ok=False, actor_id=self.actor_id, error=f"{type(error).__name__}: {error}",
-                                 error_kind=ErrorKind.INVALID)
-        state = await self._supervisor.update(self.actor_id, _policy_change(policy))
-        self._supervisor.nudge(self.actor_id)
-        return CommandResult(ok=True, actor_id=self.actor_id, actor_ids=[self.actor_id],
-                             state=state.model_dump(mode="json"))
-
-    def policy(self) -> dict[str, Any]:
-        return self._dispatcher_state().policy.model_dump(mode="json")
-
-    def ships(self) -> list[dict[str, Any]]:
-        """Every ship as of the last scan, with who holds it and what the dispatcher knows about it."""
-        state = self._dispatcher_state()
-        holders = self._supervisor.leases.snapshot()
-        return [_ship_entry(state, holders, symbol, ship) for symbol, ship in sorted(state.ships.items())]
-
-    def jobs(self) -> list[dict[str, str]]:
-        return self._jobs.describe()
+            raise Conflict("the dispatcher is already running", "dispatcher_running")
+        check_limits(state, self._supervisor.running(), None, getattr(self._supervisor.ctx.cache, "reader", None))
 
     def _dispatcher_state(self) -> DispatcherState:
         state = self._supervisor.get(self.actor_id) if self.actor_id else None
         if not isinstance(state, DispatcherState):
             raise RuntimeError("the dispatcher has not been started")
         return state
-
-
-def _policy_change(policy: DispatcherPolicy) -> Callable[[BaseState], None]:
-    def apply(state: BaseState) -> None:
-        if isinstance(state, DispatcherState) and not state.finished:
-            state.policy = policy
-            state.held = []  # a new policy restates intent: cancelled ships may be assigned again
-    return apply
-
-
-def _ship_entry(state: DispatcherState, holders: dict[str, list[str]], symbol: str, ship: ShipInfo) -> dict[str, Any]:
-    assignment = state.assignments.get(symbol)
-    retry_after = state.retry_after.get(symbol)
-    return {**ship.model_dump(mode="json"), "held_by": holders.get(ship_lease(symbol), []),
-            "assignment": assignment.model_dump(mode="json") if assignment else None,
-            "reserved": symbol in state.policy.reserved, "held": symbol in state.held,
-            "job_failures": state.job_failures.get(symbol, 0),
-            "retry_after": retry_after.isoformat() if retry_after is not None else None,
-            "last_outcome": state.last_outcome.get(symbol)}

@@ -41,7 +41,8 @@ def replay(coords, route, start, fuel, capacity, stations, cargo=0, room=0):
             assert here not in stations and hop.cargo_refuel <= hold
             hold -= hop.cargo_refuel
             tank += hop.cargo_refuel * FUEL_UNIT
-            assert tank <= capacity
+            assert tank <= capacity or capacity < FUEL_UNIT  # a small tank takes one unit and is filled
+            tank = min(tank, capacity)
     assert here == route.hops[-1].waypoint
     return tank, hold
 
@@ -83,9 +84,12 @@ def test_cargo_fuel_keeps_the_escape_reserve():
     assert replay(LINE, route, "A", 400, 400, LINE_STATIONS, room=20)[0] >= 323
 
 
-def test_small_tanks_do_not_use_cargo_fuel():
+def test_small_tanks_pour_one_unit_to_fill_up():
     coords = {"A": (0, 0), "W": (60, 0), "D": (120, 0)}
-    assert plan_route(coords, "A", "D", 80, 80, 30, {"A"}, cargo_room=20) is None
+    route = plan_route(coords, "A", "D", 80, 80, 30, {"A"}, cargo_room=20)
+    assert cargo_path(route) == [("A", False, 2, 0), ("W", False, 0, 1), ("D", False, 0, 1)]
+    assert replay(coords, route, "A", 80, 80, {"A"}, room=20) == (80, 0)
+    assert route.arrival_fuel(80, 80) == 80
 
 
 @pytest.mark.parametrize("seed", range(40))

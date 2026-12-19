@@ -95,7 +95,7 @@ class _SupervisorTasks(_SupervisorBase):
         self._stopping = False
         self._tasks.clear()
         self._runners.clear()
-        self.leases = LeaseTable()
+        self.leases = LeaseTable(clock=self._ctx.clock)
         if self._fatal is not None and self._fatal.done():
             self._fatal.exception()  # mark retrieved; whoever needed it has already seen it
 

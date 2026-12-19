@@ -91,7 +91,8 @@ def _wants_survey(s: MineGoodState, ctx: StepContext, now: datetime) -> bool:
 
 def _next(s: MineGoodState, ctx: StepContext) -> Outcome:
     if s.location != s.at or s.nav_status == "IN_TRANSIT":
-        return Call(TravelState(ship=s.ship, dest=s.at, dock=False, use_cargo_fuel=False), then=MinePhase.ARRIVED)
+        trip = TravelState(ship=s.ship, dest=s.at, dock=False, allow_burn=s.burn, time_value=s.time_value)
+        return Call(trip, then=MinePhase.ARRIVED)
     if s.nav_status != "IN_ORBIT":
         return MinePhase.ORBIT
     if _junk(s):

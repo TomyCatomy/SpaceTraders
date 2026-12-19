@@ -1,0 +1,51 @@
+"""Read-only ledger views: credit movements (filtered, grouped) and the price history of markets."""
+from datetime import datetime, timedelta
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Response
+
+from hq.deps import Cache, Services
+from hq.errors import HQError
+from hq.ledger_query import LedgerFilter, entries, groups
+from runtime.cache import GROUP_KEYS, LedgerEntry, LedgerGroups, PricePoint
+
+router = APIRouter(tags=["cache"])
+Hours = Annotated[float | None, Query(gt=0, description="only the last this many hours (default: all time)")]
+
+
+@router.get("/ledger", response_model=list[LedgerEntry] | LedgerGroups)
+def get_ledger(hq: Services, cache: Cache, response: Response, hours: Hours = None,
+               limit: Annotated[int, Query(gt=0, le=5000)] = 200,
+               since: Annotated[datetime | None, Query(description="from this time on")] = None,
+               until: Annotated[datetime | None, Query(description="before this time")] = None,
+               group: Annotated[list[str] | None, Query(description=f"sum per these keys: {', '.join(GROUP_KEYS)}")]
+               = None, operation_id: Annotated[str | None, Query(description="the operation it was made for")]
+               = None, ship: str | None = None, good: str | None = None,
+               kind: Annotated[str | None, Query(description="PURCHASE, SELL, SHIP_PURCHASE, CONTRACT, JUMP")]
+               = None) -> list[LedgerEntry] | LedgerGroups:
+    """Credit movements, newest first, narrowed by `operation_id`, `ship`, `good`, `kind` and the window (`since` /
+    `until` / `hours`). When more than `limit` rows match, the header `X-Cut: true` says so. With `group` (one or more
+    keys; repeat the parameter) instead rows of {keys, count, units, income, spending, net}, highest net first, and a
+    `total`."""
+    found = LedgerFilter(operation_id, ship, good, kind, since or _since(hq, hours), until)
+    if not group:
+        rows = entries(cache, found, limit + 1)
+        response.headers["X-Cut"] = "true" if len(rows) > limit else "false"
+        return rows[:limit]
+    bad = [key for key in group if key not in GROUP_KEYS]
+    if bad:
+        raise HQError(422, f"unknown group {bad}; use {list(GROUP_KEYS)}", "bad_params")
+    return groups(cache, list(dict.fromkeys(group)), found)
+
+
+@router.get("/price-history", response_model=list[PricePoint])
+def price_history(hq: Services, cache: Cache, market: str | None = None, good: str | None = None,
+                  system: str | None = None, hours: Hours = None,
+                  since: Annotated[datetime | None, Query(description="from this time on")] = None,
+                  limit: Annotated[int, Query(gt=0, le=20000)] = 1000) -> list[PricePoint]:
+    """Every priced market read kept (one point per good and read), oldest first: how prices move and recover."""
+    return cache.price_history(market, good, system, since or _since(hq, hours), limit)
+
+
+def _since(hq: Services, hours: float | None):
+    return None if hours is None else hq.clock.now() - timedelta(hours=hours)

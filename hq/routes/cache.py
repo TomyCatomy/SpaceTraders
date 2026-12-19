@@ -1,17 +1,19 @@
-"""Read-only views of the cache: our agent, markets and the prices of a good."""
+"""Read-only views of the cache: our agent, markets, the prices of a good, and the ledger of credits."""
 from dataclasses import asdict
 from datetime import timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Query
 
 from hq.deps import Cache, Services
+from hq.errors import HQError
 from hq.schemas import (
     AgentView,
     GoodPrices,
     GoodPriceView,
     MarketView,
 )
+from runtime.cache import Earnings
 
 router = APIRouter()
 
@@ -21,7 +23,7 @@ def get_agent(hq: Services, cache: Cache) -> AgentView:
     """Our agent as last read (at startup, or by a fetch_agent actor)."""
     cached = cache.agent(hq.agent_symbol)
     if cached is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "agent not cached yet")
+        raise HQError(404, "agent not cached yet", "not_cached")
     return AgentView(agent=cached.value, fetched_at=cached.fetched_at)
 
 
@@ -33,12 +35,20 @@ def system_markets(cache: Cache, system: str) -> list[MarketView]:
             for v in views if v is not None]
 
 
+@router.get("/markets", response_model=list[MarketView], tags=["cache"])
+def search_markets(cache: Cache, good: str, system: str | None = None) -> list[MarketView]:
+    """Every cached market (of `system`, else of every cached system) that lists `good` (import, export or exchange)."""
+    views = (cache.market(symbol) for symbol in cache.markets_trading(good, system))
+    return [MarketView(symbol=v.market.symbol, market=v.market, fetched_at=v.fetched_at, prices_at=v.prices_at)
+            for v in views if v is not None]
+
+
 @router.get("/markets/{waypoint}", response_model=MarketView, tags=["cache"])
 def get_market(cache: Cache, waypoint: str) -> MarketView:
     """A cached market, with the last known trade goods."""
     view = cache.market(waypoint)
     if view is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"market {waypoint} not cached")
+        raise HQError(404, f"market {waypoint} not cached", "not_cached")
     return MarketView(symbol=waypoint, market=view.market, fetched_at=view.fetched_at, prices_at=view.prices_at)
 
 
@@ -53,3 +63,17 @@ def good_prices(hq: Services, cache: Cache, good: str, system: str | None = None
     return GoodPrices(good=good,
                       buy=[GoodPriceView(**asdict(p)) for p in cache.cheapest(good, system, since)],
                       sell=[GoodPriceView(**asdict(p)) for p in cache.best_sale(good, system, since)])
+
+
+Hours = Annotated[float | None, Query(gt=0, description="only the last this many hours (default: all time)")]
+
+
+@router.get("/earnings", response_model=Earnings, tags=["cache"])
+def get_earnings(hq: Services, cache: Cache, hours: Hours = None) -> Earnings:
+    """Credits earned and spent, in total and per ship, per actor (the job or pool its ship worked for) and per kind
+    of movement, from the ledger that write-back keeps."""
+    return cache.earnings(_since(hq, hours))
+
+
+def _since(hq: Services, hours: float | None):
+    return None if hours is None else hq.clock.now() - timedelta(hours=hours)

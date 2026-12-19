@@ -1,7 +1,7 @@
 """SurveyWaypoint's state, and when it has enough valid surveys."""
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Literal
+from typing import ClassVar, Literal
 
 from actors.survey.pick import DEFAULT_MIN_VALIDITY
 from models.fleet.ship import ShipCooldown
@@ -21,6 +21,7 @@ class SurveyPhase(StrEnum):
 
 
 class SurveyState(BaseState):
+    member_role: ClassVar[str] = "surveyor"  # what its ship is in an operation (the members protocol)
     kind: Literal["survey"] = "survey"
     phase: SurveyPhase = SurveyPhase.SHIP
 
@@ -31,6 +32,9 @@ class SurveyState(BaseState):
     target_valid: int | None = None  # stop once this many surveys of the waypoint (with a wanted good) are valid ...
     min_validity: timedelta = DEFAULT_MIN_VALIDITY  # ... for at least this much longer
     # Both None: survey until cancelled.
+    one_way: bool = False  # fly there keeping only the fuel to DRIFT out where no CRUISE escape fits (a far site)
+
+    trip_seconds: int | None = None  # the trip's planned flight time (the cost of a far site)
 
     # The ship, as last seen.
     system: str | None = None

@@ -12,7 +12,8 @@ from runtime.cache.keys import SHIPS_LIST_KEY
 from runtime.cache.reader import CacheReader
 from runtime.cache.store_fleet import _store_agent, _store_contract, _store_ship, _store_snapshot
 from runtime.cache.store_markets import _store_market, _store_shipyard
-from runtime.cache.store_systems import _store_waypoints
+from runtime.cache.store_supply import _store_supply_chain
+from runtime.cache.store_systems import _store_construction, _store_jump_gate, _store_waypoints
 from runtime.cache_tables import (
     ListSnapshotRow,
     MarketRow,
@@ -93,6 +94,8 @@ _READS: dict[str, Callable[[_SqlCacheBase, Any], Any]] = {
     "fetch_waypoints": lambda cache, request: cache.reader.waypoints(request.system, request.traits),
     "fetch_agent": lambda cache, request: cache.reader.agent(cache.agent_symbol),
     "fetch_contract": lambda cache, request: cache.reader.contract(request.contract_id),
+    "fetch_jump_gate": lambda cache, request: cache.reader.jump_gate(request.waypoint),
+    "fetch_supply_chain": lambda cache, request: cache.reader.supply_chain(),
 }
 
 _STORES: dict[str, Callable[[Session, Any, Any, datetime], None]] = {
@@ -104,4 +107,7 @@ _STORES: dict[str, Callable[[Session, Any, Any, datetime], None]] = {
     "fetch_agent": lambda session, request, agent, at: _store_agent(session, agent, at),
     "fetch_contract": lambda session, request, contract, at: _store_contract(session, contract, at),
     "fetch_contracts": _store_contracts,
+    "fetch_jump_gate": lambda session, request, _, at: _store_jump_gate(session, request),
+    "fetch_supply_chain": lambda session, request, chain, at: _store_supply_chain(session, chain, at),
+    "fetch_construction": lambda session, request, site, at: _store_construction(session, site, at),  # not read
 }

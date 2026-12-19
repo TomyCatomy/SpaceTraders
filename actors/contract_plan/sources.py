@@ -2,7 +2,6 @@
 from actors.contract import ContractError
 from actors.contract_plan.state import ContractPlanState
 from actors.routing import distance
-from actors.survey import TRAIT_GOODS
 from models.contracts.contract import Contract, ContractOrder
 from runtime.actor import StepContext
 
@@ -14,6 +13,7 @@ def _see_contract(s: ContractPlanState, contract: Contract) -> None:
     s.accepted, s.fulfilled = contract.accepted, contract.fulfilled
     s.deliveries = contract.terms.deliver or []
     s.on_accepted = contract.terms.payment.onAccepted
+    s.on_fulfilled = contract.terms.payment.onFulfilled
 
 
 def _usable(contract: Contract, now) -> bool:
@@ -54,47 +54,14 @@ def choose_seller(s: ContractPlanState, good: str, dest: str) -> str | None:
     return s.sellers.get(good)
 
 
-def choose_mine(s: ContractPlanState, good: str, dest: str, ctx: StepContext) -> str | None:
-    """
-    Where to mine `good`, or None: the asteroid whose valid cached surveys promise the most of it
-    (`CacheReader.waypoint_yield`), else the nearest asteroid whose deposit traits suggest it (`TRAIT_GOODS`, an
-    approximation), not stripped before stripped. Kept in `mines` once chosen.
-    """
-    if good not in s.mines:
-        mine = _surveyed_mine(s, good, ctx) or _suggested_mine(s, good, dest)
-        if mine is not None:
-            s.mines[good] = mine
-    return s.mines.get(good)
-
-
-def _surveyed_mine(s: ContractPlanState, good: str, ctx: StepContext) -> str | None:
-    reader = getattr(ctx.cache, "reader", None)
-    if reader is None or not hasattr(reader, "waypoint_yield"):
-        return None
-    yields = reader.waypoint_yield(s.system, good, ctx.clock.now())
-    return next((y.waypoint for y in yields if y.waypoint in s.asteroids), None)
-
-
-def _suggested_mine(s: ContractPlanState, good: str, dest: str) -> str | None:
-    suggested = [w for w, traits in s.asteroids.items() if any(good in TRAIT_GOODS.get(t, frozenset()) for t in traits)]
-    if not suggested:
-        return None
-    return min(suggested, key=lambda w: ("STRIPPED" in s.asteroids[w], _trip(s, w, dest), w))
-
-
 def _plan_sources(s: ContractPlanState, ctx: StepContext) -> None:
-    """A seller or a mine for every good still needed, or ContractError."""
+    """A seller for every good still needed (or, for a good no market sells, a running extraction operation that
+    yields it, sourcing.py), or ContractError."""
+    from actors.contract_plan.divert import has_extraction  # divert.py needs the state, which needs this module
     for term in _open_goods(s):
-        if term.tradeSymbol not in s.sellers and term.tradeSymbol not in s.mines:
-            _plan_source(s, term.tradeSymbol, term.destinationSymbol, ctx)
-
-
-def _plan_source(s: ContractPlanState, good: str, dest: str, ctx: StepContext) -> None:
-    if s.prefer_mining and s.miners and choose_mine(s, good, dest, ctx) is not None:
-        return
-    if choose_seller(s, good, dest) is not None:
-        return
-    if not s.miners:
-        raise ContractError(f"{good} is not sold in {s.system} (no market exports or exchanges it)")
-    if choose_mine(s, good, dest, ctx) is None:
-        raise ContractError(f"{good} is not sold in {s.system}, and no asteroid there is known to hold it")
+        if s.extraction == "only":
+            if not has_extraction(s, ctx, term):
+                raise ContractError(f"no running extraction yields {term.tradeSymbol} (buying is off)")
+        elif choose_seller(s, term.tradeSymbol, term.destinationSymbol) is None and not has_extraction(s, ctx, term):
+            raise ContractError(f"{term.tradeSymbol} is not sold in {s.system} (no market exports or exchanges it)"
+                                " and no running extraction yields it")

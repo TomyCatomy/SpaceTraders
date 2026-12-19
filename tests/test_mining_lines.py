@@ -146,10 +146,11 @@ def mining_world(**kwargs) -> MiningWorld:
     return replay
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("cache", [None, sql_cache], ids=["no-cache", "sql-cache"])
 async def test_a_supply_line_is_crash_safe(cache):
     report = await assert_crash_safe(lambda: mining_world(need=20), lambda: line(units=16), cache=cache)
-    assert report.scenarios == 2 * report.reference_calls
+    assert report.scenarios == report.expected_scenarios
 
 
 async def test_a_mining_line_fulfils_a_contract_in_batches():
@@ -162,10 +163,11 @@ async def test_a_mining_line_fulfils_a_contract_in_batches():
     assert final.spawned_batches == 2  # a hold of 16, then 8
 
 
+@pytest.mark.slow
 async def test_a_mining_contract_is_crash_safe():
     report = await assert_crash_safe(lambda: mining_world(need=24),
                                      lambda: ContractState(contract_id="C1", suppliers=[line(units=0)]))
-    assert report.scenarios == 2 * report.reference_calls
+    assert report.scenarios == report.expected_scenarios
 
 
 def test_a_cut_is_forwarded_to_the_first_steps_running_acquisitions():

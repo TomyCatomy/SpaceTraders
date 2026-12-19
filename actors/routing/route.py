@@ -3,15 +3,15 @@ from typing import Iterable, Mapping
 
 from pydantic import BaseModel
 
-from actors.routing.formulas import FUEL_UNIT, distance, fuel_cost
+from actors.routing.formulas import distance, fuel_cost, poured
 
 
 class Hop(BaseModel):
     """
     Fly to `waypoint` in flight mode `mode`, then, on arrival and in this order: if `refuel`, refuel from the market
     (to a full tank); buy `buy_fuel` units of FUEL into the cargo hold; move `cargo_refuel` units of FUEL from the
-    hold into the tank (`FUEL_UNIT` ship fuel each). All three need the ship docked. A hop to where the ship is only
-    does the arrival actions (its mode is irrelevant).
+    hold into the tank (`FUEL_UNIT` ship fuel each, up to the tank's capacity). All three need the ship docked. A
+    hop to where the ship is only does the arrival actions (its mode is irrelevant).
     """
     waypoint: str
     refuel: bool = False
@@ -56,7 +56,7 @@ class Route(BaseModel):
         """Fuel in the tank at the end, starting with `fuel` in a tank of `fuel_capacity`."""
         for hop in self.hops:
             fuel = fuel_capacity if hop.refuel else fuel - hop.fuel
-            fuel += hop.cargo_refuel * FUEL_UNIT
+            fuel = poured(fuel, hop.cargo_refuel, fuel_capacity)
         return fuel
 
     def cargo_fuel_left(self, cargo_fuel: int) -> int:

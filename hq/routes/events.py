@@ -1,10 +1,11 @@
 """GET /events: actor changes as Server-Sent Events (hq/sse.py)."""
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header
 from fastapi.responses import StreamingResponse
 
 from hq.deps import Services, Settings
+from hq.errors import HQError
 from hq.sse import EventQuery, SseStream
 
 router = APIRouter()
@@ -27,7 +28,7 @@ async def events(hq: Services, settings: Settings, query: Annotated[EventQuery, 
     comment every HQ_EVENTS_HEARTBEAT seconds. Filters apply to events and snapshots alike.
     """
     if hq.events is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "no event bus configured")
+        raise HQError(404, "no event bus configured", "no_event_bus")
     stream = SseStream(hq.events, hq.dispatcher, query, settings.events_queue_size, settings.events_heartbeat_seconds)
     return StreamingResponse(stream.messages(last_event_id), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
