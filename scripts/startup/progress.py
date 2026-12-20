@@ -62,6 +62,7 @@ class Progress(BaseModel):
     refused_sites: dict[str, int] = {}  # site -> starts that named it and were refused
     frozen: bool | None = None  # the world's market simulation looks frozen (freeze_note.py); None: not judged yet
     freeze_since: datetime | None = None  # since when it looks frozen
+    pool_target_cut: list[str] = []  # pool ships the script deliberately took out for good: each cuts the pool's target
     waits: dict[str, str] = {}  # key -> the last reason logged for waiting (logged again only when it changes)
 
     def reach(self, name: str, at: datetime) -> bool:

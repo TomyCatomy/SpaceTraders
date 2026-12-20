@@ -86,3 +86,28 @@ def test_a_cargo_ship_no_actor_holds_joins_the_pool_once_the_extraction_runs_ins
     started = progress(Phase.GATE, extraction_started=NOW)
     adopt = [a for a in decide(Phase.GATE, obs, started, config(trade_ships=5)) if a.key == "pool:adopt"]
     assert isinstance(adopt[0].command, AddMembers) and adopt[0].command.ships == ["A-7"]
+
+
+def test_ships_the_script_took_out_on_purpose_cut_the_pool_target_and_buy_nothing():
+    running = pool("A-3", "A-4", "A-5", "A-6")  # 5 wanted; A-7 went to the extraction for good
+    obs = observation("FPHHHHH", credits=300_000, running=[running], leased={"A-3", "A-4", "A-5", "A-6", "A-7"})
+    cut = progress(Phase.GATE, extraction_started=NOW)
+    cut.pool_target_cut = ["A-7"]
+    mine = [a for a in decide(Phase.GATE, obs, cut, config(trade_ships=5)) if a.key.startswith("refill")]
+    assert not any(isinstance(a.command, AddMembers) for a in mine)
+    cut.pool_target_cut = []  # the same ship truly lost instead: bought again
+    again = [a for a in decide(Phase.GATE, obs, cut, config(trade_ships=5)) if a.key.startswith("refill")]
+    assert isinstance(again[-1].command, AddMembers) and again[-1].command.buy
+
+
+def test_a_ship_taken_for_good_that_comes_back_does_not_cut_the_target_twice():
+    running = pool("A-3", "A-4", "A-5", "A-6", "A-7")
+    obs = observation("FPHHHHH", credits=300_000, running=[running], leased={"A-3", "A-4", "A-5", "A-6", "A-7"})
+    back = progress(Phase.GATE)
+    back.pool_target_cut = ["A-7"]  # back in the pool: a member again, so the full target of 5 applies and holds
+    assert not any(isinstance(a.command, AddMembers) for a in decide(Phase.GATE, obs, back, config(trade_ships=5)))
+
+
+def test_the_extraction_takes_no_pool_ships_by_default_so_its_haulers_are_bought():
+    assert config().pool_share() == 0
+    assert dict(config().extraction_fleet(True))["SHIP_LIGHT_SHUTTLE"] == config().stores + config().transports

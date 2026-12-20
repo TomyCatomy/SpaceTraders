@@ -64,7 +64,10 @@ class StartupConfig(FreezeThresholds):
     # (phases/refill.py); loans do not count as leaving. The phase's own purchases come first: FLEET waits for the
     # extraction fleet, and in GATE the refill keeps `gate_reserve` untouched (BuildGate buys above it).
     pool_refill: bool = True
-    pool_transports: int = 1  # transports the extraction takes out of the trade pool (its other ships are bought)
+    # Transports the extraction takes out of the trade pool. 0: the stores and transports are all bought (the trade
+    # pool is never touched; live, taking pool ships made the refill buy a 328k hauler). Taken ships cut the pool's
+    # target (`Progress.pool_target_cut`), so the refill does not buy them back.
+    pool_transports: int = 0
     # Contracts or trading for the command ship (choice.py). Rates are net credits per hour.
     choice_window: float = 7200.0  # seconds of ledger the measured rates look back over (live contracts: ~15 min each)
     min_rate_span: float = 1800.0  # a measured rate counts only over at least this many (ship-)seconds
