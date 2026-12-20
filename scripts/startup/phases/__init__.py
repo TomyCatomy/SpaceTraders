@@ -22,6 +22,7 @@ from scripts.startup.phases.scouts import consolidate_scouts
 from scripts.startup.phases.topup import topup
 from scripts.startup.phases.trade import trade
 from scripts.startup.phases.trickle import TRICKLE, trickle, tune
+from scripts.startup.policy import SURVEYS_DONE
 from scripts.startup.progress import Phase, Progress
 
 PHASES = {Phase.BOOT: boot, Phase.PROBES: probes, Phase.TRADE: trade, Phase.FLEET: fleet, Phase.EXTRACTION: extraction,
@@ -35,6 +36,14 @@ def _gate_early(obs: Observation, progress: Progress, cfg: StartupConfig, phase:
     return tune(obs, progress, cfg, phase) + trickle(obs, progress, cfg, phase)
 
 
+def _surveys_done(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phase) -> list[Action]:
+    """Record once that enough surveys were seen (the survey rule stops by this milestone, not by the live count)."""
+    if phase.at_least(Phase.EXTRACTION) and obs.surveys >= cfg.min_surveys and SURVEYS_DONE not in progress.milestones:
+        text = f"{obs.surveys} valid surveys cached: the survey tour can end"
+        return [Action("surveys", text, milestone=SURVEYS_DONE, quiet=True)]
+    return []
+
+
 def decide(phase: Phase, obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Action]:
     """The phase's actions and the refill, with the probe top-up (only when the others start no purchase this tick)."""
     command = command_ship(obs, progress, cfg) if phase.at_least(Phase.TRADE) and phase is not Phase.DONE else []
@@ -43,7 +52,8 @@ def decide(phase: Phase, obs: Observation, progress: Progress, cfg: StartupConfi
     probes = [] if not phase.at_least(Phase.TRADE) or any(a.command is not None for a in later) else (
         topup(obs, progress, cfg, phase))
     scouts = consolidate_scouts(obs) if phase.at_least(Phase.PROBES) else []
-    return refresh_agent(obs, progress, cfg) + command + probes + scouts + later + (
+    surveys = _surveys_done(obs, progress, cfg, phase)
+    return refresh_agent(obs, progress, cfg) + surveys + command + probes + scouts + later + (
         label_operations(obs, phase) if phase.at_least(Phase.TRADE) else [])
 
 

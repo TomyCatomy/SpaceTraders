@@ -8,6 +8,8 @@ from scripts.startup.fleet import HAULERS, MINERS, SIPHONS, SURVEYORS
 from scripts.startup.observe import Observation
 from scripts.startup.sites import SiteChoice, usable_choice
 
+SITE_PARAMS = ("prefer_goods", "goods", "jettison", "backup", "keep")  # the site's job params the config can set
+
 
 @dataclass(frozen=True)
 class Crew:
@@ -32,7 +34,8 @@ def start_command(crew: Crew, labels: list[str]) -> StartOperation:
             if spec.get(role):
                 ships.setdefault(role, []).append(SlotEntry(ship=spec[role], **at))
     ships["transport"] = list(crew.params["transports"])
-    sites = [{"waypoint": s["waypoint"], "mode": s["mode"], "drift": s["drift"]} for s in crew.params["sites"]]
+    sites = [{"waypoint": s["waypoint"], "mode": s["mode"], "drift": s["drift"],
+              **{k: s[k] for k in SITE_PARAMS if s.get(k)}} for s in crew.params["sites"]]
     return StartOperation(kind="extraction", ships=ships, params={"sites": sites}, labels=labels)
 
 
@@ -75,7 +78,8 @@ def extraction_crew(obs: Observation, cfg: StartupConfig, mine: bool = True,
 
 def _named(site: dict[str, Any], obs: Observation, cfg: StartupConfig, refused: dict[str, int]) -> dict | None:
     """The site spec with its waypoint and drift: the best usable choice, or "auto" without observed sites."""
-    spec = {k: v for k, v in site.items() if v is not None}
+    extra = cfg.extraction_site_params.get(site["mode"]) or {}
+    spec = {**{k: v for k, v in extra.items() if k in SITE_PARAMS}, **{k: v for k, v in site.items() if v is not None}}
     if obs.sites is None:
         return {**spec, "waypoint": "auto", "drift": cfg.extraction_drift}
     choice: SiteChoice | None = usable_choice(obs.sites.get(site["mode"]), refused)
