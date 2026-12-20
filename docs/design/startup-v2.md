@@ -160,9 +160,8 @@ and no false positive while one market is traded.
 ## 8. (6) Early trade/hauler economics and the command ship
 
 Evidence: contracts ~85 % of income before the unfreeze; a LIGHT_HAULER (328k) earned 164k in ~30 min **only after
-unfreeze**; trade ~0 while frozen. So: (a) the command ship does contracts until the measured trade net/hour of the pool
-exceeds contracts by `switch_ratio` (exists, `choice.py`) **and** the world is not frozen **and** the contract queue is
-empty or the contract's margin is below the trade's (per-contract margin from `contract_plan`, `expected_margin` exists);
+unfreeze**; trade ~0 while frozen. So: (a) the command ship does contracts until the completed contract runs of a 5 h rolling
+window lose money (decision 4; built in step 4: `contract_window.py`, `choice.py`); the frozen flag is logged next to it;
 (b) the first cargo ships stay shuttles (110k, best cargo per credit, `cargo.py`); a LIGHT_HAULER is bought only when the
 SHIP claim's score (measured rate/price) of trade ships beats other claims -- no manual rule (this is the budget's job,
 section 6); (c) `trade_ships` starts at 3 (**guess**; was 5) until a trade rate has been measured on unfrozen data, then
