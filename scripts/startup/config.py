@@ -2,12 +2,13 @@
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
+from scripts.startup.freeze_config import FreezeThresholds
+
 PROBE, MINER, SURVEYOR = "SHIP_PROBE", "SHIP_MINING_DRONE", "SHIP_SURVEYOR"
 SIPHON, SHUTTLE = "SHIP_SIPHON_DRONE", "SHIP_LIGHT_SHUTTLE"
 HAULER = "SHIP_LIGHT_HAULER"
 
-# What a ship of each type cost live (journal docs/live-runs/clbr234646.md, and the BuyShips check in X1-DG43): used
-# only until a shipyard read puts a real price in the cache. Each purchase raises the price a little.
+# What a ship of each type cost live (docs/live-runs/clbr234646.md, X1-DG43): used only until a shipyard read prices it.
 PRICE_ESTIMATES = {
     PROBE: 25_000,  # 23,000-27,000 (rises with each one bought)
     MINER: 44_000,  # 40,000-44,000 (42,931 in X1-DG43)
@@ -17,13 +18,12 @@ PRICE_ESTIMATES = {
     HAULER: 300_000,  # a guess: about 80 cargo; only used if a shipyard that sells it was never read priced
 }
 
-# The hold of each cargo ship type, for shipyard reads that do not show module capacities (the shuttle's 40 is
-# measured live; the hauler's is a guess, replaced by the module capacities whenever the read shows them).
+# The hold of each cargo ship type if a shipyard read shows no module capacities (shuttle: live; hauler: a guess).
 CARGO_ESTIMATES = {SHUTTLE: 40, HAULER: 80}
 
 
 @dataclass(frozen=True)
-class StartupConfig:
+class StartupConfig(FreezeThresholds):
     """
     Every threshold the controller decides with. The live numbers behind the defaults (agent CLBR234646):
 

@@ -19,6 +19,8 @@ Any listed good can be sold, `volume` units at most per sale; each sale lowers i
 `snapshot()["sell_prices"]`), so a repeated sale shows too.
 Prices can also drift with time: every `drift_period` of the server's clock adds each good's `drift` to its price
 (at least 1), deterministically, so tests can watch fresh prices reach the cache (actors/scout.py).
+`freeze()` stops that drift (the live game's simulation was once frozen), `unfreeze()` resumes it from
+now; trades still move prices.
 
 Surveys: `add_asteroid` adds a surveyable waypoint (type ASTEROID etc., deposit traits, the goods its surveys may
 find). A ship with surveyor mounts (`mounts=["MOUNT_SURVEYOR_I"]`, strength 1/2/3 for I/II/III) in orbit there gets

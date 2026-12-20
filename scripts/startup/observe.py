@@ -10,6 +10,7 @@ from scripts.startup.cargo import CargoOption
 from scripts.startup.config import StartupConfig
 from scripts.startup.fleet import COMMAND, HAULERS, by_class
 from scripts.startup.income import Income
+from scripts.startup.observe_freeze import Freeze, observe_freeze
 from scripts.startup.observe_gate import observe_gate
 from scripts.startup.observe_trade import observe_trade
 from scripts.startup.progress import Phase
@@ -41,6 +42,7 @@ class Observation:
     income: Income = field(default_factory=Income)  # measured contract and trade rates (from TRADE on)
     gate_goods: list[str] | None = None  # the gate's materials still missing (None: the site was never read)
     resting: dict[str, int] = field(default_factory=dict)  # gate good -> its lowest recent price (observe_gate.py)
+    freeze: Freeze | None = None  # how many untraded markets stand still (observe_freeze.py)
     sites: dict[str, SiteView] | None = None  # per extraction mode, where its ships can go (in EXTRACTION only)
 
     def classes(self) -> dict[str, list[str]]:
@@ -106,6 +108,7 @@ def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: Phase |
     _shipyards(obs, reader)
     _gate(obs, reader)
     obs.surveys = reader.survey_count(system=obs.system, valid_at=now)
+    obs.freeze = observe_freeze(obs, reader, cfg) if cfg is not None else None
     if cfg is not None and phase is not None and phase.at_least(Phase.TRADE):
         observe_trade(obs, reader, cfg, phase)
     if cfg is not None and phase is not None and phase.at_least(Phase.FLEET) and obs.gate_complete is not True:

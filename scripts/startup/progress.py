@@ -60,6 +60,8 @@ class Progress(BaseModel):
     attempts: dict[str, datetime] = {}  # action key -> last time it was started (for retry pacing)
     extraction_sites: list[str] = []  # the sites the last extraction start named (a refused start counts against them)
     refused_sites: dict[str, int] = {}  # site -> starts that named it and were refused
+    frozen: bool | None = None  # the world's market simulation looks frozen (freeze_note.py); None: not judged yet
+    freeze_since: datetime | None = None  # since when it looks frozen
     waits: dict[str, str] = {}  # key -> the last reason logged for waiting (logged again only when it changes)
 
     def reach(self, name: str, at: datetime) -> bool:

@@ -28,6 +28,7 @@ class _World:
     calls: list[str] = field(default_factory=list)
     on_request: Callable[[str], None] | None = None  # called with "METHOD /path" before a request is handled
     drift_period: timedelta = timedelta(minutes=10)  # prices move by each good's `drift` once per period
+    frozen: bool = False  # `freeze()`: the drift stands still
     drifted_at: datetime | None = None  # start of the current drift period (set on the first observation)
     survey_cooldown: int = 70  # seconds of reactor cooldown after a survey
     survey_minutes: tuple[int, int] = (30, 90)  # a survey expires this many minutes after it was made (random)
@@ -114,8 +115,16 @@ class _World:
             if ship.status == "IN_TRANSIT" and ship.arrival is not None and ship.arrival <= now:
                 ship.status, ship.location = "IN_ORBIT", ship.destination
 
+    def freeze(self) -> None:
+        """Stop the price drift (the live game's market simulation was once frozen); trades still move prices."""
+        self.frozen = True
+
+    def unfreeze(self) -> None:
+        """Let prices drift again, from now (the frozen time is not made up)."""
+        self.frozen = False
+
     def _drift(self, now: datetime) -> None:
-        if self.drifted_at is None:
+        if self.drifted_at is None or self.frozen:
             self.drifted_at = now
         periods = (now - self.drifted_at) // self.drift_period
         if periods <= 0:

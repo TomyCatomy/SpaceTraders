@@ -230,6 +230,7 @@ make no progress (never one that waits by design: a state's `parked()` note puts
   `StartupConfig` field (`config.py`, justified by live numbers, `--config` JSON overrides); decisions, milestones
   and credits go to a JSON report (also its resume record) and a markdown summary. Tests: `tests/test_startup_*.py`
   (FakeServer world in `tests/support/startup.py`, `POST /register` in the fake; kill-and-resume).
+  Frozen-market detector (observe only): `observe_freeze.py` (stale untraded markets in `price_history`, `Observation.freeze`), `freeze_note.py` (the `frozen` Decision on entering/leaving, `Progress.frozen`/`freeze_since`), thresholds `freeze_reads`/`freeze_min_minutes`/`freeze_share` in `freeze_config.py` (guesses); FakeServer `freeze()`/`unfreeze()` stop the price drift.
 
 ## Test harness
 

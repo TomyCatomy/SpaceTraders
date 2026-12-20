@@ -6,6 +6,7 @@ from pathlib import Path
 from runtime.control import CommandResult, ErrorKind, RemoveMembers, StopOperation
 from scripts.startup.actions import Action
 from scripts.startup.config import StartupConfig
+from scripts.startup.freeze_note import note_freeze
 from scripts.startup.observe import Observation, observe
 from scripts.startup.phases import decide
 from scripts.startup.policy import desired_policy
@@ -49,6 +50,7 @@ class StartupController:
         self._rescan_after_orders(obs)
         self._sample(obs)
         self._note_contract_rate(obs)
+        self._note_freeze(obs)
         for action in decide(self.progress.phase, obs, self.progress, self.cfg):
             await self.apply(action, obs.now)
         await self._policy(obs)  # after the decisions: a change of phase or of the command ship's mode counts now
@@ -96,6 +98,12 @@ class StartupController:
         income = obs.income
         if income.contract_rate is not None:
             self.progress.contract_rate, self.progress.contract_rate_at = income.contract_rate, income.contract_at
+
+    def _note_freeze(self, obs: Observation) -> None:
+        """Observe only: a Decision when the world enters or leaves the frozen state."""
+        text = note_freeze(self.progress, obs.freeze, obs.now)
+        if text is not None:
+            self._log(obs.now, "frozen", text)
 
     def _rescan_after_orders(self, obs: Observation) -> None:
         """An order that ended changed the fleet: have the dispatcher list it now (its own nudge may be missed while
