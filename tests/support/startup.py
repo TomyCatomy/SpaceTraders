@@ -20,7 +20,8 @@ SIPHON_SPEC = dict(mounts=("MOUNT_GAS_SIPHON_I",), modules=("MODULE_CARGO_HOLD_I
 FAR_DEADLINE = timedelta(days=365)
 
 
-def world(credits: int = 150_000, offers: int = 40, pay: int = 120_000, routes: bool = False) -> FakeServer:
+def world(credits: int = 150_000, offers: int = 40, pay: int = 120_000, routes: bool = False,
+          accepted: int = 10_000) -> FakeServer:
     """
     A1 (0, 0): headquarters, market (fuel), where contracts want COPPER (40 units; 10,000 on accepting, 120,000 on
     fulfilling). M1 (20, 0) exports COPPER at 10, FAB_MATS at 50 and ADVANCED_CIRCUITRY at 100, and buys IRON_ORE,
@@ -28,7 +29,7 @@ def world(credits: int = 150_000, offers: int = 40, pay: int = 120_000, routes: 
     and siphon drones 30,000, surveyors 20,000. AST (10, 10): an asteroid; GAS (20, 10): a gas giant; the gate I59
     (20, 20) still needs FAB_MATS 20 and ADVANCED_CIRCUITRY 5. The starting fleet at A1: the command frigate
     STARTER-1 (40 hold) and the probe STARTER-2. With `routes`, A1 also buys COPPER at 60 (M1 sells it at 10), so
-    trading earns well over a contract paying 1; `pay` is what a contract pays on fulfilling.
+    trading earns well over a contract paying 1; `pay` is what a contract pays on fulfilling, `accepted` on accepting.
     """
     server = FakeServer(credits=credits)
     for symbol, x, y in [(A1, 0, 0), (M1, 20, 0), (Y1, 10, 0), (Y2, 0, 10)]:
@@ -47,7 +48,7 @@ def world(credits: int = 150_000, offers: int = 40, pay: int = 120_000, routes: 
     server.add_ship(f"{AGENT}-2", A1, status="DOCKED", fuel=0, **{k: v for k, v in PROBE_SPEC.items()
                                                                    if k not in ("mounts", "modules")})
     for n in range(offers):
-        server.contract(f"C{n}", ("COPPER", A1, 40), offer=True, on_accepted=10_000, on_fulfilled=pay,
+        server.contract(f"C{n}", ("COPPER", A1, 40), offer=True, on_accepted=accepted, on_fulfilled=pay,
                         deadline=server.clock.now() + FAR_DEADLINE,
                         deadline_to_accept=server.clock.now() + FAR_DEADLINE)
     return server

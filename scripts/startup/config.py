@@ -74,9 +74,9 @@ class StartupConfig(FreezeThresholds):
     # price impact and travel), so it is capped at about what trading measured there, and choice.py never lets a
     # quote take the ship from measured contracts.
     trade_quote_cap: float = 150_000.0  # trading's quoted rate (after the factor) never exceeds this per hour
-    contract_hours: float = 0.25  # how long one contract is assumed to take: its expected_margin / this = its rate
-    switch_ratio: float = 1.25  # the other choice must be ahead by this factor to switch (no flapping)
-    contract_retry: float = 7200.0  # seconds of trading before one contract is tried again (they vary week to week)
+    # The command ship runs contracts until the completed runs of this rolling window lose money (contract_window.py).
+    contract_window: float = 18_000.0  # seconds (5 h) of finished contract runs the profit test sums
+    contract_dwell: float = 1800.0  # a choice holds at least this long (no flapping when one run ages out)
     parked_probes_max: int = 8  # shipyards that get a parked probe (one per yard we buy from; a system has a few)
     scout_probes: int = 1  # the fewest probes that scout markets besides the parked ones (the floor)
     # How often every market is re-read at the most. BuildGate and the planners trust a price only within an hour

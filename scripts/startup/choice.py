@@ -1,7 +1,8 @@
-"""Contracts or trading for the command ship: a pure rule over the measured rates (`Income`) and the choice so far."""
+"""Contracts or trading for the command ship: contracts until the finished runs of a rolling window lose money."""
 from dataclasses import dataclass
 
 from scripts.startup.config import StartupConfig
+from scripts.startup.contract_window import losing
 from scripts.startup.observe import Observation
 from scripts.startup.progress import Progress
 
@@ -25,45 +26,22 @@ def trading_rate(obs: Observation, cfg: StartupConfig) -> tuple[float, str]:
 
 def choose_mode(obs: Observation, progress: Progress, cfg: StartupConfig) -> Choice:
     """
-    What the command ship does next, from the net credits per hour of contracts (the finished contracts in the
-    ledger window, else the last measured rate kept in the Progress) against trading's (`trading_rate`):
-    1. A contract's expected margin (the running plan's, else a cached open offer's) above what trading earns in
-       `contract_hours` takes the contract.
-    2. In contract mode it stays until a contract has finished since it began (the measurement; at most
-       `choice_window` seconds), then leaves only when trading is `switch_ratio` times ahead. A quoted trading rate
-       never takes the ship from measured contracts: only measured trading does (a quote decides only while
-       contracts are unmeasured too).
-    3. In trade mode it stays until contracts were `switch_ratio` times ahead (kept rate), or `contract_retry` seconds
-       passed since they were measured: then one contract is tried again.
+    What the command ship does next. Contracts run until they lose money: the net of the contract runs that finished
+    in the last `contract_window` seconds (`contract_window.py`; unfinished runs count for nothing) is negative.
+    Then the ship trades; the window slides, the losing runs age out and the ship returns to contracts (a window with
+    no completed run, or a net >= 0, means contracts). No price guard, no comparison with trading's rate (that only
+    goes into the log). A choice holds for at least `contract_dwell` seconds after the last change.
     """
     trade, source = trading_rate(obs, cfg)
-    rate = obs.income.contract_rate if obs.income.contract_rate is not None else progress.contract_rate
-    numbers = f"contracts {_rate(rate)}/h, trading {trade:,.0f}/h ({source})"
-    margin = obs.income.margin
-    if margin is not None and margin > 0 and margin > trade * cfg.contract_hours:
-        return Choice(CONTRACT, f"a contract's margin {margin:,} beats trading {trade:,.0f}/h x {cfg.contract_hours} h")
+    window = obs.income.contract_window
+    numbers = (f"contracts: {window.runs} completed runs in the last {cfg.contract_window / 3600:g} h, "
+               f"net {window.net:,}; trading {trade:,.0f}/h ({source})")
+    mode = progress.command_mode
     since = progress.command_mode_at or obs.now
-    if progress.command_mode == CONTRACT:
-        return _in_contracts(obs, cfg, rate, trade, source, numbers, since)
-    if rate is not None and rate > trade * cfg.switch_ratio:
-        return Choice(CONTRACT, f"contracts are ahead: {numbers}")
-    measured = progress.contract_rate_at or since
-    if (obs.now - measured).total_seconds() >= cfg.contract_retry:
-        return Choice(CONTRACT, f"trying a contract again after {cfg.contract_retry:.0f} s: {numbers}")
-    return Choice(TRADE, f"trading is ahead: {numbers}")
-
-
-def _in_contracts(obs: Observation, cfg: StartupConfig, rate: float | None, trade: float, source: str,
-                  numbers: str, since) -> Choice:
-    finished = obs.income.contract_at is not None and obs.income.contract_at >= since
-    if not finished and (obs.now - since).total_seconds() < cfg.choice_window:
-        return Choice(CONTRACT, f"measuring contracts: none finished yet ({numbers})")
-    if rate is not None and source == "quoted":
-        return Choice(CONTRACT, f"contracts are measured, trading is only quoted: {numbers}")
-    if rate is None or trade > rate * cfg.switch_ratio:
-        return Choice(TRADE, f"trading is ahead: {numbers}")
-    return Choice(CONTRACT, f"contracts are ahead: {numbers}")
-
-
-def _rate(rate: float | None) -> str:
-    return "unknown" if rate is None else f"{rate:,.0f}"
+    if (obs.now - since).total_seconds() < cfg.contract_dwell:
+        return Choice(mode, f"holding {mode} for {cfg.contract_dwell:.0f} s after the last change: {numbers}")
+    if losing(window):
+        return Choice(TRADE, f"contracts lose money: {numbers}")
+    if mode == TRADE:
+        return Choice(CONTRACT, f"contracts no longer lose money over the window: {numbers}")
+    return Choice(CONTRACT, f"contracts do not lose money: {numbers}")

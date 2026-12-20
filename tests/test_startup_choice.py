@@ -8,6 +8,7 @@ from support.startup_obs import NOW, observation, pool, progress
 from runtime.cache.reader_ledger import LedgerEntry
 from runtime.control import AddMembers, RemoveMembers
 from scripts.startup.choice import CONTRACT, TRADE, choose_mode
+from scripts.startup.contract_window import ContractWindow, window_of
 from scripts.startup.income import Income, contract_rate, offer_margin, trade_rate
 from scripts.startup.phases import decide as decide_all
 from scripts.startup.progress import Phase
@@ -49,47 +50,64 @@ def obs_with(mode_rates: Income, **kwargs):
     return observation("FPH", income=mode_rates, **kwargs)
 
 
-def state(mode: str = CONTRACT, since_minutes: float = -60, rate: float | None = None,
-          rate_minutes: float | None = None):
+def state(mode: str = CONTRACT, since_minutes: float = -60):
     p = progress(Phase.TRADE)
     p.command_mode, p.command_mode_at = mode, NOW + timedelta(minutes=since_minutes)
-    p.contract_rate = rate
-    p.contract_rate_at = None if rate_minutes is None else NOW + timedelta(minutes=rate_minutes)
     return p
 
 
-def test_contracts_are_kept_while_ahead_and_while_the_first_is_still_measured():
+def run(finished_minutes: float | None, actual: int | None, status: str = "done", kind: str = "contract"):
+    at = None if finished_minutes is None else NOW + timedelta(minutes=finished_minutes)
+    return SimpleNamespace(kind=kind, status=status, actual=actual, finished_at=at)
+
+
+def window_income(*rows, now_hours: float = 0.0) -> Income:
+    return Income(contract_window=window_of(list(rows), NOW + timedelta(hours=now_hours), config()))
+
+
+def test_a_window_sums_only_completed_contract_runs_that_finished_inside_it():
     cfg = config()
-    measuring = choose_mode(obs_with(Income(trade_quote=100_000)), state(), cfg)
-    assert measuring.mode == CONTRACT and "measuring" in measuring.text
-    ahead = Income(contract_rate=60_000, contract_at=NOW, trade_quote=40_000)  # trading 20,000/h quoted
-    assert choose_mode(obs_with(ahead), state(), cfg).mode == CONTRACT
-    close = Income(contract_rate=24_000, contract_at=NOW, trade_quote=40_000)  # 24,000 against 20,000: no flapping
-    assert choose_mode(obs_with(close), state(), cfg).mode == CONTRACT
-    timed_out = state(since_minutes=-cfg.choice_window / 60 - 1)
-    assert choose_mode(obs_with(Income(trade_quote=100_000)), timed_out, cfg).mode == TRADE
+    rows = [run(-60, 9_000), run(-120, -4_000), run(-400, -50_000),  # the last one aged out (5 h = 300 min)
+            run(None, -80_000, "open"), run(-30, -80_000, "failed"), run(-30, -80_000, "stopped"),
+            run(-30, 700, kind="trade")]
+    assert window_of(rows, NOW, cfg) == ContractWindow(2, 5_000)
+    assert window_of([], NOW, cfg) == ContractWindow()
 
 
-def test_trading_is_chosen_when_it_earns_more_than_contracts_and_measured_beats_quoted():
+def test_a_positive_window_stays_with_contracts_and_so_does_one_without_runs():
     cfg = config()
-    slow = Income(contract_rate=10_000, contract_at=NOW, trade_rate=20_000)
-    choice = choose_mode(obs_with(slow), state(), cfg)
-    assert choice.mode == TRADE and "10,000" in choice.text and "20,000" in choice.text and "measured" in choice.text
-    measured = Income(contract_rate=10_000, contract_at=NOW, trade_quote=400_000, trade_rate=5_000)
-    assert choose_mode(obs_with(measured), state(), cfg).mode == CONTRACT  # worn down: 5,000 measured, not 200,000
-    assert choose_mode(obs_with(Income(contract_rate=0.0, contract_at=NOW)), state(), cfg).mode == CONTRACT  # no route
+    plus = choose_mode(obs_with(window_income(run(-10, 20_000), run(-20, -5_000))), state(), cfg)
+    assert plus.mode == CONTRACT and "2 completed runs" in plus.text and "net 15,000" in plus.text
+    assert choose_mode(obs_with(window_income()), state(), cfg).mode == CONTRACT
+    assert choose_mode(obs_with(window_income(run(-10, 0))), state(), cfg).mode == CONTRACT  # break-even stays
 
 
-def test_while_trading_contracts_return_when_ahead_with_a_good_margin_or_after_the_retry_pause():
-    cfg, trading = config(), Income(trade_rate=20_000)
-    held = state(TRADE, rate=10_000, rate_minutes=-30)
-    assert choose_mode(obs_with(trading), held, cfg).mode == TRADE
-    assert choose_mode(obs_with(Income(trade_rate=7_000)), held, cfg).mode == CONTRACT  # 10,000 > 7,000 x 1.25
-    assert choose_mode(obs_with(Income(trade_rate=20_000, margin=6_000)), held, cfg).mode == CONTRACT  # > 20,000 / 4
-    assert choose_mode(obs_with(Income(trade_rate=20_000, margin=4_000)), held, cfg).mode == TRADE
-    stale = state(TRADE, rate=10_000, rate_minutes=-cfg.contract_retry / 60 - 1)
-    retry = choose_mode(obs_with(trading), stale, cfg)
-    assert retry.mode == CONTRACT and "again" in retry.text
+def test_a_negative_window_leaves_for_trading_with_the_numbers_in_the_text():
+    choice = choose_mode(obs_with(window_income(run(-10, 20_000), run(-20, -30_000))), state(), config())
+    assert choice.mode == TRADE and "net -10,000" in choice.text and "2 completed runs" in choice.text
+
+
+def test_an_unfinished_run_is_ignored_entirely():
+    cfg = config()
+    open_run = run(None, -90_000, "open")  # its goods are bought, its payment not yet received
+    assert choose_mode(obs_with(window_income(open_run)), state(), cfg).mode == CONTRACT
+    assert choose_mode(obs_with(window_income(run(-10, 4_000), open_run)), state(), cfg).mode == CONTRACT
+
+
+def test_runs_that_age_out_of_the_window_bring_the_ship_back_to_contracts():
+    cfg, rows = config(), [run(-10, -30_000)]
+    losing = state(TRADE, since_minutes=-60)
+    assert choose_mode(obs_with(window_income(*rows, now_hours=1)), losing, cfg).mode == TRADE
+    later = choose_mode(obs_with(window_income(*rows, now_hours=5.5)), losing, cfg)  # finished 5 h 40 min ago
+    assert later.mode == CONTRACT and "no longer lose" in later.text
+
+
+def test_a_choice_holds_for_the_dwell_time_before_it_can_change():
+    cfg, bad = config(), window_income(run(-10, -30_000))
+    assert choose_mode(obs_with(bad), state(CONTRACT, since_minutes=-5), cfg).mode == CONTRACT  # dwell 30 min
+    assert choose_mode(obs_with(bad), state(CONTRACT, since_minutes=-31), cfg).mode == TRADE
+    assert choose_mode(obs_with(window_income()), state(TRADE, since_minutes=-5), cfg).mode == TRADE
+    assert choose_mode(obs_with(window_income()), state(TRADE, since_minutes=-31), cfg).mode == CONTRACT
 
 
 def decide(*args) -> list:
@@ -99,8 +117,8 @@ def decide(*args) -> list:
 
 def test_the_command_ship_joins_the_pool_when_trading_and_leaves_it_for_contracts_when_empty():
     cfg, running = config(), pool("A-3")
-    trading = state(TRADE, rate=10_000, rate_minutes=-30)
-    income = Income(trade_rate=20_000)
+    trading = state(TRADE)
+    income = Income(trade_rate=20_000, contract_window=ContractWindow(1, -5_000))
     join = decide(Phase.TRADE, observation("FPH", income=income, running=[running]), trading, cfg)
     assert isinstance(join[0].command, AddMembers) and join[0].command.ships == ["A-1"]
     busy = observation("FPH", income=income, running=[running], leased={"A-1"})
@@ -125,23 +143,9 @@ def test_an_open_offers_margin_is_its_payments_less_its_goods_at_the_cheapest_kn
     assert offer_margin(other, reader, "X1-TEST") is None
 
 
-def test_a_huge_unmeasured_quote_does_not_take_the_ship_from_measured_contracts():
+def test_the_quote_is_capped_in_the_text_when_nothing_is_measured():
     cfg = config()
-    live = Income(contract_rate=174_078, contract_at=NOW, trade_quote=736_832)  # the live case
-    choice = choose_mode(obs_with(live), state(), cfg)
-    assert choice.mode == CONTRACT and "only quoted" in choice.text
-    slow = Income(contract_rate=10_000, contract_at=NOW, trade_quote=40_000)  # even a quote that is ahead
-    assert choose_mode(obs_with(slow), state(), cfg).mode == CONTRACT
-
-
-def test_measured_trading_that_is_ahead_still_switches():
-    live = Income(contract_rate=100_000, contract_at=NOW, trade_quote=736_832, trade_rate=150_000)
-    assert choose_mode(obs_with(live), state(), config()).mode == TRADE
-
-
-def test_with_nothing_measured_the_quote_is_capped():
-    cfg = config()
-    timed_out = state(since_minutes=-cfg.choice_window / 60 - 1)
-    choice = choose_mode(obs_with(Income(trade_quote=736_832)), timed_out, cfg)
+    choice = choose_mode(obs_with(Income(trade_quote=736_832, contract_window=ContractWindow(1, -1))),
+                         state(since_minutes=-61), cfg)
     assert choice.mode == TRADE and f"{cfg.trade_quote_cap:,.0f}/h (quoted)" in choice.text
     assert cfg.trade_quote_cap < 736_832 * cfg.trade_quote_factor
