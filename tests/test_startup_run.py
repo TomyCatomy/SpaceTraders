@@ -14,7 +14,7 @@ ORDER = ["BOOT", "PROBES", "TRADE", "trade_pool_started", "trade_ships_ready", "
          "extraction_started", "GATE", "gate_complete", "EARN", "target_reached", "DONE"]
 FLEET = {"FRAME_FRIGATE": 1, "FRAME_PROBE": 3, "MOUNT_MINING_LASER_I": 2, "MOUNT_SURVEYOR_I": 1,
          "MOUNT_GAS_SIPHON_I": 1, "FRAME_SHUTTLE": 8}
-# ... 5 trade shuttles (one goes to the extraction, and one is bought to refill the pool) + 2 stores
+# ... 5 trade shuttles + 3 shuttles bought for the extraction (2 stores, 1 transport)
 
 
 def _types(server) -> dict[str, int]:
@@ -37,7 +37,7 @@ async def test_a_new_agent_runs_to_a_complete_gate_and_the_target(tmp_path):
                 if "startup" in r.labels}
     assert pool.template.credit_reserve == 40_000 and pool.actor_id in labelled  # the operations carry the label
     assert {s.actor_id for s in store.load() if s.kind in ("extraction", "build_gate")} <= labelled
-    assert any(d.key == "extraction:pool" and d.ok for d in progress.decisions)  # its transport went to the extraction
+    assert not any(d.key.startswith(("extraction:pool", "refill:")) for d in progress.decisions)  # pool untouched
     assert progress.command_mode == "contract"  # contracts pay far more than trading here
     assert sorted(progress.milestones, key=progress.milestones.get) == ORDER
     assert server.snapshot()["construction"][GATE] == {"FAB_MATS": (20, 20), "ADVANCED_CIRCUITRY": (5, 5)}
@@ -149,22 +149,11 @@ async def test_the_command_ship_stays_with_contracts_when_they_pay_well(tmp_path
     assert any(c.fulfilled for c in server.contracts.values())
 
 
-def _refilling(_, store) -> bool:
-    kinds = [s for s in store.load() if not s.finished]
-    return any(s.kind == "extraction" for s in kinds) and any(s.kind == "buy_ships" for s in kinds)
-
-
-def _refill_logged(run) -> bool:
-    decisions = load_progress(run.report).decisions if run.report.exists() else []
-    return any(d.key.startswith("refill:") and d.ok for d in decisions)
-
-
-async def test_the_trade_pool_is_refilled_after_the_extraction_and_a_kill_during_that_purchase_buys_no_extra(tmp_path):
+async def test_pool_ships_the_extraction_takes_on_purpose_are_not_bought_again(tmp_path):
     server, store = world(), StateStore.in_memory()
-    run = options(tmp_path)
-    await _killed_when(lambda s, st: _refilling(s, st) and _refill_logged(run), run, server, store)
-    assert _refill_logged(run)
+    run = options(tmp_path, pool_transports=1)
     progress = await run_startup(run, hooks(server, store))
-    assert progress.phase is Phase.DONE and progress.runs == 2 and _types(server) == FLEET
+    assert progress.phase is Phase.DONE and _types(server)["FRAME_SHUTTLE"] == 7  # 5 + 2 stores, no refill purchase
+    assert len(progress.pool_target_cut) == 1 and not any(d.key.startswith("refill:") for d in progress.decisions)
     pool = next(p for p in store.load() if p.kind == "multi_ship" and p.template.kind == "trade" and not p.finished)
-    assert len(pool.ships) + len(pool.lent) == 5  # the extraction's transport left it, the refill came
+    assert len(pool.ships) + len(pool.lent) == 4  # the extraction's transport left it for good

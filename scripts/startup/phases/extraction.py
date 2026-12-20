@@ -41,6 +41,7 @@ def _start(obs: Observation, progress: Progress, cfg: StartupConfig, crew: Crew)
     mining = any(site["mode"] == "MINE" for site in crew.params["sites"])
     if mining and obs.surveys < cfg.min_surveys:
         return [wait("extraction", f"waiting for surveys: {obs.surveys} of {cfg.min_surveys} cached")]
+    progress.pool_target_cut = sorted({*progress.pool_target_cut, *crew.from_pool})  # taken on purpose: not missing
     busy = [s for s in crew.ships if s in obs.leased]
     if busy:
         return _free(obs, busy, crew)

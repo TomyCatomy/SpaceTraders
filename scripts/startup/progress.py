@@ -60,6 +60,7 @@ class Progress(BaseModel):
     attempts: dict[str, datetime] = {}  # action key -> last time it was started (for retry pacing)
     extraction_sites: list[str] = []  # the sites the last extraction start named (a refused start counts against them)
     refused_sites: dict[str, int] = {}  # site -> starts that named it and were refused
+    pool_target_cut: list[str] = []  # pool ships the script deliberately took out for good: each cuts the pool's target
     waits: dict[str, str] = {}  # key -> the last reason logged for waiting (logged again only when it changes)
 
     def reach(self, name: str, at: datetime) -> bool:

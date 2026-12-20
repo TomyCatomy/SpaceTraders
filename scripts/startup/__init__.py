@@ -34,8 +34,8 @@ automation rules the phase wants (`policy.py`, `rules.py`), and takes the phase'
 4. FLEET: buy the extraction fleet in order (2 mining drones, 1 surveyor, 1 siphon drone, the stores), each only
    above `contract_reserve`; the surveyor surveys candidate sites (`survey_sites` rule).
 5. EXTRACTION: one `extraction` operation (`crew.py`): the miners at the best surveyed asteroid with a store and the
-   surveyor, the siphon at the best gas giant with a store, the transports shared (`pool_transports` of them taken
-   out of the trade pool).
+   surveyor, the siphon at the best gas giant with a store, the transports shared (all bought; `pool_transports` > 0
+   takes that many out of the trade pool, which cuts the pool's refill target: `Progress.pool_target_cut`).
 6. GATE: BuildGate (no ship of its own, borrowing `gate_buyers` pool ships, `gate_reserve`) until the gate is
    complete; without a pool its own shuttles are bought.
 7. EARN: contracts and trading go on until the credits reach the target. 8. DONE.

@@ -27,7 +27,6 @@ KILL_POINTS = {
     "a pool of two cargo ships": lambda s, st: shuttles(s) >= 2 and trade_pools(st),
     "the extraction started": lambda _, st: bool(_running(st, "extraction")),
     "BuildGate started": lambda _, st: bool(_running(st, "build_gate")),
-    "a refill order running": lambda _, st: bool(_running(st, "extraction")) and bool(_running(st, "buy_ships")),
 }
 
 

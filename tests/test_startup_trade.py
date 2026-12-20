@@ -82,7 +82,7 @@ def test_the_cargo_type_is_the_best_credits_per_hour_per_credit_unless_configure
 
 
 def test_the_extraction_takes_its_transport_from_the_pool_and_the_fleet_buys_only_the_stores():
-    cfg = config()
+    cfg = config(pool_transports=1)  # (off by default: the stores and transports are bought)
     assert dict(cfg.extraction_fleet())["SHIP_LIGHT_SHUTTLE"] == 2 and dict(cfg.extraction_fleet(False))[
         "SHIP_LIGHT_SHUTTLE"] == 3
     obs = observation("FPMMVSHHHHH", running=[pool("A-7", "A-8", "A-9", "A-10", "A-11"), *parked(("A-2", Y1))])
@@ -91,12 +91,14 @@ def test_the_extraction_takes_its_transport_from_the_pool_and_the_fleet_buys_onl
 
 
 def test_a_crew_ship_the_pool_holds_is_taken_out_of_it_before_the_extraction_starts():
-    cfg, running = config(), pool("A-6", "A-7", "A-8", "A-9", "A-10")
+    cfg, running = config(pool_transports=1), pool("A-6", "A-7", "A-8", "A-9", "A-10")
     obs = observation("FPMMVHHHHHHH", surveys=3, running=[running], leased={"A-10"})
     crew = extraction_crew(obs, cfg)
     assert crew.params["transports"] == ["A-10"] and crew.params["sites"][0]["store"] == "A-11"
-    action = decide(Phase.EXTRACTION, obs, progress(Phase.EXTRACTION), cfg)[-1]
+    taking = progress(Phase.EXTRACTION)
+    action = decide(Phase.EXTRACTION, obs, taking, cfg)[-1]
     assert isinstance(action.command, RemoveMembers) and action.command.ships == ["A-10"]
+    assert taking.pool_target_cut == ["A-10"]  # taken on purpose: the pool's target is cut, the refill buys nothing
     assert action.command.operation_id == running.actor_id and not action.command.release  # held until the start
     gone = observation("FPMMVHHHHHHH", surveys=3, running=[pool("A-6", "A-7", "A-8", "A-9")])
     phase_actions = [a for a in decide(Phase.EXTRACTION, gone, progress(Phase.EXTRACTION), cfg)

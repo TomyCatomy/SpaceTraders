@@ -27,26 +27,33 @@ def refill(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phas
     if not cfg.pool_refill or cfg.trade_ships <= 0 or pool is None or phase in (Phase.DONE, Phase.TRADE):
         return []
     members = obs.pool_members()
-    if len(members) >= cfg.trade_ships:
+    target = pool_target(obs, progress, cfg)
+    if len(members) >= target:
         return []
     if "buy_ships" in obs.running_kinds():
-        return [wait(KEY, f"trade pool {len(members)} of {cfg.trade_ships}: a ship purchase is running")]
+        return [wait(KEY, f"trade pool {len(members)} of {target}: a ship purchase is running")]
     if strays := _strays(obs, progress):  # a handover a restart cut short: bought for the pool, held by no actor
-        return [_adopt(pool, strays[:cfg.trade_ships - len(members)])]
+        return [_adopt(pool, strays[:target - len(members)])]
     if phase is Phase.FLEET and (short := fleet_missing(obs, cfg)):
-        return [wait(KEY, f"trade pool {len(members)} of {cfg.trade_ships}: the extraction fleet comes first {short}")]
+        return [wait(KEY, f"trade pool {len(members)} of {target}: the extraction fleet comes first {short}")]
     ship_type = cargo.choose(obs.cargo, cfg)
     option = obs.cargo.get(ship_type)
     price = option.price if option else obs.prices.get(ship_type) or cfg.price_estimates.get(ship_type, 0)
     reserve = max(cfg.contract_reserve, cfg.gate_reserve) if _gate_open(obs, phase) else cfg.contract_reserve
     waiting = purchase_wait(obs, progress, cfg, f"{KEY}:{ship_type}", ship_type, price, reserve)
     if waiting is not None:
-        return [wait(KEY, f"trade pool {len(members)} of {cfg.trade_ships}: {waiting.text}")]
+        return [wait(KEY, f"trade pool {len(members)} of {target}: {waiting.text}")]
     order = AddMembers(operation_id=pool.actor_id, buy=[BuyDetail(type=ship_type, count=1, credit_reserve=reserve)])
-    return [Action(f"{KEY}:{ship_type}", f"refill the trade pool {pool.actor_id}: {len(members)} of {cfg.trade_ships} "
+    return [Action(f"{KEY}:{ship_type}", f"refill the trade pool {pool.actor_id}: {len(members)} of {target} "
                    f"cargo ships (the others left it for good); buy {ship_type} for it, price about {price}, credits "
                    f"{obs.credits}, reserve {reserve}" + (" (the gate's reserve)" if reserve != cfg.contract_reserve
                                                           else ""), order)]
+
+
+def pool_target(obs: Observation, progress: Progress, cfg: StartupConfig) -> int:
+    """The pool's size to keep: `trade_ships` less the ships the script took out of it for good (they are no loss)."""
+    members = set(obs.pool_members())
+    return max(0, cfg.trade_ships - len([s for s in progress.pool_target_cut if s not in members]))
 
 
 def _gate_open(obs: Observation, phase: Phase) -> bool:
