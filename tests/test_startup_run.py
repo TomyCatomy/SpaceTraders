@@ -11,7 +11,7 @@ from scripts.startup import Phase, run_startup
 from scripts.startup.progress import load_progress
 
 ORDER = ["BOOT", "PROBES", "TRADE", "trade_pool_started", "trade_ships_ready", "FLEET", "EXTRACTION",
-         "extraction_started", "GATE", "gate_complete", "EARN", "target_reached", "DONE"]
+         "surveys_done", "extraction_started", "GATE", "gate_complete", "EARN", "target_reached", "DONE"]
 FLEET = {"FRAME_FRIGATE": 1, "FRAME_PROBE": 3, "MOUNT_MINING_LASER_I": 2, "MOUNT_SURVEYOR_I": 1,
          "MOUNT_GAS_SIPHON_I": 1, "FRAME_SHUTTLE": 8}
 # ... 5 trade shuttles + 3 shuttles bought for the extraction (2 stores, 1 transport)
