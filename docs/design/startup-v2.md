@@ -246,3 +246,18 @@ new planning chain; 11-13 after data. Steps 1-4 are independent and can run in p
 4. **Contract guard**: refuse contract goods above 2x resting (guess) even if that leaves a contract unfulfilled (reputation/penalty unknown to us)? Recommend yes, with cash share cap 50 %.
 5. **Pool ships for extraction**: stop taking pool ships (buy stores/transports; ~110k each) or keep sharing? Recommend stop sharing; the refill bug disappears and ship claims decide purchases.
 6. **Scope of the first merge**: ship steps 1-5 (fixes) first and live-test them before the planning chain 6-10? Recommend yes.
+
+## Decisions (user, 2026-12-20) - these override the recommendations above
+
+1. Gate buying pauses at supply LIMITED (`gate_min_supply` = LIMITED).
+2. Target: gate complete in **under 24 hours**, as soon as possible (the gate is what holds back inter-system
+   expansion). Speed beats cost: paced buying must still hit a deadline schedule; supply pacing is a brake on
+   price, never a reason to miss the 24 h target (when behind schedule, buy at the cap).
+3. Feed IRON by capped buying (profitable at unfrozen prices) from the start. In addition, mine IRON_ORE and sell
+   it where IRON is made from it (H60 imports IRON_ORE, exports IRON) to keep IRON cheap in that market. Part of
+   step 9 (feeding) and step 8 (site choice: iron-ore-rich sites count for the plan).
+4. Contracts run until they lose money over a **5-hour rolling window, counting only completed contract runs**
+   (revenue and expenses of unfinished runs are ignored). This replaces the 2x-resting-price guard and the 50%
+   cash-share cap of step 4: no price guard; the rule is the rolling profit test.
+5. Stores and transports for extraction are bought, not taken from the pool (simplistic is fine for now).
+6. Order: ship steps 1-5 first and live-test them, then decide on the planning chain.
