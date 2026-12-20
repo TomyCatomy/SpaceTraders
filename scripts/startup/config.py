@@ -92,8 +92,8 @@ class StartupConfig:
     min_surveys: int = 1  # valid surveys in the system before the mining site is ranked and started
     stores: int = 2  # SHIP_LIGHT_SHUTTLE parked at the sites as stores (one per site)
     transports: int = 1  # SHIP_LIGHT_SHUTTLE carrying the sites' output to market
-    extraction_drift: bool = True  # a site no ship cruises to (tank too small for the escape): drift there; never
-    #  preferred over a reachable site
+    extraction_drift: bool = True  # a site no ship cruises to (tank too small for the escape): drift there, last
+    extraction_site_params: dict[str, dict[str, Any]] = field(default_factory=dict)  # by mode: crew.SITE_PARAMS
     extraction_wait: float = 3600.0  # seconds to try starting the extraction before going on without it
     gate_buyers: int = 2  # buyers of the gate: shuttles bought for it (live 3, about 2 h), or borrowed from the pool
     gate_start_credits: int = 400_000  # start BuildGate at this many credits (it spends only above gate_reserve)

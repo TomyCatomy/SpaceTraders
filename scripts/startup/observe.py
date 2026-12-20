@@ -37,6 +37,7 @@ class Observation:
     gate: str | None = None  # the home system's JUMP_GATE
     gate_complete: bool | None = None  # None: not known yet
     surveys: int = 0  # valid surveys cached in the system
+    refused_surveys: list[str] = field(default_factory=list)  # survey targets refused for good (dispatcher)
     cargo: dict[str, CargoOption] = field(default_factory=dict)  # cargo ship types sold, with their credits/h (TRADE)
     income: Income = field(default_factory=Income)  # measured contract and trade rates (from TRADE on)
     gate_goods: list[str] | None = None  # the gate's materials still missing (None: the site was never read)
@@ -94,6 +95,7 @@ def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: Phase |
                       operations={op["id"]: op for op in rt.dispatcher.operations()},
                       incoming=len(rt.dispatcher.fleet_ships(state="incoming")))
     obs.scanned_at = _dispatcher(rt).scanned_at
+    obs.refused_surveys = list(_dispatcher(rt).refused.get("survey_sites", []))
     leases = rt.supervisor.leases.snapshot()
     obs.leased = {s for s in obs.ships if leases.get(ship_lease(s))}
     agent = reader.agent(rt.agent_symbol)
