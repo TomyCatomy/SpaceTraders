@@ -70,7 +70,8 @@ def _count_refusal(progress: Progress) -> None:
 def _waiting_for_surveys(obs: Observation, progress: Progress, patient: bool) -> bool:
     """A mining site some ship reaches exists, but none is surveyed yet."""
     view = (obs.sites or {}).get("MINE")
-    return bool(patient and view is not None and view.reachable and not view.choices)
+    untried = [w for w in (view.reachable if view else []) if w not in obs.refused_surveys]  # refused: not waited for
+    return bool(patient and view is not None and untried and not view.choices)
 
 
 def _out_of_reach(obs: Observation, refused: dict[str, int]) -> list[str]:
