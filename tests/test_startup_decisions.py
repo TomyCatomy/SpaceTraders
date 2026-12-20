@@ -46,7 +46,7 @@ def test_the_policy_of_each_phase():
     assert jobs(Phase.FLEET, observation("FPV", surveys=5))[-1] == "survey_sites"
     assert jobs(Phase.EXTRACTION, observation("FPV", surveys=5))[-1] == "survey_sites"  # milestones decide, not counts
     enough = progress(Phase.EXTRACTION, surveys_done=NOW)
-    assert jobs(Phase.EXTRACTION, observation("FPV", surveys=0), enough)[-1] == "scout"  # enough surveys seen: none more
+    assert jobs(Phase.EXTRACTION, observation("FPV", surveys=0), enough)[-1] == "scout"
     started = progress(Phase.GATE, **{EXTRACTION_STARTED: NOW})
     assert jobs(Phase.GATE, observation("FPV"), started)[-1] == "scout"
 
