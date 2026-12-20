@@ -5,6 +5,7 @@ from typing import Any
 
 from actors.operations.errors import RoleFull
 from actors.operations.kinds import OPERATION_KINDS, KindInfo
+from actors.operations.sites import check_site_specs
 from runtime.control import BuyDetail, BuyEntry, StartOperation
 from runtime.state.members import AllocationError, RoleNotLive, UnknownKind
 
@@ -71,6 +72,8 @@ def make_plan(command: StartOperation) -> Plan:
     if kind is None or kind.internal or not kind.startable or kind.params is None:
         raise UnknownKind(f"no operation kind {command.kind!r} to start (GET /operations/kinds)")
     params = kind.params.model_validate(command.params).model_dump(exclude_unset=True)
+    if kind.name == "extraction":
+        check_site_specs(params)
     plan = Plan(kind, params, {}, [])
     for role, entries in command.ships.items():
         if role not in kind.roles:

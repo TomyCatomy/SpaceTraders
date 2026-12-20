@@ -5,7 +5,7 @@ from mcp.server.mcpserver import MCPServer
 
 from mcp_server import views
 from mcp_server.client import HQClient
-from mcp_server.compact import DEFAULT_LIMIT
+from mcp_server.compact import DEFAULT_LIMIT, dump, shrink
 from mcp_server.entries import Entry
 from mcp_server.shapes import start_ships
 from mcp_server.tools.base import READ, STOP, WRITE, read, send
@@ -14,11 +14,17 @@ from mcp_server.tools.base import READ, STOP, WRITE, read, send
 def register(mcp: MCPServer, hq: HQClient) -> None:
     @mcp.tool(annotations=READ)
     async def operations(status: str | None = None, kind: str | None = None, ship: str | None = None,
-                         finished: bool = False, limit: int = DEFAULT_LIMIT, detail: bool = False) -> str:
+                         finished: bool = False, limit: int = DEFAULT_LIMIT, offset: int = 0,
+                         detail: bool = False) -> str:
         """Running operations (starting, running, waiting, paused); `finished` adds history. Filters: `status`,
-        `kind`, `ship` (a member)."""
+        `kind` (also an actor kind such as contract_plan), `ship` (a member). A cut list ends with a marker
+        saying how many more there are: page with `offset`."""
         params = {"status": status, "kind": kind, "ship": ship, "finished": finished or None}
-        return await read(hq, "/operations", params=params, detail=detail, limit=limit, shape=views.operations)
+        rows = await hq.request("GET", "/operations", params=params)
+        page = rows[offset:offset + limit] if limit > 0 else rows[offset:]
+        more = len(rows) - offset - len(page)
+        note = [f"+{more} more: offset={offset + len(page)}, limit={limit}"] if more > 0 else []
+        return dump([*(page if detail else shrink(views.operations(page), 0)), *note])
 
     @mcp.tool(annotations=READ)
     async def operation(operation_id: str, detail: bool = False) -> str:

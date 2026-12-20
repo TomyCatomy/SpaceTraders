@@ -65,6 +65,7 @@ def _failed(operation: dict[str, Any]) -> dict[str, Any]:
 def _waiting_long(operation: dict[str, Any], now: datetime) -> bool:
     waiting = operation["waiting_on"]
     return (operation["status"] == "waiting" and waiting is not None and waiting["since"] is not None
+            and not waiting.get("parked")  # parked by design (a stay, a stand-by): where it is, not a problem
             and now - datetime.fromisoformat(waiting["since"]) >= WAITING_TOO_LONG)
 
 

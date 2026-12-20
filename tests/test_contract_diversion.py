@@ -75,7 +75,7 @@ async def test_extraction_never_buys_only():
 
 
 async def test_a_slow_operation_supplements_and_the_contract_buys_the_rest_without_over_buying():
-    server = contract_world(seller=(30, 10))  # a short trip: the window is short
+    server = contract_world(seller=(150, 0))  # a trip long enough for extraction to beat part of it
     final, _, _ = await run_plan(server)  # the operation yields about 0.03 units/s of iron: 9 of 20 in the window
     assert final.status is Status.DONE and server.contracts["C1"].fulfilled
     [good] = final.sourcing.goods

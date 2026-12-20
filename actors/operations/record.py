@@ -67,6 +67,7 @@ class Operation(BaseModel):
     outcome: Outcome | None = None
     members: list[Member] = []  # as of the last event; a running operation's view reads them live
     history: list[HistoryEntry] = []
+    orders: list[dict[str, Any]] = []  # the ship orders that bought for it: yard per type, ships and prices paid
 
     @property
     def finished(self) -> bool:

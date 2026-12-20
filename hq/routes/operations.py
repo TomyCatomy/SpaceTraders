@@ -50,10 +50,11 @@ async def start_operation(hq: Services, body: StartBody) -> Any:
 def list_operations(hq: Services, status: str | None = None, kind: str | None = None, ship: str | None = None,
                     finished: bool = False, include: str | None = None) -> list[dict[str, Any]]:
     """Running operations (paused and waiting ones too, oldest first); `finished=true` adds the finished ones
-    (history); filters: `status`, `kind`, `ship` (a member). `include=internal` adds actors that are no operator
-    kind (a travel, a fetch). One status enum: starting, running, waiting, paused, done, failed, stopped."""
+    (history); filters: `status`, `kind` (or an actor kind, e.g. `contract_plan`), `ship` (a member).
+    `include=internal` adds actors that are no operator kind (a travel, a fetch).
+    One status enum: starting, running, waiting, paused, done, failed, stopped."""
     return [o for o in hq.dispatcher.operations(finished, include == "internal")
-            if (status is None or o["status"] == status) and (kind is None or o["kind"] == kind)
+            if (status is None or o["status"] == status) and (kind is None or kind in (o["kind"], o["actor_kind"]))
             and (ship is None or any(m["ship"] == ship for m in o["ships"]))]
 
 

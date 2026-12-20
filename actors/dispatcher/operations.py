@@ -4,9 +4,10 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
+from actors.buy_ships.summary import order_summary
 from actors.dispatcher.policy import DispatcherState
 from actors.extraction import ExtractionState, extraction_view
-from actors.operations import OPERATION_KINDS, detail, is_operation, item, needs, note, refresh
+from actors.operations import OPERATION_KINDS, Operation, detail, is_operation, item, needs, note, refresh
 from runtime.state import BaseState
 from runtime.supervisor import Supervisor
 
@@ -50,7 +51,17 @@ class _OperationViews:
         children = [{"id": s.actor_id, "kind": s.kind, "status": s.status.value}
                     for s in self._supervisor.running() if s.parent_id == operation_id]
         state = None if record.finished else self._supervisor.get(operation_id)
-        return {**detail(record, state, loans, children), "target": self._target_view(operation_id)}
+        return {**detail(record, state, loans, children), "target": self._target_view(operation_id),
+                "orders": self._order_summaries(record)}
+
+    def _order_summaries(self, record: Operation) -> list[dict[str, Any]]:
+        """The ship orders that buy for the operation, finished ones too: the shipyard chosen per type and every
+        ship bought with the price paid (the record's, brought up to date with the orders still known)."""
+        seen = {o["id"]: o for o in record.orders}
+        for order_id in self._dispatcher_state().operation_orders.get(record.id, []):
+            if (state := self._supervisor.get(order_id)) is not None:
+                seen[order_id] = order_summary(order_id, state)
+        return list(seen.values())
 
     def operation_sites(self, operation_id: str) -> list[dict[str, Any]] | None:
         """The sites of a running extraction as its own view shows them; None for an operation without sites."""

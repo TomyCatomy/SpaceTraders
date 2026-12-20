@@ -25,11 +25,23 @@ def market_view(view: dict[str, Any], good: str | None = None) -> dict[str, Any]
                       for g in goods]}  # buy: what a ship pays here; sell: what the market pays a ship
 
 
+def listed_as(market: dict[str, Any], good: str, role: str) -> str | None:
+    """How the market lists `good` on the selling side (role export: exports, else exchange, else a trade good of
+    type EXPORT / EXCHANGE) or the buying side (role import: imports, else a trade good of type IMPORT)."""
+    sides = ("exports", "exchange") if role == "export" else ("imports",)
+    for side in sides:
+        if good in _symbols(market.get(side)):
+            return side
+    kinds = ("EXPORT", "EXCHANGE") if role == "export" else ("IMPORT",)
+    goods = market.get("tradeGoods") or []
+    typed = next((g["type"] for g in goods if g["symbol"] == good and g["type"] in kinds), None)
+    return typed.lower() if typed else None
+
+
 def finder(role: str, good: str):
     def shape(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        key = "exports" if role == "export" else "imports"
-        found = [market_view(v, good) for v in views if good in _symbols(v["market"].get(key))]
-        return [{k: m[k] for k in ("market", "prices_at", "goods")} for m in found]
+        found = [(m, market_view(v, good)) for v in views if (m := listed_as(v["market"], good, role))]
+        return [{"listed_as": how, **{k: m[k] for k in ("market", "prices_at", "goods")}} for how, m in found]
     return shape
 
 
@@ -48,8 +60,8 @@ def register(mcp: MCPServer, hq: HQClient) -> None:
     @mcp.tool(annotations=READ)
     async def markets(good: str, system: str | None = None, role: Literal["export", "import"] = "export",
                       limit: int = DEFAULT_LIMIT) -> str:
-        """The cached markets that export (or import) `good`, with its last known price there. `system`: only that
-        one; without, every cached system is searched."""
+        """The cached markets that sell (export, exchange) or import `good`, with its last known price there
+        (`listed_as`). `system`: only that one; without, every cached system is searched."""
         if system is None:
             return await read(hq, "/markets", params={"good": good}, shape=finder(role, good), limit=limit)
         return await read(hq, f"/systems/{system}/markets", shape=finder(role, good), limit=limit)

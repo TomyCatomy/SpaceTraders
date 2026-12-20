@@ -4,7 +4,6 @@ from support.buy_and_hand import bought, dispatcher_state, until
 from support.drone_world import DIGGER, DRONE, drone_world
 from support.extraction import A1, AST, GAS, seed
 from support.hq import running_hq
-from support.sell_here import GM
 
 from actors.dispatcher import Dispatcher
 
@@ -28,7 +27,7 @@ async def run(site: str, mode: str, ship_type: str, sale: dict) -> None:
 
 
 async def test_two_bought_siphon_drones_start_a_sell_here_extraction():
-    await run(GAS, "SIPHON", DRONE, {"sale": "here", "sell_at": [GM]})
+    await run(GAS, "SIPHON", DRONE, {"sale": "here"})
 
 
 async def test_two_bought_mining_drones_start_an_extraction():

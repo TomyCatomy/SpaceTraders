@@ -48,14 +48,21 @@ def params_of(state: BaseState) -> dict[str, Any]:
     if hasattr(node, "live_counts"):  # counters that include what unfinished batches did so far
         params.update(node.live_counts())
     if state.kind == "extraction":
-        params["sites"] = [{"waypoint": s.waypoint, "mode": s.mode, "sale": s.sale, "drift": s.drift}
-                           for s in state.sites]
+        params["sites"] = [site_params(s) for s in state.sites]
         params["diversions"] = [d.model_dump(mode="json") for d in state.diversions]
     if state.kind in ("contract_plan", "supply_plan") and state.sourcing is not None:
         params["sourcing"] = state.sourcing.model_dump(mode="json")  # which operations carry what, and why
     if state.kind == "supply_plan":
         params["lots"] = [lot.model_dump(mode="json") for lot in state.sale_lots()[-20:]]  # what each sale got
     return params
+
+
+def site_params(site: Any) -> dict[str, Any]:
+    """A site as the start asked for it (mode and sale as chosen), with the optional settings that are set."""
+    out = {"waypoint": site.waypoint, "mode": site.mode, "sale": site.sale, "drift": site.drift}
+    optional = {"prefer_goods": site.prefer_goods, "goods": site.goods, "backup": site.backup,
+                "min_value": site.min_value}
+    return {**out, **{k: v for k, v in optional.items() if v not in (None, [], {})}}
 
 
 def _plain(value: Any) -> bool:

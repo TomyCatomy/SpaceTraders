@@ -21,7 +21,7 @@ def xsys_world(price: int = 1500, units: int = 12) -> FakeServer:
     server.add_asteroid(AST, 30, 40, ["IRON_ORE", "COPPER_ORE"])
     for good, sell in (("IRON_ORE", 50), ("COPPER_ORE", 60)):
         server.add_good(M1, good, "IMPORT", price=sell + 10, volume=10, sell=sell)
-    server.add_waypoint(S1, 800, 0)  # a long trip away: the window for extraction is long enough for a jump
+    server.add_waypoint(S1, 2400, 0)  # a long trip away: extraction beats it, a jump and the haul included
     server.add_good(S1, "IRON_ORE", "EXPORT", price=price, volume=15, sell=1)
     server.add_ship("MINER", AST, status="IN_ORBIT", mounts=["MOUNT_MINING_LASER_I"], cargo_capacity=8, fuel=100,
                     fuel_capacity=100, speed=10, role="EXCAVATOR", frame="FRAME_DRONE")
