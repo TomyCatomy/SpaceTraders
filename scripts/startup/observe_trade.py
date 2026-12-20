@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 from actors.prospect.opportunities import trade_prospects
 from actors.prospect.score import ShipSpec
-from scripts.startup import cargo, income
+from scripts.startup import cargo, contract_window, income
 from scripts.startup.config import StartupConfig
 from scripts.startup.progress import Phase
 
@@ -24,6 +24,7 @@ def observe_trade(obs: "Observation", reader: Any, cfg: StartupConfig, phase: Ph
                                                                                    cfg),
                                trade_quote=_quote(obs, reader), margin=_margin(obs, reader))
     obs.income.contract_rate, obs.income.contract_at = income.contract_rate(entries, obs.now, cfg)
+    obs.income.contract_window = contract_window.read_window(reader, obs.now, cfg)
 
 
 def _quote(obs: "Observation", reader: Any) -> float | None:

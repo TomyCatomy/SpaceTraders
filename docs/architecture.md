@@ -1532,11 +1532,7 @@ credits. Run the same command again after a crash: it resumes.
   ships' own measured time, until `min_rate_span`, then the planner's best route for the command ship's hold x
   `trade_quote_factor` (0.5: routes wear down as our trades move prices), at most `trade_quote_cap` (150,000/h; live a
   quote of 736,832/h sent the ship trading, which measured 97,930/h against contracts' 174,078/h, and it switched back).
-  A quoted rate never takes the ship from measured contracts: only measured trading does. Rule: a contract's `expected_margin` (the
-  running plan's, else a cached open offer's from cheapest cached prices) above trading's rate x `contract_hours`
-  takes the contract; in contract mode it stays until one contract finished since it began, then leaves only when
-  trading is `switch_ratio` (1.25) ahead; in trade mode it returns when the kept contract rate is that far ahead or
-  `contract_retry` (2 h) after it was measured, for one measured contract. Contract mode: the dispatcher's `contract`
+  Rule (`choice.py`, `contract_window.py`): contracts run until they lose money: the net (opportunity log `contract` rows, actual = ledger net by operation) of the runs that finished `done` within the last `contract_window` (5 h) is negative; unfinished, failed and stopped runs count for nothing, no window run means contracts. Then the ship trades until the losing runs age out of the window; a choice holds `contract_dwell` (30 min). The rates above only appear in the Decision text. Contract mode: the dispatcher's `contract`
   rule is on and the ship leaves the pool when empty (`RemoveMembers` with `release`); trade mode: the rule is off (policy
   is set after the decisions, so no new contract starts) and the ship joins the pool once no contract plan holds it.
   A running contract is never interrupted: no endpoint declines one, and the plan accepts at once. Before TRADE the

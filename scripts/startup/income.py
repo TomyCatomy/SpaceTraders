@@ -6,6 +6,7 @@ from typing import Any
 
 from runtime.cache.reader_ledger import LedgerEntry
 from scripts.startup.config import StartupConfig
+from scripts.startup.contract_window import ContractWindow
 
 HOUR = 3600.0
 
@@ -17,6 +18,7 @@ class Income:
     contract_at: datetime | None = None  # when the latest of them was paid
     trade_rate: float | None = None  # measured net credits/h per ship of the trade pool
     trade_quote: float | None = None  # the planner's best route per hour for the command ship (not yet discounted)
+    contract_window: ContractWindow = ContractWindow()  # the contract runs finished in the rolling profit window
     margin: int | None = None  # a contract's expected margin: the running plan's, else a cached open offer's
 
 
