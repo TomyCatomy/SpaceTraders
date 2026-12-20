@@ -64,18 +64,15 @@ class StartupConfig(FreezeThresholds):
     # (phases/refill.py); loans do not count as leaving. The phase's own purchases come first: FLEET waits for the
     # extraction fleet, and in GATE the refill keeps `gate_reserve` untouched (BuildGate buys above it).
     pool_refill: bool = True
-    # Transports the extraction takes out of the trade pool. 0: the stores and transports are all bought (the trade
-    # pool is never touched; live, taking pool ships made the refill buy a 328k hauler). Taken ships cut the pool's
-    # target (`Progress.pool_target_cut`), so the refill does not buy them back.
+    # Transports the extraction takes from the trade pool (0: all bought; live, taking pool ships made the refill buy
+    # a 328k hauler). Taken ships cut the pool's target (`Progress.pool_target_cut`), so they are not bought back.
     pool_transports: int = 0
     # Contracts or trading for the command ship (choice.py). Rates are net credits per hour.
     choice_window: float = 7200.0  # seconds of ledger the measured rates look back over (live contracts: ~15 min each)
     min_rate_span: float = 1800.0  # a measured rate counts only over at least this many (ship-)seconds
     trade_quote_factor: float = 0.5  # trading's quote before any pool earnings exist: the planner's best route x this
-    # Live: the planner quoted 736,832/h, the command ship switched to trading, which then measured 97,930/h against
-    # contracts' 174,078/h, and it switched back (a contract round lost). The quote is optimistic (it ignores our own
-    # price impact and travel), so it is capped at about what trading measured there, and choice.py never lets a
-    # quote take the ship from measured contracts.
+    # Live: the planner quoted 736,832/h but trading measured 97,930/h (contracts 174,078/h): the quote ignores our own
+    # price impact and travel, so it is capped near what trading measured.
     trade_quote_cap: float = 150_000.0  # trading's quoted rate (after the factor) never exceeds this per hour
     # The command ship runs contracts until the completed runs of this rolling window lose money (contract_window.py).
     contract_window: float = 18_000.0  # seconds (5 h) of finished contract runs the profit test sums
