@@ -56,15 +56,14 @@ class Observation:
         return {state.kind for state in self.running}
 
     def of_kind(self, kind: str) -> list[BaseState]:
-        return [state for state in self.running if state.kind == kind]
+        return [s for s in self.running if s.kind == kind]
 
     def trade_pool(self) -> BaseState | None:
         """The running multi-ship actor whose template trades, if any."""
         return next((s for s in self.of_kind("multi_ship") if s.template.kind == "trade"), None)
 
     def pool_members(self) -> list[str]:
-        """The cargo ships the trade pool counts as its own: running in it or lent out of it (they come back), and
-        still ours (a lost ship is no member)."""
+        """The cargo ships the trade pool counts as its own: running in it or lent out (they return), still ours."""
         pool = self.trade_pool()
         haulers = set(self.classes().get(HAULERS, []))
         return [s for s in ([] if pool is None else [*pool.ships, *pool.lent]) if s in haulers]
@@ -72,8 +71,8 @@ class Observation:
     def pending(self, kind: str) -> list[dict]:
         """Operations of `kind` started with only ships to buy: a record, no actor yet (status `starting`)."""
         running = {state.actor_id for state in self.running}
-        return [op for op in self.operations.values() if op["kind"] == kind and op["id"] not in running
-                and op["status"] == "starting"]
+        return [o for o in self.operations.values()
+                if o["kind"] == kind and o["id"] not in running and o["status"] == "starting"]
 
     def command_ship(self) -> str | None:
         return next(iter(self.classes().get(COMMAND, [])), None)
@@ -92,7 +91,8 @@ class Observation:
 def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: Phase | None = None) -> Observation:
     """What the controller sees; with `cfg` and a `phase` from TRADE on also the income and cargo views."""
     reader, now = rt.cache.reader, rt.clock.now()
-    obs = Observation(now=now, ships=_scan(rt), running=[s for s in rt.supervisor.running() if s.parent_id is None],
+    obs = Observation(now=now, ships=dict(_dispatcher(rt).ships),
+                      running=[s for s in rt.supervisor.running() if s.parent_id is None],
                       policy=_dispatcher(rt).policy.model_dump(mode="json"),
                       operations={op["id"]: op for op in rt.dispatcher.operations()},
                       incoming=len(rt.dispatcher.fleet_ships(state="incoming")))
@@ -123,10 +123,6 @@ def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: Phase |
 def _dispatcher(rt: StartupRuntime):
     """The dispatcher actor's state (its policy and its last scan of the ships)."""
     return rt.supervisor.get(rt.dispatcher.actor_id)
-
-
-def _scan(rt: StartupRuntime) -> dict[str, ShipInfo]:
-    return dict(_dispatcher(rt).ships)
 
 
 def _shipyards(obs: Observation, reader) -> None:
