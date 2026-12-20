@@ -14,8 +14,9 @@ when the contract ends. The rule, per good (`decide`):
    units / the good's yield rate; at least units x the good's normal net value per unit), plus the antimatter of
    its deliveries' jumps (both ways) when its site is in another system (candidates.py / xsys.py: the cached gate
    links, up to 3 jumps; the jump cooldowns count as time in its lead).
-3. Extraction supplies at most what it can yield within the window, `WINDOW_FACTOR` (2) x the buy-only time (at
-   least MIN_WINDOW): rate x (window - lead), lead being the first unit's haul to the contract. The operations with
+3. Extraction supplies only what it delivers BEFORE buying would (a claim that arrives later only holds the units
+   back): at most what it can yield within the window, `WINDOW_FACTOR` (0.8, a margin) x the buy-only time:
+   rate x (window - lead), lead being the first unit's haul to the contract. The operations with
    the lowest opportunity cost per unit come first. If they cover every unit within the window nothing is bought;
    otherwise the rest is bought at once (supplement), as the plan always did.
 4. No known seller, or no known price (or mode `only`): extraction (every operation yielding the good, whatever
@@ -30,8 +31,8 @@ from datetime import timedelta
 from actors.contract_plan.sourcing_models import Choice, GoodSourcing
 
 EXTRACTION_MODES = ("auto", "never", "only")  # `only`: no buying at all, running extraction operations supply it
-WINDOW_FACTOR = 2.0  # extraction may take this many times the buy-only time to cover the contract
-MIN_WINDOW = timedelta(minutes=10)  # but never plans for less than this
+WINDOW_FACTOR = 0.8  # extraction must deliver within this share of the buy-only time (it must beat buying)
+MIN_WINDOW = timedelta(minutes=10)  # the claim of a plan with no buy time to compare (divert.py) lasts this long
 
 
 @dataclass(frozen=True)
@@ -84,10 +85,8 @@ def extraction_seconds(option: ExtractOption, units: int) -> float:
 
 
 def window_of(buy: BuyOption | None, units: int) -> float:
-    """The seconds extraction has: WINDOW_FACTOR x the buy-only time, at least MIN_WINDOW (no buy option: no limit)."""
-    if buy is None:
-        return math.inf
-    return max(MIN_WINDOW.total_seconds(), WINDOW_FACTOR * buy_seconds(buy, units))
+    """The seconds extraction has: WINDOW_FACTOR x the buy-only time (no buy option: no limit)."""
+    return math.inf if buy is None else WINDOW_FACTOR * buy_seconds(buy, units)
 
 
 def _capacity(option: ExtractOption, window: float) -> int:

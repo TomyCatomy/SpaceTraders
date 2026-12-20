@@ -43,6 +43,7 @@ class MemberView(BaseModel):
 class WaitingOn(BaseModel):
     reason: str | None
     since: datetime | None
+    parked: bool = False  # waiting by design (a ship kept somewhere, a stand-by): not a problem
 
 
 class OutcomeView(BaseModel):
@@ -101,3 +102,4 @@ class OperationView(OperationItem):
     last_error: str | None
     children: list[ChildView]  # running actors it spawned
     loans: list[LoanView]
+    orders: list[dict[str, Any]] = []  # ship orders buying for it: shipyard per type, ships bought and prices paid

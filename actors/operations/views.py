@@ -3,6 +3,7 @@ from typing import Any
 
 from actors.operations.describe import members_of, status_of, waiting_note
 from actors.operations.record import Operation, OperationStatus
+from runtime.stalled import parked_note
 from runtime.state import BaseState
 
 
@@ -35,7 +36,7 @@ def detail(record: Operation, state: BaseState | None, loans: list[dict[str, str
 
 def _waiting(state: BaseState) -> dict[str, Any]:
     since = state.progress_at
-    return {"reason": waiting_note(state), "since": _iso(since)}
+    return {"reason": waiting_note(state), "since": _iso(since), "parked": parked_note(state) is not None}
 
 
 def _iso(value) -> str | None:

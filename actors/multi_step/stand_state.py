@@ -40,6 +40,12 @@ class StandByState(ConditionState):
     def over(self) -> bool:
         raise NotImplementedError
 
+    def parked(self) -> str | None:
+        """Ready at the meeting point and waiting for the supplier: by design (the supplier is stalled, if anyone)."""
+        if self.phase is StandPhase.WAIT and self.ready and not self.finished:
+            return f"{self.ship} standing by at {self.at} for its supplier"
+        return None
+
     def is_fulfilled(self) -> bool:
         """Its `fulfilled` once over (a start condition's answer)."""
         return False

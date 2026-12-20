@@ -34,7 +34,8 @@ def no_route(s: TravelState, modes: tuple[str, ...]) -> NoRouteError:
         hold = "" if s.use_cargo_fuel and s.cargo_fuel + s.cargo_room > 0 else " and no FUEL can be kept in the hold"
         return NoRouteError(
             f"{s.dest} is {reserve} fuel from the nearest fuel station, more than the tank ({s.fuel_capacity}){hold}: "
-            f"the ship could not leave it in CRUISE. Pass drift_escape=True to keep fuel to drift out, or "
+            f"the ship could not leave it in CRUISE. Pass drift_escape=True to keep fuel to drift out "
+            f"(an extraction site: its `drift` setting, e.g. add_ships/move_ships with drift=true), or "
             f"keep_escape_fuel=False to go anyway")
     kept = f", keeping {reserve} fuel to leave it again" if reserve else ""
     return NoRouteError(f"{s.dest} is out of reach from {s.location} with {s.fuel}/{s.fuel_capacity} fuel "

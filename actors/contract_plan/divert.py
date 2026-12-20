@@ -58,7 +58,7 @@ async def divert_wait(s: ContractPlanState, ctx: StepContext) -> bool:
     claim. True while still waiting."""
     d, now = s.diversion, ctx.clock.now()
     if d.asked_until is None:
-        window = max([MIN_WINDOW.total_seconds(), *(g.window_seconds for g in s.sourcing.goods)])
+        window = max((g.window_seconds for g in s.sourcing.goods if g.choices), default=MIN_WINDOW.total_seconds())
         d.asked_until, d.claim_until = now + DIVERT_WAIT, now + timedelta(seconds=window)
     elif d.answered or now >= d.asked_until:
         wanted = {c.op_id for _, c in s.sourcing.choices()}

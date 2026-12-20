@@ -84,18 +84,26 @@ async def test_a_stalled_operation_is_listed_with_the_request_that_stops_it():
         assert not [i for i in (await overview(hq))["attention"] if i["code"] == "stalled_operation"]
 
 
-async def test_failures_and_long_waits_are_listed_until_they_age_out():
+async def test_a_ship_kept_somewhere_on_purpose_is_never_listed_however_long_it_waits():
     async with running_hq() as hq:
         stay = {"kind": "stay", "ship": "SHIP-1", "at": B}
         op = (await hq.http.post("/actors", json=stay)).json()["actor_id"]
         await wait_for(lambda: hq.dispatcher.operation(op)["status"] == "waiting")
-        assert (await overview(hq))["attention"] == []  # waiting by design, but not for long yet
         hq.server.clock.advance(31 * 60)
-        [waiting] = [i for i in (await overview(hq))["attention"] if i["code"] == "operation_waiting"]
-        assert waiting["code"] == "operation_waiting" and waiting["subject"]["id"] == op
-        assert waiting["fix"][0]["path"] == f"/operations/{op}"
-        assert (await hq.http.delete(waiting["fix"][0]["path"])).status_code == 200
-        assert "operation_waiting" not in {i["code"] for i in (await overview(hq))["attention"]}  # stopped
+        assert hq.dispatcher.operation(op)["waiting_on"]["parked"] is True
+        assert not [i for i in (await overview(hq))["attention"] if i["subject"]["id"] == op]
+
+
+def test_a_long_wait_that_is_not_by_design_is_listed_with_the_request_that_stops_it():
+    now = datetime(2026, 1, 3, tzinfo=UTC)
+    since = (now - timedelta(minutes=31)).isoformat()
+
+    def waiting(op_id: str, parked: bool) -> dict:
+        return {"id": op_id, "title": "Trade (S1)", "status": "waiting", "target": None,
+                "waiting_on": {"reason": "no route", "since": since, "parked": parked}}
+    [item] = attention({"actors": [], "ships": []}, [waiting("a", False), waiting("b", True)], {}, now)
+    assert item["code"] == "operation_waiting" and item["subject"]["id"] == "a"
+    assert item["fix"][0]["path"] == "/operations/a" and item["fix"][0]["method"] == "DELETE"
 
 
 def test_a_recent_failure_is_listed_with_a_request_to_see_why_and_old_ones_are_not():
