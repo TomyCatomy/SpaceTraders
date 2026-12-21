@@ -5,6 +5,7 @@ from scripts.startup.config import StartupConfig
 from scripts.startup.crew import Crew, extraction_crew, start_command
 from scripts.startup.observe import Observation
 from scripts.startup.phases.common import EXTRACTION_SKIPPED
+from scripts.startup.plan import wanted_goods
 from scripts.startup.policy import EXTRACTION_STARTED
 from scripts.startup.progress import Phase, Progress
 from scripts.startup.sites import LABELS, usable_choice
@@ -26,7 +27,8 @@ def extraction(obs: Observation, progress: Progress, cfg: StartupConfig) -> list
     waited = (obs.now - progress.milestones.get(Phase.EXTRACTION, obs.now)).total_seconds()
     if _waiting_for_surveys(obs, progress, waited < cfg.extraction_wait / 2):
         return [wait("extraction", f"waiting for a survey of a reachable site: {obs.surveys} of {cfg.min_surveys}")]
-    crew = extraction_crew(obs, cfg, mine=waited < cfg.extraction_wait / 2, refused=progress.refused_sites)
+    crew = extraction_crew(obs, cfg, mine=waited < cfg.extraction_wait / 2, refused=progress.refused_sites,
+                           inputs=wanted_goods(progress.plan, obs.chain) if progress.plan else ())
     reasons = _out_of_reach(obs, progress.refused_sites)
     if crew is None or waited > cfg.extraction_wait:
         late = f"not started within {cfg.extraction_wait:.0f} s"

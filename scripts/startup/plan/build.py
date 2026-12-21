@@ -12,6 +12,16 @@ def source_of(good: str, chain: SupplyChain) -> str:
     return BUY if good in chain.exportToImportMap else EXTRACT
 
 
+def wanted_goods(plan: GatePlan, chain: SupplyChain | None) -> list[str]:
+    """What the extraction should yield for the plan: its `extract` inputs, and the raw goods the bought inputs are
+    made from (IRON_ORE for IRON: mined and sold where it is refined, which keeps that input cheap)."""
+    out = [i.good for i in plan.materials_inputs() if i.source == EXTRACT]
+    for item in plan.materials_inputs():
+        if item.source == BUY and chain is not None:
+            out += [g for g in chain.inputs(item.good) if source_of(g, chain) == EXTRACT]
+    return list(dict.fromkeys(out))
+
+
 def pick_maker(candidates: list[Maker]) -> Maker | None:
     """The exporter with the best known supply (unknown last), then the lowest price, then the symbol."""
     def rank(m: Maker):

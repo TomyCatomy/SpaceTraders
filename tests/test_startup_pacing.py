@@ -43,14 +43,15 @@ def test_buying_pauses_at_limited_and_resumes_at_moderate():
 
 
 def test_a_gate_behind_its_24_hour_schedule_is_bought_at_the_cap_whatever_the_supply():
-    assert due(_plan().materials[0], _plan(), NOW + timedelta(hours=12), 24.0) == 50
-    assert paused(_obs("SCARCE", later=12), _prog(), CFG) == {}  # nothing bought in 12 h: 100 > 50 due, both behind
+    assert due(_plan().materials[0], _plan(), NOW + timedelta(hours=12), 24.0) == 88  # x^3: 12.5% by half time
+    # nothing bought in 12 h: FAB_MATS 100 > 88 due + 10 slack is behind (10 circuits are within 9 + 1 slack)
+    assert set(paused(_obs("SCARCE", later=12), _prog(), CFG)) == {"ADVANCED_CIRCUITRY"}
     assert set(paused(_obs("SCARCE", later=1), _prog(), CFG)) == {"FAB_MATS", "ADVANCED_CIRCUITRY"}  # 1 h in: fine
 
 
 def test_behind_lifts_the_brake_only_for_the_material_that_is_behind():
     obs = _obs("SCARCE", later=12, needs={"FAB_MATS": 100, "ADVANCED_CIRCUITRY": 4})
-    assert set(paused(obs, _prog(), CFG)) == {"ADVANCED_CIRCUITRY"}  # 100 > 50 due: behind; 4 <= 5 due: on schedule
+    assert set(paused(obs, _prog(), CFG)) == {"ADVANCED_CIRCUITRY"}  # 100 > 88+10: behind; 4 <= 9: on schedule
     assert full_cap(CFG, obs.resting, obs.gate_goods, paused(obs, _prog(), CFG))["ADVANCED_CIRCUITRY"] == 0
 
 

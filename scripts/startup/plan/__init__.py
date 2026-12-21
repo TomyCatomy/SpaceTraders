@@ -3,9 +3,9 @@
 `model` (the stored data), `build` (the pure builder from what the observation read), `schedule` (the
 deadline and the maker-supply brake).
 """
-from scripts.startup.plan.build import build_plan, pick_maker, source_of
+from scripts.startup.plan.build import build_plan, pick_maker, source_of, wanted_goods
 from scripts.startup.plan.model import BUY, EXTRACT, GatePlan, InputPlan, Maker, MaterialPlan
 from scripts.startup.plan.schedule import behind, due, paused, rate
 
 __all__ = ["BUY", "EXTRACT", "GatePlan", "InputPlan", "Maker", "MaterialPlan", "behind", "build_plan", "due",
-           "paused", "pick_maker", "rate", "source_of"]
+           "paused", "pick_maker", "rate", "source_of", "wanted_goods"]

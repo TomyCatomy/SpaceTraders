@@ -1,7 +1,7 @@
 """Where the extraction may go: the sites its ships can reach and leave again, best first (read from the cache)."""
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Any, Sequence
 
 from actors.extract import MINE, SIPHON
 from actors.extraction import SiteRank, craft_of, rank_sites
@@ -13,6 +13,7 @@ from scripts.startup.fleet import MINERS, SIPHONS, SURVEYORS
 class SiteChoice:
     waypoint: str
     drift: bool  # only a one-way DRIFT trip gets some ship there
+    goods: tuple[str, ...] = ()  # what the site is known to yield (its surveys' deposits)
 
 
 @dataclass
@@ -34,14 +35,18 @@ def _view(reader: Any, system: str, now: datetime, mode: str, ships: list[str], 
     cached = [c for c in (reader.ship(s) for s in ships) if c is not None]
     plain = rank_sites(reader, system, now, mode, crafts=[craft_of(c.value) for c in cached])
     view = SiteView(known=[r.waypoint for r in plain])
-    view.choices = [SiteChoice(r.waypoint, False) for r in plain if _usable(r) and r.reachable is not False]
+    view.choices = [_choice(r, False) for r in plain if _usable(r) and r.reachable is not False]
     view.reachable = [r.waypoint for r in plain if r.reachable is not False]
     if drift and cached:
         far = rank_sites(reader, system, now, mode, crafts=[craft_of(c.value, True) for c in cached])
-        view.choices += [SiteChoice(r.waypoint, True) for r in far if _usable(r) and r.waypoint not in view.reachable
+        view.choices += [_choice(r, True) for r in far if _usable(r) and r.waypoint not in view.reachable
                          and r.reachable is not False]
         view.reachable += [r.waypoint for r in far if r.reachable is not False and r.waypoint not in view.reachable]
     return view
+
+
+def _choice(rank: SiteRank, drift: bool) -> SiteChoice:
+    return SiteChoice(rank.waypoint, drift, tuple(rank.found))
 
 
 def _usable(rank: SiteRank) -> bool:
@@ -59,6 +64,12 @@ LABELS = {MINE: "mining", SIPHON: "gas giant"}
 REFUSALS = 2  # starts naming a site that were refused before the next best site is tried
 
 
-def usable_choice(view: SiteView | None, refused: dict[str, int]) -> SiteChoice | None:
-    """The best choice of `view` that fewer than REFUSALS starts named in vain; None if there is none."""
-    return next((c for c in view.choices if refused.get(c.waypoint, 0) < REFUSALS), None) if view else None
+def usable_choice(view: SiteView | None, refused: dict[str, int], wanted: Sequence[str] = ()) -> SiteChoice | None:
+    """The best choice of `view` that fewer than REFUSALS starts named in vain: the one yielding most of the `wanted`
+    goods (the plan's inputs), then the view's own order (cruising before drifting, best value first)."""
+    open_ = [c for c in (view.choices if view else []) if refused.get(c.waypoint, 0) < REFUSALS]
+    return min(open_, key=lambda c: -hits(c, wanted), default=None)
+
+
+def hits(choice: SiteChoice, wanted: Sequence[str]) -> int:
+    return len(set(choice.goods) & set(wanted))

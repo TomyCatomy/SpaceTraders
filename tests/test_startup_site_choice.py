@@ -87,3 +87,18 @@ def test_a_reachable_site_nobody_surveyed_yet_is_waited_for_not_given_up():
     unsurveyed = SiteView([], [NEAR], [NEAR, FAR])
     [action] = extracting(seen(unsurveyed, surveys=0), progress(Phase.EXTRACTION))
     assert action.waiting and "waiting for a survey of a reachable site" in action.text
+
+
+def test_the_site_yielding_the_plans_inputs_wins_and_its_surveyor_prefers_them():
+    from models.systems.supply_chain import SupplyChain
+    from scripts.startup.plan import wanted_goods
+    from scripts.startup.plan.build import build_plan
+    chain = SupplyChain(exportToImportMap={"FAB_MATS": ["IRON", "QUARTZ_SAND"], "IRON": ["IRON_ORE"]})
+    wanted = wanted_goods(build_plan(NOW, "G", {"FAB_MATS": 5}, chain, {}, {}), chain)
+    assert wanted == ["QUARTZ_SAND", "IRON_ORE"]  # sand is mined; IRON is bought, so its ore is mined for its maker
+    mine = SiteView([SiteChoice(NEAR, False, ("COPPER_ORE",)), SiteChoice(OTHER, False, ("QUARTZ_SAND", "ICE"))],
+                    [NEAR, OTHER], [NEAR, OTHER])
+    site = extraction_crew(seen(mine), config(), inputs=wanted).params["sites"][0]
+    assert (site["waypoint"], site["prefer_goods"]) == (OTHER, ["QUARTZ_SAND"])
+    plain = extraction_crew(seen(mine), config()).params["sites"][0]  # no plan: the best ranked site, no preference
+    assert plain["waypoint"] == NEAR and "prefer_goods" not in plain

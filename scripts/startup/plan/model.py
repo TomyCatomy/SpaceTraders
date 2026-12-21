@@ -36,6 +36,9 @@ class GatePlan(BaseModel):
     def unknown_makers(self) -> list[str]:
         return [m.good for m in self.materials if m.maker is None]
 
+    def materials_inputs(self) -> list[InputPlan]:
+        return [i for m in self.materials for i in m.inputs]
+
     def inputs(self) -> dict[str, str]:
         """Every input good of the plan -> its source."""
         return {i.good: i.source for m in self.materials for i in m.inputs}

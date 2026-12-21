@@ -10,8 +10,9 @@ def elapsed_hours(plan: GatePlan, now: datetime) -> float:
 
 
 def due(material: MaterialPlan, plan: GatePlan, now: datetime, hours: float) -> int:
-    """Units that may still be missing now if the gate is to be done `hours` after the plan: linear in time."""
-    return round(material.units * max(0.0, 1 - elapsed_hours(plan, now) / hours))
+    """Units that may still be missing now if the gate is to be done `hours` after the plan: the share bought by
+    then is x^3 of the time share x in [0, 1] (slow at first, while the makers' supply and our income build up)."""
+    return round(material.units * (1 - min(1.0, elapsed_hours(plan, now) / hours) ** 3))
 
 
 def behind(material: MaterialPlan, remaining: int, plan: GatePlan, now: datetime, hours: float,
