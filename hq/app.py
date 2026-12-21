@@ -11,7 +11,8 @@ before exposing it any further. OpenAPI docs are served at /docs and /openapi.js
 
 Command results: `CommandResult` JSON. On failure (`ok=False`) the HTTP status follows `error_kind`: not_found 404,
 conflict 409 (lease held, actor finished or exists, dispatcher cannot be cancelled), invalid 422 (unknown kind or job,
-state or policy does not validate), unavailable 503, unsupported 501.
+state or policy does not validate), unavailable 503, unsupported 501. Every error body (also the routes' own
+404s and FastAPI's 422) has `ok`, `error_kind`, `code`, `error`, `fix`, `blocked_by` (hq/errors.py).
 
 Events: `GET /events` streams actor changes as Server-Sent Events (hq/sse.py, runtime/events.py).
 """
@@ -20,6 +21,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from hq import errors
 from hq.routes import ROUTERS
 from hq.services import ServicesFactory, live_services
 from hq.settings import HQSettings
@@ -39,6 +41,7 @@ def create_app(services: ServicesFactory | None = None, settings: HQSettings | N
     if settings.cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"],
                            allow_headers=["*"])
+    errors.install(app)
     for router in ROUTERS:
         app.include_router(router)
     return app

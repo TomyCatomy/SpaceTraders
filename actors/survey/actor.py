@@ -48,12 +48,14 @@ async def pick(s: SurveyState, ctx: StepContext) -> Outcome:
 async def travel(s: SurveyState, ctx: StepContext) -> Outcome:
     if s.position == s.waypoint and s.nav_status != "IN_TRANSIT":
         return SurveyPhase.ORBIT
-    return Call(TravelState(ship=s.ship, dest=s.waypoint, dock=False), then=SurveyPhase.ARRIVED)
+    trip = TravelState(ship=s.ship, dest=s.waypoint, dock=False, drift_escape=s.one_way)
+    return Call(trip, then=SurveyPhase.ARRIVED)
 
 
 async def arrived(s: SurveyState, ctx: StepContext) -> Outcome:
     trip = finished_sub(s, TravelState)  # a failed trip fails the survey
     s.position, s.nav_status = s.waypoint, trip.nav_status  # DOCKED after a refuel stop on the last hop
+    s.trip_seconds = trip.planned_seconds
     return SurveyPhase.ORBIT
 
 

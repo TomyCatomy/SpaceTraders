@@ -4,6 +4,9 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Literal
 
+from actors.jump import JumpLink
+from actors.trade.history import RoundRecord, RoundStart
+from actors.trade.lean import LEAN_MARGIN
 from actors.trade.plan import TradePlan
 from actors.trade.quotes import DEFAULT_MIN_PROFIT, DEFAULT_SPEED, MAX_BATCHES, PRICE_MAX_AGE, PRICE_STEP, Quote
 from runtime.clock import Clock
@@ -34,14 +37,19 @@ class TradeState(BaseState):
 
     ship: str
     min_profit: int = DEFAULT_MIN_PROFIT  # per round, estimated, fuel included
-    credit_reserve: int = 0  # never spend credits below this
+    credit_reserve: int = 0  # never spend credits below this, unless the round is lean (lean.py)
+    lean_margin: int | None = LEAN_MARGIN  # lean rounds when credits < reserve + this (lean.py); None: never
     price_max_age: timedelta = PRICE_MAX_AGE
     rounds: int | None = 1  # None: trade until no route clears min_profit
+    burn: bool = True  # price legs in BURN too and let trips fly it, valued at the plan's profit per second
     max_batches: int = MAX_BATCHES
     price_step: float = PRICE_STEP
+    cross_system: bool = False  # also trade with the systems our gate links (cached prices; trips jump)
+    jump_cooldown: int | None = None  # seconds a jump costs (None: the observed reactor cooldown, else the default)
 
     # The ship, as last seen. While in transit, `location` is where it is going.
     system: str | None = None
+    home: str | None = None  # the system first seen: its gate's links are the ones planned with
     location: str | None = None
     nav_status: str | None = None
     fuel: int = 0
@@ -51,6 +59,7 @@ class TradeState(BaseState):
     cargo: dict[str, int] = {}
     coords: dict[str, tuple[int, int]] | None = None
     quotes: dict[str, dict[str, Quote]] = {}  # market -> good -> prices this actor read (overlay on the cache)
+    links: list[JumpLink] = []  # the jump links of the latest plan (cross_system)
 
     # This round.
     plan: TradePlan | None = None
@@ -62,9 +71,11 @@ class TradeState(BaseState):
     price: int | None = None  # the good's current purchase price (buying) or sell price (selling), estimated after
     trade_volume: int | None = None  # a transaction
     credits: int | None = None
+    cash: int | None = None  # what the budget leaves this trade of those credits (budget.py); None: the credits
 
     rounds_done: int = 0
     reason: str | None = None  # why the actor stopped or last dropped a plan
+    ran_out: bool = False  # stopped at PLAN with no paying route (not at its `rounds` limit): a pool runs it again
 
     # Bookkeeping for observability. Lost for a transaction whose response a crash lost; fuel not included.
     bought: int = 0
@@ -72,6 +83,19 @@ class TradeState(BaseState):
     sold: int = 0
     earned: int = 0
     profit: int = 0  # earned - spent
+    round_start: RoundStart | None = None  # the books when this round's plan was chosen
+    history: list[RoundRecord] = []  # the latest rounds: plan vs outcome (actors/trade/history.py)
+
+    @property
+    def spendable(self) -> int | None:
+        return self.credits if self.cash is None else self.cash
+
+    def lendable(self) -> bool:
+        """Nothing aboard (as last seen): lending the ship away loses at most a trip to a buy market."""
+        return not any(self.cargo.values())
+
+    def out_of_work(self) -> bool:
+        return self.ran_out
 
     def claims(self) -> set[str]:
         return {ship_lease(self.ship)}

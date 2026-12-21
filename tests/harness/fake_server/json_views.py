@@ -16,17 +16,18 @@ class _Json(_World):
         return (["MARKETPLACE"] if wp.marketplace else []) + (["SHIPYARD"] if wp.shipyard else []) + wp.traits
 
     def _waypoint_json(self, wp: FakeWaypoint) -> dict:
-        return {**self._route_waypoint(wp.symbol), "orbitals": [],
+        building = {"isUnderConstruction": any(done < req for req, done in wp.materials.values())}
+        return {**self._route_waypoint(wp.symbol), "orbitals": [], **building,
                 "traits": [{"symbol": t, "name": t.title(), "description": t} for t in self._traits(wp)]}
 
     def _route_waypoint(self, symbol: str) -> dict:
         wp = self.waypoints[symbol]
-        return {"symbol": symbol, "type": wp.type, "systemSymbol": self.system, "x": wp.x, "y": wp.y}
+        return {"symbol": symbol, "type": wp.type, "systemSymbol": _system_of(symbol), "x": wp.x, "y": wp.y}
 
     def _nav_json(self, ship: FakeShip) -> dict:
         now = self.clock.now().isoformat()
         return {
-            "systemSymbol": self.system,
+            "systemSymbol": _system_of(ship.location),
             "waypointSymbol": ship.location,
             "route": {"origin": self._route_waypoint(ship.origin),
                       "destination": self._route_waypoint(ship.destination),
@@ -40,8 +41,8 @@ class _Json(_World):
         return {"current": ship.fuel, "capacity": ship.fuel_capacity}
 
     def _agent_json(self) -> dict:
-        return {"accountId": "acct", "symbol": "TESTER", "headquarters": "X1-TEST-A1", "credits": self.credits,
-                "startingFaction": "COSMIC", "shipCount": len(self.ships)}
+        return {"accountId": "acct", "symbol": self.agent_symbol, "headquarters": "X1-TEST-A1",
+                "credits": self.credits, "startingFaction": self.faction, "shipCount": len(self.ships)}
 
     def _cargo_json(self, ship: FakeShip) -> dict:
         return {"capacity": ship.cargo_capacity, "units": ship.cargo_units,
@@ -83,3 +84,8 @@ class _Json(_World):
         return {"shipSymbol": ship.symbol, "totalSeconds": ship.cooldown_total,
                 "remainingSeconds": math.ceil((ship.cooldown_until - now).total_seconds()),
                 "expiration": _timestamp(ship.cooldown_until)}
+
+
+def _system_of(waypoint: str) -> str:
+    """X1-SYS-WP is in X1-SYS."""
+    return "-".join(waypoint.split("-")[:2])

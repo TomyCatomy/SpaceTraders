@@ -2,6 +2,7 @@
 from enum import StrEnum
 from typing import Literal
 
+from actors.jump import system_of
 from actors.supply import DropOffState
 from actors.travel import TravelState
 from models.contracts.contract import Contract, ContractOrder
@@ -18,6 +19,7 @@ class DeliverPhase(StrEnum):
     SAW_SHIP = "SAW_SHIP"
     SAW_CONTRACT = "SAW_CONTRACT"
     ARRIVED = "ARRIVED"
+    HOME = "HOME"  # the trip back to `home` (another system) is done
     DELIVER = "DELIVER"
 
 
@@ -26,6 +28,12 @@ class DeliverContractState(DropOffState):
     phase: DeliverPhase = DeliverPhase.SHIP
 
     contract_id: str  # an accepted PROCUREMENT contract
+    # A contract in another system: fly there through the gates (TravelTo `allow_jump`, `via`: the gates to jump to in
+    # turn), and after the last delivery back to where the ship started (`home`, from the first read), through `back`.
+    allow_jump: bool = False
+    via: list[str] = []
+    back: list[str] = []
+    home: str | None = None
 
     # The ship, as last seen. While in transit, `location` is where it is going.
     location: str | None = None
@@ -41,6 +49,8 @@ def _see_ship(s: DeliverContractState, ship: Ship) -> None:
     s.location, s.nav_status = nav.waypointSymbol, nav.status
     if nav.status == "IN_TRANSIT":
         s.location = nav.route.destination.symbol
+    if s.allow_jump and s.home is None:
+        s.home = s.location
     _see_cargo(s, ship.cargo)
 
 
@@ -77,8 +87,17 @@ def _pick(s: DeliverContractState) -> tuple[ContractOrder, int] | None:
 def _next(s: DeliverContractState) -> Outcome:
     picked = _pick(s)
     if picked is None:
-        return None
+        return _go_home(s)
     dest = picked[0].destinationSymbol
     if s.location != dest or s.nav_status != "DOCKED":
-        return Call(TravelState(ship=s.ship, dest=dest, dock=True), then=DeliverPhase.ARRIVED)
+        return Call(TravelState(ship=s.ship, dest=dest, dock=True, allow_burn=s.burn, time_value=s.time_value,
+                                allow_jump=s.allow_jump, via=s.via), then=DeliverPhase.ARRIVED)
     return DeliverPhase.DELIVER
+
+
+def _go_home(s: DeliverContractState) -> Outcome:
+    """Done delivering: a ship that jumped to the contract's system goes back to where it started."""
+    if s.home is None or s.location is None or system_of(s.location) == system_of(s.home):
+        return None
+    return Call(TravelState(ship=s.ship, dest=s.home, dock=False, allow_burn=s.burn, time_value=s.time_value,
+                            allow_jump=True, via=s.back), then=DeliverPhase.HOME)

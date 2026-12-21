@@ -1,13 +1,15 @@
 """The fetch states: one per read, each with a typed `result` and a `max_age`."""
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 from models.agents.agent import Agent
 from models.contracts.contract import Contract
 from models.fleet.ship import Ship
+from models.systems.jump_gate import Construction, JumpGate
 from models.systems.market import Market
 from models.systems.shipyard import Shipyard
+from models.systems.supply_chain import SupplyChain
 from models.systems.waypoint import Waypoint
 from runtime.state import BaseState
 
@@ -24,6 +26,8 @@ class FetchState(BaseState):
     result: Any = None  # set when done; subclasses narrow the type
     fetched_at: datetime | None = None  # when `result` was read from the API (clock time), cached or not
     from_cache: bool = False
+    # A read's answer is no progress of its own (runtime/state/progress.py): its reader's state shows what it learnt.
+    progress_ignores: ClassVar[frozenset[str]] = frozenset({"result", "fetched_at", "from_cache", "total", "complete"})
 
     def _took_cached(self) -> None:
         """Called once `result` was set from a cache hit; list fetches complete their bookkeeping here."""
@@ -106,3 +110,25 @@ class FetchContractsState(FetchState):
     """All our contracts (every page). Never answered by the cache (contracts appear unseen); its items are stored."""
     kind: Literal["fetch_contracts"] = "fetch_contracts"
     result: list[Contract] | None = None
+
+
+class FetchJumpGateState(FetchState):
+    """A jump gate's connections (static: they change only when a gate is built)."""
+    kind: Literal["fetch_jump_gate"] = "fetch_jump_gate"
+    system: str
+    waypoint: str
+    result: JumpGate | None = None
+
+
+class FetchConstructionState(FetchState):
+    """A construction site's materials (a gate being built). Never answered by the cache: others supply it too."""
+    kind: Literal["fetch_construction"] = "fetch_construction"
+    system: str
+    waypoint: str
+    result: Construction | None = None
+
+
+class FetchSupplyChainState(FetchState):
+    """The game's supply chain (global; rarely changes: callers accept a day-old answer)."""
+    kind: Literal["fetch_supply_chain"] = "fetch_supply_chain"
+    result: SupplyChain | None = None

@@ -26,7 +26,7 @@ class _SupervisorBase:
         self._fatal: asyncio.Future | None = None
         self._stopping = False  # set by stop(): no actor is started any more
         self._finish_listeners: list[Callable[[BaseState], None]] = []
-        self.leases = LeaseTable()
+        self.leases = LeaseTable(clock=ctx.clock)
         self.events = events or EventBus(clock=ctx.clock)
 
     @property

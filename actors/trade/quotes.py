@@ -4,6 +4,7 @@ from typing import Any, Iterable
 
 from pydantic import BaseModel
 
+from actors.routing import DEFAULT_FUEL_PRICE
 from models.systems.market import Market
 
 PRICE_MAX_AGE = timedelta(hours=1)  # known prices older than this are ignored
@@ -18,13 +19,12 @@ MAX_BATCHES = 3  # at most this many tradeVolume transactions per side and round
 PRICE_STEP = 0.05  # assumed price move per tradeVolume transaction: +5% buying, -5% selling
 
 
-DEFAULT_FUEL_PRICE = 100  # credits per market unit of FUEL (100 tank units) when no FUEL price is known
-
-
 DEFAULT_SPEED = 30  # engine speed the job factory assumes (it only ranks; the actor uses the ship's)
 
 
-ROUND_OVERHEAD_SECONDS = 60  # docking, market reads and transactions per round, for the profit per hour
+# Docking, market reads and transactions per round, for the profit per hour. Measured live (X1-AN9, 14 legs of light
+# shuttles): each stop adds 1-3 s to the flight formula's time, so about 5 s for a round's two stops (it was 60).
+ROUND_OVERHEAD_SECONDS = 5
 
 
 MAX_REPLANS = 3  # plans dropped per round because the margin vanished, before the actor gives up

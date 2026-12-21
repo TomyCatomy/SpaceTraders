@@ -4,11 +4,11 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from actors.dispatcher import Assignment
-from actors.jobs import ShipInfo
+from hq.stalled_schemas import StalledCounts
+from hq.usage_schemas import SchedulerView
 from models.agents.agent import Agent
-from models.fleet.ship import Ship
 from models.systems.market import Market
+from models.systems.shipyard import Shipyard
 
 
 class ActorView(BaseModel):
@@ -55,29 +55,6 @@ class LeaseView(BaseModel):
     ship_fetched_at: datetime | None
 
 
-class DispatcherShip(ShipInfo):
-    """A ship as of the dispatcher's last scan, with who holds it and what the dispatcher knows about it."""
-    held_by: list[str]  # actors holding its lease
-    assignment: Assignment | None  # the dispatcher job running on it
-    reserved: bool  # policy.reserved: never assigned by the dispatcher
-    held: bool  # its dispatcher job was cancelled: not reassigned until the next policy change
-    job_failures: int
-    retry_after: datetime | None
-    last_outcome: str | None
-
-
-class ShipView(BaseModel):
-    symbol: str
-    dispatcher: DispatcherShip | None  # None if the dispatcher has not scanned this ship (yet)
-    cached: Ship | None  # the cache's copy, None if not cached
-    cached_at: datetime | None
-
-
-class JobView(BaseModel):
-    name: str
-    description: str
-
-
 class MarketView(BaseModel):
     symbol: str
     market: Market  # the latest read; `tradeGoods` from the last read that had prices
@@ -104,20 +81,26 @@ class GoodPrices(BaseModel):
     sell: list[GoodPriceView]  # where to sell: highest sell price first
 
 
+class ShipyardView(BaseModel):
+    symbol: str
+    shipyard: Shipyard  # the latest read; `ships` (prices, specs) from the last read that had them
+    fetched_at: datetime  # the latest read (ship types)
+    prices_at: datetime | None  # when the ships for sale were read; None if prices were never seen
+
+
+class ShipPriceView(BaseModel):
+    shipyard: str
+    system: str
+    ship_type: str
+    purchase_price: int
+    supply: str | None
+    activity: str | None
+    prices_at: datetime
+
+
 class AgentView(BaseModel):
     agent: Agent
     fetched_at: datetime
-
-
-class SchedulerView(BaseModel):
-    queued: int
-    queued_by_priority: dict[int, int]
-    in_flight: int
-    sent: int
-    rate_limited: int
-    oldest_wait_seconds: float
-    paused_until: datetime | None
-    pool_tokens: float
 
 
 class Health(BaseModel):
@@ -125,6 +108,7 @@ class Health(BaseModel):
     dispatcher_actor_id: str | None
     actors: ActorCounts
     scheduler: SchedulerView | None  # None when HQ runs without a scheduler (tests)
+    stalled: StalledCounts | None = None  # GET /actors/stalled at its default minutes, as counts
 
 
 class Accepted(BaseModel):

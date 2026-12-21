@@ -26,7 +26,7 @@ and their leases) only touch the main file.
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import MetaData, create_engine, event, text
+from sqlalchemy import MetaData, create_engine, event, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy.pool import StaticPool
@@ -92,3 +92,31 @@ def create_all(engine: Engine) -> None:
                 connection.execute(text(f"CREATE SCHEMA IF NOT EXISTS {schema}"))
     RuntimeBase.metadata.create_all(engine)
     CacheBase.metadata.create_all(engine)
+    add_missing_columns(engine)
+
+
+def add_missing_columns(engine: Engine) -> None:
+    """`ALTER TABLE ... ADD COLUMN` for each nullable column a declared table lacks in an existing database (no other
+    migration exists; the ledger cannot be rebuilt from the API, so a new column there must not need a new file)."""
+    inspector = inspect(engine)
+    for base in (RuntimeBase, CacheBase):
+        for table in base.metadata.sorted_tables:
+            if not inspector.has_table(table.name, schema=table.schema):
+                continue
+            have = {c["name"] for c in inspector.get_columns(table.name, schema=table.schema)}
+            for column in table.columns:
+                if column.name not in have and column.nullable and not column.primary_key:
+                    _add_column(engine, table, column)
+
+
+def _add_column(engine: Engine, table: Any, column: Any) -> None:
+    schema = table.schema if engine.dialect.name != "sqlite" or table.schema != RUNTIME_SCHEMA else None
+    name = f"{schema}.{table.name}" if schema else table.name
+    kind = column.type.compile(dialect=engine.dialect)
+    with engine.begin() as connection:
+        connection.execute(text(f"ALTER TABLE {name} ADD COLUMN {column.name} {kind}"))
+        if column.index:
+            index = f"ix_{table.name}_{column.name}"
+            if engine.dialect.name == "sqlite":  # the schema qualifies the index, not the table
+                index, name = (f"{schema}.{index}" if schema else index), table.name
+            connection.execute(text(f"CREATE INDEX IF NOT EXISTS {index} ON {name} ({column.name})"))

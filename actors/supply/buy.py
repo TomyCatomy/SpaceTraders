@@ -1,53 +1,41 @@
 """BuyGood: buy a good at a market, the simplest acquisition."""
-from enum import StrEnum
-from typing import Literal
-
 from actors.fetch import FetchMarketState, FetchShipState
-from actors.supply.acquire import AcquireState, SupplyError, acquired_enough, free_room, see_cargo, see_ship
+from actors.supply.acquire import SupplyError, acquired_enough, free_room, see_cargo, see_ship
+from actors.supply.buy_state import BuyGoodState, BuyPhase
+from actors.supply.credits import (
+    INSUFFICIENT_CREDITS,
+    affordable_units,
+    buy_fetch_credits,
+    buy_saw_credits,
+    paid,
+    register_claim,
+    release_claim,
+    wait_for_credits,
+)
+from actors.supply.turns import buy_take_turn
 from actors.travel import TravelState
-from client.errors import is_permanent_error
+from client.errors import error_code, is_permanent_error
 from client.scheduler import Priority
 from runtime.actor import Actor, Call, Outcome, StepContext
 from runtime.state import finished_sub
 from runtime.writeback import note_response
 
 
-class BuyPhase(StrEnum):
-    SHIP = "SHIP"
-    SAW_SHIP = "SAW_SHIP"
-    ARRIVED = "ARRIVED"
-    MARKET = "MARKET"
-    SAW_MARKET = "SAW_MARKET"
-    BUY = "BUY"
-
-
-class BuyGoodState(AcquireState):
-    """
-    Buy `units` of `good` at the market at `at`: read the ship (fresh), travel there (docked), read the market
-    (fresh: prices are only shown while a ship is there), buy in transactions of at most `tradeVolume`. Ends docked
-    at the market. Fails (SupplyError) when the good is not for sale there, costs more than `max_unit_price`, or the
-    hold is full of other goods before anything was bought.
-    """
-    kind: Literal["acquire_buy"] = "acquire_buy"
-    phase: BuyPhase = BuyPhase.SHIP
-
-    max_unit_price: int | None = None
-    # This visit to the market: cleared on every read of the ship.
-    price: int | None = None
-    trade_volume: int | None = None
-
-    bought: int = 0  # bookkeeping (lost for a purchase whose response a crash lost)
-    spent: int = 0
-
-
-def _buy_next(s: BuyGoodState) -> Outcome:
+def _buy_next(s: BuyGoodState, ctx: StepContext) -> Outcome:
     if acquired_enough(s):
+        release_claim(s, ctx)  # the budget holds nothing for a buyer that has what it came for
         if s.gained == 0 and s.units > 0:
             raise SupplyError(f"{s.ship}'s hold is full ({s.cargo}); no room for {s.good}")
         return None
     if s.location != s.at or s.nav_status != "DOCKED":
-        return Call(TravelState(ship=s.ship, dest=s.at, dock=True), then=BuyPhase.ARRIVED)
-    return BuyPhase.MARKET if s.price is None else BuyPhase.BUY
+        s.trading = False
+        return Call(TravelState(ship=s.ship, dest=s.at, dock=True, allow_burn=s.burn,
+                                time_value=s.time_value), then=BuyPhase.ARRIVED)
+    if s.limited() and not s.trading:
+        return BuyPhase.TURN  # buyers with a price limit take turns at a market (actors/supply/turns.py)
+    if s.price is None:
+        return BuyPhase.MARKET
+    return BuyPhase.CREDITS if s.credits is None else BuyPhase.BUY
 
 
 async def buy_fetch_ship(s: BuyGoodState, ctx: StepContext) -> Outcome:
@@ -58,10 +46,11 @@ async def buy_fetch_ship(s: BuyGoodState, ctx: StepContext) -> Outcome:
 
 async def buy_saw_ship(s: BuyGoodState, ctx: StepContext) -> Outcome:
     see_ship(s, finished_sub(s, FetchShipState).result)
-    s.price = s.trade_volume = None
+    s.price = s.trade_volume = s.credits = None
     if s.start_held is None:
         s.start_held = s.held
-    return _buy_next(s)
+    register_claim(s, ctx)
+    return _buy_next(s, ctx)
 
 
 async def buy_arrived(s: BuyGoodState, ctx: StepContext) -> Outcome:
@@ -79,19 +68,36 @@ async def buy_saw_market(s: BuyGoodState, ctx: StepContext) -> Outcome:
     if trade is None:
         raise SupplyError(f"{s.good} is not for sale at {s.at}")
     if s.max_unit_price is not None and trade.purchasePrice > s.max_unit_price:
+        if s.gained > 0:
+            release_claim(s, ctx)
+            return None  # the price climbed past the limit while buying: done with what it has
         raise SupplyError(f"{s.good} costs {trade.purchasePrice} at {s.at}, above the limit {s.max_unit_price}")
+    if s.stop_above is not None and trade.purchasePrice > s.stop_above:
+        release_claim(s, ctx)
+        return None  # too dear now: done with what it has
     s.price, s.trade_volume = trade.purchasePrice, trade.tradeVolume
-    return _buy_next(s)
+    return _buy_next(s, ctx)
 
 
 async def buy_purchase(s: BuyGoodState, ctx: StepContext) -> Outcome:
-    units = min(s.trade_volume, s.start_held + s.units - s.held, free_room(s))
+    if s.credits is None:
+        return BuyPhase.CREDITS
+    lot = min(s.trade_volume, s.start_held + s.units - s.held, free_room(s))
+    affordable = affordable_units(s, lot, ctx)
+    if affordable < 1:
+        return wait_for_credits(s, ctx)
+    s.waiting_credits = False
+    units = min(lot, affordable)
     result = await ctx.api.fleet.purchase(s.ship, s.good, units)
     note_response(ctx, s.ship, result)
     see_cargo(s, result.cargo)
     s.bought += result.transaction.units
     s.spent += result.transaction.totalPrice
-    return _buy_next(s)
+    s.credits = result.agent.credits
+    paid(s, ctx, result.transaction.totalPrice)
+    if s.limited():
+        s.price = None  # the purchase moved the price: read it again before the next lot
+    return _buy_next(s, ctx)
 
 
 class BuyGood(Actor[BuyGoodState]):
@@ -100,19 +106,26 @@ class BuyGood(Actor[BuyGoodState]):
         BuyPhase.SHIP: buy_fetch_ship,
         BuyPhase.SAW_SHIP: buy_saw_ship,
         BuyPhase.ARRIVED: buy_arrived,
+        BuyPhase.TURN: buy_take_turn,
         BuyPhase.MARKET: buy_fetch_market,
         BuyPhase.SAW_MARKET: buy_saw_market,
+        BuyPhase.CREDITS: buy_fetch_credits,
+        BuyPhase.SAW_CREDITS: buy_saw_credits,
         BuyPhase.BUY: buy_purchase,
     }
     priority = Priority.INCOME
 
     @staticmethod
     def is_permanent(error: Exception) -> bool:
+        """Too few credits (4600) is never permanent: it waits and re-checks (reconcile)."""
+        if error_code(error) == INSUFFICIENT_CREDITS:
+            return False
         return isinstance(error, SupplyError) or is_permanent_error(error)
 
     @staticmethod
     async def reconcile(s: BuyGoodState, ctx: StepContext) -> None:
         """A purchase may have been applied unseen: re-read the ship (`start_held` stays, so nothing is bought
-        twice)."""
+        twice), and read the credits from the API too (a refused purchase means they moved)."""
         if s.sub is None and s.phase is BuyPhase.BUY:
             s.phase = BuyPhase.SHIP
+            s.credits, s.recheck = None, True

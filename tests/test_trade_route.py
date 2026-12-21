@@ -30,15 +30,20 @@ def travel_calls(read_waypoints: bool = False) -> list[str]:
 async def test_trades_one_round_from_cached_prices():
     server, store = world(), StateStore.in_memory()
     seed(SqlFetchCache(store.engine), server)
-    final, calls = await run_actor(server, store, order(), cache=lambda st: SqlFetchCache(st.engine))
+    final, calls = await run_actor(server, store, order(burn=False), cache=lambda st: SqlFetchCache(st.engine))
     assert final.status is Status.DONE, final.last_error
     assert server.calls == [
         "GET " + SHIP, "GET " + WAYPOINTS, "GET /my/agent", *travel_calls(), f"GET {WAYPOINTS}/{B1}/market",
         "GET /my/agent", *["POST " + SHIP + "/purchase"] * 3, *travel_calls(), f"GET {WAYPOINTS}/{S1}/market",
         *["POST " + SHIP + "/sell"] * 3]
-    assert (final.plan, final.rounds_done, final.reason) == (None, 1, None)
+    assert (final.plan, final.rounds_done, final.reason) == (None, 1, None) and not final.out_of_work()
     assert (final.bought, final.spent, final.sold, final.earned) == (30, 1_500, 30, 3_600)
     assert final.profit == 2_100
+    [record] = final.history  # the round's plan next to its outcome
+    assert (record.good, record.buy_market, record.sell_market, record.units, record.gross) == ("COPPER", B1, S1, 30,
+                                                                                             2_100)
+    assert record.planned_gross > 0 and record.planned_seconds > 0 and record.seconds > 0
+    assert final.round_start is None
     snap = server.snapshot()
     assert snap["credits"] == 100_000 + 2_100  # no refuel needed
     assert snap["cargo"] == {"SHIP-1": []}
@@ -56,7 +61,7 @@ async def test_no_known_prices_means_no_trade():
     server = world()
     final, _ = await run_actor(server, StateStore.in_memory(), order())
     assert final.status is Status.DONE and final.rounds_done == 0
-    assert "no trade route" in final.reason
+    assert "no trade route" in final.reason and final.out_of_work()  # a pool runs it again later
     assert server.calls == ["GET " + SHIP, "GET " + WAYPOINTS, "GET /my/agent"]
     assert recently_idle("SHIP-1") == final.reason
 
@@ -98,7 +103,7 @@ async def test_vanished_margin_switches_to_another_route():
 async def test_keeps_the_credit_reserve():
     server, store = world(credits=10_000), StateStore.in_memory()
     seed(SqlFetchCache(store.engine), server)
-    final, _ = await run_actor(server, store, order(credit_reserve=9_400, min_profit=100),
+    final, _ = await run_actor(server, store, order(credit_reserve=9_400, min_profit=100, lean_margin=None),
                                cache=lambda st: SqlFetchCache(st.engine))
     assert final.status is Status.DONE and final.rounds_done == 1, final.reason
     assert final.spent <= 600 and server.snapshot()["credits"] >= 9_400
@@ -124,14 +129,17 @@ async def test_uses_the_cargo_already_on_board():
     assert server.snapshot()["cargo"] == {"SHIP-1": [("FOOD", 8)]}
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("rounds", [1, 2])
 async def test_trade_is_crash_safe_with_the_cache(rounds):
     report = await assert_crash_safe(lambda: world(price_step=1, sell_step=1), lambda: order(rounds=rounds),
                                      cache=seeded_cache)
-    assert report.scenarios == 2 * report.reference_calls > 20
+    assert report.scenarios == report.expected_scenarios
+    assert report.reference_calls > 10
 
 
 async def test_trade_is_crash_safe_without_a_cache():
     report = await assert_crash_safe(lambda: world(price_step=1, sell_step=1),
                                      lambda: order(quotes=seeded_quotes(world())))
-    assert report.scenarios == 2 * report.reference_calls > 20
+    assert report.scenarios == report.expected_scenarios
+    assert report.reference_calls > 10

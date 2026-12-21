@@ -13,9 +13,14 @@ Two parts:
   no loop of its own: it starts or finds the dispatcher actor, turns finish events into nudges, and carries out
   commands through the Supervisor. It knows nothing about who calls it.
 
-An idle ship is one no actor holds a lease on (paused actors keep theirs), that is not `reserved` by the policy,
-not `held` (its dispatcher job was cancelled) and not backing off after its jobs failed. Policy rules are tried in
-order; the first whose filters match and whose job factory returns a state wins (actors/jobs.py).
+An idle ship is one no actor holds a lease on (paused actors keep theirs), that no `hold` rule matches, not `held` (its
+job was cancelled, or a command took it out of an operation or held it) and not backing off after its jobs failed.
+Rules are tried in order; the first whose `match` fits and that does not decline wins (`choose.py`; jobs: actors/jobs).
+
+Ships and operations are changed through `MembersControl` (`members.py`, `moves.py`, `operation_ops.py`, `holds.py`):
+the add, remove and move commands work on any operation kind by its members protocol. `StartOperation` (`start.py`,
+`starts.py`, `start_buy.py`, `start_recover.py`) may stop the single-ship operations in its way (`replace`,
+`replaceable.py`).
 
 Events (runtime/events.py): besides the usual actor events, it publishes `dispatcher.job_started` when START starts a
 job, `dispatcher.ship_backoff` when a job failed and the ship waits, and `dispatcher.ship_held` when a job was
@@ -27,9 +32,10 @@ started in the next (START), which does not start it again if its row already ex
 """
 from actors.dispatcher.actor import DispatcherActor
 from actors.dispatcher.dispatcher import Dispatcher
-from actors.dispatcher.policy import Assignment, DispatcherPhase, DispatcherPolicy, DispatcherState, JobRule
+from actors.dispatcher.policy import Assignment, DispatcherPhase, DispatcherPolicy, DispatcherState
+from actors.dispatcher.ship_states import STATES as SHIP_STATES
 
 __all__ = [
     "Assignment", "Dispatcher", "DispatcherActor", "DispatcherPhase", "DispatcherPolicy", "DispatcherState",
-    "JobRule",
+    "SHIP_STATES",
 ]

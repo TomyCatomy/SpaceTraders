@@ -3,7 +3,7 @@ import asyncio
 import json
 from typing import Any
 
-from support.dispatcher import STATION_B, C
+from support.dispatcher import B, C
 from support.hq import running_hq
 
 from hq.app import close_event_streams
@@ -99,6 +99,7 @@ def seq_of(message: dict[str, Any]) -> int:
 
 async def test_event_stream_starts_with_a_snapshot_then_pushes_changes():
     async with running_hq() as hq:
+        others = hq.supervisor.events.subscribers  # the dispatcher's own (lending)
         async with EventStream(hq.app, "/events") as stream:
             assert stream.status == 200 and stream.headers["content-type"].startswith("text/event-stream")
             snapshot = await stream.next()
@@ -119,7 +120,7 @@ async def test_event_stream_starts_with_a_snapshot_then_pushes_changes():
             assert seqs == sorted(seqs) and seqs[0] > seq_of(snapshot)
             assert all(m["data"]["seq"] == seq_of(m) for m in messages)
         await asyncio.sleep(0)
-        assert hq.supervisor.events.subscribers == 0  # the disconnect unsubscribed it
+        assert hq.supervisor.events.subscribers == others  # the disconnect unsubscribed it
 
 
 async def test_event_stream_filters_and_whole_states():
@@ -133,7 +134,8 @@ async def test_event_stream_filters_and_whole_states():
             assert all(m["data"]["state"]["kind"] == "travel" for m in messages)
         path = f"/events?actor_id={hq.dispatcher.actor_id}&type=dispatcher.job_started&snapshot=false"
         async with EventStream(hq.app, path) as stream:
-            await hq.http.put("/policy", json={"rules": [STATION_B], "rescan_seconds": None})
+            rule = {"do": {"start": {"kind": "station", "params": {"waypoint": B}}}}
+            await hq.http.post("/automation/rules", json=rule)
             job = await stream.next()
             assert job["event"] == "dispatcher.job_started" and job["data"]["detail"]["job"] == "station"
             assert job["data"]["actor_id"] == hq.dispatcher.actor_id

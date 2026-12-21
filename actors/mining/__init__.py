@@ -5,7 +5,7 @@ gained `units` of it, or its hold is full (`AcquireState`, actors/supply.py).
 `MineGoodState` (kind `acquire_mine`):
 1. Read the ship (fresh): no laser or no hold fails (MiningError). The first read fixes `start_held` and `baseline`,
    the other goods it already carries (never jettisoned).
-2. Travel to `at` (`dock=False`; no FUEL bought into the hold), read the ship again, orbit if needed.
+2. Travel to `at` (`dock=False`; FUEL in the hold where the trip needs it, kept), read the ship again, orbit if needed.
 3. Loop: jettison the yields nobody wants (any good above its baseline but the good and `keep`, one good per step);
    survey when the ship has a surveyor, a cache keeps surveys and no valid cached survey has the good (after a survey
    without it, extract `SURVEY_MISS_EXTRACTIONS` times before surveying again); extract once the reactor cooldown is

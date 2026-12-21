@@ -1,6 +1,6 @@
 """
-Fetch actors: read one thing from the game (a ship, a system's waypoints, a market, a shipyard, our agent, our
-contracts) as a sub-actor.
+Fetch actors: read one thing from the game (a ship, a system's waypoints, a market, a shipyard, a jump gate, a
+construction site, the supply chain, our agent, our contracts) as a sub-actor.
 
     return Call(FetchShipState(ship=s.ship), then=Phase.SAW_SHIP)
     ...
@@ -19,28 +19,36 @@ Fetch actors only read, so they claim nothing and need no reconcile: after a cra
 """
 from actors.fetch.actors import (
     FetchAgent,
+    FetchConstruction,
     FetchContract,
     FetchContracts,
+    FetchJumpGate,
     FetchMarket,
     FetchShip,
     FetchShips,
     FetchShipyard,
+    FetchSupplyChain,
     FetchWaypoints,
 )
 from actors.fetch.states import (
     FetchAgentState,
+    FetchConstructionState,
     FetchContractsState,
     FetchContractState,
+    FetchJumpGateState,
     FetchMarketState,
     FetchShipsState,
     FetchShipState,
     FetchShipyardState,
     FetchState,
+    FetchSupplyChainState,
     FetchWaypointsState,
 )
 
 __all__ = [
-    "FetchAgent", "FetchAgentState", "FetchContract", "FetchContractState", "FetchContracts", "FetchContractsState",
-    "FetchMarket", "FetchMarketState", "FetchShip", "FetchShipState", "FetchShips", "FetchShipsState",
-    "FetchShipyard", "FetchShipyardState", "FetchState", "FetchWaypoints", "FetchWaypointsState",
+    "FetchAgent", "FetchAgentState", "FetchConstruction", "FetchConstructionState", "FetchContract",
+    "FetchContracts", "FetchContractsState", "FetchContractState", "FetchJumpGate", "FetchJumpGateState",
+    "FetchMarket", "FetchMarketState", "FetchShip", "FetchShips", "FetchShipsState", "FetchShipState",
+    "FetchShipyard", "FetchShipyardState", "FetchState", "FetchSupplyChain", "FetchSupplyChainState",
+    "FetchWaypoints", "FetchWaypointsState",
 ]

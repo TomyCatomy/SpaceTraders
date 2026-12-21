@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "spacetraders-hq": {
+      "command": "python",
+      "args": ["-m", "mcp_server"],
+      "env": {"HQ_URL": "http://127.0.0.1:8000"}
+    }
+  }
+}

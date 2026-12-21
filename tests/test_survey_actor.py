@@ -153,7 +153,7 @@ async def test_survey_is_crash_safe_and_never_hits_the_cooldown(cache):
 
     report = await assert_crash_safe(make_world, lambda: SurveyState(ship="SHIP-1", waypoint=AST, max_surveys=2),
                                      cache=cache)
-    assert report.scenarios == 2 * report.reference_calls
+    assert report.scenarios == report.expected_scenarios
     assert all(not w.conflicts for w in worlds), "a survey was sent during the cooldown"
     assert all(w.ships["SHIP-1"].location == AST for w in worlds)
 

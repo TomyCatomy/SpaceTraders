@@ -3,10 +3,11 @@ import functools
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, SerializeAsAny, field_validator
 
+from actors.contract.hooks import ContractHooks
 from actors.supply import SupplierState
 from runtime.actor import Outcome, StepContext
 from runtime.clock import Clock
@@ -39,7 +40,7 @@ class Batch(BaseModel):
     good: str
 
 
-class ContractState(BaseState):
+class ContractState(ContractHooks, BaseState):
     kind: Literal["contract"] = "contract"
     phase: ContractPhase = ContractPhase.SHIPS
     schema_version: int = 2  # 2: supplied by suppliers (1 bought and delivered itself)
@@ -48,6 +49,8 @@ class ContractState(BaseState):
     suppliers: list[SerializeAsAny[SupplierState]]  # templates, one good each
     poll: timedelta = DEFAULT_POLL
     max_failures: int = 3  # failed batches of one supplier in a row (without a delivery) before it is given up
+    burn: bool = False  # the drop-offs' trips (DeliverContract) may fly BURN hops
+    time_value: float | None = None  # the drop-offs' trips' value of time, credits/s
 
     holds: dict[str, int] = {}  # ship -> cargo capacity
     # The contract, as last seen.
@@ -55,12 +58,18 @@ class ContractState(BaseState):
     remaining: dict[str, int] = {}  # good -> units still to deliver
     on_fulfilled: int = 0
     sampled: dict[str, int] = {}  # good -> pipelines of its running batches, taken before the last read
+    sampled_at: dict[str, int] = {}  # market and good (`trade_lease`) -> pipelines of its limited buyers there
+    waiting: dict[str, str] = {}  # good -> why some of it was not sent in the last round (impact.py)
 
     batches: dict[str, Batch] = {}  # running batches by actor id
     batch_failures: dict[int, int] = {}  # supplier index -> failed batches in a row
     given_up: list[int] = []
     problems: list[str] = []
     stop_requested: bool = False  # set by `stop_contract`: send nothing more, wind the suppliers down
+    diverted: list[str] = []  # extraction operations carrying units for it: what they still owe counts as pipeline
+    diverted_units: int = 0  # as of the last planning round (progress.py)
+    leaving: list[str] = []  # buyers taken out while a batch of theirs runs: no new batch; then `gone`
+    gone: list[str] = []  # buyers that left: their suppliers are never used again, nor wound down
     terminated: list[str] = []  # the suppliers' terminate batches (actor ids)
 
     # Bookkeeping, from finished batches.
@@ -70,16 +79,26 @@ class ContractState(BaseState):
     delivered: int = 0
     left: int = 0  # units left aboard supplier ships
     earned: int = 0
+    # Recomputed every planning round (runtime/state/progress.py): a round that only re-plans is no progress.
+    progress_ignores: ClassVar[frozenset[str]] = frozenset({"waiting", "sampled", "sampled_at", "diverted_units"})
 
     @field_validator("suppliers", mode="before")
     @classmethod
     def _load_suppliers(cls, value: Any) -> Any:
         return [load_state(v) for v in value] if isinstance(value, list) else value
 
+    def progress_note(self) -> str | None:
+        return "; ".join(self.waiting.values()) or None
+
     def claims(self) -> set[str]:
         claims = {contract_lease(self.contract_id)}
-        claims.update(ship_lease(ship) for supplier in self.suppliers for ship in supplier.ships())
+        claims.update(ship_lease(ship) for supplier in self.suppliers for ship in supplier.ships()
+                      if ship not in self.gone and not self.finished)  # a finished haul commands no ship
         return claims
+
+    def out(self, supplier_index: int) -> bool:
+        """Whether a buyer of this supplier left or is leaving: the supplier starts no more batches."""
+        return bool(set(self.suppliers[supplier_index].ships()) & {*self.leaving, *self.gone})
 
 
 @dataclass
@@ -115,6 +134,7 @@ def _remembers_infeasible(step):
         try:
             return await step(s, ctx)
         except ContractError as error:
-            remember_infeasible(s.contract_id, ctx, str(error))
+            if s.remembers_infeasible:
+                remember_infeasible(s.contract_id, ctx, str(error))
             raise
     return wrapper

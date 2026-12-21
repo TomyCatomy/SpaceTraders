@@ -1,8 +1,10 @@
 from typing import List, Tuple
 
 from client.httpx_wrapping.internal_client import InternalClient
+from models.systems.jump_gate import Construction, JumpGate, SupplyConstructionReq, SupplyConstructionResponse
 from models.systems.market import Market
 from models.systems.shipyard import Shipyard
+from models.systems.supply_chain import SupplyChain
 from models.systems.system import System
 from models.systems.waypoint import Waypoint
 
@@ -53,8 +55,30 @@ class Systems:
                                                 url=f"/systems/{system_symbol}/waypoints/{waypoint_symbol}/market")
         return market
 
+    async def get_supply_chain(self) -> SupplyChain:
+        """Which imports make each export, for the whole game (`GET /market/supply-chain`); rarely changes."""
+        return await self._client.get(response_type=SupplyChain, url="/market/supply-chain")
+
     async def get_shipyard(self, system_symbol: str, waypoint_symbol: str) -> Shipyard:
         """The ship types a shipyard sells; prices and specs (`ships`) only while one of our ships is there. Find
         shipyards with `list_waypoints(system, traits="SHIPYARD")`."""
         return await self._client.get(response_type=Shipyard,
                                       url=f"/systems/{system_symbol}/waypoints/{waypoint_symbol}/shipyard")
+
+    async def get_jump_gate(self, system_symbol: str, waypoint_symbol: str) -> JumpGate:
+        """The gates a jump from this JUMP_GATE waypoint reaches (also while it is under construction)."""
+        return await self._client.get(response_type=JumpGate,
+                                      url=f"/systems/{system_symbol}/waypoints/{waypoint_symbol}/jump-gate")
+
+    async def get_construction(self, system_symbol: str, waypoint_symbol: str) -> Construction:
+        """What a waypoint under construction (a jump gate) still needs: materials required and fulfilled."""
+        return await self._client.get(response_type=Construction,
+                                      url=f"/systems/{system_symbol}/waypoints/{waypoint_symbol}/construction")
+
+    async def supply_construction(self, system_symbol: str, waypoint_symbol: str, ship_symbol: str,
+                                  trade_symbol: str, units: int) -> SupplyConstructionResponse:
+        """Hand `units` of a material from the ship's hold to the construction site it is docked at. Not idempotent:
+        each call moves more units (the response shows the site's materials and the ship's hold)."""
+        body = SupplyConstructionReq(shipSymbol=ship_symbol, tradeSymbol=trade_symbol, units=units)
+        return await self._client.post(SupplyConstructionResponse, req_data=body,
+                                       url=f"/systems/{system_symbol}/waypoints/{waypoint_symbol}/construction/supply")

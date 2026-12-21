@@ -1,14 +1,16 @@
 """Choosing a job for each idle ship and starting it, with backoff for ships whose jobs fail."""
-import dataclasses
 import logging
 from datetime import datetime, timedelta
 
-from actors.dispatcher.policy import SCAN_RETRY, Assignment, DispatcherState, JobRule, job_backoff
-from actors.jobs import JOBS, JobContext, ShipInfo
-from runtime.actor import StepContext, actor_for
+from actors.dispatcher.order_notes import note_orders
+from actors.dispatcher.policy import SCAN_RETRY, Assignment, DispatcherState, job_backoff
+from actors.operations import adopt, refresh
+from client.errors import PERMANENT_ERROR_CODES
+from runtime.actor import StepContext
 from runtime.events import EventType
-from runtime.leases import ship_lease
+from runtime.parts import history
 from runtime.state import BaseState, Status
+from runtime.store_queries import finished_since
 from runtime.supervisor import Supervisor
 
 log = logging.getLogger(__name__)
@@ -30,6 +32,18 @@ def _settle(s: DispatcherState, supervisor: Supervisor, now: datetime) -> None:
             _learn_outcome(s, supervisor, ship, assignment, job, now)
 
 
+def _record_operations(s: DispatcherState, supervisor: Supervisor, now: datetime) -> None:
+    """Keep the operation records current: one for every finished top-level actor saved since the last scan (all of
+    them at the first, which backfills), one for each running actor that has none, and the unfinished ones' changes."""
+    finished, s.operations_cursor = finished_since(supervisor.store.engine, s.operations_cursor)
+    adopt(s.operations, [state for state, _ in finished], now, {state.actor_id: at for state, at in finished})
+    refresh(s.operations, supervisor.running(), supervisor.get, now)
+    note_orders(s, supervisor)
+    s.operation_orders = {i: live for i, orders in s.operation_orders.items()
+                          if (live := [o for o in orders if (a := supervisor.get(o)) is not None and not a.finished])
+                          and i in s.operations and not s.operations[i].finished}
+
+
 def _learn_outcome(s: DispatcherState, supervisor: Supervisor, ship: str, assignment: Assignment, job: BaseState,
                    now: datetime) -> None:
     s.last_outcome[ship] = f"{assignment.job} {job.status.value}" + (f": {job.last_error}" if job.last_error else "")
@@ -37,11 +51,23 @@ def _learn_outcome(s: DispatcherState, supervisor: Supervisor, ship: str, assign
         s.job_failures.pop(ship, None)
         s.retry_after.pop(ship, None)
     elif job.status is Status.FAILED:
+        _remember_refusals(s, assignment.job, job)
         _back_off(s, supervisor, ship, assignment, now)
     elif job.status is Status.CANCELLED and ship not in s.held:
         s.held.append(ship)
         supervisor.emit(EventType.SHIP_HELD, s, detail={"ship": ship, "job": assignment.job,
                                                         "job_actor_id": assignment.actor_id})
+
+
+def _remember_refusals(s: DispatcherState, name: str, job: BaseState) -> None:
+    """A target (waypoint) a failed job was refused for good (a permanent API error, or unreachable) is skipped from
+    now on by the jobs that choose their own targets (`JobContext.refused`)."""
+    for node in [job, *history(job)]:
+        text = (node.last_error or "").lower()
+        refused = node.error_code in PERMANENT_ERROR_CODES or "unreachable" in text or "norouteerror" in text
+        target = getattr(node, "waypoint", None)
+        if node.status is Status.FAILED and refused and target and target not in s.refused.get(name, []):
+            s.refused[name] = [*s.refused.get(name, []), target]
 
 
 def _back_off(s: DispatcherState, supervisor: Supervisor, ship: str, assignment: Assignment, now: datetime) -> None:
@@ -50,46 +76,6 @@ def _back_off(s: DispatcherState, supervisor: Supervisor, ship: str, assignment:
     supervisor.emit(EventType.SHIP_BACKOFF, s, detail={
         "ship": ship, "job": assignment.job, "job_actor_id": assignment.actor_id, "failures": failures,
         "retry_after": s.retry_after[ship].isoformat(), "outcome": s.last_outcome[ship]})
-
-
-def _choose(s: DispatcherState, supervisor: Supervisor, context: JobContext) -> tuple[str, str, BaseState] | None:
-    """The first idle ship that a rule gives a job: (ship, job kind, job state)."""
-    if not s.policy.enabled:
-        return None
-    idle = _idle(s, supervisor.leases.snapshot(), context.now)
-    context = dataclasses.replace(context, idle_ships=idle, running_states=supervisor.running)
-    jobs = ((symbol, rule.job, _build(rule, ship, context)) for symbol, ship in idle.items()
-            for rule in s.policy.rules if rule.matches(ship))
-    return next((choice for choice in jobs if choice[2] is not None), None)
-
-
-def _idle(s: DispatcherState, leased: dict[str, list[str]], now: datetime) -> dict[str, ShipInfo]:
-    """Ships no actor holds, not assigned, reserved, held or backing off."""
-    return {symbol: ship for symbol, ship in sorted(s.ships.items())
-            if not (ship_lease(symbol) in leased or symbol in s.assignments or symbol in s.policy.reserved
-                    or symbol in s.held or s.retry_after.get(symbol, now) > now)}
-
-
-def _build(rule: JobRule, ship: ShipInfo, context: JobContext) -> BaseState | None:
-    try:
-        job = JOBS.get(rule.job).build(ship, rule.params, context)
-    except Exception:  # noqa: BLE001 - a bad rule or factory must not stop the dispatcher
-        log.exception("dispatcher: job %s failed to build for %s", rule.job, ship.symbol)
-        return None
-    return job if job is not None and _runnable(rule, ship, job) else None
-
-
-def _runnable(rule: JobRule, ship: ShipInfo, job: BaseState) -> bool:
-    """The job claims the ship and has an actor."""
-    if ship_lease(ship.symbol) not in job.tree_claims():
-        log.error("dispatcher: job %s for %s does not claim the ship; not started", rule.job, ship.symbol)
-        return False
-    try:
-        actor_for(job)
-    except LookupError:
-        log.error("dispatcher: job %s built a state of kind %s, which has no actor", rule.job, job.kind)
-        return False
-    return True
 
 
 def _park(s: DispatcherState, now: datetime) -> None:

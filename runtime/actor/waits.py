@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable
 from runtime.actor.context import StepContext
 from runtime.clock import sleep_until
 from runtime.state import BaseState
+from runtime.state.copying import copy_state
 
 if TYPE_CHECKING:
     from runtime.store import StateStore
@@ -67,7 +68,7 @@ class _RunnerBase:
         if not self._changes:
             return
         changes, self._changes = self._changes, []
-        previous, work = self.state, self.state.model_copy(deep=True)
+        previous, work = self.state, copy_state(self.state)
         applied = _apply_each(changes, work)
         self._commit_change(previous, work)
         for future in applied:

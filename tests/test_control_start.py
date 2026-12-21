@@ -6,8 +6,8 @@ from support.control import supervisor_for, world
 from actors.navigate import NavigateState
 from runtime.control import (
     CancelActor,
+    HoldShips,
     PauseActor,
-    SetPolicy,
     StartActor,
     SupervisorControl,
     parse_command,
@@ -45,7 +45,7 @@ async def test_supervisor_control_starts_and_cancels_actors_keeping_history():
         assert not unknown.ok and "unknown state kind" in unknown.error
         again = await control.execute(StartActor(state={**spec, "actor_id": started.actor_id}))
         assert not again.ok and "already exists" in again.error
-        assert not (await control.execute(SetPolicy(policy={}))).ok  # no dispatcher
+        assert not (await control.execute(HoldShips(ships=["SHIP-1"]))).ok  # no dispatcher
         assert not (await control.execute(PauseActor(actor_id="nobody"))).ok
 
         cancelled = await control.execute(CancelActor(actor_id=started.actor_id))

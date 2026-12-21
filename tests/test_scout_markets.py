@@ -109,7 +109,7 @@ async def test_scout_markets_is_crash_safe():
     order = lambda: ScoutMarketsState(system="X1-TEST", ships=["P1", "P2"], refresh=REFRESH,  # noqa: E731
                                       markets=["X1-TEST-M1", "X1-TEST-M2", "X1-TEST-M3"], max_rounds=2)
     report = await assert_crash_safe(make_world, order)
-    assert report.scenarios == 2 * report.reference_calls
+    assert report.scenarios == report.expected_scenarios
     await assert_crash_safe(make_world, order, cache=lambda store: SqlFetchCache(store.engine))
 
 
@@ -204,4 +204,4 @@ async def test_restarting_probes_is_crash_safe():
     order = lambda: ScoutMarketsState(system="X1-TEST", ships=["P1", "P2"],  # noqa: E731
                                       markets=["X1-TEST-M1", "X1-TEST-M4"], max_rounds=5, max_restarts=1)
     report = await assert_crash_safe(make_world, order)
-    assert report.scenarios == 2 * report.reference_calls
+    assert report.scenarios == report.expected_scenarios

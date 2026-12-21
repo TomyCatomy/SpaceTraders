@@ -1,9 +1,10 @@
 """What every HQ route shares: the services, cache and settings as FastAPI dependencies, and command results."""
 from typing import Annotated, Any
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, Request, status
 from fastapi.responses import JSONResponse
 
+from hq.errors import HQError
 from hq.services import HQServices
 from hq.settings import HQSettings
 from runtime.cache import CacheReader
@@ -25,7 +26,7 @@ COMMAND_ERRORS: dict[int | str, dict[str, Any]] = {
 def get_services(request: Request) -> HQServices:
     hq = getattr(request.app.state, "hq", None)
     if hq is None:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "HQ is not running")
+        raise HQError(503, "HQ is not running", "hq_not_running")
     return hq
 
 
@@ -34,7 +35,7 @@ Services = Annotated[HQServices, Depends(get_services)]
 
 def get_cache(hq: Services) -> CacheReader:
     if hq.cache is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "no cache configured")
+        raise HQError(404, "no cache configured", "no_cache")
     return hq.cache
 
 

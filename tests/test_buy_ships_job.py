@@ -2,12 +2,13 @@
 from support.buy_ships import A1, HAULER, MINER, SYSTEM, T0, Y1, _fetch, new_ships, sql_cache, world
 from support.dispatcher import settle
 
+from actors.automation import Rule
 from actors.buy_ships import (
     BUY_SHIPS_LEASE,
     buy_ships_job,
     missing_ships,
 )
-from actors.dispatcher import Dispatcher, DispatcherPolicy, JobRule
+from actors.dispatcher import Dispatcher, DispatcherPolicy
 from actors.fetch import FetchShipsState
 from actors.jobs import JOBS, JobContext, ShipInfo
 from harness.crash import make_api, run_actor
@@ -35,7 +36,7 @@ async def test_buy_ships_job_declines_when_satisfied_or_another_order_runs():
     await _fetch(server, cache, FetchShipsState())
     job = buy_ships_job(probe, params, _context(server, cache))
     assert (job.ship, job.order, job.fleet_target, job.system, job.credit_reserve) == ("SHIP-2", {MINER: 1}, True,
-                                                                                       SYSTEM, 1_000)
+                                                                                       None, 1_000)  # anywhere
     assert buy_ships_job(probe, params, _context(server, cache, leases={BUY_SHIPS_LEASE: ["x"]})) is None
     assert buy_ships_job(probe, {**params, "system": "X1-OTHER"}, _context(server, cache)) is None
     assert buy_ships_job(probe, {**params, "shipyard": "X1-OTHER-Y9"}, _context(server, cache)) is None
@@ -69,7 +70,7 @@ def test_missing_ships_counts_by_signature():
 async def test_dispatcher_runs_the_job_on_the_probe_until_the_order_is_satisfied():
     server, store = world(), StateStore.in_memory()
     cache = sql_cache(store)
-    rule = JobRule(job="buy_ships", frames=["FRAME_PROBE"], params={"order": {MINER: 2, HAULER: 1}})
+    rule = Rule.starting("buy_ships", frames=["FRAME_PROBE"], params={"order": {MINER: 2, HAULER: 1}})
     async with Supervisor(StepContext(make_api(server.transport()), server.clock, cache=cache), store) as supervisor:
         dispatcher = Dispatcher(supervisor, DispatcherPolicy(rules=[rule], rescan_seconds=None))
         await dispatcher.start()

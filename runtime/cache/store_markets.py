@@ -13,6 +13,7 @@ from runtime.cache.views import GoodPrice
 from runtime.cache_tables import (
     MarketGoodRow,
     MarketRow,
+    PriceHistoryRow,
     ShipyardRow,
     ShipyardShipRow,
 )
@@ -65,6 +66,13 @@ def _store_market_goods(session: Session, system: str, market: Market, at: datet
         r.system, r.listing, r.listed_at = system, listed[good], at
         if good in prices:
             _store_good_price(r, prices[good], at)
+    for g in prices.values():  # after the rows are complete: merge() flushes
+        session.merge(_history_row(system, market.symbol, g, at))
+
+
+def _history_row(system: str, market: str, g: TradeGood, at: datetime) -> PriceHistoryRow:
+    return PriceHistoryRow(market=market, good=g.symbol, at=at, system=system, purchase_price=g.purchasePrice,
+                           sell_price=g.sellPrice, trade_volume=g.tradeVolume, supply=g.supply, activity=g.activity)
 
 
 def _store_good_price(r: MarketGoodRow, g: TradeGood, at: datetime) -> None:

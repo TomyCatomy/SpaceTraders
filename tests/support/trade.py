@@ -1,8 +1,6 @@
 """Shared helpers of the trade tests."""
 from actors.fetch import FetchMarketState
-from actors.trade import (
-    TradeState,
-)
+from actors.trade import TradeState, market_quotes
 from harness.fake_server import FakeServer
 from models.systems.market import Market
 from runtime.cache import SqlFetchCache
@@ -39,12 +37,15 @@ def world(price_step: int = 0, sell_step: int = 0, credits: int = 100_000, cargo
 
 
 def markets_as_seen(server: FakeServer) -> list[Market]:
-    """Every market of `server` read as if a probe were there (prices included); `server` is left unchanged."""
+    """Every market of `server` read as if a probe were there (prices included); `server` is left unchanged.
+    Waypoints without a market (asteroids) are left out."""
     out = []
     for symbol in server.waypoints:
         probe = server.add_ship("PROBE-X", symbol, fuel=0, fuel_capacity=0)
-        out.append(Market.model_validate(server._market({}, symbol).json()["data"]))
+        response = server._market({}, symbol)
         del server.ships[probe.symbol]
+        if response.status_code == 200:
+            out.append(Market.model_validate(response.json()["data"]))
     return out
 
 
@@ -63,3 +64,8 @@ def seeded_cache(store: StateStore) -> SqlFetchCache:
 
 def order(**kwargs) -> TradeState:
     return TradeState(ship="SHIP-1", **kwargs)
+
+
+def seen_quotes(server: FakeServer, at=T0) -> dict:
+    """Every market's quotes of `server`, as a TradeState's own `quotes` (market -> good -> Quote) seen at `at`."""
+    return {m.symbol: {q.good: q for q in market_quotes(m, at)} for m in markets_as_seen(server)}

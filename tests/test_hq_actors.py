@@ -1,9 +1,9 @@
-"""HQ: starting and controlling actors, commands, and errors."""
+"""HQ: the low-level actor routes (`/actors`: start from a state, list, inspect) and the framework errors."""
 from contextlib import asynccontextmanager
 
 import httpx
 import pytest
-from support.dispatcher import A, B, C, world
+from support.dispatcher import A, C, world
 from support.hq import running_hq
 
 from actors.dispatcher import Dispatcher
@@ -16,9 +16,9 @@ from runtime.store import StateStore
 from runtime.supervisor import Supervisor
 
 
-async def test_start_pause_resume_and_finished_history():
-    """The actor starts paused (an unpaused trip would end within one HTTP request in virtual time); pause is
-    idempotent. Pausing a running actor is covered by the dispatcher command test below and tests/test_control.py."""
+async def test_start_list_and_finished_history():
+    """The actor starts paused (an unpaused trip would end within one HTTP request in virtual time); pausing and
+    resuming is `/operations/{id}/pause|resume` (tests/test_hq_operation_routes.py)."""
     async with running_hq() as hq:
         response = await hq.http.post("/actors", json={"kind": "travel", "ship": "SHIP-1", "dest": C, "paused": True})
         assert response.status_code == 201
@@ -26,7 +26,7 @@ async def test_start_pause_resume_and_finished_history():
         actor_id = result["actor_id"]
         assert result["ok"] and result["actor_ids"] == [actor_id] and result["state"]["dest"] == C
 
-        paused = await hq.http.post(f"/actors/{actor_id}/pause")
+        paused = await hq.http.post(f"/operations/{actor_id}/pause")
         assert paused.status_code == 200 and paused.json()["state"]["paused"]
         view = (await hq.http.get(f"/actors/{actor_id}")).json()
         assert view["kind"] == "travel" and view["status"] == "RUNNING" and view["paused"]
@@ -42,23 +42,22 @@ async def test_start_pause_resume_and_finished_history():
         assert taken.status_code == 409 and taken.json()["error_kind"] == "conflict"
         assert "LeaseConflict" in taken.json()["error"]
 
-        resumed = await hq.http.post(f"/actors/{actor_id}/resume")
+        resumed = await hq.http.post(f"/operations/{actor_id}/resume")
         assert resumed.status_code == 200 and not resumed.json()["state"]["paused"]
         await hq.supervisor.wait(actor_id)
         assert (await hq.http.get(f"/actors/{actor_id}")).json()["status"] == "DONE"  # finished: from the store
         assert [a["kind"] for a in (await hq.http.get("/actors")).json()] == ["dispatcher"]
         assert hq.server.ships["SHIP-1"].location == C
 
-        for action in ("pause", "resume", "cancel"):
-            finished = await hq.http.post(f"/actors/{actor_id}/{action}")
-            assert finished.status_code == 409 and "already finished" in finished.json()["error"]
+        finished = await hq.http.post(f"/operations/{actor_id}/pause")
+        assert finished.status_code == 409 and finished.json()["code"] == "operation_finished"
 
 
 async def test_cancel_releases_the_ship_and_keeps_history():
     async with running_hq() as hq:
         start = await hq.http.post("/actors", json={"kind": "travel", "ship": "SHIP-2", "dest": C, "paused": True})
         actor_id = start.json()["actor_id"]
-        cancelled = await hq.http.post(f"/actors/{actor_id}/cancel")
+        cancelled = await hq.http.delete(f"/operations/{actor_id}")
         assert cancelled.status_code == 200 and cancelled.json()["state"]["status"] == "CANCELLED"
         assert (await hq.http.get(f"/actors/{actor_id}")).json()["status"] == "CANCELLED"
         assert (await hq.http.get("/leases")).json() == []
@@ -67,8 +66,9 @@ async def test_cancel_releases_the_ship_and_keeps_history():
 async def test_unknown_actors_are_404():
     async with running_hq() as hq:
         assert (await hq.http.get("/actors/nope")).status_code == 404
-        for action in ("pause", "resume", "cancel"):
-            response = await hq.http.post(f"/actors/nope/{action}")
+        for method, path in [("POST", "/operations/nope/pause"), ("POST", "/operations/nope/resume"),
+                             ("DELETE", "/operations/nope")]:
+            response = await hq.http.request(method, path)
             assert response.status_code == 404 and response.json()["error_kind"] == "not_found"
 
 
@@ -93,23 +93,6 @@ async def test_starting_an_existing_actor_id_is_a_conflict():
         assert (await hq.http.post("/actors", json=["not", "an", "object"])).status_code == 422
 
 
-async def test_generic_commands_pass_through():
-    async with running_hq() as hq:
-        dispatcher_id = hq.dispatcher.actor_id
-        paused = await hq.http.post("/commands", json={"type": "pause", "actor_id": dispatcher_id})
-        assert paused.status_code == 200 and paused.json()["actor_ids"] == [dispatcher_id]
-        assert (await hq.http.post("/commands", json={"type": "resume", "actor_id": dispatcher_id})).json()["ok"]
-        refused = await hq.http.post("/commands", json={"type": "cancel", "actor_id": dispatcher_id})
-        assert refused.status_code == 409 and "cannot be cancelled" in refused.json()["error"]
-        bad_policy = await hq.http.post("/commands", json={"type": "set_policy", "policy": {"rules": [{"job": "x"}]}})
-        assert bad_policy.status_code == 422 and bad_policy.json()["error_kind"] == "invalid"
-        assert (await hq.http.post("/commands", json={"type": "explode"})).status_code == 422
-        started = await hq.http.post("/commands", json={"type": "start", "state": {"kind": "travel", "ship": "SHIP-1",
-                                                                                   "dest": B}})
-        assert started.status_code == 200 and started.json()["ok"]
-        await hq.supervisor.wait(started.json()["actor_id"])
-
-
 async def test_unstarted_dispatcher_is_503_and_unsupported_commands_are_501():
     server = world(ships=1)
 
@@ -121,17 +104,21 @@ async def test_unstarted_dispatcher_is_503_and_unsupported_commands_are_501():
                 yield HQServices(dispatcher=make_control(supervisor))
         return create_app(services=services)
 
-    for make_control, status, kind in [(Dispatcher, 503, "unavailable"), (SupervisorControl, 501, "unsupported")]:
+    for make_control, status, kind, code in [(Dispatcher, 503, "unavailable", "dispatcher_not_started"),
+                                             (SupervisorControl, 501, "unsupported", "unsupported")]:
         app = app_with(make_control)
         async with app.router.lifespan_context(app):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://hq") as http:
-                response = await http.put("/policy", json={"enabled": False})
+                response = await http.post("/operations", json={"kind": "station"})
                 assert response.status_code == status and response.json()["error_kind"] == kind
-                assert (await http.get("/agent")).status_code == 404  # no cache configured
+                assert response.json()["code"] == code
+                no_cache = await http.get("/agent")  # no cache configured
+                assert no_cache.status_code == 404 and no_cache.json()["code"] == "no_cache"
                 assert (await http.get("/markets/X")).status_code == 404
 
 
 async def test_requests_outside_the_lifespan_are_503():
     app = create_app(services=lambda: None)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://hq") as http:
-        assert (await http.get("/actors")).status_code == 503
+        down = await http.get("/actors")
+        assert down.status_code == 503 and down.json()["code"] == "hq_not_running"

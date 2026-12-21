@@ -9,6 +9,7 @@ from runtime.state import BaseState
 
 if TYPE_CHECKING:
     from client.client import Client
+    from runtime.budget import Budget
     from runtime.fetch_cache import FetchCache
     from runtime.supervisor import Supervisor
 
@@ -44,6 +45,7 @@ class StepContext:
     clock: Clock
     supervisor: "Supervisor | None" = None  # set by the Supervisor; needed for Spawn
     cache: "FetchCache | None" = None  # consulted and filled by the fetch actors (actors/fetch.py); None: no cache
+    budget: "Budget | None" = None  # the one owner of the credits (runtime/budget/); None: spenders keep local floors
     # Extra wait after `busy_until`. Arrival and cooldown times come from the server's clock but are waited out on
     # ours, which was measured 0.5-1 s ahead; without a margin the next step can reach the server too early.
     wait_margin: timedelta = timedelta(seconds=1)

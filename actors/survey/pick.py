@@ -5,7 +5,7 @@ from datetime import timedelta
 from models.fleet.ship import Mount
 from models.systems.waypoint import Waypoint
 
-SURVEYABLE_TYPES = ("ENGINEERED_ASTEROID", "ASTEROID_FIELD", "ASTEROID", "ASTEROID_BASE")  # preference on ties
+SURVEYABLE_TYPES = ("ENGINEERED_ASTEROID", "ASTEROID_FIELD", "ASTEROID")  # not ASTEROID_BASE (4222); tie order
 
 
 # Which goods a deposit trait suggests. Approximate: the API does not say which goods a trait stands for.

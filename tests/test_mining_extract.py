@@ -150,4 +150,4 @@ async def test_a_miner_with_a_surveyor_surveys_when_no_survey_has_the_good():
 @pytest.mark.parametrize("cache", [None, sql_cache], ids=["no-cache", "sql-cache"])
 async def test_mine_good_is_crash_safe(cache):
     report = await assert_crash_safe(lambda: world(miners=("M1",)), lambda: mine(units=8), cache=cache)
-    assert report.scenarios == 2 * report.reference_calls
+    assert report.scenarios == report.expected_scenarios

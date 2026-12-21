@@ -37,3 +37,26 @@ def world_with_shipyard() -> FakeServer:
     server = world()
     server.add_shipyard("X1-TEST-M2", "SHIP_PROBE", price=20_000)
     return server
+
+
+GRID = "X1-GRID"
+
+
+def grid_coords(columns: int = 4, rows: int = 3, spacing: int = 30) -> dict[str, tuple[int, int]]:
+    """Markets X1-GRID-G<col><row> on a grid, `spacing` apart."""
+    return {f"{GRID}-G{c}{r}": (c * spacing, r * spacing) for c in range(columns) for r in range(rows)}
+
+
+def grid_world(probes: dict[str, str], columns: int = 4, rows: int = 3) -> FakeServer:
+    """`grid_coords` markets of system X1-GRID (each trading IRON_ORE), and probes (speed 9) at the given markets."""
+    server = FakeServer()
+    for symbol, (x, y) in grid_coords(columns, rows).items():
+        server.add_waypoint(symbol, x, y)
+        server.add_good(symbol, "IRON_ORE", price=100)
+    for ship, where in probes.items():
+        add_probe(server, ship, where)
+    return server
+
+
+def add_probe(server: FakeServer, ship: str, where: str) -> None:
+    server.add_ship(ship, where, status="IN_ORBIT", fuel=0, fuel_capacity=0, speed=9)

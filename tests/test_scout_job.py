@@ -4,7 +4,8 @@ from datetime import timedelta
 
 from support.scout import WAYPOINTS, world, world_with_shipyard
 
-from actors.dispatcher import Dispatcher, DispatcherPolicy, JobRule
+from actors.automation import Rule
+from actors.dispatcher import Dispatcher, DispatcherPolicy
 from actors.fetch import FetchWaypointsState
 from actors.jobs import JOBS, JobContext, ShipInfo
 from actors.scout import (
@@ -52,19 +53,26 @@ async def test_scout_job_splits_uncovered_markets_between_idle_probes():
     assert job.ship == "P1" and job.markets == ["X1-TEST-M1", "X1-TEST-M2", "X1-TEST-M3"]
     assert job.shipyards == []  # no shipyard in this world (see the next test)
     assert job.refresh == timedelta(minutes=10) and job.max_rounds is None and ship_lease("P1") in job.claims()
-    # Once P1's probe runs, P2 (the only idle probe left) takes what is not covered.
+    assert job.balanced  # no allow-list: it takes part in re-cuts
+    # Once P1's probe runs, P2 (the only idle probe left) gets the same share it was counted for.
     context = JobContext(now=server.clock.now(), cache=cache, idle_ships={"P2": p2}, running_states=lambda: [job])
     assert scout_job(p2, {}, context).markets == ["X1-TEST-M4"]
-    # Every market covered: decline.
+    # A probe that is not balanced (here: covering M4) keeps its markets; P2 then shares M1-M3 with P1.
     other = ScoutProbeState(ship="P9", system="X1-TEST", markets=["X1-TEST-M4"])
     context = JobContext(now=server.clock.now(), cache=cache, idle_ships={"P2": p2},
                          running_states=lambda: [job, other])
-    assert scout_job(p2, {}, context) is None
+    share = scout_job(p2, {}, context).markets
+    assert share and "X1-TEST-M4" not in share and set(share) < set(job.markets)
     # A ScoutMarkets about to restart a probe covers that probe's markets too.
     order = ScoutMarketsState(system="X1-TEST", ships=["P9"], phase=ScoutPhase.COLLECT,
                               assignment={"P9": ["X1-TEST-M4"]}, restart_at={"P9": server.clock.now()})
     context = JobContext(now=server.clock.now(), cache=cache, idle_ships={"P2": p2},
                          running_states=lambda: [job, order])
+    assert "X1-TEST-M4" not in scout_job(p2, {}, context).markets
+    # More probes than markets: a newcomer whose share would be empty declines.
+    full = [ScoutProbeState(ship=f"Q{i}", system="X1-TEST", markets=[m], balanced=True)
+            for i, m in enumerate(["X1-TEST-M1", "X1-TEST-M2", "X1-TEST-M3", "X1-TEST-M4"])]
+    context = JobContext(now=server.clock.now(), cache=cache, idle_ships={"P2": p2}, running_states=lambda: full)
     assert scout_job(p2, {}, context) is None
 
 
@@ -120,7 +128,7 @@ async def test_dispatcher_scouts_with_idle_probes_without_overlap():
     start = server.clock.now()
     ctx = StepContext(make_api(server.transport()), server.clock, cache=cache)
     markets = ["X1-TEST-M1", "X1-TEST-M2", "X1-TEST-M3", "X1-TEST-M4"]
-    rule = JobRule(job="scout", params={"refresh": 900})
+    rule = Rule.starting("scout", params={"refresh": 900})
     async with Supervisor(ctx, store) as supervisor:
         dispatcher = Dispatcher(supervisor, DispatcherPolicy(rules=[rule], rescan_seconds=None))
         await dispatcher.start()

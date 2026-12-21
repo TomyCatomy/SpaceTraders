@@ -5,3 +5,4 @@ Scripts/
 *.egg-info/
 state.db*
 state.cache.db*
+tokens/
