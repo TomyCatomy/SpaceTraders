@@ -121,7 +121,6 @@ def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: Phase |
         observe_trade(obs, reader, cfg, phase)
     if cfg is not None and phase is not None and phase.at_least(Phase.PLAN) and obs.gate_complete is not True:
         observe_gate(obs, reader, cfg)
-    if phase is Phase.PLAN:
         observe_plan(obs, reader)
     if cfg is not None and phase is Phase.EXTRACTION:
         obs.sites = site_views(reader, obs.system, now, cfg, crews_of(obs.classes(), cfg))

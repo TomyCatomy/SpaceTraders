@@ -28,7 +28,8 @@ def trickle(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Pha
         return [fetch(obs, progress, cfg, "fetch:gate", "read the gate's construction site",
                       FetchConstructionState(system=obs.system, waypoint=obs.gate))]
     net, since = g.net_per_hour(obs, progress), progress.since("gate", obs.now)
-    caps = g.caps(cfg, obs.resting, obs.gate_goods, 0)
+    pause = g.paused(obs, progress, cfg)
+    caps = g.caps(cfg, obs.resting, obs.gate_goods, 0, pause)
     if not net or net <= 0 or not any(caps.values()) or (since is not None and since < cfg.gate_retry):
         return [wait("gate", f"trickle waits: net {net}, resting {obs.resting}, started {since} s ago")]
     state = BuildGateState(system=obs.system, gate=obs.gate, borrow=cfg.gate_trickle_borrow, max_unit_price=caps,
@@ -51,11 +52,11 @@ def tune(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phase)
         return []
     applied = g.applied_stage(progress)
     stage = g.stage_for(cfg, obs.credits, applied, phase)
-    full = phase.at_least(Phase.GATE)
+    full, pause = phase.at_least(Phase.GATE), g.paused(obs, progress, cfg)
     wanted = {"credit_reserve": cfg.gate_reserve if full else g.reserve(cfg, obs, g.net_per_hour(obs, progress)),
               "borrow": cfg.gate_buyers if full else cfg.gate_trickle_borrow,
-              "max_unit_price": g.full_cap(cfg, obs.resting, obs.gate_goods) if full
-              else g.caps(cfg, obs.resting, obs.gate_goods, stage)}
+              "max_unit_price": g.full_cap(cfg, obs.resting, obs.gate_goods, pause) if full
+              else g.caps(cfg, obs.resting, obs.gate_goods, stage, pause)}
     changed = stage != applied
     since = progress.since("gate:tune", obs.now)
     if not changed and since is not None and since < cfg.gate_trickle_window:
@@ -64,6 +65,6 @@ def tune(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phase)
     if not values and not changed:
         return []
     text = (f"gate stage {stage} of {len(g.stages(cfg))}: cap {g.multiple(cfg, stage)} x resting {obs.resting} at "
-            f"credits {obs.credits}; {values}")
+            f"credits {obs.credits}; {values}; paused {sorted(pause.values())}")
     command = UpdateOperation(operation_id=gate.actor_id, params=values) if values else None
     return [Action("gate:tune", text, command, milestone=f"{g.STAGE}{stage}" if changed else None, quiet=not changed)]

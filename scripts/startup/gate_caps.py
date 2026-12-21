@@ -5,6 +5,8 @@ from scripts.startup.choice import CONTRACT
 from scripts.startup.config import StartupConfig
 from scripts.startup.income import HOUR
 from scripts.startup.observe import Observation
+from scripts.startup.plan import paused as _paused
+from scripts.startup.plan import pick_maker
 from scripts.startup.progress import Phase, Progress
 
 STAGE = "gate_stage:"
@@ -33,18 +35,31 @@ def multiple(cfg: StartupConfig, stage: int) -> float:
     return cfg.gate_trickle_premium if stage <= 0 else stages(cfg)[stage - 1][1]
 
 
-def caps(cfg: StartupConfig, resting: dict[str, int], goods: list[str], stage: int) -> dict[str, int]:
+def paused(obs: Observation, progress: Progress, cfg: StartupConfig) -> dict[str, str]:
+    """Goods whose maker's supply is low (`gate_pause_supply`) while the gate is on schedule: good -> reason."""
+    if progress.plan is None or obs.gate_needs is None:
+        return {}
+    supply = {g: (pick_maker(ms).supply if ms else None) for g, ms in obs.makers.items()}
+    return _paused(progress.plan, obs.gate_needs, supply, obs.now, cfg.gate_hours, cfg.gate_pause_supply,
+                    cfg.gate_behind_slack)
+
+
+def caps(cfg: StartupConfig, resting: dict[str, int], goods: list[str], stage: int,
+         pause: dict[str, str] | None = None) -> dict[str, int]:
     """The unit price cap per good still needed: the stage's multiple x its resting price; 0 (never bought) for a good
-    with no price seen in the resting window."""
-    return {good: math.ceil(multiple(cfg, stage) * resting[good]) if good in resting else 0 for good in goods}
+    with no price seen in the resting window or whose buying is paused (`paused`)."""
+    return {good: math.ceil(multiple(cfg, stage) * resting[good]) if good in resting and good not in (pause or {})
+            else 0 for good in goods}
 
 
-def full_cap(cfg: StartupConfig, resting: dict[str, int], goods: list[str] | None) -> dict[str, int] | int | None:
+def full_cap(cfg: StartupConfig, resting: dict[str, int], goods: list[str] | None,
+             pause: dict[str, str] | None = None) -> dict[str, int] | int | None:
     """The GATE phase's `max_unit_price`: `gate_max_unit_price` if given, else the highest stage x each good's resting
     price (a good with none seen is left to BuildGate's known price x 1.25); None without stages."""
     if cfg.gate_max_unit_price is not None or not cfg.gate_stages or not goods:
         return cfg.gate_max_unit_price
-    return {k: v for k, v in caps(cfg, resting, goods, len(stages(cfg))).items() if v} or None
+    top = caps(cfg, resting, goods, len(stages(cfg)), pause)
+    return {k: v for k, v in top.items() if v or k in (pause or {})} or None
 
 
 def net_per_hour(obs: Observation, progress: Progress) -> float | None:
