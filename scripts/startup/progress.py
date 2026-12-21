@@ -12,11 +12,14 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from scripts.startup.plan import GatePlan
+
 
 class Phase(StrEnum):
     """The fixed sequence. A phase is left only forward; `Progress.milestones` records when each was reached."""
     BOOT = "BOOT"  # the home system's waypoints and shipyards in the cache; contracts start
     PROBES = "PROBES"  # a probe parked at each shipyard we buy from, the rest scout
+    PLAN = "PLAN"  # the gate's makers and inputs read into a GatePlan (plan_wait at most)
     TRADE = "TRADE"  # cargo ships bought into one trade pool (trade_ships); the command ship picks contracts or trading
     FLEET = "FLEET"  # the extraction fleet bought; the surveyor surveys candidate sites
     EXTRACTION = "EXTRACTION"  # one extraction operation started (mining site + gas giant site, stores, transports)
@@ -63,6 +66,7 @@ class Progress(BaseModel):
     frozen: bool | None = None  # the world's market simulation looks frozen (freeze_note.py); None: not judged yet
     freeze_since: datetime | None = None  # since when it looks frozen
     pool_target_cut: list[str] = []  # pool ships the script deliberately took out for good: each cuts the pool's target
+    plan: GatePlan | None = None  # the gate plan (phases/plan.py); kept across restarts
     waits: dict[str, str] = {}  # key -> the last reason logged for waiting (logged again only when it changes)
 
     def reach(self, name: str, at: datetime) -> bool:

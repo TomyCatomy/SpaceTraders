@@ -220,7 +220,9 @@ make no progress (never one that waits by design: a state's `parked()` note puts
 
 - `scripts/startup/` – the startup script (docstring in its `__init__`; `docs/architecture.md` "Startup script"):
   registers an agent (token to a 0600 file, never printed) and runs it on HQ's runtime in-process (`runtime.py`)
-  through fixed phases BOOT -> PROBES -> TRADE -> FLEET -> EXTRACTION -> GATE -> EARN -> DONE (TRADE: `trade_ships`
+  through fixed phases BOOT -> PROBES -> PLAN -> TRADE -> FLEET -> EXTRACTION -> GATE -> EARN -> DONE (PLAN: `plan/` + `phases/plan.py` read the gate's construction site and the supply chain, find each material's maker
+  market and its inputs (`extract` for raw goods no market makes, else `buy`) into `Progress.plan`, waiting `plan_wait`
+  for makers; no schedule yet; TRADE: `trade_ships`
   cargo ships bought one at a time into one trade pool; from there the command ship picks contracts or trading in
   the pool by measured net per hour, `choice.py`; extraction takes its transport from the pool and BuildGate
   borrows its buyers from it); a controller (a front end like HQ, not an actor) observes, sets the automation rules

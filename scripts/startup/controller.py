@@ -79,6 +79,8 @@ class StartupController:
             return
         if action.milestone:
             self.progress.reach(action.milestone, now)
+        if action.plan is not None:
+            self.progress.plan = action.plan
         if action.mode is not None:
             self.progress.command_mode, self.progress.command_mode_at = action.mode, now
         if isinstance(action.command, RemoveMembers):

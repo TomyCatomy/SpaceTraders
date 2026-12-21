@@ -1,0 +1,23 @@
+"""The reads behind the gate plan: the supply chain and each gate material's exporting markets."""
+from typing import TYPE_CHECKING, Any
+
+from scripts.startup.plan import Maker
+
+if TYPE_CHECKING:
+    from scripts.startup.observe import Observation
+
+
+def observe_plan(obs: "Observation", reader: Any) -> None:
+    """Fill `obs.chain` (None until read) and `obs.makers` for every material still missing (`obs.gate_needs`)."""
+    cached = reader.supply_chain()
+    obs.chain = cached.value if cached is not None else None
+    for good in obs.gate_needs or {}:
+        obs.makers[good] = [_maker(reader, market, good) for market in
+                            reader.markets_trading(good, system=obs.system, listing="EXPORT")]
+
+
+def _maker(reader: Any, market: str, good: str) -> Maker:
+    view = reader.market(market)
+    seen = next((g for g in (view.market.tradeGoods or []) if g.symbol == good), None) if view else None
+    return Maker(market=market, supply=seen and seen.supply, activity=seen and seen.activity,
+                 price=seen and seen.purchasePrice)

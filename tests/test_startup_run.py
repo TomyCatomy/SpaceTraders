@@ -10,7 +10,7 @@ from runtime.store import StateStore
 from scripts.startup import Phase, run_startup
 from scripts.startup.progress import load_progress
 
-ORDER = ["BOOT", "PROBES", "TRADE", "trade_pool_started", "trade_ships_ready", "FLEET", "EXTRACTION",
+ORDER = ["BOOT", "PROBES", "PLAN", "TRADE", "trade_pool_started", "trade_ships_ready", "FLEET", "EXTRACTION",
          "surveys_done", "extraction_started", "GATE", "gate_complete", "EARN", "target_reached", "DONE"]
 FLEET = {"FRAME_FRIGATE": 1, "FRAME_PROBE": 3, "MOUNT_MINING_LASER_I": 2, "MOUNT_SURVEYOR_I": 1,
          "MOUNT_GAS_SIPHON_I": 1, "FRAME_SHUTTLE": 8}

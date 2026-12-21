@@ -66,7 +66,7 @@ def test_probes_phase_buys_the_base_first_then_one_at_a_time_while_credits_allow
     assert isinstance(more.command, StartActor) and more.command.state["order"] == {"SHIP_PROBE": 4}
     poor = observation("FPPP", waypoints=system(30), running=parked(("A-2", Y1)), credits=50_000)
     advance = decide(Phase.PROBES, poor, progress(Phase.PROBES), cfg)[-1]
-    assert advance.advance is Phase.TRADE and "as credits allow" in advance.text
+    assert advance.advance is Phase.PLAN and "as credits allow" in advance.text
 
 
 def _buys(actions):

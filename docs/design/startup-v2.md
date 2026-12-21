@@ -212,7 +212,8 @@ needs a net-rate gate in `choice.py`. Config flags default off. **Files**: `phas
 | 12 | Data logging (below) in the report | 3 | `progress.py`, `summary.py`, `observe_*.py` | report golden file |
 | 13 | NEXT-stage hooks (Decision only) | 6 | `phases/late.py`, `config.py` | decision test |
 
-Order rationale: 1-5 are small fixes of confirmed failures and can ship before any new behavior; 6-10 are the
+Step 6 built (the reads are in PLAN, not BOOT, so BOOT's exit is unchanged; `plan/`, `phases/plan.py`, `observe_plan.py`;
+the plan is not yet replanned at TRADE exit / EXTRACTION entry). Order rationale: 1-5 are small fixes of confirmed failures and can ship before any new behavior; 6-10 are the
 new planning chain; 11-13 after data. Steps 1-4 are independent and can run in parallel.
 
 ## 12. Data to log in the next run (from the roadmap; every row carries `frozen`/`tainted`)

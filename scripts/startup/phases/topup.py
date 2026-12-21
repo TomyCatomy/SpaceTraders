@@ -16,7 +16,7 @@ def topup(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phase
     `gate_reserve` untouched, else `contract_reserve`. The new probe is idle, so the `scout` rule (or a `stay` rule
     for an unparked yard) puts it to work: it joins the balanced scouts, whose shares are re-cut.
     """
-    if phase in (Phase.BOOT, Phase.PROBES, Phase.DONE):
+    if phase in (Phase.BOOT, Phase.PROBES, Phase.PLAN, Phase.DONE):
         return []
     wanted, have = probes_wanted(obs, cfg), owned(obs, PROBE)
     if have >= wanted or not any(PROBE in types for types in obs.yards.values()):

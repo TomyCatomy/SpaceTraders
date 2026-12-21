@@ -43,9 +43,9 @@ def probes(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Act
     wanted, base, have = probes_wanted(obs, cfg), probes_base(obs, cfg), owned(obs, PROBE)
     note = (f"probes: {have} of {wanted} wanted (parked at {park_yards(obs, cfg)}; {scouting_note(obs, cfg)})")
     if have >= wanted or not any(PROBE in types for types in obs.yards.values()):
-        return [advance(Phase.TRADE, note)]
+        return [advance(Phase.PLAN, note)]
     if have >= base and not _affordable(obs, cfg):
-        return [advance(Phase.TRADE, f"{note}; the rest is bought as credits allow")]
+        return [advance(Phase.PLAN, f"{note}; the rest is bought as credits allow")]
     return [purchase(obs, progress, cfg, PROBE, max(base, have + 1) if wanted > base else wanted)]
 
 

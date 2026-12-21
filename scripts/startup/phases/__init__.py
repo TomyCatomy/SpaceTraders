@@ -17,6 +17,7 @@ from scripts.startup.phases.early import boot, fleet, probes
 from scripts.startup.phases.extraction import extraction
 from scripts.startup.phases.labels import label_operations
 from scripts.startup.phases.late import earn, gate
+from scripts.startup.phases.plan import plan
 from scripts.startup.phases.refill import refill
 from scripts.startup.phases.scouts import consolidate_scouts
 from scripts.startup.phases.topup import topup
@@ -25,8 +26,8 @@ from scripts.startup.phases.trickle import TRICKLE, trickle, tune
 from scripts.startup.policy import SURVEYS_DONE
 from scripts.startup.progress import Phase, Progress
 
-PHASES = {Phase.BOOT: boot, Phase.PROBES: probes, Phase.TRADE: trade, Phase.FLEET: fleet, Phase.EXTRACTION: extraction,
-          Phase.GATE: gate, Phase.EARN: earn, Phase.DONE: lambda obs, progress, cfg: []}
+PHASES = {Phase.BOOT: boot, Phase.PROBES: probes, Phase.PLAN: plan, Phase.TRADE: trade, Phase.FLEET: fleet,
+          Phase.EXTRACTION: extraction, Phase.GATE: gate, Phase.EARN: earn, Phase.DONE: lambda obs, progress, cfg: []}
 
 
 def _gate_early(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phase) -> list[Action]:
