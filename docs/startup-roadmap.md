@@ -74,7 +74,7 @@ report does not (our own buys and sales per maker).
    recovery. Also whether GATE (entered right after FLEET; `mining_started` says when mining caught up) is reached early or late.
 4. **Feeding does not burst.** Decisions `feed N GOOD (source) to MARKET`; N is capped at `feed_units_max` (40) and an operation
    is not restarted within `feed_retry` (30 min). Watch the maker's input price in the data log: SILICON_CRYSTALS fell 41 -> 9
-   in one hour of feeding last time. Watch `buy` feeds' loss: `feed_loss_per_unit` 20 and `feed_total_loss` 30,000 are guesses
+   in one hour of feeding last time. Watch `buy` feeds' loss: `feed_loss_per_unit` 200 (20 blocked ELECTRONICS and MICROPROCESSORS on the test server, about 36 and 150 a unit under water) and `feed_total_loss` 30,000 per feed are guesses
    (IRON cost 70+ more at H60 than F52 pays last run). A feed that ends at once with a `reason` shows the cap is too tight (or
    the good is not obtainable); one that never ends shows it is not selling. `extract` feeds wait until a running extraction site yields the good.
 5. **Does feeding move the maker?** The roadmap's open question: input units per hour against the maker's `activity`/`supply` and

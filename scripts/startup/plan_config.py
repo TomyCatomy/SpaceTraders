@@ -17,12 +17,12 @@ class PlanSettings(FreezeThresholds):
     # Feeding the makers (guesses, to re-set from the first run's data): one `supply_market` operation per
     # (market, input), of `feed_window` seconds' worth of the material's schedule (at most `feed_units_max` units,
     # never a burst), started again `feed_retry` seconds after the last start; bought inputs may lose
-    # `feed_loss_per_unit` each and `feed_total_loss` in all; `feed_borrow` pool ships may buy for it.
+    # `feed_loss_per_unit` each and `feed_total_loss` per feed; `feed_borrow` pool ships may buy for it.
     feed_window: float = 3600.0
     feed_units_max: int = 40
     feed_retry: float = 1800.0
     feed_haulers: int = 2  # SHIP_LIGHT_SHUTTLE bought to command the feeds (a guess): that many run at once
-    feed_loss_per_unit: int = 20
+    feed_loss_per_unit: int = 200
     feed_total_loss: int = 30_000
     feed_borrow: int = 1
 
