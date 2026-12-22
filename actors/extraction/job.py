@@ -3,7 +3,7 @@ from typing import Any
 
 from actors.extract import MINE, SIPHON, extractor_mounts
 from actors.extraction.access import Craft, craft_of
-from actors.extraction.candidates import DEFAULT_MAX_DISTANCE, survey_candidates, within_reach
+from actors.extraction.candidates import DEFAULT_MAX_DISTANCE, survey_candidates, tour_in_reach
 from actors.extraction.rank import HAUL_TIME_VALUE, Hauler, rank_sites
 from actors.extraction.refusals import check_return
 from actors.extraction.sell_here import resolve_sell_at
@@ -121,10 +121,9 @@ def survey_sites_job(ship: ShipInfo, params: dict[str, Any], context: JobContext
     """
     Survey the candidate mining sites once each with a surveyor: `waypoints` (default: `survey_candidates`, the
     cached asteroids within `max_distance` (default DEFAULT_MAX_DISTANCE) of a market with fewer than `per_site`
-    (default 1) valid surveys, in a tour from the ship), `surveys` survey requests per site (default 1), `drift`
-    (alias `one_way`; default true: far sites are flown to keeping only the fuel to DRIFT out). Of the
-    default candidates only those the surveyor can reach and leave (`within_reach`) are toured, the ones it cruises to
-    first, those only a drift reaches (with `one_way`) after them; explicit `waypoints` are taken as given. Declines
+    (default 1) valid surveys), `surveys` survey requests per site (default 1), `drift` (alias `one_way`; default
+    true: far sites are flown to keeping only the fuel to DRIFT out). Of the default candidates only those in reach
+    are toured, the quickest to fly to leading (`tour_in_reach`); explicit `waypoints` are taken as given. Declines
     ships without a surveyor, without a cache, or with no candidate left. `share` [i, n]: every n-th from the i-th.
     """
     reader = context.reader
@@ -136,10 +135,11 @@ def survey_sites_job(ship: ShipInfo, params: dict[str, Any], context: JobContext
     candidates = [w for w in survey_candidates(
         reader, ship.system, context.now, ship.waypoint, float(params.get("max_distance", DEFAULT_MAX_DISTANCE)),
         int(params.get("per_site", 1))) if w not in skip]
-    waypoints = list(params.get("waypoints") or within_reach(reader, ship.system, ship.symbol, candidates, one_way))
-    if params.get("share"):
-        index, count = params["share"]  # n surveyors split the tour
-        waypoints = waypoints[index::count] or waypoints
+    index, count = params.get("share") or (0, 1)  # n surveyors split the tour
+    waypoints = list(params.get("waypoints") or [])
+    if not waypoints:
+        waypoints = tour_in_reach(reader, ship.system, ship.symbol, candidates, one_way, count)
+    waypoints = waypoints[index::count] or waypoints
     if not waypoints:
         return None
     return SequenceState(ship=ship.symbol, steps=[SurveyState(ship=ship.symbol, waypoint=w, max_surveys=surveys,

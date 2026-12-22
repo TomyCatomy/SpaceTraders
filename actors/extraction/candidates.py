@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Any
 
-from actors.extraction.access import craft_of, fuel_stations, site_access
+from actors.extraction.access import craft_of, flight_seconds, fuel_stations, site_access
 from actors.routing import distance
 from actors.survey import SURVEYABLE_TYPES
 from actors.trade import cached_coords
@@ -52,3 +52,29 @@ def within_reach(reader: Any, system: str, ship: str, waypoints: list[str], one_
     how = {w: site_access(coords, stations, w, craft) for w in waypoints}
     easy = [w for w in waypoints if how[w].how not in (None, "DRIFT")]
     return easy + [w for w in waypoints if how[w].how == "DRIFT" and how[w].reachable]
+
+
+def quickest_first(reader: Any, system: str, ship: str, waypoints: list[str], count: int = 1) -> list[str]:
+    """
+    The `count` of `waypoints` the cached `ship` flies to soonest (the first stops of `count` surveyors sharing the
+    tour), then the others in a nearest-neighbour tour from the quickest. By flight time, not distance: a farther
+    site with fuel on the way to it leaves less to DRIFT. A ship the cache does not know keeps the order.
+    """
+    cached = reader.ship(ship) if hasattr(reader, "ship") else None
+    if cached is None:
+        return list(waypoints)
+    craft, stations = craft_of(cached.value), fuel_stations(reader, system)
+    coords = cached_coords(reader, system)
+    start, fuel = cached.value.nav.route.destination.symbol, cached.value.fuel.current
+    seconds = {w: flight_seconds(coords, stations, start, w, craft, fuel) for w in waypoints}
+    first = sorted((w for w in waypoints if seconds[w] is not None), key=lambda w: (seconds[w], w))[:count]
+    if not first:
+        return list(waypoints)
+    rest = {w: coords[w] for w in waypoints if w not in first and w in coords}
+    return first + _tour(rest, coords[first[0]])
+
+
+def tour_in_reach(reader: Any, system: str, ship: str, candidates: list[str], one_way: bool,
+                  heads: int) -> list[str]:
+    """The survey tour of the `candidates`: those `within_reach`, the `heads` soonest flown to leading."""
+    return quickest_first(reader, system, ship, within_reach(reader, system, ship, candidates, one_way), heads)

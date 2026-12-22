@@ -74,8 +74,9 @@ erroneous request raises an `AllocationError` and changes nothing (`moves.py`: M
 
 `rank.py`: `good_values` (each good's net value per unit hauled from a site), `rank_sites` (MINE by surveys, SIPHON
 by gases; with `crafts`, per ship `access.py`: `site_access`, how it gets there and away); `candidates.py`:
-`survey_candidates`, `within_reach` (the candidates a surveyor can reach and leave); `earnings.py`: `with_earnings`,
-one extractor's expected credits per hour per site. Jobs
+`survey_candidates`, `within_reach` (the candidates a surveyor can reach and leave), `quickest_first` (the
+quickest to fly to lead the tour); `earnings.py`: `with_earnings`, one extractor's
+expected credits per hour per site. Jobs
 (`job.py`): `extraction`, `survey_sites`.
 """
 from actors.extraction.access import Craft, SiteAccess, craft_of, fuel_stations, site_access
