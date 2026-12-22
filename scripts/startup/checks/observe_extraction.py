@@ -31,11 +31,16 @@ def observe_extractors(obs: Observation, reader: Any) -> dict[str, ExtractorFact
 
 
 def _marks(state: Any, reader: Any, ship: str) -> list[str]:
-    """Finished cycles, the latest absorbed yield and the hold as cached (written back after every extraction)."""
+    """Finished cycles, the latest absorbed yield, the hold and the cooldown as cached. Every extraction, siphon or
+    survey starts a new cooldown, so a ship that passes its cargo on at once still shows it is working."""
     marks = [f"cycles:{state.cycles.get(ship, 0)}"]
     marks += [f"yield:{t}" for t, _ in state.yields.get(ship, [])[-1:]]
     cached = reader.ship(ship)
-    return marks + ([] if cached is None else [f"cargo:{i.symbol}:{i.units}" for i in cached.value.cargo.inventory])
+    if cached is None:
+        return marks
+    ends = cached.value.cooldown.expiration
+    marks += [] if ends is None else [f"cooldown:{ends.isoformat()}"]
+    return marks + [f"cargo:{i.symbol}:{i.units}" for i in cached.value.cargo.inventory]
 
 
 def _why(state: Any, reader: Any, ship: str) -> str:

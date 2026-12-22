@@ -136,3 +136,16 @@ def test_units_sold_by_the_ledger_count_for_a_feed():
                       later(40))
     obs.now = later(41)
     assert check(obs, progress(), cache.reader, config(), state) == []
+
+
+def test_a_new_cooldown_marks_a_miner_as_working_though_its_hold_looks_unchanged():
+    from types import SimpleNamespace as NS
+
+    from scripts.startup.checks.observe_extraction import _marks
+
+    def reader(ends):
+        ship = NS(cargo=NS(inventory=[]), cooldown=NS(expiration=ends))
+        return NS(ship=lambda _: NS(value=ship))
+
+    state = NS(cycles={}, yields={})
+    assert _marks(state, reader(NOW), "A-1") != _marks(state, reader(later(1)), "A-1")
