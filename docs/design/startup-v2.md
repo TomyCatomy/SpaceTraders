@@ -241,6 +241,10 @@ Steps 1-9 and 10, 12, 13 are built; 11 only in part. Where the code deviates fro
   is off and the cap is `gate_surplus_multiple` x resting for the material with the most left (`gate_surplus_ahead` for
   the other), down to that floor. Feeding runs 4 shuttles, scarcest input first, none for a well supplied one. The trade
   pool gets `surplus_traders` (2) more ships, and the gate may borrow `gate_surplus_buyers` (4) of them.
+- **Measured planner, log only** (user, 2026-12-22): `checks/` flags what is not doing its job, `rates/` measures price
+  steps, recovery, trader income and feeding cost, `planner/` simulates settings; `shadow.py` logs both as `check:*` and
+  `planner` decisions. Nothing acts on them. Next, after comparing: the planner sets caps and buyers, then moves ships.
+  Unmeasured: whether feeding speeds recovery (needs an unfed stretch).
 - **9 (feeding)**: `phases/feed.py` (EXTRACTION and GATE): one `supply_market` per (maker, input) plus IRON_ORE to IRON's maker; a
   window's units at the schedule rate (cap `feed_units_max`), restarted `feed_retry` after the last start; `buy` capped by
   `feed_loss_per_unit` / `feed_total_loss`; command ship = one of `feed_haulers` (2) light shuttles bought for feeding (the job needs a hold), kept out of the other roles. Labels `startup:feed:<good>`.

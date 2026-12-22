@@ -13,6 +13,7 @@ class Situation:
     pool_ships: int | None = None  # trade pool before borrowing; None: the size the trade rate was measured at
     owned_traders: int = 0  # of the current rule's extra traders, those already bought
     owned_shuttles: int = 0  # feed shuttles already owned: they feed at no purchase price
+    rule: "Settings | None" = None  # the rule in force, less the ships already bought; None: the planner's copy
 
 
 @dataclass(frozen=True)

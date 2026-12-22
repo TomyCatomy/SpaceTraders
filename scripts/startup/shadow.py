@@ -1,0 +1,76 @@
+"""Log only: the effect checks, and what the gate planner would choose. Neither ever issues a command, and a failure
+here is logged and passed over: it must not stop the run."""
+import logging
+from datetime import timedelta
+from typing import Any
+
+from scripts.startup.checks import check
+from scripts.startup.config import StartupConfig
+from scripts.startup.observe import Observation
+from scripts.startup.plan import pick_maker
+from scripts.startup.planner import LeaderRule, Plan, Settings, Situation, choose
+from scripts.startup.progress import Progress
+from scripts.startup.rates import Rates
+from scripts.startup.rates.feed import feed_rates
+from scripts.startup.rates.market import market_rate
+from scripts.startup.rates.trade import trade_rate
+
+log = logging.getLogger("startup")
+
+
+def shadow(obs: Observation, progress: Progress, reader: Any, cfg: StartupConfig,
+           operations: Any) -> list[tuple[str, str]]:
+    """The (key, text) lines to log now: each finding when it first holds, the planner's view every `data_every`."""
+    lines: list[tuple[str, str]] = []
+    for part in (_findings, _planned):
+        try:
+            lines += part(obs, progress, reader, cfg, operations)
+        except Exception:  # report only: never the reason a run stops
+            log.exception("shadow: %s failed", part.__name__)
+    return lines
+
+
+def _findings(obs, progress, reader, cfg, operations) -> list[tuple[str, str]]:
+    found = check(obs, progress, reader, cfg, progress.checks, operations=operations())
+    new = [(f"check:{f.key}", f.text) for f in found if f.key not in progress.findings]
+    progress.findings = [f.key for f in found]
+    return new
+
+
+def _planned(obs, progress, reader, cfg, operations) -> list[tuple[str, str]]:
+    last = progress.planned_at
+    if progress.plan is None or not obs.gate_needs or obs.credits is None:
+        return []
+    if last is not None and obs.now - last < timedelta(seconds=cfg.data_every):
+        return []
+    progress.planned_at = obs.now
+    return [("planner", describe(choose(situation(obs, progress, reader, cfg))))]
+
+
+def situation(obs: Observation, progress: Progress, reader: Any, cfg: StartupConfig) -> Situation:
+    pool = len(obs.pool_members())
+    markets = {}
+    for good in obs.gate_needs:
+        maker = pick_maker(obs.makers.get(good, []))
+        if maker is not None and good in obs.resting:
+            rate = market_rate(reader, good, maker.market, obs.resting[good], obs.now)
+            markets |= {} if rate is None else {good: rate}
+    rates = Rates(markets, trade_rate(reader, pool, obs.now), feed_rates(reader, progress.plan, obs.now))
+    rule = Settings(LeaderRule(cfg.gate_surplus_multiple, cfg.gate_surplus_ahead), cfg.gate_surplus_buyers,
+                    max(0, cfg.trade_ships + cfg.surplus_traders - pool), max(0, cfg.feed_haulers - len(obs.feeders)))
+    return Situation(obs.gate_needs, obs.credits, cfg.gate_surplus, rates, pool, max(0, pool - cfg.trade_ships),
+                     len(obs.feeders), rule)
+
+
+def describe(plan: Plan) -> str:
+    def one(settings: Settings, hours: float | None, spend: int) -> str:
+        caps = settings.ceilings
+        caps = f"{caps.lead}/{caps.other}" if isinstance(caps, LeaderRule) else str(caps)
+        when = "never" if hours is None else f"{hours:.1f} h"
+        return (f"ceilings {caps}, {settings.buyers} buyers, +{settings.traders} traders, "
+                f"+{settings.shuttles} shuttles: {when}, spends {spend}")
+
+    best, now = plan.forecast, plan.current_forecast
+    note = f" ({best.note})" if best.note else ""
+    return (f"would pick {one(plan.settings, best.hours, best.spend)}{note} | current rule "
+            f"{one(plan.current, now.hours, now.spend)}")

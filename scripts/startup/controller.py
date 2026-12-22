@@ -1,6 +1,7 @@
 """StartupController: each tick observes the game, sets the policy, takes the phase's decisions and saves Progress."""
 import logging
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
 from runtime.control import CommandResult, ErrorKind, RemoveMembers, StopOperation
@@ -15,6 +16,7 @@ from scripts.startup.policy import desired_policy
 from scripts.startup.progress import Decision, Phase, Progress, save_progress
 from scripts.startup.rules import rule_actions
 from scripts.startup.runtime import StartupRuntime
+from scripts.startup.shadow import shadow
 from scripts.startup.summary import write_summary
 from scripts.startup.waker import NextEvent, Waker, next_event_within
 
@@ -55,6 +57,9 @@ class StartupController:
         self._note_contract_rate(obs)
         self._note_freeze(obs)
         keep_rows(self.progress, data_rows(obs, self.progress, self.cfg))
+        ops = partial(self.rt.dispatcher.operations, finished=True)
+        for key, text in shadow(obs, self.progress, self.rt.cache.reader, self.cfg, ops):
+            self._log(obs.now, key, text)
         for action in decide(self.progress.phase, obs, self.progress, self.cfg):
             await self.apply(action, obs.now)
         await self._policy(obs)  # after the decisions: a change of phase or of the command ship's mode counts now

@@ -14,6 +14,8 @@ LEAD, OTHER, RULE_BUYERS, RULE_TRADERS, RULE_SHUTTLES = 3.0, 1.75, 4, 2, 4  # `P
 
 def current_rule(at: Situation) -> Settings:
     """Today's rule, less the ships it has already bought."""
+    if at.rule is not None:
+        return at.rule
     return Settings(LeaderRule(LEAD, OTHER), RULE_BUYERS, max(0, RULE_TRADERS - at.owned_traders),
                     max(0, RULE_SHUTTLES - at.owned_shuttles))
 
