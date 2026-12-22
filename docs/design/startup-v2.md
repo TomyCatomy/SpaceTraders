@@ -234,6 +234,9 @@ Steps 1-9 and 10, 12, 13 are built; 11 only in part. Where the code deviates fro
   until a running site yields its good (`Observation.mined`).
 - **Buying supplements mining** (user, 2026-12-22): a raw input is bought while no site yields it, and bought beside
   the mining (`source: auto`) while the market fed is still short of it (`plan.feed_source`).
+- **Several mining sites** (user, 2026-12-22): the extraction runs up to `mine_sites` (2) mining sites so every raw
+  good the plan wants is mined (`phases/mining.py` `further_site`); 4 miners, shared between the sites. Sites the
+  miners need more than `site_flight_max` (30 min) to fly to rank last, and surveys go to asteroids near them.
 - **9 (feeding)**: `phases/feed.py` (EXTRACTION and GATE): one `supply_market` per (maker, input) plus IRON_ORE to IRON's maker; a
   window's units at the schedule rate (cap `feed_units_max`), restarted `feed_retry` after the last start; `buy` capped by
   `feed_loss_per_unit` / `feed_total_loss`; command ship = one of `feed_haulers` (2) light shuttles bought for feeding (the job needs a hold), kept out of the other roles. Labels `startup:feed:<good>`.

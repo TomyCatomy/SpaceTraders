@@ -9,7 +9,7 @@ from runtime.leases import ship_lease
 from runtime.state import BaseState
 from scripts.startup.cargo import CargoOption
 from scripts.startup.config import StartupConfig
-from scripts.startup.fleet import COMMAND, HAULERS, by_class
+from scripts.startup.fleet import COMMAND, HAULERS, SURVEYORS, by_class
 from scripts.startup.income import Income
 from scripts.startup.observe_freeze import Freeze, observe_freeze
 from scripts.startup.observe_gate import observe_gate, observe_site
@@ -138,7 +138,8 @@ def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: Phase |
     if cfg is not None and cfg.next_hooks and phase is Phase.EARN:
         observe_next(obs, reader)
     if cfg is not None and phase in (Phase.EXTRACTION, Phase.GATE, Phase.EARN):
-        obs.sites = site_views(reader, obs.system, now, cfg, crews_of(obs.classes(), cfg))
+        classes = obs.classes()
+        obs.sites = site_views(reader, obs.system, now, cfg, crews_of(classes, cfg), classes.get(SURVEYORS, []))
     return obs
 
 

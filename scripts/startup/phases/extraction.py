@@ -66,11 +66,12 @@ def _assign(crew: Crew, mining: bool) -> Action:
 
 
 def _count_refusal(progress: Progress) -> None:
-    """The last start was refused: it counts once against the site its error names, else against the first site it
-    named (the mining site leads the crew); the next start names the next best of that mode once twice refused."""
-    last = next((d for d in reversed(progress.decisions) if d.key == "extraction" and d.ok is False), None)
+    """A refused start or member command (the last one sent) counts once against the site its error names, else
+    against the first site it named (the mining site leads the crew); the next one names the next best of that mode
+    once twice refused. A command that went through counts nothing."""
+    last = next((d for d in reversed(progress.decisions) if d.key == "extraction" and d.ok is not None), None)
     named = [s for s in progress.extraction_sites if last is not None and s in (last.error or "")]
-    for site in named or progress.extraction_sites[:1]:
+    for site in (named or progress.extraction_sites[:1]) if last is not None and last.ok is False else []:
         progress.refused_sites[site] = progress.refused_sites.get(site, 0) + 1
     progress.extraction_sites = []
 

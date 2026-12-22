@@ -4,9 +4,10 @@ from actors.dispatcher import DispatcherPolicy
 from scripts.startup.buying import park_yards, watch_markets
 from scripts.startup.choice import CONTRACT
 from scripts.startup.config import StartupConfig
-from scripts.startup.fleet import SURVEYORS
+from scripts.startup.fleet import MINERS, SURVEYORS
 from scripts.startup.observe import Observation
 from scripts.startup.observe_survey import COMMAND_SURVEY_RULE
+from scripts.startup.plan import wanted_goods
 from scripts.startup.progress import Phase, Progress
 
 EXTRACTION_STARTED = "extraction_started"
@@ -41,8 +42,16 @@ def command_survey_wanted(phase: Phase, obs: Observation, progress: Progress, cf
             and not {SURVEYS_DONE, COMMAND_SURVEYED} & progress.milestones.keys())
 
 
-def _command_survey_rule(obs: Observation, cfg: StartupConfig) -> Rule:
-    params = {"drift": cfg.extraction_drift, "limit": cfg.command_surveys, "empty_hold": True}
+def _toward(obs: Observation, cfg: StartupConfig) -> dict:
+    """Surveys go where the miners can get to soon."""
+    miners = obs.classes().get(MINERS, [])
+    return {"near": miners[0], "within": cfg.site_flight_max} if miners else {}
+
+
+def _command_survey_rule(obs: Observation, progress: Progress, cfg: StartupConfig) -> Rule:
+    params = {"drift": cfg.extraction_drift, "limit": cfg.command_surveys, "empty_hold": True, **_toward(obs, cfg)}
+    if progress.plan:
+        params["goods"] = wanted_goods(progress.plan, obs.chain)
     return _rule(COMMAND_SURVEY_RULE, "survey_sites", Match(ships=[obs.command_ship()]), params)
 
 
@@ -66,7 +75,7 @@ def desired_policy(phase: Phase, obs: Observation, progress: Progress, cfg: Star
     """
     rules = []
     if command_survey_wanted(phase, obs, progress, cfg):
-        rules.append(_command_survey_rule(obs, cfg))
+        rules.append(_command_survey_rule(obs, progress, cfg))
     if not phase.at_least(Phase.TRADE) or progress.command_mode == CONTRACT:
         rules.append(contract_rule(cfg))
     if phase.at_least(Phase.PROBES):
@@ -88,7 +97,7 @@ def survey_rules(obs: Observation, progress: Progress, cfg: StartupConfig) -> li
     for index, ship in enumerate(surveyors):
         if (SURVEYS_DONE if index == 0 else MINING_STARTED) in progress.milestones:
             continue
-        params = {"drift": cfg.extraction_drift}
+        params = {"drift": cfg.extraction_drift, **_toward(obs, cfg)}
         if len(surveyors) > 1:
             params["share"] = [index, len(surveyors)]
         rule_id = "startup-survey" if index == 0 else f"startup-survey-{index + 1}"

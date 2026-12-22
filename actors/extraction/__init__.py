@@ -79,7 +79,7 @@ quickest to fly to lead the tour); `earnings.py`: `with_earnings`, one extractor
 expected credits per hour per site. Jobs
 (`job.py`, `survey_job.py`): `extraction`, `survey_sites`.
 """
-from actors.extraction.access import Craft, SiteAccess, craft_of, fuel_stations, site_access
+from actors.extraction.access import Craft, SiteAccess, craft_of, flight_seconds, fuel_stations, site_access
 from actors.extraction.actor import Extraction
 from actors.extraction.candidates import DEFAULT_MAX_DISTANCE, survey_candidates, within_reach
 from actors.extraction.closing import close_empty_sites, stranded
@@ -103,6 +103,7 @@ __all__ = [
     "Craft", "DEFAULT_MAX_DISTANCE", "Extraction", "ExtractionControl", "ExtractionError", "ExtractionState",
     "HAUL_TIME_VALUE", "Hauler", "NoSaleMarket", "SELL_HERE_DISTANCE", "SIPHON_GOODS", "SiteAccess", "SiteRank",
     "SiteRole", "SiteSpec", "SiteStand", "SiteStandState", "craft_of", "extraction_job", "extraction_view",
+    "flight_seconds",
     "fuel_stations", "good_values", "nearby_markets", "rank_sites", "resolve_sell_at", "site_access",
     "SiteUnreachable", "stop_extraction", "survey_candidates", "survey_sites_job", "within_reach",
 ]

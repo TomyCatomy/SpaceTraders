@@ -62,6 +62,8 @@ def test_a_refused_start_is_counted_when_it_is_tried_again_and_the_next_site_fol
     obs = seen(mine, now=NOW)
     first = extracting(obs, run, cfg)[-1]
     assert first.command is not None and run.extraction_sites == [NEAR, "X1-TEST-GAS"]
+    refusal = Decision(at=NOW, phase=Phase.EXTRACTION, key="extraction", text="start", ok=False, error="declined")
+    run.decisions.append(refusal)
     run.attempts["extraction"] = NOW  # ... and it was refused
     later = seen(mine, now=NOW + timedelta(seconds=cfg.fetch_retry + 1))
     extracting(later, run, cfg)
@@ -101,3 +103,14 @@ def test_the_site_yielding_the_plans_inputs_wins_and_its_surveyor_prefers_them()
     assert (site["waypoint"], site["prefer_goods"]) == (OTHER, ["QUARTZ_SAND"])
     plain = extraction_crew(seen(mine), config()).params["sites"][0]  # no plan: the best ranked site, no preference
     assert plain["waypoint"] == NEAR and "prefer_goods" not in plain
+
+
+def test_a_command_that_went_through_counts_nothing_against_its_site():
+    """Seen live: each member that joined the mining site counted as a refusal of it, after an old failure."""
+    obs, run = seen(SiteView([SiteChoice(NEAR, False)], [NEAR], [NEAR])), progress(Phase.GATE)
+    failed = Decision(at=NOW, phase=Phase.GATE, key="extraction", text="start", ok=False, error="busy")
+    run.decisions += [failed, failed.model_copy(update={"ok": True, "error": None})]
+    run.extraction_sites = [NEAR]
+    run.attempts["extraction"] = NOW - timedelta(seconds=120)
+    extracting(obs, run)
+    assert run.refused_sites == {}

@@ -17,7 +17,7 @@ def gas_only(*sites, **kwargs):
     """A running extraction (the gas giant, plus `sites`) and what the script sees with the mining fleet free."""
     gas = SiteSpec(waypoint="X1-TEST-GAS", mode="SIPHON", extractors=["A-6"], store="A-8")
     op = ExtractionState(sites=[gas, *sites], transports=["A-9"])
-    obs = observation("FPMMVSHHH", sites={"MINE": MINE}, **{"surveys": 1, **kwargs})
+    obs = observation("FPMMVSHHH", **{"surveys": 1, "sites": {"MINE": MINE}, **kwargs})
     return obs, op
 
 
@@ -58,7 +58,7 @@ def test_a_good_the_plan_wants_is_kept_at_the_added_site():
 
 
 def test_the_configured_params_are_set_on_the_added_site():
-    site = SiteSpec(waypoint=NEAR, mode="MINE", extractors=["A-3"], store="A-7", surveyor="A-5")
+    site = SiteSpec(waypoint=NEAR, mode="MINE", extractors=["A-3", "A-4"], store="A-7", surveyor="A-5")
     obs, op = gas_only(site)
     params = {"prefer_goods": ["IRON_ORE"], "goods": {"IRON_ORE": "keep"}, "backup": {"IRON_ORE": "transport"}}
     cfg = config(extraction_site_params={"MINE": params})
@@ -90,3 +90,40 @@ def test_surveys_of_sites_not_worth_working_keep_the_first_surveyor_surveying():
         return any(a.milestone == SURVEYS_DONE for a in decide(Phase.GATE, obs, progress(Phase.GATE), config()))
 
     assert not ended(SiteView([], [NEAR], [NEAR])) and ended(MINE)
+
+
+def two_goods(mine: SiteView, *sites):
+    """The plan wants iron and quartz."""
+    from scripts.startup.phases import mining
+    obs, op = gas_only(*sites, sites={"MINE": mine})
+    mining.plan_inputs = lambda *_: ["QUARTZ_SAND", "IRON_ORE"]
+    return obs, op
+
+
+def test_goods_no_one_asteroid_yields_get_a_second_site(monkeypatch):
+    from runtime.control import RemoveMembers
+    from scripts.startup.phases import mining
+    monkeypatch.setattr(mining, "plan_inputs", mining.plan_inputs)
+    quartz, iron = SiteChoice(NEAR, False, ("QUARTZ_SAND",)), SiteChoice("X1-TEST-ORE", False, ("IRON_ORE",))
+    both = SiteView([quartz, iron], [NEAR], [NEAR])
+    obs, op = two_goods(both)
+    assert added(obs, op).command.ships == ["A-3"]  # half the miners; the rest wait for the second site
+    done = dict(mode="MINE", store="A-7", surveyor="A-5", prefer_goods=["QUARTZ_SAND"], goods={"QUARTZ_SAND": "keep"})
+    obs, op = two_goods(both, SiteSpec(waypoint=NEAR, extractors=["A-3"], **done))
+    order = added(obs, op).command
+    assert (order.role, order.site, order.ships) == ("extractor", "X1-TEST-ORE", ["A-4"])
+    obs, op = two_goods(both, SiteSpec(waypoint=NEAR, extractors=["A-3", "A-4"], **done))
+    moved = added(obs, op).command
+    assert isinstance(moved, RemoveMembers) and moved.ships == ["A-4"]
+    obs, op = two_goods(SiteView([quartz], [NEAR], [NEAR]), SiteSpec(waypoint=NEAR, extractors=["A-3"], **done))
+    assert "no surveyed one yields IRON_ORE" in added(obs, op).text
+
+
+def test_a_site_too_long_a_flight_away_ranks_after_a_nearer_one():
+    from scripts.startup.sites import usable_choice
+    far = SiteChoice("X1-TEST-FAR", False, ("IRON_ORE", "QUARTZ_SAND"), seconds=7000, far=True)
+    close = SiteChoice(NEAR, False, ("QUARTZ_SAND",), seconds=600)
+    wanted = ("IRON_ORE", "QUARTZ_SAND")
+    assert usable_choice(SiteView([far, close]), {}, wanted) == close
+    farther = SiteChoice("X1-TEST-FARTHER", False, seconds=9000, far=True)
+    assert usable_choice(SiteView([farther, far]), {}, wanted) == far

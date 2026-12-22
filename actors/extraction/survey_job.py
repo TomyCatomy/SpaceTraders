@@ -1,7 +1,7 @@
 """The `survey_sites` job: a surveyor's tour of the candidate mining sites."""
 from typing import Any
 
-from actors.extraction.candidates import DEFAULT_MAX_DISTANCE, survey_candidates, tour_in_reach
+from actors.extraction.candidates import DEFAULT_MAX_DISTANCE, near, survey_candidates, tour_in_reach
 from actors.jobs import JOBS, JobContext, ShipInfo
 from actors.sequence import SequenceState
 from actors.survey import SurveyState
@@ -15,8 +15,9 @@ def survey_sites_job(ship: ShipInfo, params: dict[str, Any], context: JobContext
     true: far sites are flown to keeping only the fuel to DRIFT out). Of the default candidates only those in reach
     are toured, the quickest to fly to leading (`tour_in_reach`); explicit `waypoints` are taken as given. Declines
     ships without a surveyor, without a cache, or with no candidate left. `share` [i, n]: every n-th from the i-th.
-    `limit`: only the `limit` default candidates whose traits promise most (`most_promising`). `empty_hold`: decline
-    a ship with cargo aboard.
+    `limit`: only the `limit` default candidates whose traits promise most (`most_promising`, covering the `goods`
+    first). `near`: a ship symbol; only candidates it flies to within `within` seconds, if there are any.
+    `empty_hold`: decline a ship with cargo aboard.
     """
     reader = context.reader
     if not ship.can_survey or reader is None or not hasattr(reader, "survey_count"):
@@ -29,10 +30,12 @@ def survey_sites_job(ship: ShipInfo, params: dict[str, Any], context: JobContext
     candidates = [w for w in survey_candidates(
         reader, ship.system, context.now, ship.waypoint, float(params.get("max_distance", DEFAULT_MAX_DISTANCE)),
         int(params.get("per_site", 1))) if w not in skip]
+    candidates = near(reader, ship.system, params.get("near"), candidates, float(params.get("within", 1800)))
     index, count = params.get("share") or (0, 1)  # n surveyors split the tour
     waypoints = list(params.get("waypoints") or [])
     if not waypoints:
-        waypoints = tour_in_reach(reader, ship.system, ship.symbol, candidates, one_way, count, params.get("limit"))
+        waypoints = tour_in_reach(reader, ship.system, ship.symbol, candidates, one_way, count, params.get("limit"),
+                                  tuple(params.get("goods") or ()))
     waypoints = waypoints[index::count] or waypoints
     if not waypoints:
         return None

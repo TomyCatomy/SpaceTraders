@@ -75,27 +75,46 @@ def quickest_first(reader: Any, system: str, ship: str, waypoints: list[str], co
     return first + _tour(rest, coords[first[0]])
 
 
-def most_promising(reader: Any, system: str, waypoints: list[str], limit: int) -> list[str]:
+def most_promising(reader: Any, system: str, waypoints: list[str], limit: int,
+                   wanted: tuple[str, ...] = ()) -> list[str]:
     """
-    The `limit` of `waypoints` likely worth mining, best first (ties keep their order): the mean, over the goods its
-    deposit traits suggest (`TRAIT_GOODS`), of the positive net value of each hauled from there (`good_values`).
+    The `limit` of `waypoints` likely worth mining, best first (ties keep their order): first, one for each of the
+    `wanted` goods its deposit traits suggest (`TRAIT_GOODS`), then by the mean positive net value of those goods
+    hauled from there (`good_values`).
     """
     cached = reader.waypoints(system)
     traits = {w.symbol: [t.symbol for t in w.traits or []] for w in (cached.value if cached else [])}
+    goods = {w: {g for t in traits.get(w, []) for g in TRAIT_GOODS.get(t, ())} for w in waypoints}
 
     def promise(site: str) -> float:
-        goods = {g for t in traits.get(site, []) for g in TRAIT_GOODS.get(t, ())}
         values = good_values(reader, system, site)
-        return sum(max(0.0, values.get(g, 0.0)) for g in goods) / max(1, len(goods))
+        return sum(max(0.0, values.get(g, 0.0)) for g in goods[site]) / max(1, len(goods[site]))
 
-    return sorted(waypoints, key=lambda w: -promise(w))[:limit]
+    best = sorted(waypoints, key=lambda w: -promise(w))
+    picks, missing = [], set(wanted)
+    while len(picks) < limit and (found := [w for w in best if w not in picks and goods[w] & missing]):
+        pick = max(found, key=lambda w: len(goods[w] & missing))
+        picks.append(pick)
+        missing -= goods[pick]
+    return (picks + [w for w in best if w not in picks])[:limit]
+
+
+def near(reader: Any, system: str, ship: str | None, waypoints: list[str], within: float) -> list[str]:
+    """The `waypoints` the cached `ship` flies to within `within` seconds; all of them if it is unknown or none is."""
+    cached = reader.ship(ship) if ship and hasattr(reader, "ship") else None
+    if cached is None:
+        return waypoints
+    craft, stations = craft_of(cached.value, True), fuel_stations(reader, system)
+    coords, start = cached_coords(reader, system), cached.value.nav.route.destination.symbol
+    seconds = {w: flight_seconds(coords, stations, start, w, craft, cached.value.fuel.current) for w in waypoints}
+    return [w for w in waypoints if seconds[w] is not None and seconds[w] <= within] or waypoints
 
 
 def tour_in_reach(reader: Any, system: str, ship: str, candidates: list[str], one_way: bool,
-                  heads: int, limit: int | None = None) -> list[str]:
+                  heads: int, limit: int | None = None, wanted: tuple[str, ...] = ()) -> list[str]:
     """The survey tour of the `candidates`: those `within_reach` (with `limit`, only the `most_promising`), the
     `heads` soonest flown to leading."""
     reach = within_reach(reader, system, ship, candidates, one_way)
     if limit:
-        reach = most_promising(reader, system, reach, limit)
+        reach = most_promising(reader, system, reach, limit, wanted)
     return quickest_first(reader, system, ship, reach, heads)

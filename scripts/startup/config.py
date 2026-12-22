@@ -86,7 +86,7 @@ class StartupConfig(PlanSettings):
     # shares (actors/scout/split.py) have no rotation longer than this.
     scout_refresh: float = 1800.0
     scout_probes_max: int = 12  # at most this many scouting probes (25k each), whatever the system's size
-    miners: int = 2  # SHIP_MINING_DRONE, both extractors of one mining site
+    miners: int = 4  # SHIP_MINING_DRONE, shared by the `mine_sites` mining sites (all at one that yields it all)
     siphons: int = 1  # SHIP_SIPHON_DRONE, the extractor of a gas giant site
     surveyors: int = 3  # SHIP_SURVEYOR: surveys candidates first, then keeps the mining site's surveys valid
     min_surveys: int = 1  # valid surveys in the system before the mining site is ranked and started

@@ -56,6 +56,7 @@ def extraction_crew(obs: Observation, cfg: StartupConfig, mine: bool = True, ref
     classes = obs.classes()
     miners, siphons = classes.get(MINERS, [])[:cfg.miners], classes.get(SIPHONS, [])[:cfg.siphons]
     surveyor = (classes.get(SURVEYORS) or [None])[0]
+    miners = site_miners(obs, cfg, miners, refused or {}, inputs)
     pool = obs.trade_pool()
     outside = [h for h in classes.get(HAULERS, []) if pool is None or h not in pool.ships]
     wanted = cfg.stores + cfg.transports
@@ -77,6 +78,20 @@ def extraction_crew(obs: Observation, cfg: StartupConfig, mine: bool = True, ref
     named = [s for site in sites for s in [*site["extractors"], site.get("store"), site.get("surveyor")] if s]
     return Crew(ships=named + transports, params={"sites": sites, "transports": transports},
                 from_pool=tuple(s for s in haulers if s in taken))
+
+
+def site_miners(obs: Observation, cfg: StartupConfig, miners: list[str], refused: dict[str, int],
+                inputs: Sequence[str]) -> list[str]:
+    """The first mining site's share of the `miners`: all of them when it yields every wanted good (or one site is
+    all there may be), else an equal share, the others waiting for further sites (phases/mining.py)."""
+    best = usable_choice((obs.sites or {}).get("MINE"), refused, inputs)
+    if best is None or set(inputs) <= set(best.goods):
+        return miners
+    return miners[:share(cfg, miners)]
+
+
+def share(cfg: StartupConfig, miners: list[str]) -> int:
+    return max(1, -(-len(miners) // max(1, cfg.mine_sites)))
 
 
 def named_site(site: dict[str, Any], obs: Observation, cfg: StartupConfig, refused: dict[str, int],

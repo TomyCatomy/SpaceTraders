@@ -4,12 +4,13 @@ from actors.extraction.setsite import given
 from runtime.control import AddMembers, RemoveMembers, SetExtractionSale, StopOperation
 from scripts.startup.actions import Action, wait
 from scripts.startup.config import StartupConfig
-from scripts.startup.crew import Crew, named_site
+from scripts.startup.crew import Crew, named_site, share, site_miners
 from scripts.startup.fleet import HAULERS, MINERS, SURVEYORS
 from scripts.startup.observe import Observation
 from scripts.startup.plan import wanted_goods
 from scripts.startup.policy import MINING_STARTED
 from scripts.startup.progress import Progress
+from scripts.startup.sites import SiteView, hits, usable_choice
 
 SETTINGS = ("prefer_goods", "goods", "keep", "jettison", "backup")
 
@@ -20,34 +21,50 @@ def plan_inputs(obs: Observation, progress: Progress) -> list[str]:
 
 def add_mining(obs: Observation, progress: Progress, cfg: StartupConfig, op: ExtractionState) -> list[Action]:
     """
-    What the running operation still lacks of its mining site, in order: the miners (they make the site, once
-    surveys are cached), the surveyor, a store (a free hauler, if any), the goods to keep and survey for; with all
-    there, the `mining_started` milestone.
+    What the running operation still lacks, one step a tick. A first mining site (once surveys are cached), then for
+    each site its surveyor, a store (a free hauler, if any) and the goods to keep and survey for; then a further
+    site for the wanted goods no site yields (`further.py`). With all there, the `mining_started` milestone.
     """
     miners = obs.classes().get(MINERS, [])[:cfg.miners]
     if not miners:
         return []
-    site = next((s for s in op.sites if s.mode == "MINE"), None)
-    spec = None
-    if site is None:
-        if obs.surveys < cfg.min_surveys or obs.sites is None:
-            return [wait("extraction", f"mining follows: {obs.surveys} of {cfg.min_surveys} surveys cached")]
-        spec = named_site({"mode": "MINE", "extractors": miners}, obs, cfg, progress.refused_sites,
-                          plan_inputs(obs, progress))
-        if spec is None:
-            return [wait("extraction", "mining follows: no surveyed mining site to go to")]
-        return _join(obs, progress, cfg, op, "extractor", miners, spec["waypoint"], mode="MINE", drift=spec["drift"])
+    sites = [s for s in op.sites if s.mode == "MINE"]
+    if not sites:
+        return _first_site(obs, progress, cfg, op, miners)
+    for index, site in enumerate(sites):
+        if actions := _complete(obs, progress, cfg, op, site, index):
+            return actions
+    if actions := further_site(obs, progress, cfg, op, sites, miners):
+        return actions
+    return [Action("extraction", f"mining runs at {', '.join(s.waypoint for s in sites)}", milestone=MINING_STARTED)]
+
+
+def _first_site(obs: Observation, progress: Progress, cfg: StartupConfig, op: ExtractionState,
+                miners: list[str]) -> list[Action]:
+    if obs.surveys < cfg.min_surveys or obs.sites is None:
+        return [wait("extraction", f"mining follows: {obs.surveys} of {cfg.min_surveys} surveys cached")]
+    inputs = plan_inputs(obs, progress)
+    crew = site_miners(obs, cfg, miners, progress.refused_sites, inputs)
+    spec = named_site({"mode": "MINE", "extractors": crew}, obs, cfg, progress.refused_sites, inputs)
+    if spec is None:
+        return [wait("extraction", "mining follows: no surveyed mining site to go to")]
+    return _join(obs, progress, cfg, op, "extractor", crew, spec["waypoint"], mode="MINE", drift=spec["drift"])
+
+
+def _complete(obs: Observation, progress: Progress, cfg: StartupConfig, op: ExtractionState, site: SiteSpec,
+              index: int) -> list[Action]:
+    """The next thing the mining `site` (the `index`th) lacks: its surveyor, a store, its goods."""
     surveyors = obs.classes().get(SURVEYORS, [])
-    if site.surveyor is None and surveyors:
-        return _join(obs, progress, cfg, op, "surveyor", surveyors[:1], site.waypoint)
-    spare = [h for h in obs.free(HAULERS)]
+    if site.surveyor is None and index < len(surveyors):
+        return _join(obs, progress, cfg, op, "surveyor", [surveyors[index]], site.waypoint)
+    spare = obs.free(HAULERS)
     if site.store is None and spare:
         return _join(obs, progress, cfg, op, "store", spare[:1], site.waypoint)
     settings = _settings(obs, progress, cfg, site.waypoint)
     if not _applied(site, settings):
         order = SetExtractionSale(actor_id=op.actor_id, site=site.waypoint, **settings)
         return [Action("extraction", f"set up mining at {site.waypoint}: {settings}", order)]
-    return [Action("extraction", f"mining runs at {site.waypoint}", milestone=MINING_STARTED)]
+    return []
 
 
 def _settings(obs: Observation, progress: Progress, cfg: StartupConfig, waypoint: str) -> dict:
@@ -64,6 +81,35 @@ def _applied(site: SiteSpec, settings: dict) -> bool:
     goods |= given(settings.get("goods"))
     return (bool(site.prefer_goods) or not settings.get("prefer_goods")) \
         and goods.items() <= site.goods.items() and given(settings.get("backup")).items() <= site.backup.items()
+
+
+def further_site(obs: Observation, progress: Progress, cfg: StartupConfig, op: ExtractionState,
+                 sites: list[SiteSpec], miners: list[str]) -> list[Action]:
+    """
+    For the wanted goods no mining site yields: another site that yields some (up to `mine_sites`), with the miners
+    at no site, else one moved off a site that has two or more. While no surveyed asteroid yields them, wait (the
+    surveyors go on). With everything yielded, miners still at no site join the first one.
+    """
+    inputs = plan_inputs(obs, progress)
+    covered = {g for s in sites for g in [*s.prefer_goods, *s.goods, *_yields(obs, s.waypoint)]}
+    missing = [g for g in inputs if g not in covered]
+    free = [m for m in miners if not any(m in s.extractors for s in sites)]
+    if not missing or len(sites) >= cfg.mine_sites:
+        return _join(obs, progress, cfg, op, "extractor", free, sites[0].waypoint) if free else []
+    view = (obs.sites or {}).get("MINE")
+    taken = {s.waypoint for s in sites}
+    rest = [c for c in (view.choices if view else []) if c.waypoint not in taken and hits(c, missing)]
+    choice = usable_choice(SiteView(choices=rest), progress.refused_sites, missing)
+    if choice is None:
+        return [wait("extraction", f"another mining site follows: no surveyed one yields {', '.join(missing)} yet")]
+    if not free:
+        donor = max(sites, key=lambda s: len(s.extractors))
+        if len(donor.extractors) < 2:
+            return []
+        order = RemoveMembers(operation_id=op.actor_id, ships=donor.extractors[-1:], release=True)
+        return [Action("extraction", f"move {order.ships} off {donor.waypoint} for a site with {missing}", order)]
+    return _join(obs, progress, cfg, op, "extractor", free[:share(cfg, miners)], choice.waypoint, mode="MINE",
+                 drift=choice.drift)
 
 
 def _yields(obs: Observation, waypoint: str) -> set[str]:
