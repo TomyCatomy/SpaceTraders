@@ -65,3 +65,14 @@ def test_each_surveyor_tours_its_own_share_and_the_extra_ones_go_on_until_mining
     assert [r.id for r in survey_rules(obs, run, config(surveyors=3))] == ["startup-survey-2", "startup-survey-3"]
     run.milestones[MINING_STARTED] = obs.now
     assert survey_rules(obs, run, config(surveyors=3)) == []
+
+
+def test_surveys_of_sites_not_worth_working_keep_the_first_surveyor_surveying():
+    """Seen live: two far asteroids surveyed, both losing money to work; the surveyor was stopped, so no mine ever."""
+    from scripts.startup.phases import decide
+
+    def ended(view: SiteView) -> bool:
+        obs = observation("FPMMVSHHH", surveys=2, sites={"MINE": view})
+        return any(a.milestone == SURVEYS_DONE for a in decide(Phase.GATE, obs, progress(Phase.GATE), config()))
+
+    assert not ended(SiteView([], [NEAR], [NEAR])) and ended(MINE)

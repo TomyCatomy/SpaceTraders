@@ -27,6 +27,7 @@ from scripts.startup.phases.trade import trade
 from scripts.startup.phases.trickle import TRICKLE, trickle, tune
 from scripts.startup.policy import SURVEYS_DONE
 from scripts.startup.progress import Phase, Progress
+from scripts.startup.sites import usable_choice
 
 PHASES = {Phase.BOOT: boot, Phase.PROBES: probes, Phase.PLAN: plan, Phase.TRADE: trade, Phase.FLEET: fleet,
           Phase.EXTRACTION: extraction_phase, Phase.GATE: gate, Phase.EARN: earn,
@@ -41,11 +42,15 @@ def _gate_early(obs: Observation, progress: Progress, cfg: StartupConfig, phase:
 
 
 def _surveys_done(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phase) -> list[Action]:
-    """Record once that enough surveys were seen (the survey rule stops by this milestone, not by the live count)."""
-    if phase.at_least(Phase.EXTRACTION) and obs.surveys >= cfg.min_surveys and SURVEYS_DONE not in progress.milestones:
-        text = f"{obs.surveys} valid surveys cached: the survey tour can end"
-        return [Action("surveys", text, milestone=SURVEYS_DONE, quiet=True)]
-    return []
+    """Record once that the surveys gave the miners a site worth working (the survey rule stops by this milestone,
+    not by the live count): enough surveys, and a usable mining site among them. A surveyed site too far off to pay
+    does not count, so the surveyor goes on."""
+    if not phase.at_least(Phase.EXTRACTION) or obs.surveys < cfg.min_surveys or SURVEYS_DONE in progress.milestones:
+        return []
+    if obs.sites is not None and usable_choice(obs.sites.get("MINE"), progress.refused_sites) is None:
+        return []
+    text = f"{obs.surveys} valid surveys cached: the survey tour can end"
+    return [Action("surveys", text, milestone=SURVEYS_DONE, quiet=True)]
 
 
 def decide(phase: Phase, obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Action]:
