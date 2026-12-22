@@ -16,7 +16,8 @@ def survey_sites_job(ship: ShipInfo, params: dict[str, Any], context: JobContext
     are toured, the quickest to fly to leading (`tour_in_reach`); explicit `waypoints` are taken as given. Declines
     ships without a surveyor, without a cache, or with no candidate left. `share` [i, n]: every n-th from the i-th.
     `limit`: only the `limit` default candidates whose traits promise most (`most_promising`, covering the `goods`
-    first). `near`: a ship symbol; only candidates it flies to within `within` seconds, if there are any.
+    first). `within`: only candidates the ship flies to within that many seconds (all hops); `near`: a ship symbol;
+    only candidates it too flies to in time (if the surveyor itself is then too far from all of them, it goes anyway).
     `empty_hold`: decline a ship with cargo aboard.
     """
     reader = context.reader
@@ -30,7 +31,7 @@ def survey_sites_job(ship: ShipInfo, params: dict[str, Any], context: JobContext
     candidates = [w for w in survey_candidates(
         reader, ship.system, context.now, ship.waypoint, float(params.get("max_distance", DEFAULT_MAX_DISTANCE)),
         int(params.get("per_site", 1))) if w not in skip]
-    candidates = near(reader, ship.system, params.get("near"), candidates, float(params.get("within", 1800)))
+    candidates = _in_range(reader, ship, params, candidates)
     index, count = params.get("share") or (0, 1)  # n surveyors split the tour
     waypoints = list(params.get("waypoints") or [])
     if not waypoints:
@@ -41,6 +42,17 @@ def survey_sites_job(ship: ShipInfo, params: dict[str, Any], context: JobContext
         return None
     return SequenceState(ship=ship.symbol, steps=[SurveyState(ship=ship.symbol, waypoint=w, max_surveys=surveys,
                                                               one_way=one_way) for w in waypoints])
+
+
+def _in_range(reader: Any, ship: ShipInfo, params: dict[str, Any], candidates: list[str]) -> list[str]:
+    """With `within` or `near`: the candidates both `ship` and the `near` ship fly to within `within` seconds. Where
+    the `near` ship has some and `ship` none of them, those (it has strayed, and flies back to them)."""
+    if "within" not in params and not params.get("near"):
+        return candidates
+    within = float(params.get("within", 3600))
+    theirs = near(reader, ship.system, params.get("near"), candidates, within)
+    both = near(reader, ship.system, ship.symbol, theirs, within)
+    return both or (theirs if params.get("near") else [])
 
 
 JOBS.register("survey_sites", survey_sites_job, "survey candidate mining sites once each, to rank them (params: "

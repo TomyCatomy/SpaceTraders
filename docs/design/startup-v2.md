@@ -235,8 +235,10 @@ Steps 1-9 and 10, 12, 13 are built; 11 only in part. Where the code deviates fro
 - **Buying supplements mining** (user, 2026-12-22): a raw input is bought while no site yields it, and bought beside
   the mining (`source: auto`) while the market fed is still short of it (`plan.feed_source`).
 - **Several mining sites** (user, 2026-12-22): the extraction runs up to `mine_sites` (2) mining sites so every raw
-  good the plan wants is mined (`phases/mining.py` `further_site`); 4 miners, shared between the sites. Sites the
-  miners need more than `site_flight_max` (30 min) to fly to rank last, and surveys go to asteroids near them.
+  good the plan wants is mined (`phases/mining.py` `further_site`); 4 miners, shared between the sites.
+- **Flight cap** (user, 2026-12-22): a mining, siphon or survey site is used only if each ship that would work it
+  flies there (all hops, DRIFT included) within `site_flight_max` (1 h); else it is skipped. Set-up sites stay. A
+  surveyor that strayed out of range still surveys within the miners' range.
 - **Surplus buying** (user, 2026-12-22: idle credits go into the gate): from `gate_surplus` credits the supply brake
   is off and the cap is `gate_surplus_multiple` x resting for the material with the most left (`gate_surplus_ahead` for
   the other), down to that floor. Feeding runs 4 shuttles, scarcest input first, none for a well supplied one. The trade

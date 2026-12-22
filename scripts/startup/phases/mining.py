@@ -96,19 +96,24 @@ def further_site(obs: Observation, progress: Progress, cfg: StartupConfig, op: E
     free = [m for m in miners if not any(m in s.extractors for s in sites)]
     if not missing or len(sites) >= cfg.mine_sites:
         return _join(obs, progress, cfg, op, "extractor", free, sites[0].waypoint) if free else []
-    view = (obs.sites or {}).get("MINE")
+    view = (obs.sites or {}).get("MINE") or SiteView()
     taken = {s.waypoint for s in sites}
-    rest = [c for c in (view.choices if view else []) if c.waypoint not in taken and hits(c, missing)]
+    donor = max(sites, key=lambda s: len(s.extractors))
+    movers = free[:share(cfg, miners)] or donor.extractors[-1:]
+    crew = [*movers, *obs.classes().get(SURVEYORS, [])[len(sites):len(sites) + 1]]
+    rest = [c for c in view.choices if c.waypoint not in taken and hits(c, missing) and view.within(c.waypoint, crew)]
     choice = usable_choice(SiteView(choices=rest), progress.refused_sites, missing)
     if choice is None:
+        others = [w for w in view.reachable if w not in taken]
+        if free and others and not any(view.within(w, movers) for w in others):
+            return _join(obs, progress, cfg, op, "extractor", free, sites[0].waypoint)  # no second site in range
         return [wait("extraction", f"another mining site follows: no surveyed one yields {', '.join(missing)} yet")]
     if not free:
-        donor = max(sites, key=lambda s: len(s.extractors))
         if len(donor.extractors) < 2:
             return []
         order = RemoveMembers(operation_id=op.actor_id, ships=donor.extractors[-1:], release=True)
         return [Action("extraction", f"move {order.ships} off {donor.waypoint} for a site with {missing}", order)]
-    return _join(obs, progress, cfg, op, "extractor", free[:share(cfg, miners)], choice.waypoint, mode="MINE",
+    return _join(obs, progress, cfg, op, "extractor", movers, choice.waypoint, mode="MINE",
                  drift=choice.drift)
 
 

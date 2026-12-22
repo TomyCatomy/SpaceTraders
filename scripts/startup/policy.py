@@ -4,9 +4,9 @@ from actors.dispatcher import DispatcherPolicy
 from scripts.startup.buying import park_yards, watch_markets
 from scripts.startup.choice import CONTRACT
 from scripts.startup.config import StartupConfig
-from scripts.startup.fleet import MINERS, SURVEYORS
+from scripts.startup.fleet import SURVEYORS
 from scripts.startup.observe import Observation
-from scripts.startup.observe_survey import COMMAND_SURVEY_RULE
+from scripts.startup.observe_survey import COMMAND_SURVEY_RULE, survey_limits
 from scripts.startup.plan import wanted_goods
 from scripts.startup.progress import Phase, Progress
 
@@ -42,14 +42,9 @@ def command_survey_wanted(phase: Phase, obs: Observation, progress: Progress, cf
             and not {SURVEYS_DONE, COMMAND_SURVEYED} & progress.milestones.keys())
 
 
-def _toward(obs: Observation, cfg: StartupConfig) -> dict:
-    """Surveys go where the miners can get to soon."""
-    miners = obs.classes().get(MINERS, [])
-    return {"near": miners[0], "within": cfg.site_flight_max} if miners else {}
-
-
 def _command_survey_rule(obs: Observation, progress: Progress, cfg: StartupConfig) -> Rule:
-    params = {"drift": cfg.extraction_drift, "limit": cfg.command_surveys, "empty_hold": True, **_toward(obs, cfg)}
+    params = {"drift": cfg.extraction_drift, "limit": cfg.command_surveys, "empty_hold": True,
+              **survey_limits(obs, cfg)}
     if progress.plan:
         params["goods"] = wanted_goods(progress.plan, obs.chain)
     return _rule(COMMAND_SURVEY_RULE, "survey_sites", Match(ships=[obs.command_ship()]), params)
@@ -97,7 +92,7 @@ def survey_rules(obs: Observation, progress: Progress, cfg: StartupConfig) -> li
     for index, ship in enumerate(surveyors):
         if (SURVEYS_DONE if index == 0 else MINING_STARTED) in progress.milestones:
             continue
-        params = {"drift": cfg.extraction_drift, **_toward(obs, cfg)}
+        params = {"drift": cfg.extraction_drift, **survey_limits(obs, cfg)}
         if len(surveyors) > 1:
             params["share"] = [index, len(surveyors)]
         rule_id = "startup-survey" if index == 0 else f"startup-survey-{index + 1}"

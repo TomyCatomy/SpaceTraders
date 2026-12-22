@@ -84,10 +84,14 @@ def site_miners(obs: Observation, cfg: StartupConfig, miners: list[str], refused
                 inputs: Sequence[str]) -> list[str]:
     """The first mining site's share of the `miners`: all of them when it yields every wanted good (or one site is
     all there may be), else an equal share, the others waiting for further sites (phases/mining.py)."""
-    best = usable_choice((obs.sites or {}).get("MINE"), refused, inputs)
+    best = usable_choice((obs.sites or {}).get("MINE"), refused, inputs, [*miners, *first_surveyor(obs)])
     if best is None or set(inputs) <= set(best.goods):
         return miners
     return miners[:share(cfg, miners)]
+
+
+def first_surveyor(obs: Observation) -> list[str]:
+    return obs.classes().get(SURVEYORS, [])[:1]
 
 
 def share(cfg: StartupConfig, miners: list[str]) -> int:
@@ -101,7 +105,8 @@ def named_site(site: dict[str, Any], obs: Observation, cfg: StartupConfig, refus
     spec = {**{k: v for k, v in extra.items() if k in SITE_PARAMS}, **{k: v for k, v in site.items() if v is not None}}
     if obs.sites is None:
         return {**spec, "waypoint": "auto", "drift": cfg.extraction_drift}
-    choice: SiteChoice | None = usable_choice(obs.sites.get(site["mode"]), refused, inputs)
+    ships = [*site["extractors"], *(first_surveyor(obs) if site["mode"] == "MINE" else [])]
+    choice: SiteChoice | None = usable_choice(obs.sites.get(site["mode"]), refused, inputs, ships)
     if choice is None:
         return None
     prefer = [g for g in inputs if g in choice.goods] if site["mode"] == "MINE" else []

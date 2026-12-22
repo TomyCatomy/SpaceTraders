@@ -100,14 +100,14 @@ def most_promising(reader: Any, system: str, waypoints: list[str], limit: int,
 
 
 def near(reader: Any, system: str, ship: str | None, waypoints: list[str], within: float) -> list[str]:
-    """The `waypoints` the cached `ship` flies to within `within` seconds; all of them if it is unknown or none is."""
+    """The `waypoints` the cached `ship` flies to within `within` seconds; all of them if it is unknown."""
     cached = reader.ship(ship) if ship and hasattr(reader, "ship") else None
     if cached is None:
         return waypoints
     craft, stations = craft_of(cached.value, True), fuel_stations(reader, system)
     coords, start = cached_coords(reader, system), cached.value.nav.route.destination.symbol
     seconds = {w: flight_seconds(coords, stations, start, w, craft, cached.value.fuel.current) for w in waypoints}
-    return [w for w in waypoints if seconds[w] is not None and seconds[w] <= within] or waypoints
+    return [w for w in waypoints if seconds[w] is not None and seconds[w] <= within]
 
 
 def tour_in_reach(reader: Any, system: str, ship: str, candidates: list[str], one_way: bool,

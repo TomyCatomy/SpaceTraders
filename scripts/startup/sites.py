@@ -1,5 +1,6 @@
-"""Where the extraction may go: the sites its ships can reach and leave again, best first (read from the cache)."""
-from dataclasses import dataclass, field, replace
+"""Where the extraction may go: the sites its ships can reach and leave again, best first (read from the cache).
+A site farther than `site_flight_max` of flight (all hops) from a ship that would work it is not used."""
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Sequence
 
@@ -15,8 +16,6 @@ class SiteChoice:
     waypoint: str
     drift: bool  # only a one-way DRIFT trip gets some ship there
     goods: tuple[str, ...] = ()  # what the site is known to yield (its surveys' deposits)
-    seconds: int | None = None  # the slowest of the mode's ships' flight there from where it is (None: unknown)
-    far: bool = False  # that is over `site_flight_max`
 
 
 @dataclass
@@ -26,14 +25,27 @@ class SiteView:
     choices: list[SiteChoice] = field(default_factory=list)
     reachable: list[str] = field(default_factory=list)
     known: list[str] = field(default_factory=list)  # every site of the mode in the cache
+    crew: tuple[str, ...] = ()  # the ships that would work a site: the extractors and, mining, the first surveyor
+    far: dict[str, tuple[str, ...]] = field(default_factory=dict)  # site -> ships too long a flight from it
+
+    def within(self, waypoint: str, ships: Sequence[str] | None = None) -> bool:
+        """Whether each of `ships` (default: `crew`) flies to `waypoint` within `site_flight_max`."""
+        return not set(self.far.get(waypoint, ())) & set(self.crew if ships is None else ships)
 
 
 def site_views(reader: Any, system: str, now: datetime, cfg: StartupConfig,
                crews: dict[str, list[str]],
                surveyors: Sequence[str] = ()) -> dict[str, SiteView]:
-    """Per mode (MINE, SIPHON) the view for the ships that would run there (`crews`: mode -> ships)."""
-    return {mode: _timed(_view(reader, system, now, mode, ships, cfg.extraction_drift), reader, system,
-                         [s for s in ships if s not in surveyors], cfg) for mode, ships in crews.items()}
+    """Per mode (MINE, SIPHON) the view for the ships that would run there (`crews`: mode -> ships); `surveyors`:
+    all of them, each timed for the mining sites."""
+    views = {}
+    for mode, ships in crews.items():
+        view = _view(reader, system, now, mode, ships, cfg.extraction_drift)
+        others = [s for s in surveyors[:cfg.surveyors] if mode == MINE and s not in ships]
+        view.crew = tuple(ships)
+        view.far = _far(reader, system, view.reachable, [*ships, *others], cfg.site_flight_max)
+        views[mode] = view
+    return views
 
 
 def _view(reader: Any, system: str, now: datetime, mode: str, ships: list[str], drift: bool) -> SiteView:
@@ -50,21 +62,18 @@ def _view(reader: Any, system: str, now: datetime, mode: str, ships: list[str], 
     return view
 
 
-def _timed(view: SiteView, reader: Any, system: str, ships: list[str], cfg: StartupConfig) -> SiteView:
-    """`view` with each choice's flight time for the extractors."""
+def _far(reader: Any, system: str, sites: list[str], ships: list[str], limit: int) -> dict[str, tuple[str, ...]]:
+    """site -> the `ships` whose flight there from where they are takes over `limit` seconds or cannot be planned (a
+    ship the cache does not know is not judged)."""
     cached = [c.value for c in (reader.ship(s) for s in ships) if c is not None]
-    if not cached:
-        return view
     coords, stations = cached_coords(reader, system), fuel_stations(reader, system)
-    view.choices = [_with_time(c, coords, stations, cached, cfg) for c in view.choices]
-    return view
 
+    def too_far(ship: Any, site: str) -> bool:
+        seconds = flight_seconds(coords, stations, ship.nav.route.destination.symbol, site, craft_of(ship),
+                                 ship.fuel.current)
+        return seconds is None or seconds > limit
 
-def _with_time(choice: SiteChoice, coords: dict, stations: list[str], ships: list, cfg: StartupConfig) -> SiteChoice:
-    times = [flight_seconds(coords, stations, s.nav.route.destination.symbol, choice.waypoint,
-                            craft_of(s, choice.drift), s.fuel.current) for s in ships]
-    seconds = max((t for t in times if t is not None), default=None)
-    return replace(choice, seconds=seconds, far=seconds is not None and seconds > cfg.site_flight_max)
+    return {site: tuple(s.symbol for s in cached if too_far(s, site)) for site in sites}
 
 
 def _choice(rank: SiteRank, drift: bool) -> SiteChoice:
@@ -86,12 +95,14 @@ LABELS = {MINE: "mining", SIPHON: "gas giant"}
 REFUSALS = 2  # starts naming a site that were refused before the next best site is tried
 
 
-def usable_choice(view: SiteView | None, refused: dict[str, int], wanted: Sequence[str] = ()) -> SiteChoice | None:
-    """The best choice of `view` that fewer than REFUSALS starts named in vain: one the extractors reach within
-    `site_flight_max` before any farther one (farther ones quickest first), then the one yielding most of the `wanted`
-    goods (the plan's inputs), then the view's own order (cruising before drifting, best value first)."""
-    open_ = [c for c in (view.choices if view else []) if refused.get(c.waypoint, 0) < REFUSALS]
-    return min(open_, key=lambda c: (c.far, c.seconds if c.far else 0, -hits(c, wanted)), default=None)
+def usable_choice(view: SiteView | None, refused: dict[str, int], wanted: Sequence[str] = (),
+                  ships: Sequence[str] | None = None) -> SiteChoice | None:
+    """The best choice of `view` that fewer than REFUSALS starts named in vain and every one of `ships` (default: the
+    view's crew) reaches within `site_flight_max`: the one yielding most of the `wanted` goods (the plan's inputs),
+    then the view's own order (cruising before drifting, best value first)."""
+    open_ = [c for c in (view.choices if view else [])
+             if refused.get(c.waypoint, 0) < REFUSALS and view.within(c.waypoint, ships)]
+    return max(open_, key=lambda c: hits(c, wanted), default=None)
 
 
 def hits(choice: SiteChoice, wanted: Sequence[str]) -> int:

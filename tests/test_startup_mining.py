@@ -119,11 +119,12 @@ def test_goods_no_one_asteroid_yields_get_a_second_site(monkeypatch):
     assert "no surveyed one yields IRON_ORE" in added(obs, op).text
 
 
-def test_a_site_too_long_a_flight_away_ranks_after_a_nearer_one():
+def test_a_site_too_long_a_flight_away_is_not_used():
     from scripts.startup.sites import usable_choice
-    far = SiteChoice("X1-TEST-FAR", False, ("IRON_ORE", "QUARTZ_SAND"), seconds=7000, far=True)
-    close = SiteChoice(NEAR, False, ("QUARTZ_SAND",), seconds=600)
+    far = SiteChoice("X1-TEST-FAR", False, ("IRON_ORE", "QUARTZ_SAND"))
+    close = SiteChoice(NEAR, False, ("QUARTZ_SAND",))
     wanted = ("IRON_ORE", "QUARTZ_SAND")
-    assert usable_choice(SiteView([far, close]), {}, wanted) == close
-    farther = SiteChoice("X1-TEST-FARTHER", False, seconds=9000, far=True)
-    assert usable_choice(SiteView([farther, far]), {}, wanted) == far
+    view = SiteView([far, close], crew=("A-3", "A-5"), far={far.waypoint: ("A-5",)})
+    assert usable_choice(view, {}, wanted) == close
+    assert usable_choice(view, {}, wanted, ["A-3"]) == far  # the ship too far from it would not work it
+    assert usable_choice(SiteView([far], crew=("A-3",), far={far.waypoint: ("A-3",)}), {}) is None

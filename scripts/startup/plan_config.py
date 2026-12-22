@@ -10,7 +10,7 @@ class PlanSettings(FreezeThresholds):
     the makers it has (markets are only listed once a probe or scout has read them)."""
     plan_wait: float = 1800.0
     mine_sites: int = 2  # mining sites the extraction may run to yield every raw good the plan wants
-    site_flight_max: int = 1800  # s: a site the miners need longer to fly to ranks after every nearer one
+    site_flight_max: int = 3600  # s: a site a ship that would work it needs longer to fly to is not used
     gate_hours: float = 24.0  # the gate is to be complete this long after the plan (user decision: under 24 h)
     gate_pause_supply: str = "LIMITED"  # buying a material waits while its maker's supply is at or below this ...
     # ... unless the gate is behind the x^1.7 schedule to `gate_hours`: the brake is for price, never for the deadline
