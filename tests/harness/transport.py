@@ -43,11 +43,13 @@ class ReferenceTransport(CrashingTransport):
     def __init__(self, server: FakeServer):
         super().__init__(server)
         self.unchanged: set[int] = set()
+        self.visible = True  # all the server's state could be seen, at every request: it can be copied
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         await request.aread()
         index, before = self.count, fingerprint(self.server)
         response = await super().handle_async_request(request)
+        self.visible = self.visible and before is not None
         if request.method == "GET" and before is not None and before == fingerprint(self.server):
             self.unchanged.add(index)
         return response
