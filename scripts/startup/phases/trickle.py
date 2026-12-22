@@ -56,7 +56,8 @@ def tune(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phase)
     rich = g.surplus_multiples(obs, cfg)  # idle credits: all buyers, at the surplus caps, down to `gate_surplus`
     floor = cfg.gate_surplus if rich else cfg.gate_reserve
     wanted = {"credit_reserve": floor if full or rich else g.reserve(cfg, obs, g.net_per_hour(obs, progress)),
-              "borrow": cfg.gate_buyers if full or rich else cfg.gate_trickle_borrow,
+              "borrow": cfg.gate_surplus_buyers if rich
+              else cfg.gate_buyers if full else cfg.gate_trickle_borrow,
               "max_unit_price": g.full_cap(cfg, obs.resting, obs.gate_goods, pause, rich) if full
               else g.caps(cfg, obs.resting, obs.gate_goods, stage, pause, rich)}
     changed = stage != applied

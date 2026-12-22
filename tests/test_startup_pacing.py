@@ -91,3 +91,12 @@ def test_idle_credits_add_two_traders():
     assert pool_target(obs, run, CFG) == CFG.trade_ships + 2
     obs.credits -= 1
     assert pool_target(obs, run, CFG) == CFG.trade_ships
+
+
+def test_with_idle_credits_the_running_gate_may_borrow_more_buyers():
+    from actors.build_gate import BuildGateState
+    obs, run = _obs("HIGH"), _prog()
+    obs.credits = CFG.gate_surplus
+    obs.running = [BuildGateState(system=obs.system, gate=GATE, borrow=CFG.gate_buyers)]
+    [action] = tune(obs, run, CFG, Phase.GATE)
+    assert action.command.params["borrow"] == CFG.gate_surplus_buyers
