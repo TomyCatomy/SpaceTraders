@@ -13,6 +13,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from scripts.startup.datarow import DataRow
+from scripts.startup.experiment_record import FeedTest
 from scripts.startup.plan import GatePlan
 
 
@@ -74,6 +75,7 @@ class Progress(BaseModel):
     planned_at: datetime | None = None  # the planner's last logged view (shadow.py)
     data: list[DataRow] = []  # the gate data log (datalog.py): the makers' supply and prices over time
     next_stage: dict[str, list[str]] = {}  # the gate's connected systems -> their shipyards (cfg.next_hooks)
+    feed_test: FeedTest | None = None  # the one feeding pause (experiment.py)
     waits: dict[str, str] = {}  # key -> the last reason logged for waiting (logged again only when it changes)
 
     def reach(self, name: str, at: datetime) -> bool:

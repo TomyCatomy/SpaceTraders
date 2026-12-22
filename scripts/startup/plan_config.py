@@ -36,6 +36,8 @@ class PlanSettings(FreezeThresholds):
     feed_loss_per_unit: int = 200
     feed_total_loss: int = 30_000
     feed_borrow: int = 1
+    # Once, with a surplus: no feeds for one gate material's maker this long, to measure what feeding does (0: never)
+    feed_test_seconds: float = 7200.0
 
     watch_max: int = 2  # probes parked at the gate makers' markets (their supply level and prices are read there)
     data_every: float = 600.0  # seconds between rows of the gate data log (progress.data)

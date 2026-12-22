@@ -2,6 +2,7 @@
 from runtime.control import BuyDetail, BuyEntry, SlotEntry, StartOperation
 from scripts.startup.actions import Action, wait
 from scripts.startup.config import SHUTTLE, StartupConfig
+from scripts.startup.experiment import held_market
 from scripts.startup.feeders import FEED_LABEL
 from scripts.startup.fleet import FEEDERS
 from scripts.startup.observe import Observation
@@ -25,7 +26,9 @@ def feed(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phase)
         return []
     running = {(s.market, s.good) for s in obs.of_kind("supply_plan")}
     actions = []
-    wanted = [t for t in feed_targets(progress.plan, obs.chain) if _level(obs, t) < SUPPLY_ORDER.index("HIGH")]
+    held = held_market(progress, cfg)  # the feeding test (experiment.py)
+    wanted = [t for t in feed_targets(progress.plan, obs.chain)
+              if t.market != held and _level(obs, t) < SUPPLY_ORDER.index("HIGH")]
     targets = sorted(wanted, key=lambda t: (_level(obs, t), t.key in progress.attempts,
                                             progress.attempts.get(t.key, obs.now)))
     for target in targets:

@@ -8,6 +8,7 @@ from runtime.control import CommandResult, ErrorKind, RemoveMembers, StopOperati
 from scripts.startup.actions import Action
 from scripts.startup.config import StartupConfig
 from scripts.startup.datalog import data_rows, keep_rows
+from scripts.startup.experiment import feed_test
 from scripts.startup.feeders import note_feeders
 from scripts.startup.freeze_note import note_freeze
 from scripts.startup.observe import Observation, observe
@@ -58,7 +59,9 @@ class StartupController:
         self._note_freeze(obs)
         keep_rows(self.progress, data_rows(obs, self.progress, self.cfg))
         ops = partial(self.rt.dispatcher.operations, finished=True)
-        for key, text in shadow(obs, self.progress, self.rt.cache.reader, self.cfg, ops):
+        reader = self.rt.cache.reader
+        for key, text in (shadow(obs, self.progress, reader, self.cfg, ops)
+                          + feed_test(obs, self.progress, reader, self.cfg)):  # before decide: it holds feeds
             self._log(obs.now, key, text)
         for action in decide(self.progress.phase, obs, self.progress, self.cfg):
             await self.apply(action, obs.now)

@@ -39,6 +39,12 @@ def fit(seen: list[Seen], resting: float) -> Fit:
     return Fit(min(max(step, 0.01), 0.5), min(max(recovery, 0.02), 3.0), len(steps) + len(idle))
 
 
+def recovery_rate(seen: list[Seen], resting: float) -> tuple[float | None, int, float]:
+    """The measured rate alone, no default mixed in (None: no idle stretch), with its stretches and their hours."""
+    idle = _recoveries(_with_volumes(sorted(seen, key=lambda s: (s.at, s.units > 0))), resting)
+    return (_median(idle) if idle else None), len(idle), sum(hours for _, hours in idle)
+
+
 def _with_volumes(events: list[Seen]) -> list[Seen]:
     """Each purchase given the trade volume of the read before it; purchases before any read are dropped."""
     volume, filled = 0, []

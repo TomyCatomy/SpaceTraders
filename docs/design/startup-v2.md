@@ -245,6 +245,8 @@ Steps 1-9 and 10, 12, 13 are built; 11 only in part. Where the code deviates fro
   steps, recovery, trader income and feeding cost, `planner/` simulates settings; `shadow.py` logs both as `check:*` and
   `planner` decisions. Nothing acts on them. Next, after comparing: the planner sets caps and buyers, then moves ships.
   Unmeasured: whether feeding speeds recovery (needs an unfed stretch).
+  `experiment.py` makes one: once, with a surplus, no new feeds for the maker of the material with the most left until
+  `feed_test_seconds` (2 h; 0: off) after its feeds ended; then a `feed_test` decision compares recovery unfed and fed.
 - **9 (feeding)**: `phases/feed.py` (EXTRACTION and GATE): one `supply_market` per (maker, input) plus IRON_ORE to IRON's maker; a
   window's units at the schedule rate (cap `feed_units_max`), restarted `feed_retry` after the last start; `buy` capped by
   `feed_loss_per_unit` / `feed_total_loss`; command ship = one of `feed_haulers` (2) light shuttles bought for feeding (the job needs a hold), kept out of the other roles. Labels `startup:feed:<good>`.

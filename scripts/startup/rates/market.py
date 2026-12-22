@@ -24,6 +24,12 @@ def market_rate(reader: Any, good: str, market: str, resting: int, now: datetime
                       step=measured.step, recovery=measured.recovery, samples=measured.samples)
 
 
+def seen_between(reader: Any, good: str, market: str, since: datetime, until: datetime) -> list[Seen]:
+    """The price reads and our purchases of `good` at `market` from `since` to `until`."""
+    points = [p for p in reader.price_history(market, good, since=since, limit=None) if p.at <= until]
+    return [s for s in _seen(reader, good, market, points, until) if s.at >= since]
+
+
 def _seen(reader: Any, good: str, market: str, points: list[Any], now: datetime) -> list[Seen]:
     """The price reads and our purchases as one list of prices."""
     reads = [Seen(p.at, p.purchase_price, p.trade_volume) for p in points]

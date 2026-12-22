@@ -78,7 +78,8 @@ report does not (our own buys and sales per maker).
    (IRON cost 70+ more at H60 than F52 pays last run). A feed that ends at once with a `reason` shows the cap is too tight (or
    the good is not obtainable); one that never ends shows it is not selling. Raw inputs are bought while nothing mines them and `auto` while the maker is short of them: check what the
    buying costs or earns and whether the maker's supply of the input recovers.
-5. **Does feeding move the maker?** The roadmap's open question: input units per hour against the maker's `activity`/`supply` and
+5. **Does feeding move the maker?** The `feed_test` decisions (one 2 h pause, `feed_test_seconds`) compare the material's
+   price recovery unfed and fed, with sample counts (one run is one sample). The older question: input units per hour against the maker's `activity`/`supply` and
    its export price. The data log (`supply`, `activity`, `price`) next to the feed decisions is the measurement; read it only on
    rows with `frozen` false.
 6. **Mining sites and kept goods.** The chosen site's `prefer_goods`/`goods` (decision `start extraction ...`): is it the site
