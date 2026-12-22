@@ -4,9 +4,11 @@ from datetime import timedelta
 from support.startup import GATE, config
 from support.startup_obs import NOW, observation, progress
 
-from actors.supply_market import SupplyPlanState
+from actors.jobs import ShipInfo
+from actors.supply_market import SupplyPlanState, supply_market_job
 from models.systems.supply_chain import SupplyChain
 from runtime.control import BuyEntry, SlotEntry, StartOperation
+from scripts.startup.config import SHUTTLE
 from scripts.startup.phases import decide
 from scripts.startup.plan import BUY, EXTRACT, Maker, build_plan, feed_targets, feed_units
 from scripts.startup.progress import Phase
@@ -52,21 +54,56 @@ def test_bought_inputs_start_capped_and_extracted_ones_wait_for_an_extraction():
     op = started[0].command
     assert op.kind == "supply_market" and "startup:feed:IRON" in op.labels
     assert op.params["max_loss_per_unit"] == config().feed_loss_per_unit and op.params["source"] == "buy"
-    assert isinstance(op.ships["command"][0], SlotEntry)  # a free probe holds it
+    assert _shuttle(op.ships["command"][0])
 
 
-def test_a_new_probe_is_bought_when_none_is_free_and_the_extraction_is_fed_once_it_runs():
+def _shuttle(entry) -> bool:
+    return isinstance(entry, BuyEntry) and entry.buy.type == SHUTTLE
+
+
+def test_shuttles_are_bought_up_to_the_limit_one_a_tick_and_then_the_free_ones_are_used():
     from actors.extraction import ExtractionState
     obs, run = _feeding("FMMVSHHH", credits=300_000)
     obs.running = [ExtractionState(sites=[])]
-    started = {}
-    for _ in range(3):  # one a tick: two would both try to buy a probe at once
-        [action] = [a for a in _orders(obs, run) if isinstance(a.command, StartOperation)]
-        started[action.key], run.attempts[action.key] = action.command, NOW
-    assert set(started) == {"feed:F52:IRON", "feed:H60:IRON_ORE", "feed:F52:QUARTZ_SAND"}
-    assert isinstance(started["feed:F52:IRON"].ships["command"][0], BuyEntry)
-    assert started["feed:F52:QUARTZ_SAND"].params["source"] == "extract" and "max_loss_per_unit" not in (
-        started["feed:F52:QUARTZ_SAND"].params)
+    [first] = [a for a in _orders(obs, run) if isinstance(a.command, StartOperation)]
+    assert first.key == "feed:F52:IRON" and _shuttle(first.command.ships["command"][0])
+    run.attempts[first.key] = NOW
+    [second] = [a for a in _orders(obs, run) if isinstance(a.command, StartOperation)]
+    assert second.key != first.key and second.command.params["source"] == "extract"
+    assert "max_loss_per_unit" not in second.command.params
+    obs.feeders = {"A-6", "A-7"}  # both bought: no third, and one that is free commands the next feed
+    [free] = [a for a in _orders(obs, run) if isinstance(a.command, StartOperation)]
+    [entry] = free.command.ships["command"]
+    assert isinstance(entry, SlotEntry) and entry.ship in obs.feeders
+    obs.leased = set(obs.feeders)
+    assert not [a for a in _orders(obs, run) if isinstance(a.command, StartOperation)]
+    assert "busy" in _orders(obs, run)[0].text
+
+
+def test_the_feed_that_has_waited_longest_goes_first():
+    obs, run = _feeding(credits=300_000)
+    run.attempts["feed:F52:IRON"] = NOW - timedelta(seconds=config().feed_retry + 1)
+    from actors.extraction import ExtractionState
+    obs.running = [ExtractionState(sites=[])]
+    [action] = [a for a in _orders(obs, run) if isinstance(a.command, StartOperation)]
+    assert action.key == "feed:H60:IRON_ORE"
+
+
+def test_a_feed_ship_the_supply_job_accepts():
+    """A probe was once sent: the job declines a ship without a hold, so nothing was ever fed."""
+    params = {"market": "F52", "good": "IRON", "units": 5}
+
+    def ship(hold: int) -> ShipInfo:
+        return ShipInfo(symbol="A-9", role="HAULER", frame="FRAME_SHUTTLE", system="X1-TEST", waypoint="F52",
+                        nav_status="DOCKED", cargo_capacity=hold, fuel_capacity=300)
+
+    assert supply_market_job(ship(40), params) and supply_market_job(ship(0), params) is None
+
+
+def test_a_feeder_is_no_hauler_until_the_gate_is_complete():
+    obs, _ = _feeding("FPHH")
+    obs.feeders = {"A-3"}
+    assert obs.classes()["feeder"] == ["A-3"] and "A-3" not in obs.classes()["hauler"]
 
 
 def test_a_feed_is_not_restarted_while_it_runs_or_within_the_retry_and_not_before_the_extraction_phase():

@@ -3,8 +3,8 @@ import math
 
 from actors.buy_ships import BuyShipsState
 from scripts.startup.actions import Action, start, wait
-from scripts.startup.config import PROBE, StartupConfig
-from scripts.startup.fleet import TYPE_CLASS
+from scripts.startup.config import PROBE, SHUTTLE, StartupConfig
+from scripts.startup.fleet import FEEDERS, TYPE_CLASS
 from scripts.startup.observe import Observation
 from scripts.startup.progress import Progress
 from scripts.startup.scouting import scout_count
@@ -100,7 +100,9 @@ def purchase(obs: Observation, progress: Progress, cfg: StartupConfig, ship_type
     waiting = purchase_wait(obs, progress, cfg, key, ship_type, price, reserve)
     if waiting is not None:
         return waiting
-    state = BuyShipsState(order={ship_type: target}, fleet_target=True, system=obs.system, shipyard=yards[0],
+    kept = sum(1 for s in obs.classes().get(FEEDERS, []) if obs.ships[s].cargo_capacity > 0) \
+        if ship_type == SHUTTLE else 0  # the order counts the whole fleet, feeders included
+    state = BuyShipsState(order={ship_type: target + kept}, fleet_target=True, system=obs.system, shipyard=yards[0],
                           credit_reserve=reserve)
     return start(key, f"buy {ship_type} up to {target} (have {owned(obs, ship_type)}) at {yards[0]}, price about "
                       f"{price}, credits {obs.credits}, reserve {reserve}", state)

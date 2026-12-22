@@ -83,7 +83,7 @@ report does not (our own buys and sales per maker).
 6. **Mining sites and kept goods.** The chosen site's `prefer_goods`/`goods` (decision `start extraction ...`): is it the site
    yielding QUARTZ_SAND / IRON_ORE, reachable, with a store and a transport? Do the kept goods pile up in the store (nothing
    delivers them) or reach the feeds? Does the surveyor find surveys with the wanted goods at all?
-7. **Probes.** Each feed buys a command probe unless one is free: count probes at the end (`fleet`); too many means feeds restart
+7. **Probes.** Feeds are commanded by `feed_haulers` (2) bought shuttles (`fleet` class `feeder`): check they were bought once, stay busy, and feeds that wait on them
    too often or probes are not freed. The maker watch probes (2) must sit at the makers: if scouts have taken them, prices go stale.
 8. **Cash.** Nothing here has a cash plan beyond the existing budget claims (#16 is only partly addressed): watch credits
    against feeds, hauler refills, contracts and the gate's allowance, and the `refill:` decisions after the pool gives ships up.

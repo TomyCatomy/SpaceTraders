@@ -38,6 +38,7 @@ class Observation:
     running: list[BaseState] = field(default_factory=list)  # top-level actors running
     policy: dict = field(default_factory=dict)  # the dispatcher's current policy (JSON)
     operations: dict[str, dict] = field(default_factory=dict)  # running operations by id (`Dispatcher.operations()`)
+    feeders: set[str] = field(default_factory=set)  # cargo ships kept for feeding the gate's makers
     incoming: int = 0  # ships being handed over (bought, not yet delivered)
     gate: str | None = None  # the home system's JUMP_GATE
     gate_complete: bool | None = None  # None: not known yet
@@ -57,7 +58,7 @@ class Observation:
     sites: dict[str, SiteView] | None = None  # per extraction mode, where its ships can go (in EXTRACTION only)
 
     def classes(self) -> dict[str, list[str]]:
-        return by_class(self.ships)
+        return by_class(self.ships, set() if self.gate_complete else self.feeders)
 
     def free(self, ship_class: str) -> list[str]:
         return [s for s in self.classes().get(ship_class, []) if s not in self.leased]
@@ -98,10 +99,11 @@ class Observation:
         return {w.symbol: (w.x, w.y) for w in self.waypoints or []}
 
 
-def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: Phase | None = None) -> Observation:
+def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: Phase | None = None,
+            feeders=()) -> Observation:
     """What the controller sees; with `cfg` and a `phase` from TRADE on also the income and cargo views."""
     reader, now = rt.cache.reader, rt.clock.now()
-    obs = Observation(now=now, ships=dict(_dispatcher(rt).ships),
+    obs = Observation(now=now, feeders=set(feeders), ships=dict(_dispatcher(rt).ships),
                       running=[s for s in rt.supervisor.running() if s.parent_id is None],
                       policy=_dispatcher(rt).policy.model_dump(mode="json"),
                       operations={op["id"]: op for op in rt.dispatcher.operations()},
@@ -115,8 +117,7 @@ def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: Phase |
         return obs
     obs.credits, obs.agent_at, obs.hq = agent.value.credits, agent.fetched_at, agent.value.headquarters
     obs.system = obs.hq.rsplit("-", 1)[0]
-    cached = reader.waypoints(obs.system)
-    obs.waypoints = cached.value if cached is not None else None
+    obs.waypoints = getattr(reader.waypoints(obs.system), "value", None)
     _shipyards(obs, reader)
     observe_site(obs, reader)
     obs.surveys = reader.survey_count(system=obs.system, valid_at=now)

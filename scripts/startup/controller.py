@@ -7,6 +7,7 @@ from runtime.control import CommandResult, ErrorKind, RemoveMembers, StopOperati
 from scripts.startup.actions import Action
 from scripts.startup.config import StartupConfig
 from scripts.startup.datalog import data_rows, keep_rows
+from scripts.startup.feeders import note_feeders
 from scripts.startup.freeze_note import note_freeze
 from scripts.startup.observe import Observation, observe
 from scripts.startup.phases import decide
@@ -47,7 +48,8 @@ class StartupController:
 
     async def tick(self) -> bool:
         """One look and the decisions it leads to. True once DONE."""
-        obs = observe(self.rt, self.cfg, self.progress.phase)
+        obs = observe(self.rt, self.cfg, self.progress.phase, self.progress.feeders)
+        note_feeders(obs, self.progress)
         self._rescan_after_orders(obs)
         self._sample(obs)
         self._note_contract_rate(obs)

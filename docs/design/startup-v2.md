@@ -230,7 +230,7 @@ Steps 1-9 and 10, 12, 13 are built; 11 only in part. Where the code deviates fro
   `goods` mode for them is KEEP. The survey rule is unchanged (it already tours every candidate, drifting).
 - **9 (feeding)**: `phases/feed.py` (EXTRACTION and GATE): one `supply_market` per (maker, input) plus IRON_ORE to IRON's maker; a
   window's units at the schedule rate (cap `feed_units_max`), restarted `feed_retry` after the last start; `buy` capped by
-  `feed_loss_per_unit` / `feed_total_loss`; command ship = a free probe, else a bought one. Labels `startup:feed:<good>`.
+  `feed_loss_per_unit` / `feed_total_loss`; command ship = one of `feed_haulers` (2) light shuttles bought for feeding (the job needs a hold), kept out of the other roles. Labels `startup:feed:<good>`.
 - **10 (probes)**: a parked probe at each gate maker's market (`obs.watch`, `watch_markets`, `watch_max` 2, `startup-watch-*` rules).
 - **11 (early trade)**: only a note: `choice.py` marks a trade rate measured while frozen as tainted. `trade_ships` stays 5.
 - **12 (data)**: `Progress.data` (`datalog.py`), a row per maker good every `data_every` s, and a summary table.

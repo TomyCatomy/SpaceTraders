@@ -21,6 +21,7 @@ class PlanSettings(FreezeThresholds):
     feed_window: float = 3600.0
     feed_units_max: int = 40
     feed_retry: float = 1800.0
+    feed_haulers: int = 2  # SHIP_LIGHT_SHUTTLE bought to command the feeds (a guess): that many run at once
     feed_loss_per_unit: int = 20
     feed_total_loss: int = 30_000
     feed_borrow: int = 1

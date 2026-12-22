@@ -61,6 +61,7 @@ class Progress(BaseModel):
     command_mode_at: datetime | None = None  # since when
     contract_rate: float | None = None  # net credits/h of the latest measured contracts (kept while trading)
     contract_rate_at: datetime | None = None  # when that was measured
+    feeders: list[str] = []  # ships kept for feeding the gate's makers (phases/feed.py)
     attempts: dict[str, datetime] = {}  # action key -> last time it was started (for retry pacing)
     extraction_sites: list[str] = []  # the sites the last extraction start named (a refused start counts against them)
     refused_sites: dict[str, int] = {}  # site -> starts that named it and were refused
