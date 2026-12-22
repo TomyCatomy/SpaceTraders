@@ -56,12 +56,15 @@ def _why(state: Any, reader: Any, ship: str) -> str:
 
 
 def _flight(reader: Any, coords: dict, stations: list[str], ship: str, site: Any) -> float | None:
-    """Its flight to the site: the current route's if that is where it flies, else as TravelTo would plan it."""
+    """Its whole flight to the site as known now: the leg it is flying, plus the rest as TravelTo would plan it from
+    where that leg ends (a long trip is several legs, and timing the last alone calls the ship idle)."""
     cached = reader.ship(ship)
     if cached is None:
         return None
     nav, route = cached.value.nav, cached.value.nav.route
-    if nav.status == "IN_TRANSIT" and route.destination.symbol == site.waypoint:
-        return (route.arrival - route.departureTime).total_seconds()
-    return flight_seconds(coords, stations, route.destination.symbol, site.waypoint,
+    leg = (route.arrival - route.departureTime).total_seconds() if nav.status == "IN_TRANSIT" else 0.0
+    if leg and route.destination.symbol == site.waypoint:
+        return leg
+    rest = flight_seconds(coords, stations, route.destination.symbol, site.waypoint,
                           craft_of(cached.value, site.drift), cached.value.fuel.current)
+    return None if rest is None else leg + rest
