@@ -10,6 +10,8 @@ class Fleet:
         self.lowest = self.cash
         self.spend = 0.0
         self.per_ship = at.rates.trade.per_ship_hour if at.rates.trade else 0.0
+        least = at.rates.trade.least_ship_hour if at.rates.trade else None
+        self.per_new = 0.0 if least is None else least  # unmeasured: a new trader is taken to earn nothing
         measured = at.rates.trade.ships if at.rates.trade else None
         self.pool = at.pool_ships if at.pool_ships is not None else measured
         self.buyers = settings.buyers
@@ -43,10 +45,13 @@ class Fleet:
         return self.haulers() * BUYER_UNITS * DT / BUYER_TRIP
 
     def income(self) -> float:
-        """Credits per hour of the pool ships not borrowed by the gate."""
+        """Credits per hour of the pool ships not borrowed by the gate; the new ones are the first to stay trading
+        and earn what the least profitable ship does now."""
         if self.pool is None:
             return 0.0
-        return self.per_ship * max(0, self.pool + self.bought_traders - self.buyers)
+        trading = max(0, self.pool + self.bought_traders - self.buyers)
+        new = min(trading, self.bought_traders)
+        return self.per_ship * (trading - new) + self.per_new * new
 
     def earn(self) -> None:
         self.cash += self.income() * DT

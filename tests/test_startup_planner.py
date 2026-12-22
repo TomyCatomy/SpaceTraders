@@ -7,7 +7,7 @@ FAB, ADV = "FAB_MATS", "ADVANCED_CIRCUITRY"
 NEEDS = {FAB: 1238, ADV: 340}
 MARKETS = {FAB: MarketRate(FAB, "X1-A", 1157, 1157, 20, 0.09, 0.3),
            ADV: MarketRate(ADV, "X1-B", 4267, 4267, 20, 0.08, 0.2)}
-TRADE = TradeRate(40_000, 8)
+TRADE = TradeRate(40_000, 8, least_ship_hour=40_000)
 
 
 def situation(rates=Rates(MARKETS, TRADE), needs=NEEDS, credits=2_600_000, **kwargs):

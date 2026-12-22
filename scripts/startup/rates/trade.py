@@ -8,6 +8,7 @@ from scripts.startup.rates.model import TradeRate
 POOL_KIND = "multi_ship"  # the trade pool's actor kind; a ship lent out is written under its borrower's kind
 WINDOW = timedelta(hours=2)
 MIN_SHIP_SECONDS = 1800.0  # less measured ship time than this says nothing
+MIN_OWN_SECONDS = 900.0  # ... and less than this of one ship does not make it the least profitable
 
 
 @dataclass
@@ -40,7 +41,14 @@ class _Cycles:
         self.start, self.pending = entry.at, 0
 
 
-def estimate_trade(entries: list[LedgerEntry], pool_size: int) -> TradeRate | None:
+def _least(ships: dict[str, _Cycles], members: list[str] | None) -> float | None:
+    """The lowest rate among the pool's ships (`members`; None: all seen) with enough time of their own."""
+    own = [s.net / s.seconds * 3600 for name, s in ships.items()
+           if (members is None or name in members) and s.count and s.seconds >= MIN_OWN_SECONDS]
+    return min(own, default=None)
+
+
+def estimate_trade(entries: list[LedgerEntry], pool_size: int, members: list[str] | None = None) -> TradeRate | None:
     """
     `entries`: every movement of the window, any order. A cycle runs from the ship's previous sale (or its last
     movement for someone else) to its next sale, so waiting and flying empty count, while goods still aboard and a
@@ -55,9 +63,10 @@ def estimate_trade(entries: list[LedgerEntry], pool_size: int) -> TradeRate | No
     if pool_size <= 0 or not count or seconds < MIN_SHIP_SECONDS:
         return None
     return TradeRate(per_ship_hour=sum(s.net for s in ships.values()) / seconds * 3600, ships=pool_size,
-                     samples=count)
+                     samples=count, least_ship_hour=_least(ships, members))
 
 
-def trade_rate(reader, pool_size: int, now: datetime, window: timedelta = WINDOW) -> TradeRate | None:
+def trade_rate(reader, pool_size: int, now: datetime, window: timedelta = WINDOW,
+               members: list[str] | None = None) -> TradeRate | None:
     """The trade pool's measured rate over the last `window`; `reader` is a CacheReader."""
-    return estimate_trade(reader.ledger(now - window, limit=None), pool_size)
+    return estimate_trade(reader.ledger(now - window, limit=None), pool_size, members)

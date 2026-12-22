@@ -55,7 +55,8 @@ def situation(obs: Observation, progress: Progress, reader: Any, cfg: StartupCon
         if maker is not None and good in obs.resting:
             rate = market_rate(reader, good, maker.market, obs.resting[good], obs.now)
             markets |= {} if rate is None else {good: rate}
-    rates = Rates(markets, trade_rate(reader, pool, obs.now), feed_rates(reader, progress.plan, obs.now))
+    rates = Rates(markets, trade_rate(reader, pool, obs.now, members=obs.pool_members()),
+                  feed_rates(reader, progress.plan, obs.now))
     rule = Settings(LeaderRule(cfg.gate_surplus_multiple, cfg.gate_surplus_ahead), cfg.gate_surplus_buyers,
                     max(0, cfg.trade_ships + cfg.surplus_traders - pool), max(0, cfg.feed_haulers - len(obs.feeders)))
     return Situation(obs.gate_needs, obs.credits, cfg.gate_surplus, rates, pool, max(0, pool - cfg.trade_ships),

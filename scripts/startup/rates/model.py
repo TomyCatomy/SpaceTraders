@@ -22,6 +22,7 @@ class TradeRate:
     per_ship_hour: float
     ships: int  # pool size it was measured at
     samples: int = 0
+    least_ship_hour: float | None = None  # the pool's least profitable ship now: what a new one is taken to earn
 
 
 @dataclass(frozen=True)

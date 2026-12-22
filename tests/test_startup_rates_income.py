@@ -26,6 +26,16 @@ def test_trade_counts_whole_cycles_from_sale_to_sale():
     assert got.per_ship_hour == (400 + 100 - 110 + 200) / 2  # two hours: minute 0 to 120
 
 
+def test_the_least_profitable_pool_ship_is_reported_apart_from_the_average():
+    def cycle(ship, net):
+        return [entry(0, 1, ship=ship), entry(30, -100, ship=ship), entry(60, 100 + net, ship=ship)]
+
+    entries = cycle("S1", 900) + cycle("S2", 100) + cycle("GONE", -50)
+    got = estimate_trade(entries, 2, members=["S1", "S2"])
+    assert got.least_ship_hour == 100 and got.per_ship_hour > got.least_ship_hour
+    assert estimate_trade(entries, 2).least_ship_hour == -50
+
+
 def test_trade_leaves_out_time_lent_to_others():
     entries = [entry(0, 500), entry(10, -100), entry(40, 300),
                entry(100, -5000, actor="contract_plan"),  # borrowed: its money and time are not the pool's
