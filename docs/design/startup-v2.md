@@ -212,23 +212,36 @@ needs a net-rate gate in `choice.py`. Config flags default off. **Files**: `phas
 | 12 | Data logging (below) in the report | 3 | `progress.py`, `summary.py`, `observe_*.py` | report golden file |
 | 13 | NEXT-stage hooks (Decision only) | 6 | `phases/late.py`, `config.py` | decision test |
 
-Step 6 built (the reads are in PLAN, not BOOT, so BOOT's exit is unchanged; `plan/`, `phases/plan.py`, `observe_plan.py`;
-Step 7 built (supply brake only: `plan/schedule.py`, `gate_caps.paused`, `observe_plan` every phase from PLAN; a material whose
-maker supply is <= `gate_pause_supply` (LIMITED) gets cap 0 unless it is behind the `gate_hours` (24) schedule (x^3 of the time share, user decision) by more
-than `gate_behind_slack`; no units/hour cap on the allowance, no GATE-entry rule yet). Step 8 built in part (site choice only: `SiteRank.found`, `usable_choice(..., wanted)`, `plan.wanted_goods`: the plan's `extract`
-inputs plus the raw goods of bought inputs, e.g. IRON_ORE; the chosen mining site's `prefer_goods` = those it yields; the survey rule
-already tours every candidate drifting, so it is unchanged; per-good `goods` modes wait for step 9). Step 9 built (`plan/feed.py`, `phases/feed.py`, `feed_*` config; EXTRACTION and GATE only): one `supply_market` per input at the
-maker (`buy` capped by `feed_loss_per_unit`/`feed_total_loss`; `extract` while an extraction runs), plus IRON_ORE to IRON's maker; a
-window's units of the schedule rate, restarted after `feed_retry`; command ship = a free probe else a bought one; labels `startup:feed:<good>`.
-Also built: the mining site's `goods` keep modes (the wanted goods it yields are KEEP, the rest sells as its `sale`); the plan is
-replanned once on entering FLEET and once on entering EXTRACTION (`phases/plan.py` `replan`, `merge_plans` keeps `built_at`, the
-start units and known makers); step 10: a parked probe at each gate maker's market (`obs.watch`, `watch_markets`, `watch_max` 2, a
-`startup-watch-*` station rule, counted in `probes_wanted`); step 11 only as a note (`choice.py` marks a trade rate measured while
-frozen as tainted; `trade_ships` stays 5, since the 3 -> 5 default rests on data not yet taken); step 12: `Progress.data` rows (`datalog.py`,
-every `data_every` s: maker supply, activity, price, missing units, `frozen`) and a summary table; not logged: our buys and sales
-per maker (the HQ ledger has them); step 13: `next_hooks` (off): EARN records the gate's connections and the shipyards beyond in
-`Progress.next_stage`. Not built: a crash-replay test of the feed (decision tests only), the allowance's units-per-hour limit, the
-GATE-entry rule. A first old plan is no longer "not yet replanned": the old text follows. The plan is not yet replanned at TRADE exit / EXTRACTION entry). Order rationale: 1-5 are small fixes of confirmed failures and can ship before any new behavior; 6-10 are the
+Order rationale: 1-5 are small fixes of confirmed failures and can ship before any new behavior; 6-10 are the
+
+### As built (status 2026-12-22)
+
+Steps 1-9 and 10, 12, 13 are built; 11 only in part. Where the code deviates from the plan above:
+
+- **6 (PLAN)**: the reads are in PLAN, not BOOT, so BOOT's exit is unchanged. `plan/` (`model`, `build`, `schedule`, `feed`),
+  `phases/plan.py`, `observe_plan.py`. Replanned once on entering FLEET and once on entering EXTRACTION (`replan`; `merge_plans`
+  keeps `built_at`, each material's starting units and any known maker).
+- **7 (pacing)**: a material whose maker supply is at or below `gate_pause_supply` (LIMITED) gets price cap 0 (`gate_caps.paused`)
+  unless it is behind the schedule. The schedule is **x^3 of the time share** over `gate_hours` (24): the units that may still be
+  missing are `units * (1 - t^3)`; behind = more than that plus `gate_behind_slack` (10 % of the units). Applies in the trickle and
+  in GATE. Not built: a units-per-hour limit on the allowance (the `rate` function exists, unused).
+- **8 (sites)**: site choice only: `SiteRank.found`, `usable_choice(..., inputs)`, `plan.wanted_goods` (the plan's `extract`
+  inputs plus the raw goods of bought inputs, e.g. IRON_ORE); the chosen mining site's `prefer_goods` are those it yields and its
+  `goods` mode for them is KEEP. The survey rule is unchanged (it already tours every candidate, drifting).
+- **9 (feeding)**: `phases/feed.py` (EXTRACTION and GATE): one `supply_market` per (maker, input) plus IRON_ORE to IRON's maker; a
+  window's units at the schedule rate (cap `feed_units_max`), restarted `feed_retry` after the last start; `buy` capped by
+  `feed_loss_per_unit` / `feed_total_loss`; command ship = a free probe, else a bought one. Labels `startup:feed:<good>`.
+- **10 (probes)**: a parked probe at each gate maker's market (`obs.watch`, `watch_markets`, `watch_max` 2, `startup-watch-*` rules).
+- **11 (early trade)**: only a note: `choice.py` marks a trade rate measured while frozen as tainted. `trade_ships` stays 5.
+- **12 (data)**: `Progress.data` (`datalog.py`), a row per maker good every `data_every` s, and a summary table.
+- **13 (NEXT)**: `next_hooks` (off by default): EARN records the gate's connections and the shipyards beyond in `Progress.next_stage`.
+- **Decided: no GATE-entry rule.** GATE still starts when the extraction has started or been skipped; the supply brake and the
+  schedule pace the buying (user, 2026-12-22). Revisit with the first run's data.
+- **Not built**: a crash-replay test of the feed (decision tests only), the units-per-hour allowance limit, `trade_ships` 3 -> 5,
+  our own buys/sales per maker in the data log (the HQ ledger has them).
+
+What to watch in the next live run: `docs/startup-roadmap.md`, "Next live run".
+
 new planning chain; 11-13 after data. Steps 1-4 are independent and can run in parallel.
 
 ## 12. Data to log in the next run (from the roadmap; every row carries `frozen`/`tainted`)

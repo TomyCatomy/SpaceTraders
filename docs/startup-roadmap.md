@@ -1,6 +1,6 @@
 # Startup script roadmap and data-driven directions
 
-Not yet built: the startup script is changed only after a gate has been built and the plan below talked through.
+The v2 plan (`docs/design/startup-v2.md`) is built; the open items below are what the next live run has to settle.
 Source: the CLBR1512TR and CLBR1512BG runs (2026-12-15/16); journal in `docs/live-runs/`.
 
 ## What went wrong and what is already fixed
@@ -13,9 +13,9 @@ Source: the CLBR1512TR and CLBR1512BG runs (2026-12-15/16); journal in `docs/liv
 | 4 | Gate deadlocked on a stale price | ~4 h idle | fixed (6c408be) |
 | 5 | Too few probes, then one scout operation per probe: the gate's market went unread for over an hour | decisions on stale data | fixed (9832d14, d6ad7a8, 9882ed6) |
 | 6 | No surveys: survey rule aimed at an asteroid base; surveyors could not reach far asteroids | random yields, no QUARTZ_SAND | mostly fixed (70c3d89); the rule does not remember refused targets |
-| 7 | Mining sites chosen by sale value, not by what the gate's makers need | inputs never mined | open |
+| 7 | Mining sites chosen by sale value, not by what the gate's makers need | inputs never mined | built, untested live: the plan's inputs rank the sites (`startup-v2.md` step 8) |
 | 8 | Loans stuck while paused, stop leaving ships held, buy-into-extraction handover, counters at 0 | manual nudges | fixed |
-| 9 | Feeding the gate's maker by buying inputs: IRON costs 70+/unit more at H60 than F52 pays; loss caps stopped it in minutes; ~160 units of IRON+QUARTZ_SAND all day; FAB_MATS never moved | ~40k lost, no signal | partly: loss caps count unsold stock (e3517fa); feeding must come from own mining (open) |
+| 9 | Feeding the gate's maker by buying inputs: IRON costs 70+/unit more at H60 than F52 pays; loss caps stopped it in minutes; ~160 units of IRON+QUARTZ_SAND all day; FAB_MATS never moved | ~40k lost, no signal | partly: loss caps count unsold stock (e3517fa); feeding is built, untested live: `phases/feed.py`, paced `supply_market` operations (step 9) |
 | 10 | Supply runs on ships with foreign cargo (80 DIAMONDS) failed at once | QUARTZ_SAND run delivered 0 | fixed (7b469a4, gate buyers e3517fa) |
 | 11 | Mining sites far from fuel (219 vs 80 tank) started in self-selling mode: B19 failed (NoRoute) | site dead for hours | fixed: refused up front (e3517fa); sites need store + transport |
 | 12 | New mining sites started without store/transport: output never sold | B17/B19 earned 0 | manual fix; startup should start sites with both (open) |
@@ -52,3 +52,47 @@ supply chain), and our own buying exhausts it faster than it restocks.
 - Price impact per lot for buying and selling (the 5%/lot model vs measured).
 - Yield shares per asteroid with and without `prefer_goods` surveys.
 - Cost per gate material unit by approach: burst, trickle, trickle + supply.
+
+## Next live run: what to watch (startup v2, built 2026-12-22, never run live)
+
+Nothing below has met the real game. Every number named is a **guess** (all are `StartupConfig` fields, `--config` JSON
+sets them) until this run's `Progress.data` and decisions replace it. Read the report JSON (`data`, `decisions`,
+`milestones`) and the markdown summary ("Gate makers" table); HQ's `GET /budget`, `/ledger` and `/price-history` give what the
+report does not (our own buys and sales per maker).
+
+1. **PLAN found the right makers.** The decision `gate plan: ...` should name F52 for FAB_MATS (last run's maker) with
+   IRON[buy] and QUARTZ_SAND[extract], and an input maker for IRON (H60). `no maker known for [...]` means PLAN gave up after
+   `plan_wait` (30 min); then check that probes had read the markets. `replan:FLEET` / `replan:EXTRACTION` decisions say what
+   changed. A maker that is not the real exporter, or a missing IRON maker, breaks everything after it.
+2. **The supply brake.** Decisions `gate stage ...; paused [...]` show when buying waits. Does supply ever leave LIMITED/SCARCE
+   while we wait, and how long does it take (the data log's `supply` per maker over time is the recovery curve the roadmap
+   lacks)? Does a pause ever last until the schedule lifts it (`behind`)? A gate that sits paused for hours with no feeding is the
+   deadlock of #4 again: check the maker's supply was read recently (the watch probe must be there: `startup-watch-*` rules).
+3. **The x^3 schedule against reality.** `gate_hours` 24 and `gate_behind_slack` 10 % are untried. Compare units missing with
+   `units * (1 - t^3)` over time: if buying only starts when we are "behind" (a burst late in the run), prices will jump the way
+   they did in #3; if the gate stays on schedule for 20 h and then takes 4 more, the target was too ambitious for the maker's
+   recovery. Also whether GATE (entered when the extraction starts, no entry rule: decided) is reached early or late.
+4. **Feeding does not burst.** Decisions `feed N GOOD (source) to MARKET`; N is capped at `feed_units_max` (40) and an operation
+   is not restarted within `feed_retry` (30 min). Watch the maker's input price in the data log: SILICON_CRYSTALS fell 41 -> 9
+   in one hour of feeding last time. Watch `buy` feeds' loss: `feed_loss_per_unit` 20 and `feed_total_loss` 30,000 are guesses
+   (IRON cost 70+ more at H60 than F52 pays last run). A feed that ends at once with a `reason` shows the cap is too tight (or
+   the good is not obtainable); one that never ends shows it is not selling. `extract` feeds only start with an extraction running.
+5. **Does feeding move the maker?** The roadmap's open question: input units per hour against the maker's `activity`/`supply` and
+   its export price. The data log (`supply`, `activity`, `price`) next to the feed decisions is the measurement; read it only on
+   rows with `frozen` false.
+6. **Mining sites and kept goods.** The chosen site's `prefer_goods`/`goods` (decision `start extraction ...`): is it the site
+   yielding QUARTZ_SAND / IRON_ORE, reachable, with a store and a transport? Do the kept goods pile up in the store (nothing
+   delivers them) or reach the feeds? Does the surveyor find surveys with the wanted goods at all?
+7. **Probes.** Each feed buys a command probe unless one is free: count probes at the end (`fleet`); too many means feeds restart
+   too often or probes are not freed. The maker watch probes (2) must sit at the makers: if scouts have taken them, prices go stale.
+8. **Cash.** Nothing here has a cash plan beyond the existing budget claims (#16 is only partly addressed): watch credits
+   against feeds, hauler refills, contracts and the gate's allowance, and the `refill:` decisions after the pool gives ships up.
+9. **Frozen markets.** The `frozen` Decision (and the tainted note in the command-ship choice) is new. If it fires, discard the
+   data-log rows from that window; if it fires on a healthy world, `freeze_reads` / `freeze_min_minutes` / `freeze_share` are too
+   tight. A false positive hides the trade rate, a miss poisons the numbers above.
+10. **Restart safety.** Kill and resume once mid-GATE: the plan and the data log are in the report (nothing rebuilt), feeds are found
+    running by their `supply_plan` states (not started twice), the milestones `replan:*` are not repeated. A feed has only decision
+    tests, no crash-replay test.
+
+Not built and so not testable yet: the allowance's units-per-hour limit (buying is paced by the brake, the stage caps and the
+trickle's credit allowance only), `trade_ships` 3 -> 5, and the after-the-gate hook is off (`next_hooks`).
