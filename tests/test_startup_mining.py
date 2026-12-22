@@ -57,6 +57,20 @@ def test_a_good_the_plan_wants_is_kept_at_the_added_site():
     assert order.goods == {"IRON_ORE": "keep"}
 
 
+def test_the_configured_params_are_set_on_the_added_site():
+    site = SiteSpec(waypoint=NEAR, mode="MINE", extractors=["A-3"], store="A-7", surveyor="A-5")
+    obs, op = gas_only(site)
+    params = {"prefer_goods": ["IRON_ORE"], "goods": {"IRON_ORE": "keep"}, "backup": {"IRON_ORE": "transport"}}
+    cfg = config(extraction_site_params={"MINE": params})
+    [action] = add_mining(obs, progress(Phase.GATE), cfg, op)
+    order = action.command
+    assert isinstance(order, SetExtractionSale)
+    assert (order.prefer_goods, order.goods, order.backup) == tuple(params.values())
+    site.prefer_goods, site.goods, site.backup = params.values()
+    [action] = add_mining(obs, progress(Phase.GATE), cfg, op)
+    assert action.milestone == MINING_STARTED
+
+
 def test_each_surveyor_tours_its_own_share_and_the_extra_ones_go_on_until_mining_starts():
     obs, run = observation("FPVVV"), progress(Phase.GATE)
     rules = survey_rules(obs, run, config(surveyors=3))

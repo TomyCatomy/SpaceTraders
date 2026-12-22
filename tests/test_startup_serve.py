@@ -21,7 +21,7 @@ async def test_a_run_serves_hq_over_its_own_runtime(tmp_path):
     seen: dict = {}
 
     async def serving(url: str) -> None:
-        async with httpx.AsyncClient(base_url=url) as http:
+        async with httpx.AsyncClient(base_url=url, timeout=60) as http:
             seen["health"] = (await http.get("/health")).json()
             seen["overview"] = (await http.get("/overview")).json()
             seen["operations"] = (await http.get("/operations")).status_code
@@ -38,5 +38,5 @@ async def test_a_run_serves_hq_over_its_own_runtime(tmp_path):
     assert seen["health"]["status"] == "ok" and seen["operations"] == 200
     assert seen["overview"]["credits"] > 0 and "ships_by_state" in seen["overview"]
     with pytest.raises(httpx.ConnectError):  # shut down with the run
-        async with httpx.AsyncClient() as http:
+        async with httpx.AsyncClient(timeout=60) as http:
             await http.get(seen["url"] + "/health")

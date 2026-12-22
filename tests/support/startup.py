@@ -5,6 +5,7 @@ from pathlib import Path
 from harness.fake_server import FakeServer
 from runtime.store import StateStore
 from scripts.startup import RunHooks, StartupConfig, StartupOptions
+from support.idle import next_event_or_idle
 
 AGENT = "STARTER"
 A1, M1, Y1, Y2 = "X1-TEST-A1", "X1-TEST-M1", "X1-TEST-Y1", "X1-TEST-Y2"
@@ -80,4 +81,4 @@ def options(tmp: Path, **kwargs) -> StartupOptions:
 
 def hooks(server: FakeServer, store: StateStore) -> RunHooks:
     return RunHooks(transport=server.transport(), base_url=FAKE_URL, clock=server.clock, store=store,
-                    rate_limited=False, idle_seconds=0.05)
+                    rate_limited=False, next_event=next_event_or_idle)

@@ -16,6 +16,7 @@ from scripts.startup.progress import Progress, load_progress
 from scripts.startup.register import RegistrationError, ensure_agent_token
 from scripts.startup.runtime import startup_runtime
 from scripts.startup.serve import serving_hq
+from scripts.startup.waker import NextEvent, next_event_within
 
 
 @dataclass
@@ -38,7 +39,7 @@ class RunHooks:
     clock: Clock | None = None
     store: StateStore | None = None
     rate_limited: bool = True
-    idle_seconds: float | None = None
+    next_event: NextEvent = next_event_within  # how the controller waits for events (waker.py)
     hq_serving: Callable[[str], Awaitable[None]] | None = None  # awaited with HQ's base URL once it is bound
 
 
@@ -75,4 +76,4 @@ async def run_startup(options: StartupOptions, hooks: RunHooks | None = None) ->
         async with serving_hq(rt, options.serve_hq) as url:
             if url and hooks.hq_serving:
                 await hooks.hq_serving(url)
-            return await controller.run(hooks.idle_seconds)
+            return await controller.run(hooks.next_event)

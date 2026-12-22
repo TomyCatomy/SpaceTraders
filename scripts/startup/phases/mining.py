@@ -1,5 +1,6 @@
 """The mining site added to a running extraction that started without it, one member command a tick."""
-from actors.extraction import ExtractionState
+from actors.extraction import ExtractionState, SiteSpec
+from actors.extraction.setsite import given
 from runtime.control import AddMembers, RemoveMembers, SetExtractionSale, StopOperation
 from scripts.startup.actions import Action, wait
 from scripts.startup.config import StartupConfig
@@ -42,12 +43,27 @@ def add_mining(obs: Observation, progress: Progress, cfg: StartupConfig, op: Ext
     spare = [h for h in obs.free(HAULERS)]
     if site.store is None and spare:
         return _join(obs, progress, cfg, op, "store", spare[:1], site.waypoint)
-    prefer = [g for g in plan_inputs(obs, progress) if g in _yields(obs, site.waypoint)]
-    if prefer and not site.prefer_goods:
-        order = SetExtractionSale(actor_id=op.actor_id, site=site.waypoint, prefer_goods=prefer,
-                                  goods={g: "keep" for g in prefer})
-        return [Action("extraction", f"keep {prefer} at {site.waypoint} for the gate's makers", order)]
+    settings = _settings(obs, progress, cfg, site.waypoint)
+    if not _applied(site, settings):
+        order = SetExtractionSale(actor_id=op.actor_id, site=site.waypoint, **settings)
+        return [Action("extraction", f"set up mining at {site.waypoint}: {settings}", order)]
     return [Action("extraction", f"mining runs at {site.waypoint}", milestone=MINING_STARTED)]
+
+
+def _settings(obs: Observation, progress: Progress, cfg: StartupConfig, waypoint: str) -> dict:
+    """What a mining site the operation starts with would have (crew.named_site): keep and survey for the plan's
+    goods it yields, overridden by the configured site params."""
+    prefer = [g for g in plan_inputs(obs, progress) if g in _yields(obs, waypoint)]
+    planned = {"prefer_goods": prefer, "goods": {g: "keep" for g in prefer}} if prefer else {}
+    extra = cfg.extraction_site_params.get("MINE") or {}
+    return {**planned, **{k: v for k, v in extra.items() if k in SETTINGS}}
+
+
+def _applied(site: SiteSpec, settings: dict) -> bool:
+    goods = {g.upper(): mode for mode in ("keep", "jettison") for g in settings.get(mode) or []}
+    goods |= given(settings.get("goods"))
+    return (bool(site.prefer_goods) or not settings.get("prefer_goods")) \
+        and goods.items() <= site.goods.items() and given(settings.get("backup")).items() <= site.backup.items()
 
 
 def _yields(obs: Observation, waypoint: str) -> set[str]:

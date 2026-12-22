@@ -16,7 +16,7 @@ from scripts.startup.progress import Decision, Phase, Progress, save_progress
 from scripts.startup.rules import rule_actions
 from scripts.startup.runtime import StartupRuntime
 from scripts.startup.summary import write_summary
-from scripts.startup.waker import Waker
+from scripts.startup.waker import NextEvent, Waker, next_event_within
 
 log = logging.getLogger("startup")
 
@@ -34,14 +34,14 @@ class StartupController:
         self.rt, self.progress, self.cfg, self.report = rt, progress, cfg, report
         self._orders: set[str] = set()  # BuyShips actors running at the last tick
 
-    async def run(self, idle_seconds: float | None = None) -> Progress:
+    async def run(self, next_event: NextEvent = next_event_within) -> Progress:
         """Tick until DONE; between ticks wait for the Waker."""
         now = self.rt.clock.now()
         self.progress.started_at = self.progress.started_at or now
         self.progress.runs += 1
         self.progress.command_mode_at = self.progress.command_mode_at or now
         self.progress.reach(self.progress.phase, now)
-        with Waker(self.rt, self.cfg.tick_seconds, idle_seconds or self.cfg.tick_seconds) as waker:
+        with Waker(self.rt, self.cfg.tick_seconds, next_event) as waker:
             while not await self.tick():
                 await waker.wait()
         return self.progress
