@@ -21,6 +21,7 @@ class CheckThresholds:
     work_seconds: float = 900.0  # ... and the least patience with a known one
     flight_factor: float = 1.5  # patience = flight x this + flight_grace
     flight_grace: float = 600.0
+    gap_seconds: float = 900.0  # nothing was watched for this long: the clocks start again
 
 
 def held(timers: dict, key: str, now: datetime, since: datetime | None = None) -> float:

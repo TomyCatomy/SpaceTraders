@@ -18,6 +18,7 @@ from scripts.startup.checks.gate import judge_materials, judge_pile
 from scripts.startup.progress import Phase
 
 TH = CheckThresholds()
+WATCHED = CheckThresholds(gap_seconds=1e9)  # tests that jump ahead between two looks
 FEED = "startup:feed:IRON"
 
 
@@ -107,7 +108,7 @@ def test_check_reads_the_cache_and_persists_only_plain_data():
     state = {}
     assert check(obs, progress(Phase.FLEET), cache.reader, config(), state) == []
     obs.now = later(61)
-    found = check(obs, progress(Phase.FLEET), cache.reader, config(), json.loads(json.dumps(state)))
+    found = check(obs, progress(Phase.FLEET), cache.reader, config(), json.loads(json.dumps(state)), WATCHED)
     assert keys(found) == [f"feed:{FEED}", "gate:stalled", "extraction:A-3"]
 
 
@@ -122,7 +123,8 @@ def test_a_material_under_its_ceiling_is_read_from_the_cache():
     state = {}
     check(obs, progress(Phase.FLEET), cache.reader, config(), state)
     obs.now = later(30)
-    assert keys(check(obs, progress(Phase.FLEET), cache.reader, config(), state)) == ["gate:material:FAB_MATS"]
+    found = check(obs, progress(Phase.FLEET), cache.reader, config(), state, WATCHED)
+    assert keys(found) == ["gate:material:FAB_MATS"]
 
 
 def test_units_sold_by_the_ledger_count_for_a_feed():
@@ -149,3 +151,12 @@ def test_a_new_cooldown_marks_a_miner_as_working_though_its_hold_looks_unchanged
 
     state = NS(cycles={}, yields={})
     assert _marks(state, reader(NOW), "A-1") != _marks(state, reader(later(1)), "A-1")
+
+
+def test_the_clocks_start_again_after_an_unwatched_gap():
+    cache, state = new_cache(), {}
+    op = {"id": "f1", "labels": [FEED], "status": "running", "started_at": NOW.isoformat()}
+    obs = observation(operations={"f1": op})
+    check(obs, progress(), cache.reader, config(), state)
+    obs.now = later(160)  # the process was stopped
+    assert check(obs, progress(), cache.reader, config(), state) == []
