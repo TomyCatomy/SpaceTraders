@@ -12,7 +12,7 @@ from scripts.startup.config import StartupConfig
 from scripts.startup.fleet import COMMAND, HAULERS, by_class
 from scripts.startup.income import Income
 from scripts.startup.observe_freeze import Freeze, observe_freeze
-from scripts.startup.observe_gate import observe_gate, observe_site, observe_yards
+from scripts.startup.observe_gate import observe_gate, observe_site
 from scripts.startup.observe_next import observe_next
 from scripts.startup.observe_plan import observe_plan
 from scripts.startup.observe_survey import observe_survey
