@@ -1,5 +1,5 @@
 """Shared helpers of the hq tests."""
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from typing import Any
 from unittest.mock import patch
@@ -37,7 +37,17 @@ class HQ:
 
 
 async def _inline(func, *args, **kwargs):
-    return func(*args, **kwargs)
+    return func(*args)
+
+
+@contextmanager
+def on_loop():
+    """Run everything FastAPI would hand to a worker thread (sync routes, sync dependencies, sync handlers) on the
+    event loop instead. On a thread, background actors keep running for as long as the thread takes, so how far they
+    get before the request is served depends on the machine's load; and the in-memory test database is one connection
+    shared by all threads, so a session closing (ROLLBACK) in a thread could undo a write the loop is making."""
+    with patch("anyio.to_thread.run_sync", _inline):
+        yield
 
 
 @asynccontextmanager
@@ -50,9 +60,7 @@ async def running_hq(server: FakeServer | None = None, policy: DispatcherPolicy 
     services = _TestServices(server or world(ships=2), policy or DispatcherPolicy(rescan_seconds=None), with_scheduler,
                              store, with_budget)
     app = create_app(services=services.run, settings=settings)
-    # Sync routes run on the loop, not in worker threads: the in-memory test database is one connection shared by
-    # all threads, so a route's session closing (ROLLBACK) in a thread could undo a write the loop is making.
-    with patch("fastapi.routing.run_in_threadpool", _inline):
+    with on_loop():
         async with app.router.lifespan_context(app):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://hq") as http:
                 hq = HQ(http, services.server, services.supervisor, services.dispatcher, services.cache, app,

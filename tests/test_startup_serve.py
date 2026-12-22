@@ -1,9 +1,8 @@
 """`--serve-hq`: the startup run serves HQ's HTTP API on its own runtime, and stops it with the run."""
-from unittest.mock import patch
 
 import httpx
 import pytest
-from support.hq import _inline
+from support.hq import on_loop
 from support.startup import hooks, options, world
 
 from runtime.store import StateStore
@@ -32,7 +31,7 @@ async def test_a_run_serves_hq_over_its_own_runtime(tmp_path):
     run.serve_hq = ("127.0.0.1", 0)
     hook = hooks(world(), StateStore.in_memory())
     hook.hq_serving = serving
-    with patch("fastapi.routing.run_in_threadpool", _inline):  # the in-memory test store is one shared connection
+    with on_loop():
         progress = await run_startup(run, hook)
 
     assert progress.phase is Phase.DONE and seen["url"].startswith("http://127.0.0.1:")

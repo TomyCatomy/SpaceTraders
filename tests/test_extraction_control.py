@@ -57,6 +57,13 @@ def test_changes_on_the_state():
     assert s.released == ["ST1", "SV", "T2"] and "ship:ST1" not in s.claims()
 
 
+def test_a_change_leaves_the_wait_of_an_extraction_that_has_a_step_to_finish():
+    s = extraction([mine_site()], system="X1-TEST")
+    s.sub, s.awaiting_nudge = ExtractionState(sites=[mine_site()]), True  # busy in a sub-actor: not to be woken
+    Remove(["T1"])(s)
+    assert s.awaiting_nudge and s.busy_until is None and "T1" in s.leaving
+
+
 def test_a_running_extraction_may_have_sites_without_extractors_and_a_store_not_wanted():
     s = ExtractionState(sites=[mine_site(extractors=[], store=None, want_store=False)], phase="RUN", system="X")
     assert s.ship_request() is None

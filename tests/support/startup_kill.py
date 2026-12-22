@@ -4,14 +4,32 @@ import asyncio
 from runtime.store import StateStore
 
 
-async def killed_when(condition, run_startup, run, hooks) -> None:
-    """Run `run_startup(run, hooks)` until `condition()` holds, then kill the process (cancel everything mid-flight)."""
+async def killed_when(condition, run_startup, run, hooks, server) -> None:
+    """Run `run_startup(run, hooks)` and kill the process (cancel everything mid-flight) at the first request that
+    finds `condition()` true. Looking at each request, never after a real delay, makes the kill the same point of the
+    run on any machine, and no passing state is missed."""
     task = asyncio.create_task(run_startup(run, hooks))
-    while not task.done() and not condition():
-        await asyncio.sleep(0.01)
-    assert not task.done(), "the run ended before the kill"
-    task.cancel()
-    await asyncio.gather(task, return_exceptions=True)
+    broken: list[Exception] = []  # raised into a request it would only be retried, forever
+
+    def look(_call: str) -> None:
+        if task.cancelling():
+            return
+        try:
+            met = condition()
+        except Exception as error:  # noqa: BLE001 - raised to the test below
+            broken.append(error)
+            met = True
+        if met:
+            task.cancel()
+
+    server.on_request = look
+    try:
+        await asyncio.wait({task})
+    finally:
+        server.on_request = None
+    if broken:
+        raise broken[0]
+    assert task.cancelled(), f"the run ended before the kill: {task.exception() or task.result()}"
 
 
 def fleet_types(server) -> dict[str, int]:

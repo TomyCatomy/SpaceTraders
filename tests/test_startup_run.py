@@ -1,10 +1,10 @@
 """The startup script end to end on a small FakeServer world: register, contracts, probes, the trade pool, the
 extraction fleet and operation, the gate, the target; the command ship's choice; and resuming after a kill."""
-import asyncio
 import os
 
 import pytest
 from support.startup import AGENT, GATE, hooks, options, world
+from support.startup_kill import killed_when, shuttles, trade_pools
 
 from runtime.store import StateStore
 from scripts.startup import Phase, run_startup
@@ -52,53 +52,42 @@ async def test_a_new_agent_runs_to_a_complete_gate_and_the_target(tmp_path):
     assert load_progress(run.report).phase is Phase.DONE and not [d for d in progress.decisions if d.ok is False]
 
 
-async def _killed_when(condition, run, server, store) -> None:
-    """Run until `condition(server, store)` holds, then kill the process (cancel everything mid-flight)."""
-    task = asyncio.create_task(run_startup(run, hooks(server, store)))
-    while not task.done() and not condition(server, store):
-        await asyncio.sleep(0.01)
-    assert not task.done(), "the run ended before the kill"
-    task.cancel()
-    await asyncio.gather(task, return_exceptions=True)
+async def _killed(condition, run, server, store) -> None:
+    await killed_when(condition, run_startup, run, hooks(server, store), server)
 
 
 async def test_a_run_killed_twice_resumes_from_its_database_and_report(tmp_path):
     server, store = world(), StateStore.in_memory()
     run = options(tmp_path)
-    await _killed_when(lambda s, _: len(s.ships) >= 10, run, server, store)  # mid-FLEET: drones being bought
-    await _killed_when(lambda _, st: any(x.kind == "build_gate" for x in st.load()), run, server, store)
+    await _killed(lambda: len(server.ships) >= 10, run, server, store)  # mid-FLEET: drones being bought
+    await _killed(lambda: any(x.kind == "build_gate" for x in store.load()), run, server, store)
     progress = await run_startup(run, hooks(server, store))
 
     assert progress.phase is Phase.DONE and progress.runs == 3 and server.registered == [AGENT]
-    assert sorted(progress.milestones, key=progress.milestones.get) == ORDER
+    # The replan on entering EXTRACTION waits for the gate chain to be read, `surveys_done` for enough surveys: which
+    # comes first depends on where the run was resumed.
+    reached = sorted(progress.milestones, key=progress.milestones.get)
+    assert [m for m in reached if m != "replan:EXTRACTION"] == [m for m in ORDER if m != "replan:EXTRACTION"]
+    at = progress.milestones
+    assert at["EXTRACTION"] <= at["replan:EXTRACTION"] <= at["GATE"]
     assert _types(server) == FLEET  # nothing bought twice
     assert [s.kind for s in store.load() if s.kind == "extraction"] == ["extraction"]
     assert server.snapshot()["construction"][GATE] == {"FAB_MATS": (20, 20), "ADVANCED_CIRCUITRY": (5, 5)}
     assert len([s for s in store.load() if s.kind == "build_gate"]) == 1  # (it may still wind its buyers down)
 
 
-def _shuttles(server) -> int:
-    return sum(1 for ship in server.ships.values() if ship.frame == "FRAME_SHUTTLE")
-
-
-def _pools(store) -> list:
-    return [s for s in store.load() if s.kind == "multi_ship" and not s.finished and s.template.kind == "trade"]
-
-
+# Killed early; tests/test_startup_resume.py covers the later points (with more asserts).
 KILL_POINTS = {
-    "right after registering": lambda s, _: len(s.calls) >= 3,
-    "after the first probes": lambda s, _: len(s.ships) >= 4,
-    "before the trade pool started": lambda s, st: _shuttles(s) >= 1 and not _pools(st),
-    "with two cargo ships trading": lambda s, st: _shuttles(s) >= 2 and _pools(st),
-    "once the extraction started": lambda _, st: any(x.kind == "extraction" for x in st.load()),
+    "right after registering": lambda s: len(s.calls) >= 3,
+    "after the first probes": lambda s: len(s.ships) >= 4,
 }
 
 
 @pytest.mark.parametrize("point", KILL_POINTS)
-async def test_a_run_killed_anywhere_ends_with_the_same_fleet(tmp_path, point):
+async def test_a_run_killed_early_ends_with_the_same_fleet(tmp_path, point):
     server, store = world(), StateStore.in_memory()
     run = options(tmp_path)
-    await _killed_when(KILL_POINTS[point], run, server, store)
+    await _killed(lambda: KILL_POINTS[point](server), run, server, store)
     progress = await run_startup(run, hooks(server, store))
     assert progress.phase is Phase.DONE and progress.runs == 2 and _types(server) == FLEET
     assert server.registered == [AGENT] and len([s for s in store.load() if s.kind == "extraction"]) == 1
@@ -107,13 +96,13 @@ async def test_a_run_killed_anywhere_ends_with_the_same_fleet(tmp_path, point):
 async def test_a_run_killed_in_the_trade_phase_resumes_with_one_pool_and_buys_only_what_is_missing(tmp_path):
     server, store = world(routes=True), StateStore.in_memory()
     run = options(tmp_path)
-    await _killed_when(lambda s, st: _shuttles(s) >= 3 and _pools(st), run, server, store)
+    await _killed(lambda: shuttles(server) >= 3 and trade_pools(store), run, server, store)
     saved = load_progress(run.report)
     assert saved.phase is Phase.TRADE and "trade_pool_started" in saved.milestones
-    assert len(_pools(store)[0].ships) >= 2
+    assert len(trade_pools(store)[0].ships) >= 2
     progress = await run_startup(run, hooks(server, store))
     assert progress.phase is Phase.DONE and progress.runs == 2 and _types(server) == FLEET
-    assert len(_pools(store)) == 1
+    assert len(trade_pools(store)) == 1
 
 
 def _went_trading(run) -> bool:
@@ -129,7 +118,7 @@ def _no_contract_rule(store) -> bool:
 async def test_the_command_ship_trades_in_the_pool_when_contracts_pay_little(tmp_path):
     server, store = world(routes=True, pay=1, accepted=1, offers=60), StateStore.in_memory()
     run = options(tmp_path, contract_dwell=0.0)  # contracts lose money
-    await _killed_when(lambda _, st: _went_trading(run) and _no_contract_rule(st), run, server, store)
+    await _killed(lambda: _went_trading(run) and _no_contract_rule(store), run, server, store)
     saved = load_progress(run.report)
     assert saved.command_mode == "trade"
     went = [d for d in saved.decisions if d.key == "command" and "trade" in d.text]
@@ -143,10 +132,10 @@ async def test_the_command_ship_trades_in_the_pool_when_contracts_pay_little(tmp
 async def test_the_command_ship_stays_with_contracts_when_they_pay_well(tmp_path):
     server, store = world(routes=True), StateStore.in_memory()
     run = options(tmp_path)
-    await _killed_when(lambda s, st: _shuttles(s) >= 5 and _pools(st), run, server, store)
+    await _killed(lambda: shuttles(server) >= 5 and trade_pools(store), run, server, store)
     saved = load_progress(run.report)
     assert saved.command_mode == "contract" and not [d for d in saved.decisions if d.key == "command"]
-    assert all(f"{AGENT}-1" not in p.ships for p in _pools(store))
+    assert all(f"{AGENT}-1" not in p.ships for p in trade_pools(store))
     assert any(c.fulfilled for c in server.contracts.values())
 
 

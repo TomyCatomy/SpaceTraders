@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import DateTime, String, Text, delete, insert, literal, select, update
+from sqlalchemy import DateTime, String, Text, bindparam, delete, insert, literal, select, update
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
@@ -127,19 +127,24 @@ class StateStore:
             session.execute(delete(LeaseRow).where(LeaseRow.actor_id == actor_id))
 
 
+# Built once: constructing a statement (and SQLAlchemy's cache key for it) on every step cost more than running it.
+_ACTORS, _LEASES = ActorRow.__table__, LeaseRow.__table__
+_UPDATE_ACTOR = update(_ACTORS).where(_ACTORS.c.actor_id == bindparam("row_id"))
+_INSERT_ACTOR, _INSERT_LEASES = insert(_ACTORS), insert(_LEASES)
+_DELETE_LEASES = delete(_LEASES).where(_LEASES.c.actor_id == bindparam("row_id"))
+
+
 def _save_row(connection: Connection, state: BaseState, now: datetime) -> None:
-    actors = ActorRow.__table__
     values = dict(kind=state.kind, status=state.status.value, parent_id=state.parent_id,
                   state=state.model_dump_json(exclude={"waiting_for"}), updated_at=now)
-    updated = connection.execute(update(actors).where(actors.c.actor_id == state.actor_id), values)
+    updated = connection.execute(_UPDATE_ACTOR, dict(row_id=state.actor_id, **values))
     if updated.rowcount == 0:
-        connection.execute(insert(actors), dict(actor_id=state.actor_id, **values))
+        connection.execute(_INSERT_ACTOR, dict(actor_id=state.actor_id, **values))
 
 
 def _save_leases(connection: Connection, state: BaseState) -> None:
     """The leases a stored state implies: its tree's claims while it runs, nothing once it has finished."""
-    leases = LeaseRow.__table__
-    connection.execute(delete(leases).where(leases.c.actor_id == state.actor_id))
+    connection.execute(_DELETE_LEASES, {"row_id": state.actor_id})
     claims = [] if state.finished else sorted(state.tree_claims())
     if claims:
-        connection.execute(insert(leases), [dict(resource=r, actor_id=state.actor_id) for r in claims])
+        connection.execute(_INSERT_LEASES, [dict(resource=r, actor_id=state.actor_id) for r in claims])
