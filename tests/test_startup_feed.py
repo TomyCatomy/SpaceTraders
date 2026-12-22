@@ -59,7 +59,10 @@ def test_a_new_probe_is_bought_when_none_is_free_and_the_extraction_is_fed_once_
     from actors.extraction import ExtractionState
     obs, run = _feeding("FMMVSHHH", credits=300_000)
     obs.running = [ExtractionState(sites=[])]
-    started = {a.key: a.command for a in _orders(obs, run) if isinstance(a.command, StartOperation)}
+    started = {}
+    for _ in range(3):  # one a tick: two would both try to buy a probe at once
+        [action] = [a for a in _orders(obs, run) if isinstance(a.command, StartOperation)]
+        started[action.key], run.attempts[action.key] = action.command, NOW
     assert set(started) == {"feed:F52:IRON", "feed:H60:IRON_ORE", "feed:F52:QUARTZ_SAND"}
     assert isinstance(started["feed:F52:IRON"].ships["command"][0], BuyEntry)
     assert started["feed:F52:QUARTZ_SAND"].params["source"] == "extract" and "max_loss_per_unit" not in (
