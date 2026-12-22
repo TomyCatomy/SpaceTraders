@@ -80,6 +80,21 @@ def test_shuttles_are_bought_up_to_the_limit_one_a_tick_and_then_the_free_ones_a
     assert "busy" in _orders(obs, run)[0].text
 
 
+def test_buying_supplements_the_mining_of_a_raw_input():
+    """Bought alone before any site yields it; mined once one does; both while the maker is still short of it."""
+    def source(mined: bool, supply: str | None, sold: bool = True) -> str | None:
+        obs, run = _feeding(credits=300_000)
+        obs.mined = {"IRON_ORE"} if mined else set()
+        obs.traders = {"IRON_ORE": {"H60": (False, supply), **({"J88": (True, "HIGH")} if sold else {})}}
+        run.attempts = {key: NOW for key in ("feed:F52:IRON", "feed:F52:QUARTZ_SAND")}
+        started = [a.command for a in _orders(obs, run) if a.key == "feed:H60:IRON_ORE" and a.command is not None]
+        return started[0].params["source"] if started else None
+
+    assert source(False, "SCARCE") == "buy" and source(False, "SCARCE", sold=False) is None
+    assert source(True, "MODERATE") == "extract" and source(True, "SCARCE") == "auto"
+    assert source(True, "SCARCE", sold=False) == "extract"
+
+
 def test_the_feed_that_has_waited_longest_goes_first():
     obs, run = _feeding(credits=300_000)
     run.attempts["feed:F52:IRON"] = NOW - timedelta(seconds=config().feed_retry + 1)

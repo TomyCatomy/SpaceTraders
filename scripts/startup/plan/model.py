@@ -3,7 +3,7 @@ from datetime import datetime
 
 from pydantic import BaseModel
 
-EXTRACT, BUY = "extract", "buy"
+EXTRACT, BUY, AUTO = "extract", "buy", "auto"  # AUTO: a feed that mines and buys
 
 
 class Maker(BaseModel):

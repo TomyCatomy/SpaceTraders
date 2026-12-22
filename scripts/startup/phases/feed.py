@@ -5,7 +5,7 @@ from scripts.startup.config import SHUTTLE, StartupConfig
 from scripts.startup.feeders import FEED_LABEL
 from scripts.startup.fleet import FEEDERS
 from scripts.startup.observe import Observation
-from scripts.startup.plan import BUY, Feed, feed_targets, feed_units
+from scripts.startup.plan import EXTRACT, Feed, feed_source, feed_targets, feed_units
 from scripts.startup.progress import Phase, Progress
 
 FEEDING = (Phase.EXTRACTION, Phase.GATE)
@@ -14,11 +14,11 @@ FEEDING = (Phase.EXTRACTION, Phase.GATE)
 def feed(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phase) -> list[Action]:
     """
     With a plan and the gate unfinished, one `supply_market` operation per feed target (`plan.feed_targets`) that is
-    not running and was not started in the last `feed_retry` seconds: `extract` ones only once a running extraction
-    site yields the good, `buy` ones under the loss caps (`feed_loss_per_unit`, `feed_total_loss`) with
-    `feed_borrow` pool ships as buyers. Its command ship is one of `feed_haulers` light shuttles bought for this (it
-    needs a hold); with all of them busy the feed waits, and the longest waiting goes first. At most one is started
-    per tick: two would take the same shuttle, or both buy one (one buyer at a time).
+    not running and was not started in the last `feed_retry` seconds. Raw inputs are mined, with buying to supplement
+    the mining (`plan.feed_source`); what is bought is under the loss caps (`feed_loss_per_unit`, `feed_total_loss`)
+    with `feed_borrow` pool ships as buyers. Its command ship is one of `feed_haulers` light shuttles bought for this
+    (it needs a hold); with all of them busy the feed waits, and the longest waiting goes first. At most one is
+    started per tick: two would take the same shuttle, or both buy one (one buyer at a time).
     """
     if phase not in FEEDING or progress.plan is None or obs.gate_needs is None or obs.gate_complete:
         return []
@@ -37,8 +37,9 @@ def feed(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phase)
 
 
 def _start(obs: Observation, progress: Progress, cfg: StartupConfig, target: Feed) -> Action:
-    if target.source != BUY and target.good not in obs.mined:
-        return wait(target.key, f"feed {target.good} to {target.market}: no running extraction site yields it yet")
+    source = feed_source(target, target.good in obs.mined, obs.traders.get(target.good, {}), cfg.gate_pause_supply)
+    if source is None:
+        return wait(target.key, f"feed {target.good} to {target.market}: not mined yet and no market sells it")
     remaining = obs.gate_needs.get(target.material, 0)
     if remaining <= 0:
         return wait(target.key, f"feed {target.good} to {target.market}: {target.material} is complete")
@@ -47,13 +48,13 @@ def _start(obs: Observation, progress: Progress, cfg: StartupConfig, target: Fee
     command = SlotEntry(ship=ship) if ship is not None else _buy_hauler(obs, cfg, target)
     if isinstance(command, Action):
         return command
-    params = {"market": target.market, "good": target.good, "units": units, "source": target.source}
-    if target.source == BUY:
+    params = {"market": target.market, "good": target.good, "units": units, "source": source}
+    if source != EXTRACT:
         params |= {"max_loss_per_unit": cfg.feed_loss_per_unit, "max_total_loss": cfg.feed_total_loss,
                    "borrow": cfg.feed_borrow}
     order = StartOperation(kind="supply_market", ships={"command": [command]}, params=params,
                            labels=["startup", f"{FEED_LABEL}{target.good}"])
-    text = (f"feed {units} {target.good} ({target.source}) to {target.market}, the maker of {target.material} "
+    text = (f"feed {units} {target.good} ({source}) to {target.market}, the maker of {target.material} "
             f"({remaining} still needed); command ship {ship or 'a new shuttle'}")
     return Action(target.key, text, order)
 

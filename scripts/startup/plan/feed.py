@@ -5,8 +5,8 @@ from datetime import datetime
 
 from models.systems.supply_chain import SupplyChain
 from scripts.startup.plan.build import source_of
-from scripts.startup.plan.model import BUY, EXTRACT, GatePlan
-from scripts.startup.plan.schedule import rate
+from scripts.startup.plan.model import AUTO, BUY, EXTRACT, GatePlan
+from scripts.startup.plan.schedule import low, rate
 
 
 @dataclass(frozen=True)
@@ -42,3 +42,19 @@ def feed_units(feed: Feed, remaining: int, plan: GatePlan, now: datetime, hours:
     made: a guess), bounded by `cap`."""
     per_hour = rate(remaining, plan, now, hours)
     return max(1, min(cap, math.ceil(per_hour * window / 3600)))
+
+
+def feed_source(feed: Feed, mined: bool, traders: dict[str, tuple[bool, str | None]], pause_at: str) -> str | None:
+    """
+    How this feed gets its good. A bought input is bought. A raw one is mined; buying supplements the mining: alone
+    ("buy") while no site yields it yet, beside it ("auto": the sourcing rule splits) while the market fed is still
+    short of it (supply at or below `pause_at`). None: nothing yields it yet and no other market sells it.
+    `traders`: market -> (sells the good, its supply of it).
+    """
+    if feed.source == BUY:
+        return BUY
+    sold = any(sells for market, (sells, _) in traders.items() if market != feed.market)
+    if not mined:
+        return BUY if sold else None
+    short = low(traders.get(feed.market, (False, None))[1], pause_at)
+    return AUTO if sold and short else EXTRACT

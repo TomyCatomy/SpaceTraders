@@ -12,7 +12,7 @@ from scripts.startup.config import StartupConfig
 from scripts.startup.fleet import COMMAND, HAULERS, by_class
 from scripts.startup.income import Income
 from scripts.startup.observe_freeze import Freeze, observe_freeze
-from scripts.startup.observe_gate import observe_gate, observe_site
+from scripts.startup.observe_gate import observe_gate, observe_site, observe_yards
 from scripts.startup.observe_next import observe_next
 from scripts.startup.observe_plan import observe_plan
 from scripts.startup.observe_trade import observe_trade
@@ -39,7 +39,8 @@ class Observation:
     policy: dict = field(default_factory=dict)  # the dispatcher's current policy (JSON)
     operations: dict[str, dict] = field(default_factory=dict)  # running operations by id (`Dispatcher.operations()`)
     feeders: set[str] = field(default_factory=set)  # cargo ships kept for feeding the gate's makers
-    mined: set[str] = field(default_factory=set)  # goods some running extraction site yields
+    mined: set[str] = field(default_factory=set)  # goods running extraction sites yield
+    traders: dict[str, dict] = field(default_factory=dict)  # raw input -> market -> (sells it, its supply)
     incoming: int = 0  # ships being handed over (bought, not yet delivered)
     gate: str | None = None  # the home system's JUMP_GATE
     gate_complete: bool | None = None  # None: not known yet
@@ -54,7 +55,7 @@ class Observation:
     makers: dict[str, list[Maker]] = field(default_factory=dict)  # gate good -> markets exporting it (PLAN only)
     connections: list[str] | None = None  # the complete gate's connected gates (cfg.next_hooks, EARN)
     beyond: dict[str, list[str]] = field(default_factory=dict)  # their systems -> shipyards cached there
-    watch: list[str] = field(default_factory=list)  # the markets of the gate materials' makers (PLAN on)
+    watch: list[str] = field(default_factory=list)  # the gate materials' makers (PLAN on)
     freeze: Freeze | None = None  # how many untraded markets stand still (observe_freeze.py)
     sites: dict[str, SiteView] | None = None  # per extraction mode, where its ships can go (in EXTRACTION only)
 
@@ -119,7 +120,7 @@ def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: Phase |
     obs.credits, obs.agent_at, obs.hq = agent.value.credits, agent.fetched_at, agent.value.headquarters
     obs.system = obs.hq.rsplit("-", 1)[0]
     obs.waypoints = getattr(reader.waypoints(obs.system), "value", None)
-    _shipyards(obs, reader)
+    observe_yards(obs, reader)
     observe_site(obs, reader)
     obs.surveys = reader.survey_count(system=obs.system, valid_at=now)
     obs.freeze = observe_freeze(obs, reader, cfg) if cfg is not None else None
@@ -135,16 +136,5 @@ def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: Phase |
     return obs
 
 
-def _dispatcher(rt: StartupRuntime):  # its policy and last scan of the ships
+def _dispatcher(rt: StartupRuntime):
     return rt.supervisor.get(rt.dispatcher.actor_id)
-
-
-def _shipyards(obs: Observation, reader) -> None:
-    for yard in obs.shipyard_waypoints():
-        view = reader.shipyard(yard)
-        if view is not None:
-            obs.yards[yard] = [t.type for t in view.shipyard.shipTypes]
-    for ship_type in {t for types in obs.yards.values() for t in types}:
-        known = reader.ship_prices(ship_type, system=obs.system)
-        if known:
-            obs.prices[ship_type] = known[0].purchase_price

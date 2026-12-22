@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING, Any
 
 from actors.extract import SIPHON
 from actors.extraction.rank import SIPHON_GOODS
-from scripts.startup.plan import Maker, pick_maker
+from scripts.startup.plan import EXTRACT, Maker, pick_maker, source_of
 
 if TYPE_CHECKING:
     from scripts.startup.observe import Observation
@@ -20,6 +20,8 @@ def observe_plan(obs: "Observation", reader: Any) -> None:
     for good in dict.fromkeys(goods):
         obs.makers[good] = [_maker(reader, market, good) for market in
                             reader.markets_trading(good, system=obs.system, listing="EXPORT")]
+    for good in _raw_inputs(obs):
+        obs.traders[good] = _traders(obs, reader, good)
     best = [pick_maker(obs.makers.get(g, [])) for g in obs.gate_needs or {}]
     obs.watch = list(dict.fromkeys(m.market for m in best if m is not None))
 
@@ -37,6 +39,24 @@ def _mined(obs: "Observation", reader: Any) -> set[str]:
                 goods.update(view.deposits)
             goods.update(op.site_goods.get(site.waypoint, []))
     return goods
+
+
+def _raw_inputs(obs: "Observation") -> list[str]:
+    """The raw goods the gate's makers, and the makers of their bought inputs, are made from."""
+    if obs.chain is None:
+        return []
+    goods = list(obs.makers)
+    goods += [i for good in obs.makers for i in obs.chain.inputs(good)]
+    return [g for g in dict.fromkeys(goods) if source_of(g, obs.chain) == EXTRACT]
+
+
+def _traders(obs: "Observation", reader: Any, good: str) -> dict[str, tuple[bool, str | None]]:
+    """market -> (whether it sells `good`, its last seen supply of it)."""
+    out = {}
+    for listing in ("IMPORT", "EXPORT", "EXCHANGE"):
+        for market in reader.markets_trading(good, system=obs.system, listing=listing):
+            out[market] = (listing != "IMPORT", _maker(reader, market, good).supply)
+    return out
 
 
 def _maker(reader: Any, market: str, good: str) -> Maker:
