@@ -30,6 +30,7 @@ def _store_waypoints(session: Session, request: Any) -> None:
     if request.complete and request.traits is None:
         _drop_waypoints_not_in(session, request.system, symbols)
     session.execute(delete(WaypointTraitRow).where(WaypointTraitRow.waypoint.in_(symbols)))
+    _held = session.scalars(select(WaypointRow).where(WaypointRow.symbol.in_(symbols))).all()  # one SELECT for merge()
     for w in request.result:
         _add_waypoint(session, request.system, w, request.fetched_at)
     if request.complete:

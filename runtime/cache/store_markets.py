@@ -2,7 +2,7 @@
 import json
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from models.systems.market import Market, TradeGood
@@ -66,8 +66,8 @@ def _store_market_goods(session: Session, system: str, market: Market, at: datet
         r.system, r.listing, r.listed_at = system, listed[good], at
         if good in prices:
             _store_good_price(r, prices[good], at)
-    for g in prices.values():  # after the rows are complete: merge() flushes
-        session.merge(_history_row(system, market.symbol, g, at))
+    session.execute(delete(PriceHistoryRow).where(PriceHistoryRow.market == market.symbol, PriceHistoryRow.at == at))
+    session.add_all(_history_row(system, market.symbol, g, at) for g in prices.values())  # one INSERT, no SELECTs
 
 
 def _history_row(system: str, market: str, g: TradeGood, at: datetime) -> PriceHistoryRow:

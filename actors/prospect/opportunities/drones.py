@@ -50,7 +50,7 @@ def measured_credits(states: Iterable[Any], reader: Any, now: datetime) -> dict[
     """site -> mean net credits per hour per extractor there (the ledger, as GET /earnings/rates), for the extractors
     whose ledger spans at least MIN_MEASURED_SECONDS."""
     entries = reader.ledger(None, limit=None)
-    first = {e.ship: min(x.at for x in entries if x.ship == e.ship) for e in entries if e.ship}
+    first = {e.ship: e.at for e in entries if e.ship}  # newest first, so each ship's oldest is written last
     net = {b.key: b.net for b in reader.earnings(None).by_ship}
     found: dict[str, list[float]] = {}
     for state in states:
