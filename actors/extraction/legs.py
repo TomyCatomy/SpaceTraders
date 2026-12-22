@@ -22,7 +22,7 @@ def _cycle(s: ExtractionState, ship: str, **parts) -> CyclicalState:
 
 def _stand(s: ExtractionState, ship: str, site: SiteSpec, role: SiteRole) -> SiteStandState:
     return SiteStandState(ship=ship, at=site.waypoint, role=role, supplier=s.actor_id, burn=s.burn,
-                          time_value=s.time_value)
+                          time_value=s.time_value, drift_escape=site.drift)
 
 
 def _trip(s: ExtractionState, ship: str, site: SiteSpec) -> TravelState:
