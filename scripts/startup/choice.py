@@ -35,7 +35,8 @@ def choose_mode(obs: Observation, progress: Progress, cfg: StartupConfig) -> Cho
     trade, source = trading_rate(obs, cfg)
     window = obs.income.contract_window
     numbers = (f"contracts: {window.runs} completed runs in the last {cfg.contract_window / 3600:g} h, "
-               f"net {window.net:,}; trading {trade:,.0f}/h ({source})")
+               f"net {window.net:,}; trading {trade:,.0f}/h ({source}"
+               f"{', tainted: the markets looked frozen' if progress.frozen else ''})")
     mode = progress.command_mode
     since = progress.command_mode_at or obs.now
     if (obs.now - since).total_seconds() < cfg.contract_dwell:

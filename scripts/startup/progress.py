@@ -12,6 +12,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from scripts.startup.datarow import DataRow
 from scripts.startup.plan import GatePlan
 
 
@@ -67,6 +68,8 @@ class Progress(BaseModel):
     freeze_since: datetime | None = None  # since when it looks frozen
     pool_target_cut: list[str] = []  # pool ships the script deliberately took out for good: each cuts the pool's target
     plan: GatePlan | None = None  # the gate plan (phases/plan.py); kept across restarts
+    data: list[DataRow] = []  # the gate data log (datalog.py): the makers' supply and prices over time
+    next_stage: dict[str, list[str]] = {}  # the gate's connected systems -> their shipyards (cfg.next_hooks)
     waits: dict[str, str] = {}  # key -> the last reason logged for waiting (logged again only when it changes)
 
     def reach(self, name: str, at: datetime) -> bool:

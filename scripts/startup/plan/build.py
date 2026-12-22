@@ -38,3 +38,19 @@ def build_plan(now: datetime, gate: str, needs: dict[str, int], chain: SupplyCha
                                       for i in (chain.inputs(good) if chain else [])],
                               resting=resting.get(good)) for good, units in needs.items()]
     return GatePlan(built_at=now, gate=gate, materials=materials)
+
+
+def merge_plans(old: GatePlan, fresh: GatePlan) -> GatePlan:
+    """`fresh` with the baseline of `old`: its `built_at` and each known material's units, and any maker (of a material
+    or of an input) that `fresh` does not show but `old` had."""
+    before = {m.good: m for m in old.materials}
+    materials = []
+    for m in fresh.materials:
+        was = before.get(m.good)
+        if was is None:
+            materials.append(m)
+            continue
+        kept = {i.good: i.maker for i in was.inputs}
+        inputs = [i if i.maker is not None else i.model_copy(update={"maker": kept.get(i.good)}) for i in m.inputs]
+        materials.append(m.model_copy(update={"units": was.units, "maker": m.maker or was.maker, "inputs": inputs}))
+    return fresh.model_copy(update={"built_at": old.built_at, "materials": materials})

@@ -220,7 +220,15 @@ inputs plus the raw goods of bought inputs, e.g. IRON_ORE; the chosen mining sit
 already tours every candidate drifting, so it is unchanged; per-good `goods` modes wait for step 9). Step 9 built (`plan/feed.py`, `phases/feed.py`, `feed_*` config; EXTRACTION and GATE only): one `supply_market` per input at the
 maker (`buy` capped by `feed_loss_per_unit`/`feed_total_loss`; `extract` while an extraction runs), plus IRON_ORE to IRON's maker; a
 window's units of the schedule rate, restarted after `feed_retry`; command ship = a free probe else a bought one; labels `startup:feed:<good>`.
-Not built: a crash-replay test of the feed (only decision tests), the extraction `goods` keep modes. The plan is not yet replanned at TRADE exit / EXTRACTION entry). Order rationale: 1-5 are small fixes of confirmed failures and can ship before any new behavior; 6-10 are the
+Also built: the mining site's `goods` keep modes (the wanted goods it yields are KEEP, the rest sells as its `sale`); the plan is
+replanned once on entering FLEET and once on entering EXTRACTION (`phases/plan.py` `replan`, `merge_plans` keeps `built_at`, the
+start units and known makers); step 10: a parked probe at each gate maker's market (`obs.watch`, `watch_markets`, `watch_max` 2, a
+`startup-watch-*` station rule, counted in `probes_wanted`); step 11 only as a note (`choice.py` marks a trade rate measured while
+frozen as tainted; `trade_ships` stays 5, since the 3 -> 5 default rests on data not yet taken); step 12: `Progress.data` rows (`datalog.py`,
+every `data_every` s: maker supply, activity, price, missing units, `frozen`) and a summary table; not logged: our buys and sales
+per maker (the HQ ledger has them); step 13: `next_hooks` (off): EARN records the gate's connections and the shipyards beyond in
+`Progress.next_stage`. Not built: a crash-replay test of the feed (decision tests only), the allowance's units-per-hour limit, the
+GATE-entry rule. A first old plan is no longer "not yet replanned": the old text follows. The plan is not yet replanned at TRADE exit / EXTRACTION entry). Order rationale: 1-5 are small fixes of confirmed failures and can ship before any new behavior; 6-10 are the
 new planning chain; 11-13 after data. Steps 1-4 are independent and can run in parallel.
 
 ## 12. Data to log in the next run (from the roadmap; every row carries `frozen`/`tainted`)

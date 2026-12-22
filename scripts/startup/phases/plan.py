@@ -4,7 +4,7 @@ from scripts.startup.actions import Action, advance, wait
 from scripts.startup.config import StartupConfig
 from scripts.startup.observe import Observation
 from scripts.startup.phases.common import fetch
-from scripts.startup.plan import build_plan
+from scripts.startup.plan import build_plan, merge_plans
 from scripts.startup.progress import Phase, Progress
 
 
@@ -31,3 +31,21 @@ def plan(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Actio
     gate_plan = build_plan(obs.now, obs.gate, obs.gate_needs, obs.chain, obs.makers, obs.resting)
     note = f"gate plan: {gate_plan.text()}" + (f"; no maker known for {missing}" if missing else "")
     return [Action("plan", note, plan=gate_plan), advance(Phase.TRADE, "gate planned")]
+
+
+def replan(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phase) -> list[Action]:
+    """
+    Once on entering FLEET and once on entering EXTRACTION (milestones `replan:<phase>`): the plan again from what is
+    known now (makers found since, input makers), keeping the schedule's baseline (`built_at`, each material's units
+    at the start) and a maker or input maker the new read no longer shows. Nothing without a plan or a read yet.
+    """
+    key = f"replan:{phase}"
+    if phase not in (Phase.FLEET, Phase.EXTRACTION) or key in progress.milestones or progress.plan is None:
+        return []
+    if obs.gate_needs is None or obs.chain is None or obs.gate_complete:
+        return []
+    fresh = build_plan(obs.now, obs.gate, obs.gate_needs, obs.chain, obs.makers, obs.resting)
+    merged = merge_plans(progress.plan, fresh)
+    changed = merged != progress.plan
+    return [Action("replan", f"replan at {phase}: {merged.text()}" if changed else f"replan at {phase}: unchanged",
+                   plan=merged if changed else None, milestone=key)]

@@ -21,6 +21,17 @@ def _command(progress: Progress) -> str:
     return f"- Command ship: **{progress.command_mode}**{since}; contracts last measured {rate}"
 
 
+def _gate_data(progress: Progress) -> list[str]:
+    """The latest data-log row per maker good (the full series is `data` in the JSON report)."""
+    latest = {row.good: row for row in progress.data}
+    if not latest:
+        return []
+    rows = [f"| {r.good} | {r.market} | {r.supply} | {r.activity} | {r.price} | {r.remaining} | {r.frozen} |"
+            for r in latest.values()]
+    return ["", f"## Gate makers (latest of {len(progress.data)} rows)", "",
+            "| Good | Market | Supply | Activity | Price | Missing | Frozen |", "|---|---|---|---|---|---|---|", *rows]
+
+
 def summary(progress: Progress) -> str:
     start = progress.started_at
     lines = [f"# Startup run: {progress.agent}", "",
@@ -41,6 +52,7 @@ def summary(progress: Progress) -> str:
     lines += [f"| {at:%H:%M} | {_elapsed(start, at)} | {credits:,} |" for at, credits in rows]
     lines += ["", "## Fleet", ""] + [f"- {cls}: {len(ships)} ({', '.join(ships)})"
                                      for cls, ships in sorted(progress.fleet.items())]
+    lines += _gate_data(progress)
     failed = [d for d in progress.decisions if d.ok is False]
     lines += ["", f"## Decisions: {len(progress.decisions)} ({len(failed)} failed commands)", ""]
     lines += [f"- {d.at:%H:%M:%S} [{d.phase}] {d.text}" + (f" FAILED: {d.error}" if d.ok is False else "")

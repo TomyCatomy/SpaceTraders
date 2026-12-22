@@ -18,7 +18,8 @@ from scripts.startup.phases.extraction import extraction
 from scripts.startup.phases.feed import feed
 from scripts.startup.phases.labels import label_operations
 from scripts.startup.phases.late import earn, gate
-from scripts.startup.phases.plan import plan
+from scripts.startup.phases.next import next_hooks
+from scripts.startup.phases.plan import plan, replan
 from scripts.startup.phases.refill import refill
 from scripts.startup.phases.scouts import consolidate_scouts
 from scripts.startup.phases.topup import topup
@@ -55,7 +56,8 @@ def decide(phase: Phase, obs: Observation, progress: Progress, cfg: StartupConfi
     probes = [] if not phase.at_least(Phase.TRADE) or any(a.command is not None for a in later) else (
         topup(obs, progress, cfg, phase))
     scouts = consolidate_scouts(obs) if phase.at_least(Phase.PROBES) else []
-    surveys = _surveys_done(obs, progress, cfg, phase)
+    surveys = _surveys_done(obs, progress, cfg, phase) + replan(obs, progress, cfg, phase) + (
+        next_hooks(obs, progress, cfg, phase))
     return refresh_agent(obs, progress, cfg) + surveys + command + probes + scouts + later + (
         label_operations(obs, phase) if phase.at_least(Phase.TRADE) else [])
 

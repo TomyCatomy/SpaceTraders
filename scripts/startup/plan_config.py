@@ -24,3 +24,7 @@ class PlanSettings(FreezeThresholds):
     feed_loss_per_unit: int = 20
     feed_total_loss: int = 30_000
     feed_borrow: int = 1
+
+    watch_max: int = 2  # probes parked at the gate makers' markets (their supply level and prices are read there)
+    data_every: float = 600.0  # seconds between rows of the gate data log (progress.data)
+    next_hooks: bool = False  # in EARN: record the gate's connections and the shipyards beyond them (a decision only)

@@ -13,6 +13,7 @@ from scripts.startup.fleet import COMMAND, HAULERS, by_class
 from scripts.startup.income import Income
 from scripts.startup.observe_freeze import Freeze, observe_freeze
 from scripts.startup.observe_gate import observe_gate, observe_site
+from scripts.startup.observe_next import observe_next
 from scripts.startup.observe_plan import observe_plan
 from scripts.startup.observe_trade import observe_trade
 from scripts.startup.plan import Maker
@@ -49,6 +50,9 @@ class Observation:
     gate_needs: dict[str, int] | None = None  # gate good -> units still missing (None: the site was never read)
     chain: SupplyChain | None = None  # the game's supply chain, if cached (PLAN only)
     makers: dict[str, list[Maker]] = field(default_factory=dict)  # gate good -> markets exporting it (PLAN only)
+    connections: list[str] | None = None  # the complete gate's connected gates (cfg.next_hooks, EARN)
+    beyond: dict[str, list[str]] = field(default_factory=dict)  # their systems -> shipyards cached there
+    watch: list[str] = field(default_factory=list)  # the markets of the gate materials' makers (PLAN on)
     freeze: Freeze | None = None  # how many untraded markets stand still (observe_freeze.py)
     sites: dict[str, SiteView] | None = None  # per extraction mode, where its ships can go (in EXTRACTION only)
 
@@ -122,6 +126,8 @@ def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: Phase |
     if cfg is not None and phase is not None and phase.at_least(Phase.PLAN) and obs.gate_complete is not True:
         observe_gate(obs, reader, cfg)
         observe_plan(obs, reader)
+    if cfg is not None and cfg.next_hooks and phase is Phase.EARN:
+        observe_next(obs, reader)
     if cfg is not None and phase is Phase.EXTRACTION:
         obs.sites = site_views(reader, obs.system, now, cfg, crews_of(obs.classes(), cfg))
     return obs

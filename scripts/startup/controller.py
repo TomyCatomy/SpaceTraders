@@ -6,6 +6,7 @@ from pathlib import Path
 from runtime.control import CommandResult, ErrorKind, RemoveMembers, StopOperation
 from scripts.startup.actions import Action
 from scripts.startup.config import StartupConfig
+from scripts.startup.datalog import data_rows, keep_rows
 from scripts.startup.freeze_note import note_freeze
 from scripts.startup.observe import Observation, observe
 from scripts.startup.phases import decide
@@ -51,6 +52,7 @@ class StartupController:
         self._sample(obs)
         self._note_contract_rate(obs)
         self._note_freeze(obs)
+        keep_rows(self.progress, data_rows(obs, self.progress, self.cfg))
         for action in decide(self.progress.phase, obs, self.progress, self.cfg):
             await self.apply(action, obs.now)
         await self._policy(obs)  # after the decisions: a change of phase or of the command ship's mode counts now

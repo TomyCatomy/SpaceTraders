@@ -1,7 +1,7 @@
 """The reads behind the gate plan: the supply chain and each gate material's exporting markets."""
 from typing import TYPE_CHECKING, Any
 
-from scripts.startup.plan import Maker
+from scripts.startup.plan import Maker, pick_maker
 
 if TYPE_CHECKING:
     from scripts.startup.observe import Observation
@@ -17,6 +17,8 @@ def observe_plan(obs: "Observation", reader: Any) -> None:
     for good in dict.fromkeys(goods):
         obs.makers[good] = [_maker(reader, market, good) for market in
                             reader.markets_trading(good, system=obs.system, listing="EXPORT")]
+    best = [pick_maker(obs.makers.get(g, [])) for g in obs.gate_needs or {}]
+    obs.watch = list(dict.fromkeys(m.market for m in best if m is not None))
 
 
 def _maker(reader: Any, market: str, good: str) -> Maker:

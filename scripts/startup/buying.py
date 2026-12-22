@@ -27,8 +27,15 @@ def park_yards(obs: Observation, cfg: StartupConfig) -> list[str]:
     return sorted(useful, key=rank)[:cfg.parked_probes_max]
 
 
+def watch_markets(obs: Observation, cfg: StartupConfig) -> list[str]:
+    """The gate makers' markets that get a parked probe (prices show only while a ship is there, and the supply
+    pacing reads them): at most `watch_max`, those not already a shipyard with a parked probe."""
+    yards = set(park_yards(obs, cfg))
+    return [m for m in obs.watch if m not in yards][:cfg.watch_max]
+
+
 def probes_wanted(obs: Observation, cfg: StartupConfig) -> int:
-    return len(park_yards(obs, cfg)) + scout_count(obs, cfg)
+    return len(park_yards(obs, cfg)) + len(watch_markets(obs, cfg)) + scout_count(obs, cfg)
 
 
 def probes_base(obs: Observation, cfg: StartupConfig) -> int:

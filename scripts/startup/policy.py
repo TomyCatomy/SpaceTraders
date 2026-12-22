@@ -1,7 +1,7 @@
 """The automation rules each phase wants: the idle-ship rules, built from the phase and what the controller sees."""
 from actors.automation import Do, Join, Match, Rule, Start
 from actors.dispatcher import DispatcherPolicy
-from scripts.startup.buying import park_yards
+from scripts.startup.buying import park_yards, watch_markets
 from scripts.startup.choice import CONTRACT
 from scripts.startup.config import StartupConfig
 from scripts.startup.fleet import SURVEYORS
@@ -37,8 +37,9 @@ def desired_policy(phase: Phase, obs: Observation, progress: Progress, cfg: Star
     1. `contract` for the command frigate (the income): always before TRADE, after it while the command ship's mode
        is contracts (`choice.py`); in trade mode it is left out, so the ship is not given a contract it would not
        choose (it trades in the pool).
-    2. From PROBES: one `station` rule with `stay` per parked shipyard (`unique`: one probe each),
-       then `scout` for other probes (they join the system's one scout operation).
+    2. From PROBES: one `station` rule with `stay` per parked shipyard (`unique`: one probe each), likewise one per
+       gate maker's market from PLAN on (`watch_markets`), then `scout` for other probes (they join the one scout
+       operation of the system).
     3. From FLEET until the extraction starts: `survey_sites` for the surveyor (the mining site is chosen from
        surveys; the job declines once every candidate has a valid survey, and skips targets the dispatcher recorded as
        refused). Wanted by milestones only (until `SURVEYS_DONE` or `EXTRACTION_STARTED`), never by the live survey
@@ -51,6 +52,8 @@ def desired_policy(phase: Phase, obs: Observation, progress: Progress, cfg: Star
     if phase.at_least(Phase.PROBES):
         rules += [_rule(f"startup-stay-{yard}", "station", Match(frames=["FRAME_PROBE"]),
                         {"waypoint": yard, "stay": True, "unique": True}) for yard in park_yards(obs, cfg)]
+        rules += [_rule(f"startup-watch-{market}", "station", Match(frames=["FRAME_PROBE"]),
+                        {"waypoint": market, "stay": True, "unique": True}) for market in watch_markets(obs, cfg)]
         rules.append(scout_rule())
     surveyors = obs.classes().get(SURVEYORS, [])
     done = EXTRACTION_STARTED in progress.milestones or SURVEYS_DONE in progress.milestones

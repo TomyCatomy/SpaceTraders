@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from typing import Any, Sequence
 
+from actors.extraction.site import KEEP
 from runtime.control import SlotEntry, StartOperation
 from scripts.startup.config import StartupConfig
 from scripts.startup.fleet import HAULERS, MINERS, SIPHONS, SURVEYORS
@@ -89,7 +90,8 @@ def _named(site: dict[str, Any], obs: Observation, cfg: StartupConfig, refused: 
     if choice is None:
         return None
     prefer = [g for g in inputs if g in choice.goods] if site["mode"] == "MINE" else []
-    return {**({"prefer_goods": prefer} if prefer else {}), **spec, "waypoint": choice.waypoint,
+    keep = {"goods": {g: KEEP for g in prefer}} if prefer else {}
+    return {**({"prefer_goods": prefer} if prefer else {}), **keep, **spec, "waypoint": choice.waypoint,
             "drift": choice.drift}
 
 
