@@ -4,10 +4,9 @@ from support.startup import config
 from support.startup_obs import NOW, observation, progress
 
 from scripts.startup.phases import decide
-from scripts.startup.policy import EXTRACTION_STARTED, SURVEYS_DONE, desired_policy
+from scripts.startup.policy import SURVEYS_DONE, desired_policy
 from scripts.startup.progress import Phase
 from scripts.startup.rules import rule_commands
-from scripts.startup.sites import SiteView
 
 CFG = config(min_surveys=2)
 
@@ -46,14 +45,5 @@ def test_a_resumed_run_keeps_the_stored_rule_and_two_ticks_give_no_commands():
     for surveys in (0, 1, 3):
         again = desired_policy(Phase.EXTRACTION, observation("FPV", surveys=surveys), prog, CFG)
         assert rule_commands(again, stored) == []
-    prog.reach(EXTRACTION_STARTED, NOW)
+    prog.reach(SURVEYS_DONE, NOW)
     assert "startup-survey" not in ids(Phase.EXTRACTION, observation("FPV"), prog)
-
-
-def test_a_site_whose_survey_was_refused_for_good_is_not_waited_for():
-    from scripts.startup.phases.extraction import _waiting_for_surveys
-    sites = {"MINE": SiteView(reachable=["X1-TEST-AS1"], known=["X1-TEST-AS1"])}
-    prog = progress(Phase.EXTRACTION)
-    assert _waiting_for_surveys(observation("FPV", sites=sites), prog, True)
-    refused = observation("FPV", sites=sites, refused_surveys=["X1-TEST-AS1"])
-    assert not _waiting_for_surveys(refused, prog, True)

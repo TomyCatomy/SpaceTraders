@@ -71,12 +71,12 @@ report does not (our own buys and sales per maker).
 3. **The x^3 schedule against reality.** `gate_hours` 24 and `gate_behind_slack` 10 % are untried. Compare units missing with
    `units * (1 - t^3)` over time: if buying only starts when we are "behind" (a burst late in the run), prices will jump the way
    they did in #3; if the gate stays on schedule for 20 h and then takes 4 more, the target was too ambitious for the maker's
-   recovery. Also whether GATE (entered when the extraction starts, no entry rule: decided) is reached early or late.
+   recovery. Also whether GATE (entered right after FLEET; `mining_started` says when mining caught up) is reached early or late.
 4. **Feeding does not burst.** Decisions `feed N GOOD (source) to MARKET`; N is capped at `feed_units_max` (40) and an operation
    is not restarted within `feed_retry` (30 min). Watch the maker's input price in the data log: SILICON_CRYSTALS fell 41 -> 9
    in one hour of feeding last time. Watch `buy` feeds' loss: `feed_loss_per_unit` 20 and `feed_total_loss` 30,000 are guesses
    (IRON cost 70+ more at H60 than F52 pays last run). A feed that ends at once with a `reason` shows the cap is too tight (or
-   the good is not obtainable); one that never ends shows it is not selling. `extract` feeds only start with an extraction running.
+   the good is not obtainable); one that never ends shows it is not selling. `extract` feeds wait until a running extraction site yields the good.
 5. **Does feeding move the maker?** The roadmap's open question: input units per hour against the maker's `activity`/`supply` and
    its export price. The data log (`supply`, `activity`, `price`) next to the feed decisions is the measurement; read it only on
    rows with `frozen` false.

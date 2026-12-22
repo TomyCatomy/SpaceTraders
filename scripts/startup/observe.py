@@ -39,6 +39,7 @@ class Observation:
     policy: dict = field(default_factory=dict)  # the dispatcher's current policy (JSON)
     operations: dict[str, dict] = field(default_factory=dict)  # running operations by id (`Dispatcher.operations()`)
     feeders: set[str] = field(default_factory=set)  # cargo ships kept for feeding the gate's makers
+    mined: set[str] = field(default_factory=set)  # goods some running extraction site yields
     incoming: int = 0  # ships being handed over (bought, not yet delivered)
     gate: str | None = None  # the home system's JUMP_GATE
     gate_complete: bool | None = None  # None: not known yet
@@ -129,13 +130,12 @@ def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: Phase |
         observe_plan(obs, reader)
     if cfg is not None and cfg.next_hooks and phase is Phase.EARN:
         observe_next(obs, reader)
-    if cfg is not None and phase is Phase.EXTRACTION:
+    if cfg is not None and phase in (Phase.EXTRACTION, Phase.GATE, Phase.EARN):
         obs.sites = site_views(reader, obs.system, now, cfg, crews_of(obs.classes(), cfg))
     return obs
 
 
-def _dispatcher(rt: StartupRuntime):
-    """The dispatcher actor's state (its policy and its last scan of the ships)."""
+def _dispatcher(rt: StartupRuntime):  # its policy and last scan of the ships
     return rt.supervisor.get(rt.dispatcher.actor_id)
 
 

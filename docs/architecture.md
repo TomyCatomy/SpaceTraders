@@ -1492,13 +1492,13 @@ credits. Run the same command again after a crash: it resumes.
   fleet purchases, the borrowing gate).
 - **Phases**, forward only: BOOT (waypoints and shipyards read; contracts start) -> PROBES (one probe parked per
   shipyard we buy from with unique `stay` rules, plus the scouting probes that keep every market re-read within `scout_refresh`, `scouting.py`; `phases/topup.py` buys what is missing later) -> TRADE (`phases/trade.py`:
-  `trade_ships` (5) cargo ships, one at a time, into one trade pool; below) -> FLEET (2 mining drones, surveyor,
+  `trade_ships` (5) cargo ships, one at a time, into one trade pool; below) -> FLEET (2 mining drones, 3 surveyors,
   siphon drone, the stores and the transports the pool does not give, each only above `contract_reserve` (40k, it was
-  100k: early income of 10-40k/h made that a wait of hours); the surveyor runs `survey_sites`) -> EXTRACTION (one
+  100k: early income of 10-40k/h made that a wait of hours); each surveyor runs `survey_sites` over its share of the candidates) -> EXTRACTION (passes at once; in the background one
   `extraction` operation (`StartOperation`, ships by role, each site named `auto` and told apart by its mode): the
   miners' site and the gas giant site, "auto" ranked; its `pool_transports` (1) transports are taken out of the trade
-  pool (`RemoveMembers`, held; the start lifts the hold); the mining site dropped after half of
-  `extraction_wait`, everything after all of it) -> GATE (BuildGate with no ship of its own, borrowing `gate_buyers`
+  pool (`RemoveMembers`, held; the start lifts the hold); started with
+  what can run, a mining site with no survey yet added to the running operation later, `phases/mining.py`) -> GATE (BuildGate with no ship of its own, borrowing `gate_buyers`
   ships from the pool; without a pool the old way: shuttles bought, borrow 0) -> EARN (contracts and trading go on)
   -> DONE.
 - **TRADE** (a week of live numbers: contracts alone +10k/h net one week, 420k/h another; trading paid well while its

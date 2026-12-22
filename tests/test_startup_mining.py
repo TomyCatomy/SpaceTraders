@@ -1,0 +1,67 @@
+"""The mining site added to a running extraction, and the surveyors' split tours."""
+from support.startup import config
+from support.startup_obs import observation, progress
+
+from actors.extraction import ExtractionState, SiteSpec
+from runtime.control import AddMembers, SetExtractionSale
+from scripts.startup.phases.mining import add_mining
+from scripts.startup.policy import MINING_STARTED, SURVEYS_DONE, survey_rules
+from scripts.startup.progress import Phase
+from scripts.startup.sites import SiteChoice, SiteView
+
+NEAR = "X1-TEST-NEAR"
+MINE = SiteView([SiteChoice(NEAR, False, ("IRON_ORE",))], [NEAR], [NEAR])
+
+
+def gas_only(*sites, **kwargs):
+    """A running extraction (the gas giant, plus `sites`) and what the script sees with the mining fleet free."""
+    gas = SiteSpec(waypoint="X1-TEST-GAS", mode="SIPHON", extractors=["A-6"], store="A-8")
+    op = ExtractionState(sites=[gas, *sites], transports=["A-9"])
+    obs = observation("FPMMVSHHH", sites={"MINE": MINE}, **{"surveys": 1, **kwargs})
+    return obs, op
+
+
+def added(obs, op, run=None):
+    [action] = add_mining(obs, run or progress(Phase.GATE), config(), op)
+    return action
+
+
+def test_mining_waits_for_a_survey_then_joins_the_running_extraction():
+    obs, op = gas_only(surveys=0)
+    assert added(obs, op).waiting
+    obs, op = gas_only()
+    order = added(obs, op).command
+    assert isinstance(order, AddMembers) and (order.role, order.site, order.mode) == ("extractor", NEAR, "MINE")
+    assert order.ships == ["A-3", "A-4"]
+
+
+def test_the_surveyor_and_a_store_follow_and_then_it_has_started():
+    site = SiteSpec(waypoint=NEAR, mode="MINE", extractors=["A-3", "A-4"])
+    obs, op = gas_only(site)
+    assert added(obs, op).command.role == "surveyor"
+    site.surveyor = "A-5"
+    assert added(obs, op).command.role == "store"
+    site.store = "A-7"
+    assert added(obs, op).milestone == MINING_STARTED
+
+
+def test_a_good_the_plan_wants_is_kept_at_the_added_site():
+    from scripts.startup.phases import mining
+    obs, op = gas_only(SiteSpec(waypoint=NEAR, mode="MINE", extractors=["A-3"], store="A-7", surveyor="A-5"))
+    inputs, mining.plan_inputs = mining.plan_inputs, lambda *_: ["IRON_ORE", "QUARTZ_SAND"]
+    try:
+        order = added(obs, op).command
+    finally:
+        mining.plan_inputs = inputs
+    assert isinstance(order, SetExtractionSale) and order.prefer_goods == ["IRON_ORE"]
+    assert order.goods == {"IRON_ORE": "keep"}
+
+
+def test_each_surveyor_tours_its_own_share_and_the_extra_ones_go_on_until_mining_starts():
+    obs, run = observation("FPVVV"), progress(Phase.GATE)
+    rules = survey_rules(obs, run, config(surveyors=3))
+    assert [r.do.start.params["share"] for r in rules] == [[0, 3], [1, 3], [2, 3]]
+    run.milestones[SURVEYS_DONE] = obs.now
+    assert [r.id for r in survey_rules(obs, run, config(surveyors=3))] == ["startup-survey-2", "startup-survey-3"]
+    run.milestones[MINING_STARTED] = obs.now
+    assert survey_rules(obs, run, config(surveyors=3)) == []

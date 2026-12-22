@@ -8,7 +8,7 @@ from scripts.startup.config import StartupConfig
 from scripts.startup.observe import Observation
 from scripts.startup.progress import Progress
 
-GATE_COMPLETE, TARGET_REACHED, EXTRACTION_SKIPPED = "gate_complete", "target_reached", "extraction_skipped"
+GATE_COMPLETE, TARGET_REACHED = "gate_complete", "target_reached"
 
 
 def fetch(obs: Observation, progress: Progress, cfg: StartupConfig, key: str, text: str, state: BaseState) -> Action:

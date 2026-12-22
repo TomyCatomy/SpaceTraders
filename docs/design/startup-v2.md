@@ -228,6 +228,10 @@ Steps 1-9 and 10, 12, 13 are built; 11 only in part. Where the code deviates fro
 - **8 (sites)**: site choice only: `SiteRank.found`, `usable_choice(..., inputs)`, `plan.wanted_goods` (the plan's `extract`
   inputs plus the raw goods of bought inputs, e.g. IRON_ORE); the chosen mining site's `prefer_goods` are those it yields and its
   `goods` mode for them is KEEP. The survey rule is unchanged (it already tours every candidate, drifting).
+- **Extraction in the background** (user, 2026-12-22): EXTRACTION never blocks and nothing is skipped; `extraction_wait`
+  is gone. The siphon starts alone, the mining site is added by member commands once surveyed (`phases/mining.py`,
+  milestone `mining_started`). `surveyors` 3, each touring its own share (`survey_sites` `share`); a mined feed waits
+  until a running site yields its good (`Observation.mined`).
 - **9 (feeding)**: `phases/feed.py` (EXTRACTION and GATE): one `supply_market` per (maker, input) plus IRON_ORE to IRON's maker; a
   window's units at the schedule rate (cap `feed_units_max`), restarted `feed_retry` after the last start; `buy` capped by
   `feed_loss_per_unit` / `feed_total_loss`; command ship = one of `feed_haulers` (2) light shuttles bought for feeding (the job needs a hold), kept out of the other roles. Labels `startup:feed:<good>`.
@@ -235,7 +239,7 @@ Steps 1-9 and 10, 12, 13 are built; 11 only in part. Where the code deviates fro
 - **11 (early trade)**: only a note: `choice.py` marks a trade rate measured while frozen as tainted. `trade_ships` stays 5.
 - **12 (data)**: `Progress.data` (`datalog.py`), a row per maker good every `data_every` s, and a summary table.
 - **13 (NEXT)**: `next_hooks` (off by default): EARN records the gate's connections and the shipyards beyond in `Progress.next_stage`.
-- **Decided: no GATE-entry rule.** GATE still starts when the extraction has started or been skipped; the supply brake and the
+- **Decided: no GATE-entry rule.** GATE starts at once after FLEET (extraction runs in the background); the supply brake and the
   schedule pace the buying (user, 2026-12-22). Revisit with the first run's data.
 - **Not built**: a crash-replay test of the feed (decision tests only), the units-per-hour allowance limit, `trade_ships` 3 -> 5,
   our own buys/sales per maker in the data log (the HQ ledger has them).

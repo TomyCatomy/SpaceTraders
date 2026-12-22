@@ -11,11 +11,16 @@ from scripts.startup import Phase, run_startup
 from scripts.startup.progress import load_progress
 
 ORDER = ["BOOT", "PROBES", "PLAN", "TRADE", "trade_pool_started", "trade_ships_ready", "FLEET", "replan:FLEET",
-         "EXTRACTION", "surveys_done", "replan:EXTRACTION", "extraction_started", "GATE", "gate_complete", "EARN",
-         "target_reached", "DONE"]
+         "EXTRACTION", "GATE", "gate_complete", "EARN", "target_reached", "DONE"]
+# Reached by the background extraction: when, against the phases, depends on the surveys and on where a run resumed.
+BACKGROUND = ("surveys_done", "replan:EXTRACTION", "extraction_started", "mining_started")
 FLEET = {"FRAME_FRIGATE": 1, "FRAME_PROBE": 4, "MOUNT_MINING_LASER_I": 2, "MOUNT_SURVEYOR_I": 1,
          "MOUNT_GAS_SIPHON_I": 1, "FRAME_SHUTTLE": 8}
 # ... 5 trade shuttles + 3 shuttles bought for the extraction (2 stores, 1 transport)
+
+
+def _phases(progress) -> list[str]:
+    return [m for m in sorted(progress.milestones, key=progress.milestones.get) if m not in BACKGROUND]
 
 
 def _types(server) -> dict[str, int]:
@@ -40,7 +45,7 @@ async def test_a_new_agent_runs_to_a_complete_gate_and_the_target(tmp_path):
     assert {s.actor_id for s in store.load() if s.kind in ("extraction", "build_gate")} <= labelled
     assert not any(d.key.startswith(("extraction:pool", "refill:")) for d in progress.decisions)  # pool untouched
     assert progress.command_mode == "contract"  # contracts pay far more than trading here
-    assert sorted(progress.milestones, key=progress.milestones.get) == ORDER
+    assert _phases(progress) == ORDER and set(BACKGROUND) <= set(progress.milestones)
     assert server.snapshot()["construction"][GATE] == {"FAB_MATS": (20, 20), "ADVANCED_CIRCUITRY": (5, 5)}
     assert _types(server) == FLEET
     assert sorted(s.kind for s in store.load() if s.kind in ("extraction", "build_gate")) == ["build_gate",
@@ -64,12 +69,8 @@ async def test_a_run_killed_twice_resumes_from_its_database_and_report(tmp_path)
     progress = await run_startup(run, hooks(server, store))
 
     assert progress.phase is Phase.DONE and progress.runs == 3 and server.registered == [AGENT]
-    # The replan on entering EXTRACTION waits for the gate chain to be read, `surveys_done` for enough surveys: which
-    # comes first depends on where the run was resumed.
-    reached = sorted(progress.milestones, key=progress.milestones.get)
-    assert [m for m in reached if m != "replan:EXTRACTION"] == [m for m in ORDER if m != "replan:EXTRACTION"]
-    at = progress.milestones
-    assert at["EXTRACTION"] <= at["replan:EXTRACTION"] <= at["GATE"]
+    assert _phases(progress) == ORDER
+    assert progress.milestones["EXTRACTION"] <= progress.milestones["extraction_started"]
     assert _types(server) == FLEET  # nothing bought twice
     assert [s.kind for s in store.load() if s.kind == "extraction"] == ["extraction"]
     assert server.snapshot()["construction"][GATE] == {"FAB_MATS": (20, 20), "ADVANCED_CIRCUITRY": (5, 5)}

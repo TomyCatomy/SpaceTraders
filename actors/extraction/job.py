@@ -125,7 +125,7 @@ def survey_sites_job(ship: ShipInfo, params: dict[str, Any], context: JobContext
     (alias `one_way`; default true: far sites are flown to keeping only the fuel to DRIFT out). Of the
     default candidates only those the surveyor can reach and leave (`within_reach`) are toured, the ones it cruises to
     first, those only a drift reaches (with `one_way`) after them; explicit `waypoints` are taken as given. Declines
-    ships without a surveyor, without a cache, or with no candidate left.
+    ships without a surveyor, without a cache, or with no candidate left. `share` [i, n]: every n-th from the i-th.
     """
     reader = context.reader
     if not ship.can_survey or reader is None or not hasattr(reader, "survey_count"):
@@ -137,12 +137,14 @@ def survey_sites_job(ship: ShipInfo, params: dict[str, Any], context: JobContext
         reader, ship.system, context.now, ship.waypoint, float(params.get("max_distance", DEFAULT_MAX_DISTANCE)),
         int(params.get("per_site", 1))) if w not in skip]
     waypoints = list(params.get("waypoints") or within_reach(reader, ship.system, ship.symbol, candidates, one_way))
+    if params.get("share"):
+        index, count = params["share"]  # n surveyors split the tour
+        waypoints = waypoints[index::count] or waypoints
     if not waypoints:
         return None
     return SequenceState(ship=ship.symbol, steps=[SurveyState(ship=ship.symbol, waypoint=w, max_surveys=surveys,
                                                               one_way=one_way) for w in waypoints])
 
 
-JOBS.register("survey_sites", survey_sites_job,
-              "survey candidate mining sites once each, to rank them (params: waypoints, max_distance, per_site, "
-              "surveys, drift)", wants_context=True)
+JOBS.register("survey_sites", survey_sites_job, "survey candidate mining sites once each, to rank them (params: "
+              "waypoints, max_distance, per_site, surveys, drift, share)", wants_context=True)

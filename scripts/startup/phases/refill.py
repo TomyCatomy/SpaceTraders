@@ -4,10 +4,10 @@ from scripts.startup import cargo
 from scripts.startup.actions import Action, wait
 from scripts.startup.buying import fleet_missing, purchase_wait
 from scripts.startup.config import StartupConfig
-from scripts.startup.fleet import HAULERS
+from scripts.startup.fleet import HAULERS, MINERS
 from scripts.startup.observe import Observation
 from scripts.startup.phases.common import extracting
-from scripts.startup.policy import EXTRACTION_STARTED
+from scripts.startup.policy import EXTRACTION_STARTED, MINING_STARTED
 from scripts.startup.progress import Phase, Progress
 
 KEY = "refill"
@@ -65,7 +65,10 @@ def _strays(obs: Observation, progress: Progress) -> list[str]:
     if EXTRACTION_STARTED not in progress.milestones:
         return []
     held = extracting(obs)
-    return [s for s in obs.free(HAULERS) if s not in held]
+    free = [s for s in obs.free(HAULERS) if s not in held]
+    if MINING_STARTED not in progress.milestones and obs.classes().get(MINERS):
+        return free[1:]  # one stays free: the mining site's store
+    return free
 
 
 def _adopt(pool, strays: list[str]) -> Action:

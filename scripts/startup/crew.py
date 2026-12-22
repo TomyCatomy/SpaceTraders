@@ -70,7 +70,7 @@ def extraction_crew(obs: Observation, cfg: StartupConfig, mine: bool = True, ref
         sites.append({"extractors": siphons, "mode": "SIPHON", "store": next(stores, None)})
     if not sites:
         return None
-    sites = [_named(site, obs, cfg, refused or {}, inputs) for site in sites]
+    sites = [named_site(site, obs, cfg, refused or {}, inputs) for site in sites]
     sites = [site for site in sites if site is not None]
     if not sites:
         return None
@@ -79,7 +79,7 @@ def extraction_crew(obs: Observation, cfg: StartupConfig, mine: bool = True, ref
                 from_pool=tuple(s for s in haulers if s in taken))
 
 
-def _named(site: dict[str, Any], obs: Observation, cfg: StartupConfig, refused: dict[str, int],
+def named_site(site: dict[str, Any], obs: Observation, cfg: StartupConfig, refused: dict[str, int],
            inputs: Sequence[str] = ()) -> dict | None:
     """The site spec with its waypoint and drift: the best usable choice, or "auto" without observed sites."""
     extra = cfg.extraction_site_params.get(site["mode"]) or {}

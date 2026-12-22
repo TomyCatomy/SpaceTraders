@@ -64,7 +64,7 @@ def _shuttle(entry) -> bool:
 def test_shuttles_are_bought_up_to_the_limit_one_a_tick_and_then_the_free_ones_are_used():
     from actors.extraction import ExtractionState
     obs, run = _feeding("FMMVSHHH", credits=300_000)
-    obs.running = [ExtractionState(sites=[])]
+    obs.running, obs.mined = [ExtractionState(sites=[])], {"IRON_ORE", "QUARTZ_SAND"}
     [first] = [a for a in _orders(obs, run) if isinstance(a.command, StartOperation)]
     assert first.key == "feed:F52:IRON" and _shuttle(first.command.ships["command"][0])
     run.attempts[first.key] = NOW
@@ -84,7 +84,7 @@ def test_the_feed_that_has_waited_longest_goes_first():
     obs, run = _feeding(credits=300_000)
     run.attempts["feed:F52:IRON"] = NOW - timedelta(seconds=config().feed_retry + 1)
     from actors.extraction import ExtractionState
-    obs.running = [ExtractionState(sites=[])]
+    obs.running, obs.mined = [ExtractionState(sites=[])], {"IRON_ORE", "QUARTZ_SAND"}
     [action] = [a for a in _orders(obs, run) if isinstance(a.command, StartOperation)]
     assert action.key == "feed:H60:IRON_ORE"
 

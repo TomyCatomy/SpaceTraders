@@ -47,8 +47,8 @@ def test_the_policy_of_each_phase():
     assert jobs(Phase.EXTRACTION, observation("FPV", surveys=5))[-1] == "survey_sites"  # milestones decide, not counts
     enough = progress(Phase.EXTRACTION, surveys_done=NOW)
     assert jobs(Phase.EXTRACTION, observation("FPV", surveys=0), enough)[-1] == "scout"
-    started = progress(Phase.GATE, **{EXTRACTION_STARTED: NOW})
-    assert jobs(Phase.GATE, observation("FPV"), started)[-1] == "scout"
+    started = progress(Phase.GATE, **{EXTRACTION_STARTED: NOW})  # the siphon alone: the surveyor keeps surveying
+    assert jobs(Phase.GATE, observation("FPV"), started)[-1] == "survey_sites"
 
 
 def test_the_extraction_crew_mines_with_both_miners_and_siphons_at_the_gas_giant():
@@ -63,10 +63,14 @@ def test_the_extraction_crew_mines_with_both_miners_and_siphons_at_the_gas_giant
     assert extraction_crew(observation("FP"), config()) is None
 
 
-def test_the_extraction_starts_once_surveys_are_cached_and_gives_up_after_its_wait():
+def test_the_extraction_starts_at_once_and_mines_once_surveys_are_cached():
     cfg, obs = config(), observation("FPMMVSHHH", surveys=0)
-    assert decide(Phase.EXTRACTION, obs, progress(Phase.EXTRACTION), cfg)[-1].waiting
-    action = decide(Phase.EXTRACTION, observation("FPMMVSHHH", surveys=2), progress(Phase.EXTRACTION), cfg)[-1]
+    early = decide(Phase.EXTRACTION, obs, progress(Phase.EXTRACTION), cfg)
+    early = [a for a in early if a.key.startswith("extraction")]
+    assert early[0].advance is Phase.GATE and [s["mode"] for s in early[-1].command.params["sites"]] == ["SIPHON"]
+    assert "the mining site to follow" in early[-1].text
+    action = decide(Phase.EXTRACTION, observation("FPMMVSHHH", surveys=2), progress(Phase.GATE), cfg)
+    action = next(a for a in action if a.key == "extraction")
     start = action.command
     assert isinstance(start, StartOperation) and start.kind == "extraction" and action.milestone == EXTRACTION_STARTED
     assert start.labels == ["startup", "startup:EXTRACTION"] and start.params["sites"][0]["waypoint"] == "auto"
@@ -75,9 +79,6 @@ def test_the_extraction_starts_once_surveys_are_cached_and_gives_up_after_its_wa
         "extractor": [("A-3", "auto", "MINE"), ("A-4", "auto", "MINE"), ("A-6", "auto", "SIPHON")],
         "store": [("A-7", "auto", "MINE"), ("A-8", "auto", "SIPHON")], "surveyor": [("A-5", "auto", "MINE")],
         "transport": ["A-9"]}
-    late = progress(Phase.EXTRACTION)
-    late.milestones[Phase.EXTRACTION] = NOW - timedelta(seconds=cfg.extraction_wait + 1)
-    assert decide(Phase.EXTRACTION, obs, late, cfg)[-1].advance is Phase.GATE
 
 
 def test_the_gate_waits_for_its_buyers_and_credits_then_ends_when_complete():
@@ -92,13 +93,6 @@ def test_the_gate_waits_for_its_buyers_and_credits_then_ends_when_complete():
 def test_the_run_ends_at_the_target():
     assert decide(Phase.EARN, observation(credits=299_999), progress(Phase.EARN), config())[-1].waiting
     assert decide(Phase.EARN, observation(credits=300_000), progress(Phase.EARN), config())[-1].advance is Phase.DONE
-
-
-def test_without_surveys_the_mining_site_is_left_out_after_half_the_wait():
-    cfg, half = config(), progress(Phase.EXTRACTION)
-    half.milestones[Phase.EXTRACTION] = NOW - timedelta(seconds=cfg.extraction_wait / 2 + 1)
-    action = decide(Phase.EXTRACTION, observation("FPMMVSHHH", surveys=0), half, cfg)[-1]
-    assert [s["mode"] for s in action.command.params["sites"]] == ["SIPHON"] and "without the mining" in action.text
 
 
 def test_after_the_gate_free_haulers_trade_in_a_pool_contracts_can_borrow_from():

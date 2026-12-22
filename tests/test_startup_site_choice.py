@@ -6,7 +6,6 @@ from support.startup_obs import NOW, observation, progress
 
 from scripts.startup.crew import extraction_crew
 from scripts.startup.phases import decide
-from scripts.startup.phases.common import EXTRACTION_SKIPPED
 from scripts.startup.progress import Decision, Phase
 from scripts.startup.sites import SiteChoice, SiteView
 
@@ -20,8 +19,8 @@ def seen(mine: SiteView, **kwargs):
 
 
 def extracting(obs, run, cfg=None):
-    """What the phase decides about the extraction itself."""
-    return [a for a in decide(Phase.EXTRACTION, obs, run, cfg or config()) if a.key.startswith("extraction")]
+    """What the background work decides about the extraction itself."""
+    return [a for a in decide(Phase.GATE, obs, run, cfg or config()) if a.key == "extraction"]
 
 
 def waypoints_of(crew) -> list[tuple[str, bool]]:
@@ -74,19 +73,19 @@ def test_a_refused_start_is_counted_when_it_is_tried_again_and_the_next_site_fol
     assert OTHER in action.text
 
 
-def test_no_reachable_site_at_all_goes_on_without_extraction_at_once_and_says_why():
+def test_no_reachable_site_at_all_is_waited_on_in_the_background_and_says_why():
     nothing = SiteView([], [], [FAR])
     obs = observation(CREW, surveys=0, sites={"MINE": nothing, "SIPHON": SiteView([], [], ["X1-TEST-GAS"])})
-    [action] = extracting(obs, progress(Phase.EXTRACTION))
-    assert action.milestone == EXTRACTION_SKIPPED and action.advance is Phase.GATE
-    assert f"no reachable mining site: {FAR} out of reach" in action.text
+    run = progress(Phase.EXTRACTION)
+    action = extracting(obs, run)[-1]
+    assert action.waiting and f"no reachable mining site: {FAR} out of reach" in action.text
     assert "no reachable gas giant site" in action.text
 
 
-def test_a_reachable_site_nobody_surveyed_yet_is_waited_for_not_given_up():
+def test_an_unsurveyed_mining_site_follows_later_and_never_holds_the_gas_giant_up():
     unsurveyed = SiteView([], [NEAR], [NEAR, FAR])
-    [action] = extracting(seen(unsurveyed, surveys=0), progress(Phase.EXTRACTION))
-    assert action.waiting and "waiting for a survey of a reachable site" in action.text
+    action = extracting(seen(unsurveyed, surveys=0), progress(Phase.EXTRACTION))[-1]
+    assert [s["mode"] for s in action.command.params["sites"]] == ["SIPHON"]
 
 
 def test_the_site_yielding_the_plans_inputs_wins_and_its_surveyor_prefers_them():

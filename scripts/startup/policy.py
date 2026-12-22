@@ -10,6 +10,7 @@ from scripts.startup.progress import Phase, Progress
 
 EXTRACTION_STARTED = "extraction_started"
 SURVEYS_DONE = "surveys_done"  # `min_surveys` valid surveys were seen in EXTRACTION (phases/__init__.py); never unset
+MINING_STARTED = "mining_started"  # the extraction has its whole mining site
 
 
 def _rule(rule_id: str, kind: str, match: Match, params: dict | None = None) -> Rule:
@@ -40,10 +41,10 @@ def desired_policy(phase: Phase, obs: Observation, progress: Progress, cfg: Star
     2. From PROBES: one `station` rule with `stay` per parked shipyard (`unique`: one probe each), likewise one per
        gate maker's market from PLAN on (`watch_markets`), then `scout` for other probes (they join the one scout
        operation of the system).
-    3. From FLEET until the extraction starts: `survey_sites` for the surveyor (the mining site is chosen from
-       surveys; the job declines once every candidate has a valid survey, and skips targets the dispatcher recorded as
-       refused). Wanted by milestones only (until `SURVEYS_DONE` or `EXTRACTION_STARTED`), never by the live survey
-       count, so it does not flap across ticks and restarts.
+    3. From FLEET on: `survey_sites` for the surveyors (`survey_rules`; the mining site is chosen from surveys;
+       the job declines once every candidate has a valid survey, and skips targets the dispatcher recorded as
+       refused). Wanted by milestones only, never by the live survey count, so it does not flap across ticks and
+       restarts.
     (The gate's buyers trade in a pool in EARN: phases/late.py, so that contracts can borrow them.)
     """
     rules = []
@@ -55,9 +56,22 @@ def desired_policy(phase: Phase, obs: Observation, progress: Progress, cfg: Star
         rules += [_rule(f"startup-watch-{market}", "station", Match(frames=["FRAME_PROBE"]),
                         {"waypoint": market, "stay": True, "unique": True}) for market in watch_markets(obs, cfg)]
         rules.append(scout_rule())
-    surveyors = obs.classes().get(SURVEYORS, [])
-    done = EXTRACTION_STARTED in progress.milestones or SURVEYS_DONE in progress.milestones
-    if phase.at_least(Phase.FLEET) and surveyors and not done:
-        rules.append(_rule("startup-survey", "survey_sites", Match(ships=surveyors[:1]),
-                           {"drift": cfg.extraction_drift}))
+    if phase.at_least(Phase.FLEET):
+        rules += survey_rules(obs, progress, cfg)
     return DispatcherPolicy(rules=rules, rescan_seconds=cfg.rescan_seconds)
+
+
+def survey_rules(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Rule]:
+    """One `survey_sites` rule per surveyor, each touring its own share of the candidates. The first surveyor's
+    ends with `surveys_done` (it joins the mining site), the others' once mining has started."""
+    surveyors = obs.classes().get(SURVEYORS, [])[:cfg.surveyors]
+    rules = []
+    for index, ship in enumerate(surveyors):
+        if (SURVEYS_DONE if index == 0 else MINING_STARTED) in progress.milestones:
+            continue
+        params = {"drift": cfg.extraction_drift}
+        if len(surveyors) > 1:
+            params["share"] = [index, len(surveyors)]
+        rule_id = "startup-survey" if index == 0 else f"startup-survey-{index + 1}"
+        rules.append(_rule(rule_id, "survey_sites", Match(ships=[ship]), params))
+    return rules

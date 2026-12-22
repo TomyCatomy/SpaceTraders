@@ -14,11 +14,11 @@ FEEDING = (Phase.EXTRACTION, Phase.GATE)
 def feed(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phase) -> list[Action]:
     """
     With a plan and the gate unfinished, one `supply_market` operation per feed target (`plan.feed_targets`) that is
-    not running and was not started in the last `feed_retry` seconds: `extract` ones only while an extraction runs,
-    `buy` ones under the loss caps (`feed_loss_per_unit`, `feed_total_loss`) with `feed_borrow` pool ships as buyers.
-    Its command ship is one of `feed_haulers` light shuttles bought for this (it needs a hold); with all of them busy
-    the feed waits, and the longest waiting goes first. At most one is started per tick: two would take the same
-    shuttle, or both buy one (one buyer at a time).
+    not running and was not started in the last `feed_retry` seconds: `extract` ones only once a running extraction
+    site yields the good, `buy` ones under the loss caps (`feed_loss_per_unit`, `feed_total_loss`) with
+    `feed_borrow` pool ships as buyers. Its command ship is one of `feed_haulers` light shuttles bought for this (it
+    needs a hold); with all of them busy the feed waits, and the longest waiting goes first. At most one is started
+    per tick: two would take the same shuttle, or both buy one (one buyer at a time).
     """
     if phase not in FEEDING or progress.plan is None or obs.gate_needs is None or obs.gate_complete:
         return []
@@ -37,8 +37,8 @@ def feed(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phase)
 
 
 def _start(obs: Observation, progress: Progress, cfg: StartupConfig, target: Feed) -> Action:
-    if target.source != BUY and not obs.of_kind("extraction"):
-        return wait(target.key, f"feed {target.good} to {target.market}: no extraction runs yet")
+    if target.source != BUY and target.good not in obs.mined:
+        return wait(target.key, f"feed {target.good} to {target.market}: no running extraction site yields it yet")
     remaining = obs.gate_needs.get(target.material, 0)
     if remaining <= 0:
         return wait(target.key, f"feed {target.good} to {target.market}: {target.material} is complete")
