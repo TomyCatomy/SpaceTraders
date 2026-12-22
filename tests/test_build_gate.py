@@ -167,6 +167,16 @@ async def test_a_ship_that_joins_while_a_batch_runs_is_read_at_once():
     assert await gate_plan(state, ctx) is GatePhase.HOLD and state.busy_until == clock.now()
 
 
+def test_with_no_ship_it_borrows_for_what_the_price_limit_lets_it_buy():
+    """It once asked for none when the limit allowed only part of the need, so a borrow-only gate bought nothing."""
+    server, store = gate_world(), StateStore.in_memory()
+    state = planned(ship=None, borrow=2, credits=100_000)
+    state.remaining, state.holds = {"FAB_MATS": 1600, "ADVANCED_CIRCUITRY": 0}, {}
+    ctx = ctx_for(store, server)
+    assert plan_batches(state, ctx) == [] and "after 50 more units" in state.waiting["FAB_MATS"]
+    assert state.borrow_wanted == 2
+
+
 def test_it_sends_only_as_many_buyers_as_the_price_limit_lets_buy():
     server, store = gate_world(), StateStore.in_memory()
     state = planned(credits=100_000, buyers=["SHIP-2", "SHIP-3"])

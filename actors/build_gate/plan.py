@@ -57,10 +57,9 @@ def plan_batches(s: BuildGateState, ctx: StepContext) -> list[DirectTradeSupplie
         uncovered = remaining - s.sampled.get(good, 0)
         if uncovered <= 0:
             continue
-        batches, uncovered, budget = _batches_for(s, ctx, good, uncovered, budget, idle)
+        batches, unsent, budget = _batches_for(s, ctx, good, uncovered, budget, idle)
         new += batches
-        if uncovered > 0 and good not in s.waiting:
-            wanted += math.ceil(uncovered / max([*s.holds.values(), 1]))
+        wanted += math.ceil(unsent / max([*s.holds.values(), 1]))
     s.borrow_wanted = max(0, min(wanted, s.borrow - len(s.borrowed)))
     for good, rule in s.price_rules.items():  # nothing at all is bought: say why for the stale-priced goods too
         if not new and good not in s.waiting and rule in ("stale", "nearest"):
@@ -70,13 +69,15 @@ def plan_batches(s: BuildGateState, ctx: StepContext) -> list[DirectTradeSupplie
 
 def _batches_for(s: BuildGateState, ctx: StepContext, good: str, uncovered: int, budget: int,
                  idle: list[str]) -> tuple[list[DirectTradeSupplierState], int, int]:
+    """The batches of `good` for the idle ships, the units buyable now that have no ship (worth borrowing one for,
+    also when the price limit lets only part of `uncovered` be bought) and the budget left."""
     seller = choose_seller(s, ctx, good)
     unit = unit_budget(s, good, seller[1]) if seller else f"no market in {s.system} sells {good}"
     if seller:
         s.price_rules[good] = seller[3]
     if isinstance(unit, str):
         s.waiting[good] = unit
-        return [], uncovered, budget
+        return [], 0, budget
     new, buyable = [], min(uncovered, _under_limit(s, ctx, good, seller, unit))
     if buyable < uncovered:
         s.waiting[good] = f"{good} would pass {unit}/unit after {buyable} more units: the rest waits for a lower price"
@@ -86,8 +87,8 @@ def _batches_for(s: BuildGateState, ctx: StepContext, good: str, uncovered: int,
             s.waiting[good] = f"{budget} credits above the reserve and the running batches; {good} needs {unit}/unit"
             break
         new.append(_batch(s, GateBatch(ship=idle.pop(0), good=good, market=seller[0], unit_price=unit), units))
-        uncovered, buyable, budget = uncovered - units, buyable - units, budget - units * unit
-    return new, uncovered, budget
+        buyable, budget = buyable - units, budget - units * unit
+    return new, buyable if not idle and budget >= unit else 0, budget
 
 
 def _under_limit(s: BuildGateState, ctx: StepContext, good: str, seller: tuple, unit: int) -> int | float:
