@@ -217,7 +217,10 @@ Step 7 built (supply brake only: `plan/schedule.py`, `gate_caps.paused`, `observ
 maker supply is <= `gate_pause_supply` (LIMITED) gets cap 0 unless it is behind the `gate_hours` (24) schedule (x^3 of the time share, user decision) by more
 than `gate_behind_slack`; no units/hour cap on the allowance, no GATE-entry rule yet). Step 8 built in part (site choice only: `SiteRank.found`, `usable_choice(..., wanted)`, `plan.wanted_goods`: the plan's `extract`
 inputs plus the raw goods of bought inputs, e.g. IRON_ORE; the chosen mining site's `prefer_goods` = those it yields; the survey rule
-already tours every candidate drifting, so it is unchanged; per-good `goods` modes wait for step 9). The plan is not yet replanned at TRADE exit / EXTRACTION entry). Order rationale: 1-5 are small fixes of confirmed failures and can ship before any new behavior; 6-10 are the
+already tours every candidate drifting, so it is unchanged; per-good `goods` modes wait for step 9). Step 9 built (`plan/feed.py`, `phases/feed.py`, `feed_*` config; EXTRACTION and GATE only): one `supply_market` per input at the
+maker (`buy` capped by `feed_loss_per_unit`/`feed_total_loss`; `extract` while an extraction runs), plus IRON_ORE to IRON's maker; a
+window's units of the schedule rate, restarted after `feed_retry`; command ship = a free probe else a bought one; labels `startup:feed:<good>`.
+Not built: a crash-replay test of the feed (only decision tests), the extraction `goods` keep modes. The plan is not yet replanned at TRADE exit / EXTRACTION entry). Order rationale: 1-5 are small fixes of confirmed failures and can ship before any new behavior; 6-10 are the
 new planning chain; 11-13 after data. Steps 1-4 are independent and can run in parallel.
 
 ## 12. Data to log in the next run (from the roadmap; every row carries `frozen`/`tainted`)

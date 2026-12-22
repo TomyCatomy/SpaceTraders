@@ -16,6 +16,7 @@ class Maker(BaseModel):
 
 class InputPlan(BaseModel):
     good: str
+    maker: Maker | None = None  # the market making it (a BUY input: its own raw inputs are fed there)
     source: str  # EXTRACT: a raw good only mining/siphoning yields; BUY: a good some market makes (we cannot refine)
 
 

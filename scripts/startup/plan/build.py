@@ -34,7 +34,7 @@ def build_plan(now: datetime, gate: str, needs: dict[str, int], chain: SupplyCha
                makers: dict[str, list[Maker]], resting: dict[str, int]) -> GatePlan:
     """One MaterialPlan per material still needed (in the order given); no chain: no inputs known."""
     materials = [MaterialPlan(good=good, units=units, maker=pick_maker(makers.get(good, [])),
-                              inputs=[InputPlan(good=i, source=source_of(i, chain))
+                              inputs=[InputPlan(good=i, source=source_of(i, chain), maker=pick_maker(makers.get(i, [])))
                                       for i in (chain.inputs(good) if chain else [])],
                               resting=resting.get(good)) for good, units in needs.items()]
     return GatePlan(built_at=now, gate=gate, materials=materials)

@@ -15,6 +15,7 @@ from scripts.startup.phases.command import command_ship
 from scripts.startup.phases.common import EXTRACTION_SKIPPED, GATE_COMPLETE, TARGET_REACHED, refresh_agent
 from scripts.startup.phases.early import boot, fleet, probes
 from scripts.startup.phases.extraction import extraction
+from scripts.startup.phases.feed import feed
 from scripts.startup.phases.labels import label_operations
 from scripts.startup.phases.late import earn, gate
 from scripts.startup.phases.plan import plan
@@ -49,7 +50,8 @@ def decide(phase: Phase, obs: Observation, progress: Progress, cfg: StartupConfi
     """The phase's actions and the refill, with the probe top-up (only when the others start no purchase this tick)."""
     command = command_ship(obs, progress, cfg) if phase.at_least(Phase.TRADE) and phase is not Phase.DONE else []
     refilling = refill(obs, progress, cfg, phase) if phase.at_least(Phase.FLEET) else []
-    later = PHASES[phase](obs, progress, cfg) + refilling + _gate_early(obs, progress, cfg, phase)
+    later = PHASES[phase](obs, progress, cfg) + refilling + _gate_early(obs, progress, cfg, phase) + (
+        feed(obs, progress, cfg, phase))
     probes = [] if not phase.at_least(Phase.TRADE) or any(a.command is not None for a in later) else (
         topup(obs, progress, cfg, phase))
     scouts = consolidate_scouts(obs) if phase.at_least(Phase.PROBES) else []

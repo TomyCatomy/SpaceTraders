@@ -13,3 +13,14 @@ class PlanSettings(FreezeThresholds):
     gate_pause_supply: str = "LIMITED"  # buying a material waits while its maker's supply is at or below this ...
     # ... unless the gate is behind the x^3 schedule to `gate_hours`: the brake is for price, never for the deadline
     gate_behind_slack: float = 0.1  # ... by more than this share of a material's units (guess)
+
+    # Feeding the makers (guesses, to re-set from the first run's data): one `supply_market` operation per
+    # (market, input), of `feed_window` seconds' worth of the material's schedule (at most `feed_units_max` units,
+    # never a burst), started again `feed_retry` seconds after the last start; bought inputs may lose
+    # `feed_loss_per_unit` each and `feed_total_loss` in all; `feed_borrow` pool ships may buy for it.
+    feed_window: float = 3600.0
+    feed_units_max: int = 40
+    feed_retry: float = 1800.0
+    feed_loss_per_unit: int = 20
+    feed_total_loss: int = 30_000
+    feed_borrow: int = 1
