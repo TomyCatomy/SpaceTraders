@@ -95,17 +95,21 @@ class _LoanRelease(_GivingBack):
             d.operations[borrower] = released(record, note, self._supervisor.ctx.clock.now())
 
     async def _return_freed(self, state: BaseState | None) -> None:
-        """Give back the released ships of this borrower that it no longer holds (leases are the truth)."""
-        if state is None:
-            return
-        loans = self._dispatcher_state().loans
-        if not any(loan.released and loan.borrower == state.actor_id for loan in loans.values()):
+        """Give back the released or returned ships of this borrower that it no longer holds (leases are the truth)."""
+        if state is None or not self._to_return(state):
             return
         async with self._lend_lock:
             holders = self._supervisor.leases.snapshot()
-            for ship, loan in list(self._dispatcher_state().loans.items()):
-                if loan.released and loan.borrower == state.actor_id and not holders.get(ship_lease(ship)):
+            live = self._supervisor.get(state.actor_id) or state  # it may have been lent one again meanwhile
+            for ship in self._to_return(live):
+                if not holders.get(ship_lease(ship)):
                     await self._give_back(ship)
+
+    def _to_return(self, state: BaseState) -> list[str]:
+        """Ships on loan to this borrower that the operator released or it returned itself."""
+        returned = state.returned_loans()
+        return [ship for ship, loan in self._dispatcher_state().loans.items()
+                if loan.borrower == state.actor_id and (loan.released or ship in returned)]
 
     async def _forget_loans(self, ships: list[str]) -> None:
         """The ships leave their loans for good (moved on): the loan ends and the pool stops waiting for them."""

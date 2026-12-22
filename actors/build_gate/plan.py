@@ -35,6 +35,8 @@ def choose_seller(s: BuildGateState, ctx: StepContext, good: str) -> tuple[str, 
 def unit_budget(s: BuildGateState, good: str, price: int | None) -> int | str:
     """What a unit may cost in this round's batches (their `stop_above`), or why none is bought."""
     limit = s.limit(good)
+    if limit is not None and limit <= 0:
+        return f"{good}: max_unit_price {limit}, buying it is paused"
     if price is not None and limit is not None and price > limit:
         return f"{good} costs {price}, above max_unit_price {limit}: waiting for a lower price"
     if limit is not None:

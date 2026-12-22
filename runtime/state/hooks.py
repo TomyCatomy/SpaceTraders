@@ -1,4 +1,5 @@
-"""What a top-level node tells whoever allocates ships (the dispatcher): loans, handovers, ships it may own."""
+"""What a top-level node tells whoever allocates ships (the dispatcher): loans, handovers, ships it may own; and what
+it does about a change from outside."""
 from runtime.state.diversions import DiversionHooks
 from runtime.state.handover import Handed, ShipHandover, Then
 from runtime.state.loans import ShipRequest
@@ -14,6 +15,13 @@ class ShipHooks(DiversionHooks):
     def offer_ships(self, ships: list[str]) -> list[str]:
         """A `Supervisor.update` change: ships lent, leased in the node's next step. Returns those it took."""
         return []
+
+    def returned_loans(self) -> list[str]:
+        """Borrowed ships this node has given up (it no longer claims them): to be given back to their lenders."""
+        return []
+
+    def params_changed(self) -> None:
+        """Part of the `Supervisor.update` change that set live params: e.g. end a wait that they outdate."""
 
     def lendable(self) -> bool:
         """Whether its ship may be lent away now, ending this node at no loss (e.g. nothing aboard to sell)."""

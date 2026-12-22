@@ -40,4 +40,5 @@ def setter(values: dict[str, Any]) -> Callable[[BaseState], None]:
         node = state.template if state.kind in POOL_KINDS else state
         for name, value in values.items():
             type(node).__pydantic_validator__.validate_assignment(node, name, value)
+        state.params_changed()
     return apply

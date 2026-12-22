@@ -1,14 +1,15 @@
 """BuildGate's state: the site, the ships, the budget, and the batches running."""
-from datetime import timedelta
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel
 
 from actors.build_gate.members import GateMembers
+from actors.build_gate.returns import LOAN_GRACE, GateLoans
 from actors.contract_plan import CONTRACT_TIME_VALUE
 from runtime.leases import ship_lease
-from runtime.state import BaseState, ShipRequest
+from runtime.state import BaseState
 
 DEFAULT_CREDIT_RESERVE = 100_000  # credits BuildGate never spends (contracts and the rest keep running)
 DEFAULT_POLL = timedelta(minutes=5)  # plan again this often while waiting (a finishing batch wakes it sooner)
@@ -41,7 +42,7 @@ class GateBatch(BaseModel):
     unit_price: int
 
 
-class BuildGateState(GateMembers, BaseState):
+class BuildGateState(GateLoans, GateMembers, BaseState):
     kind: Literal["build_gate"] = "build_gate"
     phase: GatePhase = GatePhase.WAYPOINTS
 
@@ -69,6 +70,9 @@ class BuildGateState(GateMembers, BaseState):
     borrow_wanted: int = 0
     offered: list[str] = []
     borrowed: list[str] = []
+    returned: list[str] = []  # borrowed ships handed back while nothing could be bought
+    idle_since: datetime | None = None  # since when nothing is bought or worth borrowing for
+    return_after: timedelta = LOAN_GRACE
 
     # The site and the credits, as last seen; the running batches.
     complete: bool = False
@@ -127,17 +131,3 @@ class BuildGateState(GateMembers, BaseState):
         if self.gate is not None:
             claims.add(f"construction:{self.gate}")  # one BuildGate per site
         return claims
-
-    def ship_request(self) -> ShipRequest | None:
-        missing = min(self.borrow_wanted, self.borrow - len(self.borrowed)) - len(self.offered)
-        if self.finished or self.complete or missing <= 0:
-            return None
-        return ShipRequest(count=missing, system=self.system)
-
-    def offer_ships(self, ships: list[str]) -> list[str]:
-        request = self.ship_request()
-        if request is None:
-            return []
-        taken = [s for s in ships if s not in self.all_ships() and s not in self.offered][:request.count]
-        self.offered = [*self.offered, *taken]
-        return taken

@@ -28,7 +28,11 @@ ship) or directly (`POST /actors`, no ship: it then works with borrowed ships on
    (actors/construction/). Plan again when a batch finishes, a lent ship arrives, or after `poll`.
 3. **Borrowing:** when material is uncovered and affordable but no idle ship is left, it asks (`ship_request`) for up
    to `borrow` ships (one per hold still needed); the Dispatcher lends idle or `lendable()` pool ships (trade
-   shuttles with empty holds) and takes them back when BuildGate ends.
+   shuttles with empty holds) and takes them back when BuildGate ends. **Handing back** (returns.py): once nothing is
+   bought, runs or is worth borrowing for during `return_after` (10 min: paused at a `max_unit_price` of 0, prices
+   above the limits, no credits), the borrowed ships without gate material aboard leave the gate build (`returned`)
+   and the Dispatcher gives them back; they are asked for again as soon as material is affordable. A change of the
+   live params ends the wait, so the next plan uses them at once.
 4. **End:** the site complete and no batch running: one TERMINATE batch per ship that ran (sells what is left aboard),
    then DONE. A ship whose batches failed `max_failures` times in a row is left out; with no ship left and nothing
    more to borrow it fails (BuildGateError).
