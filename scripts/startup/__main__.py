@@ -7,7 +7,8 @@ import logging
 import sys
 from pathlib import Path
 
-from scripts.startup.app import StartupOptions, run_startup
+from client.client import API_BASE_URL
+from scripts.startup.app import RunHooks, StartupOptions, run_startup
 from scripts.startup.config import StartupConfig
 from scripts.startup.register import ACCOUNT_TOKEN_VARIABLE, RegistrationError, account_token
 from scripts.startup.serve import parse_bind
@@ -29,6 +30,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--env-file", default=".env", help="dotenv file read for the account token (default .env)")
     p.add_argument("--serve-hq", metavar="[HOST:]PORT", help="also serve HQ's HTTP API (what the MCP server talks to) "
                    "on this run's runtime; local hosts only (default 127.0.0.1), no authentication; off by default")
+    p.add_argument("--base-url", default=API_BASE_URL, help="the game API to play on (a compatible test server; "
+                   "default %(default)s)")
     p.add_argument("--log-level", default="INFO")
     return p
 
@@ -49,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=args.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     run = options(args)
     try:
-        progress = asyncio.run(run_startup(run))
+        progress = asyncio.run(run_startup(run, RunHooks(base_url=args.base_url)))
     except RegistrationError as error:
         print(f"startup: {error}", file=sys.stderr)
         return 2

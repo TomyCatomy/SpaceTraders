@@ -1,5 +1,5 @@
 """The gate plan: the builder (pure), the PLAN phase's decisions, and a run that stores the plan."""
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from support.startup import AGENT, GATE, hooks, options, world
 from support.startup_obs import NOW, observation, progress
@@ -8,7 +8,7 @@ from models.systems.supply_chain import SupplyChain
 from runtime.store import StateStore
 from scripts.startup import Phase, StartupConfig, run_startup
 from scripts.startup.phases import decide
-from scripts.startup.plan import BUY, EXTRACT, GatePlan, Maker, build_plan, pick_maker
+from scripts.startup.plan import BUY, EXTRACT, GatePlan, Maker, build_plan, pick_maker, wanted_goods
 from scripts.startup.progress import Progress, load_progress
 
 CHAIN = SupplyChain(exportToImportMap={"FAB_MATS": ["IRON", "QUARTZ_SAND"], "IRON": ["IRON_ORE"]})
@@ -67,3 +67,13 @@ async def test_a_run_stores_the_plan_with_the_maker_found_by_the_scouts(tmp_path
     assert {m.good: m.maker.market for m in plan.materials if m.maker} == {
         "FAB_MATS": "X1-TEST-M1", "ADVANCED_CIRCUITRY": "X1-TEST-M1"}
     assert AGENT and any(d.key == "plan" and d.text.startswith("gate plan:") for d in progress_.decisions)
+
+
+def test_raw_goods_the_chain_lists_as_made_from_explosives_are_extracted():
+    """The live chain lists every ore as an export of EXPLOSIVES."""
+    chain = SupplyChain(exportToImportMap={"FAB_MATS": ["IRON", "QUARTZ_SAND"], "IRON": ["IRON_ORE"],
+                                           "IRON_ORE": ["EXPLOSIVES"], "QUARTZ_SAND": ["EXPLOSIVES"]})
+    plan = build_plan(datetime(2026, 1, 1, tzinfo=UTC), "X1-A-G", {"FAB_MATS": 10}, chain, {}, {})
+
+    assert {i.good: i.source for i in plan.materials_inputs()} == {"IRON": "buy", "QUARTZ_SAND": "extract"}
+    assert wanted_goods(plan, chain) == ["QUARTZ_SAND", "IRON_ORE"]

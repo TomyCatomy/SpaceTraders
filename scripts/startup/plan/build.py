@@ -8,8 +8,9 @@ SUPPLY_ORDER = ["SCARCE", "LIMITED", "MODERATE", "HIGH", "ABUNDANT"]
 
 
 def source_of(good: str, chain: SupplyChain) -> str:
-    """A good no market makes (no export of the chain) is raw: mining or siphoning must supply it; else it is bought."""
-    return BUY if good in chain.exportToImportMap else EXTRACT
+    """Raw goods must be mined or siphoned; the rest is bought. The chain lists ores, crystals and sand as made from
+    EXPLOSIVES alone, which no market needs for them: that, or not being listed at all, is raw."""
+    return EXTRACT if set(chain.inputs(good)) <= {"EXPLOSIVES"} else BUY
 
 
 def wanted_goods(plan: GatePlan, chain: SupplyChain | None) -> list[str]:
