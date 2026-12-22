@@ -1352,7 +1352,9 @@ window is over and no leg holds units, or when its holder ended (`lapse`, every 
   holds take, less the room of transports already heading there; or at once if the site will be full by then (a
   site smaller than the transport). At the site it waits until full while any extractor there runs a leg; never a
   partial load but on removal, wind-down or a site with nothing more coming. Several transports may serve a site;
-  the fullest waiting one is filled first.
+  the fullest waiting one is filled first. A waiting transport whose site has nothing to give it now is sent on,
+  keeping its cargo, to a site whose uncovered waiting cargo would fill it or blocks the site (`redirect.py`; live
+  finding: both transports sat at a mine whose miners were drifting while the siphon's store was full).
 - **Yield rates** (`rates.py`): ExtractCargo reports kept units and its extracting time (first extraction to the end
   of the last cooldown); an extractor's rate is over its 5 latest cycles, 0.02 units/s before any (conservative:
   a Mining Laser I drone kept 3-5 units per ~70 s live).
