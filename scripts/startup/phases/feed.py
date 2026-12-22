@@ -5,7 +5,7 @@ from scripts.startup.config import SHUTTLE, StartupConfig
 from scripts.startup.feeders import FEED_LABEL
 from scripts.startup.fleet import FEEDERS
 from scripts.startup.observe import Observation
-from scripts.startup.plan import EXTRACT, Feed, feed_source, feed_targets, feed_units
+from scripts.startup.plan import EXTRACT, SUPPLY_ORDER, Feed, feed_source, feed_targets, feed_units
 from scripts.startup.progress import Phase, Progress
 
 FEEDING = (Phase.EXTRACTION, Phase.GATE)
@@ -14,7 +14,8 @@ FEEDING = (Phase.EXTRACTION, Phase.GATE)
 def feed(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phase) -> list[Action]:
     """
     With a plan and the gate unfinished, one `supply_market` operation per feed target (`plan.feed_targets`) that is
-    not running and was not started in the last `feed_retry` seconds. Raw inputs are mined, with buying to supplement
+    not running and was not started in the last `feed_retry` seconds, scarcest first; an input its maker has plenty
+    of (HIGH or more) is left alone. Raw inputs are mined, with buying to supplement
     the mining (`plan.feed_source`); what is bought is under the loss caps (`feed_loss_per_unit`, `feed_total_loss`)
     with `feed_borrow` pool ships as buyers. Its command ship is one of `feed_haulers` light shuttles bought for this
     (it needs a hold); with all of them busy the feed waits, and the longest waiting goes first. At most one is
@@ -24,8 +25,9 @@ def feed(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phase)
         return []
     running = {(s.market, s.good) for s in obs.of_kind("supply_plan")}
     actions = []
-    targets = sorted(feed_targets(progress.plan, obs.chain),
-                     key=lambda t: (t.key in progress.attempts, progress.attempts.get(t.key, obs.now)))
+    wanted = [t for t in feed_targets(progress.plan, obs.chain) if _level(obs, t) < SUPPLY_ORDER.index("HIGH")]
+    targets = sorted(wanted, key=lambda t: (_level(obs, t), t.key in progress.attempts,
+                                            progress.attempts.get(t.key, obs.now)))
     for target in targets:
         since = progress.since(target.key, obs.now)
         if (target.market, target.good) in running or (since is not None and since < cfg.feed_retry):
@@ -34,6 +36,12 @@ def feed(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phase)
         if action.command is None or all(a.command is None for a in actions):
             actions.append(action)
     return actions
+
+
+def _level(obs: Observation, target: Feed) -> int:
+    """How well the maker fed is supplied with the input (SUPPLY_ORDER; unknown counts as MODERATE)."""
+    supply = obs.traders.get(target.good, {}).get(target.market, (False, None))[1]
+    return SUPPLY_ORDER.index(supply if supply in SUPPLY_ORDER else "MODERATE")
 
 
 def _start(obs: Observation, progress: Progress, cfg: StartupConfig, target: Feed) -> Action:

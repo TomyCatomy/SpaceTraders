@@ -68,7 +68,7 @@ report does not (our own buys and sales per maker).
    while we wait, and how long does it take (the data log's `supply` per maker over time is the recovery curve the roadmap
    lacks)? Does a pause ever last until the schedule lifts it (`behind`)? A gate that sits paused for hours with no feeding is the
    deadlock of #4 again: check the maker's supply was read recently (the watch probe must be there: `startup-watch-*` rules).
-3. **The x^3 schedule against reality.** `gate_hours` 24 and `gate_behind_slack` 10 % are untried. Compare units missing with
+3. **The x^1.7 schedule against reality.** `gate_hours` 24 and `gate_behind_slack` 10 % are untried. Compare units missing with
    `units * (1 - t^3)` over time: if buying only starts when we are "behind" (a burst late in the run), prices will jump the way
    they did in #3; if the gate stays on schedule for 20 h and then takes 4 more, the target was too ambitious for the maker's
    recovery. Also whether GATE (entered right after FLEET; `mining_started` says when mining caught up) is reached early or late.

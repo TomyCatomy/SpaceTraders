@@ -108,7 +108,7 @@ class StartupConfig(PlanSettings):
     gate_trickle_premium: float = 1.15  # the first stage's cap, x the resting price
     gate_trickle_borrow: int = 1  # pool ships the trickle may borrow
     gate_trickle_window: float = 1800.0  # seconds between allowance refreshes (a stage change: at once)
-    gate_resting_window: float = 12 * 3600.0  # the resting price: the lowest priced read this many seconds back
+    gate_resting_window: float = 7 * 86400.0  # the resting price: the lowest priced read this many seconds back
     # (credits, cap x resting price); GATE takes the highest. Resting 1,391, seen up to 2,784: x1.4 = 1,950 (under the
     # 2,000 that stalled the last gate), x1.75 = 2,430 (where the burst peaked), x2.2 = 3,060 (above all seen).
     gate_stages: tuple[tuple[int, float], ...] = ((250_000, 1.4), (500_000, 1.75), (1_000_000, 2.2))

@@ -13,8 +13,16 @@ class PlanSettings(FreezeThresholds):
     site_flight_max: int = 1800  # s: a site the miners need longer to fly to ranks after every nearer one
     gate_hours: float = 24.0  # the gate is to be complete this long after the plan (user decision: under 24 h)
     gate_pause_supply: str = "LIMITED"  # buying a material waits while its maker's supply is at or below this ...
-    # ... unless the gate is behind the x^3 schedule to `gate_hours`: the brake is for price, never for the deadline
+    # ... unless the gate is behind the x^1.7 schedule to `gate_hours`: the brake is for price, never for the deadline
     gate_behind_slack: float = 0.1  # ... by more than this share of a material's units (guess)
+    # Surplus: with this many credits the brake is off and the gate is bought whenever a unit costs at most a multiple
+    # of its resting price, never taking the credits below `gate_surplus` (0: never). The material with the most units
+    # left is the bottleneck and gets the higher multiple. From one test-server run: a lot of 20 raises the price
+    # about 9 % and it recovers about a third of the way back per hour, so the multiple sets the buying speed.
+    gate_surplus: int = 1_000_000
+    gate_surplus_multiple: float = 3.0
+    gate_surplus_ahead: float = 1.75
+    surplus_traders: int = 2  # cargo ships the trade pool gets on top of `trade_ships` once there is a surplus
 
     # Feeding the makers (guesses, to re-set from the first run's data): one `supply_market` operation per
     # (market, input), of `feed_window` seconds' worth of the material's schedule (at most `feed_units_max` units,
@@ -22,8 +30,8 @@ class PlanSettings(FreezeThresholds):
     # `feed_loss_per_unit` each and `feed_total_loss` per feed; `feed_borrow` pool ships may buy for it.
     feed_window: float = 3600.0
     feed_units_max: int = 40
-    feed_retry: float = 1800.0
-    feed_haulers: int = 2  # SHIP_LIGHT_SHUTTLE bought to command the feeds (a guess): that many run at once
+    feed_retry: float = 600.0
+    feed_haulers: int = 4  # SHIP_LIGHT_SHUTTLE bought to command the feeds (a guess): that many run at once
     feed_loss_per_unit: int = 200
     feed_total_loss: int = 30_000
     feed_borrow: int = 1

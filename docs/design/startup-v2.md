@@ -222,7 +222,7 @@ Steps 1-9 and 10, 12, 13 are built; 11 only in part. Where the code deviates fro
   `phases/plan.py`, `observe_plan.py`. Replanned once on entering FLEET and once on entering EXTRACTION (`replan`; `merge_plans`
   keeps `built_at`, each material's starting units and any known maker).
 - **7 (pacing)**: a material whose maker supply is at or below `gate_pause_supply` (LIMITED) gets price cap 0 (`gate_caps.paused`)
-  unless it is behind the schedule. The schedule is **x^3 of the time share** over `gate_hours` (24): the units that may still be
+  unless it is behind the schedule. The schedule is **x^1.7 of the time share** (user, 2026-12-22; it was x^3) over `gate_hours` (24): the units that may still be
   missing are `units * (1 - t^3)`; behind = more than that plus `gate_behind_slack` (10 % of the units). Applies in the trickle and
   in GATE. Not built: a units-per-hour limit on the allowance (the `rate` function exists, unused).
 - **8 (sites)**: site choice only: `SiteRank.found`, `usable_choice(..., inputs)`, `plan.wanted_goods` (the plan's `extract`
@@ -237,6 +237,10 @@ Steps 1-9 and 10, 12, 13 are built; 11 only in part. Where the code deviates fro
 - **Several mining sites** (user, 2026-12-22): the extraction runs up to `mine_sites` (2) mining sites so every raw
   good the plan wants is mined (`phases/mining.py` `further_site`); 4 miners, shared between the sites. Sites the
   miners need more than `site_flight_max` (30 min) to fly to rank last, and surveys go to asteroids near them.
+- **Surplus buying** (user, 2026-12-22: idle credits go into the gate): from `gate_surplus` credits the supply brake
+  is off and the cap is `gate_surplus_multiple` x resting for the material with the most left (`gate_surplus_ahead` for
+  the other), down to that floor. Feeding runs 4 shuttles, scarcest input first, none for a well supplied one. The trade
+  pool gets `surplus_traders` (2) more ships.
 - **9 (feeding)**: `phases/feed.py` (EXTRACTION and GATE): one `supply_market` per (maker, input) plus IRON_ORE to IRON's maker; a
   window's units at the schedule rate (cap `feed_units_max`), restarted `feed_retry` after the last start; `buy` capped by
   `feed_loss_per_unit` / `feed_total_loss`; command ship = one of `feed_haulers` (2) light shuttles bought for feeding (the job needs a hold), kept out of the other roles. Labels `startup:feed:<good>`.

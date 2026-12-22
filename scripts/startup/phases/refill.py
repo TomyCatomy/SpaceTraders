@@ -51,9 +51,12 @@ def refill(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phas
 
 
 def pool_target(obs: Observation, progress: Progress, cfg: StartupConfig) -> int:
-    """The pool's size to keep: `trade_ships` less the ships the script took out of it for good (they are no loss)."""
+    """The pool's size to keep: `trade_ships` (and `surplus_traders` more while `gate_surplus` credits lie idle) less
+    the ships the script took out of it for good (they are no loss)."""
     members = set(obs.pool_members())
-    return max(0, cfg.trade_ships - len([s for s in progress.pool_target_cut if s not in members]))
+    idle = cfg.gate_surplus > 0 and (obs.credits or 0) >= cfg.gate_surplus
+    wanted = cfg.trade_ships + (cfg.surplus_traders if idle else 0)
+    return max(0, wanted - len([s for s in progress.pool_target_cut if s not in members]))
 
 
 def _gate_open(obs: Observation, phase: Phase) -> bool:

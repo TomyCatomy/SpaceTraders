@@ -65,19 +65,20 @@ def test_shuttles_are_bought_up_to_the_limit_one_a_tick_and_then_the_free_ones_a
     from actors.extraction import ExtractionState
     obs, run = _feeding("FMMVSHHH", credits=300_000)
     obs.running, obs.mined = [ExtractionState(sites=[])], {"IRON_ORE", "QUARTZ_SAND"}
-    [first] = [a for a in _orders(obs, run) if isinstance(a.command, StartOperation)]
+    two = config(feed_haulers=2)
+    [first] = [a for a in _orders(obs, run, two) if isinstance(a.command, StartOperation)]
     assert first.key == "feed:F52:IRON" and _shuttle(first.command.ships["command"][0])
     run.attempts[first.key] = NOW
-    [second] = [a for a in _orders(obs, run) if isinstance(a.command, StartOperation)]
+    [second] = [a for a in _orders(obs, run, two) if isinstance(a.command, StartOperation)]
     assert second.key != first.key and second.command.params["source"] == "extract"
     assert "max_loss_per_unit" not in second.command.params
     obs.feeders = {"A-6", "A-7"}  # both bought: no third, and one that is free commands the next feed
-    [free] = [a for a in _orders(obs, run) if isinstance(a.command, StartOperation)]
+    [free] = [a for a in _orders(obs, run, two) if isinstance(a.command, StartOperation)]
     [entry] = free.command.ships["command"]
     assert isinstance(entry, SlotEntry) and entry.ship in obs.feeders
     obs.leased = set(obs.feeders)
-    assert not [a for a in _orders(obs, run) if isinstance(a.command, StartOperation)]
-    assert "busy" in _orders(obs, run)[0].text
+    assert not [a for a in _orders(obs, run, two) if isinstance(a.command, StartOperation)]
+    assert "busy" in _orders(obs, run, two)[0].text
 
 
 def test_buying_supplements_the_mining_of_a_raw_input():
@@ -132,3 +133,10 @@ def test_a_feed_is_not_restarted_while_it_runs_or_within_the_retry_and_not_befor
     assert [a for a in _orders(obs, run) if a.key == "feed:F52:IRON"]
     obs, run = _feeding()
     assert _orders(obs, run, phase=Phase.FLEET) == []
+
+
+def test_the_scarcest_input_is_fed_first_and_a_well_supplied_one_not_at_all():
+    obs, run = _feeding(credits=300_000)
+    obs.traders = {"IRON": {"F52": (False, "HIGH")}, "QUARTZ_SAND": {"F52": (False, "SCARCE")}}
+    keys = [a.key for a in _orders(obs, run)]
+    assert keys[0] == "feed:F52:QUARTZ_SAND" and "feed:F52:IRON" not in keys

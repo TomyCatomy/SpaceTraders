@@ -53,10 +53,12 @@ def tune(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phase)
     applied = g.applied_stage(progress)
     stage = g.stage_for(cfg, obs.credits, applied, phase)
     full, pause = phase.at_least(Phase.GATE), g.paused(obs, progress, cfg)
-    wanted = {"credit_reserve": cfg.gate_reserve if full else g.reserve(cfg, obs, g.net_per_hour(obs, progress)),
-              "borrow": cfg.gate_buyers if full else cfg.gate_trickle_borrow,
-              "max_unit_price": g.full_cap(cfg, obs.resting, obs.gate_goods, pause) if full
-              else g.caps(cfg, obs.resting, obs.gate_goods, stage, pause)}
+    rich = g.surplus_multiples(obs, cfg)  # idle credits: all buyers, at the surplus caps, down to `gate_surplus`
+    floor = cfg.gate_surplus if rich else cfg.gate_reserve
+    wanted = {"credit_reserve": floor if full or rich else g.reserve(cfg, obs, g.net_per_hour(obs, progress)),
+              "borrow": cfg.gate_buyers if full or rich else cfg.gate_trickle_borrow,
+              "max_unit_price": g.full_cap(cfg, obs.resting, obs.gate_goods, pause, rich) if full
+              else g.caps(cfg, obs.resting, obs.gate_goods, stage, pause, rich)}
     changed = stage != applied
     since = progress.since("gate:tune", obs.now)
     if not changed and since is not None and since < cfg.gate_trickle_window:
@@ -64,7 +66,7 @@ def tune(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phase)
     values = {k: v for k, v in wanted.items() if getattr(gate, k) != v}
     if not values and not changed:
         return []
-    text = (f"gate stage {stage} of {len(g.stages(cfg))}: cap {g.multiple(cfg, stage)} x resting {obs.resting} at "
-            f"credits {obs.credits}; {values}; paused {sorted(pause.values())}")
+    text = (f"gate stage {stage} of {len(g.stages(cfg))}: cap {rich or g.multiple(cfg, stage)} x resting "
+            f"{obs.resting} at credits {obs.credits}; {values}; paused {sorted(pause.values())}")
     command = UpdateOperation(operation_id=gate.actor_id, params=values) if values else None
     return [Action("gate:tune", text, command, milestone=f"{g.STAGE}{stage}" if changed else None, quiet=not changed)]

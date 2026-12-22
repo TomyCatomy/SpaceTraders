@@ -43,15 +43,16 @@ def test_buying_pauses_at_limited_and_resumes_at_moderate():
 
 
 def test_a_gate_behind_its_24_hour_schedule_is_bought_at_the_cap_whatever_the_supply():
-    assert due(_plan().materials[0], _plan(), NOW + timedelta(hours=12), 24.0) == 88  # x^3: 12.5% by half time
-    # nothing bought in 12 h: FAB_MATS 100 > 88 due + 10 slack is behind (10 circuits are within 9 + 1 slack)
-    assert set(paused(_obs("SCARCE", later=12), _prog(), CFG)) == {"ADVANCED_CIRCUITRY"}
+    assert due(_plan().materials[0], _plan(), NOW + timedelta(hours=12), 24.0) == 69  # x^1.7: 31% by half time
+    # 12 h in: 69 FAB_MATS may still be missing (+10 slack), 7 circuits (+1)
+    needs = {"FAB_MATS": 100, "ADVANCED_CIRCUITRY": 8}  # nothing of the one bought, a fifth of the other
+    assert set(paused(_obs("SCARCE", later=12, needs=needs), _prog(), CFG)) == {"ADVANCED_CIRCUITRY"}
     assert set(paused(_obs("SCARCE", later=1), _prog(), CFG)) == {"FAB_MATS", "ADVANCED_CIRCUITRY"}  # 1 h in: fine
 
 
 def test_behind_lifts_the_brake_only_for_the_material_that_is_behind():
     obs = _obs("SCARCE", later=12, needs={"FAB_MATS": 100, "ADVANCED_CIRCUITRY": 4})
-    assert set(paused(obs, _prog(), CFG)) == {"ADVANCED_CIRCUITRY"}  # 100 > 88+10: behind; 4 <= 9: on schedule
+    assert set(paused(obs, _prog(), CFG)) == {"ADVANCED_CIRCUITRY"}  # 100 > 69+10: behind; 4 <= 8: on schedule
     assert full_cap(CFG, obs.resting, obs.gate_goods, paused(obs, _prog(), CFG))["ADVANCED_CIRCUITRY"] == 0
 
 
@@ -70,3 +71,23 @@ def test_tune_sets_the_paused_caps_to_zero_on_the_running_gate():
     actions = tune(obs, _prog(), cfg, Phase.FLEET)
     assert actions and actions[0].command.params["max_unit_price"] == {"FAB_MATS": 0, "ADVANCED_CIRCUITRY": 0}
     assert "paused" in actions[0].text
+
+
+def test_idle_credits_lift_the_brake_with_the_higher_cap_on_the_material_furthest_behind():
+    from scripts.startup.gate_caps import surplus_multiples
+    obs = _obs("SCARCE")
+    obs.credits = CFG.gate_surplus
+    assert paused(obs, _prog(), CFG) == {}
+    at = surplus_multiples(obs, CFG)
+    assert at == {"FAB_MATS": 3.0, "ADVANCED_CIRCUITRY": 1.75}
+    assert caps(CFG, obs.resting, obs.gate_goods, 0, multiples=at) == {"FAB_MATS": 3000, "ADVANCED_CIRCUITRY": 8750}
+    obs.credits = CFG.gate_surplus - 1
+    assert surplus_multiples(obs, CFG) is None and paused(obs, _prog(), CFG)
+
+
+def test_idle_credits_add_two_traders():
+    from scripts.startup.phases.refill import pool_target
+    obs, run = observation("FPHHHHH", credits=CFG.gate_surplus), progress(Phase.GATE)
+    assert pool_target(obs, run, CFG) == CFG.trade_ships + 2
+    obs.credits -= 1
+    assert pool_target(obs, run, CFG) == CFG.trade_ships
