@@ -6,11 +6,13 @@ from scripts.startup.choice import CONTRACT
 from scripts.startup.config import StartupConfig
 from scripts.startup.fleet import SURVEYORS
 from scripts.startup.observe import Observation
+from scripts.startup.observe_survey import COMMAND_SURVEY_RULE
 from scripts.startup.progress import Phase, Progress
 
 EXTRACTION_STARTED = "extraction_started"
 SURVEYS_DONE = "surveys_done"  # `min_surveys` valid surveys were seen in EXTRACTION (phases/__init__.py); never unset
 MINING_STARTED = "mining_started"  # the extraction has its whole mining site
+COMMAND_SURVEYED = "command_surveyed"  # the command ship's one survey tour has started; never again
 
 
 def _rule(rule_id: str, kind: str, match: Match, params: dict | None = None) -> Rule:
@@ -31,10 +33,25 @@ def contract_rule(cfg: StartupConfig) -> Rule:
     return _rule("startup-contract", "contract", Match(roles=["COMMAND"]))
 
 
+def command_survey_wanted(phase: Phase, obs: Observation, progress: Progress, cfg: StartupConfig) -> bool:
+    """From FLEET on, while no usable mining site is surveyed, the command ship (fast, big tank: the bought surveyor
+    drifts to its first asteroid) makes one tour of the `command_surveys` best candidates, once."""
+    return (cfg.command_surveys > 0 and phase.at_least(Phase.FLEET) and phase is not Phase.DONE
+            and obs.command_targets and not obs.command_surveyed
+            and not {SURVEYS_DONE, COMMAND_SURVEYED} & progress.milestones.keys())
+
+
+def _command_survey_rule(obs: Observation, cfg: StartupConfig) -> Rule:
+    params = {"drift": cfg.extraction_drift, "limit": cfg.command_surveys, "empty_hold": True}
+    return _rule(COMMAND_SURVEY_RULE, "survey_sites", Match(ships=[obs.command_ship()]), params)
+
+
 def desired_policy(phase: Phase, obs: Observation, progress: Progress, cfg: StartupConfig) -> DispatcherPolicy:
     """
     Rules, in the order the dispatcher tries them (`rules.py` turns the difference to the stored rules into
     AddRule / DeleteRule / OrderRules commands):
+    0. While `command_survey_wanted`: the command frigate's `survey_sites` tour, ahead of its contract rule, so it
+       gets it when it is next idle (a running contract ends first).
     1. `contract` for the command frigate (the income): always before TRADE, after it while the command ship's mode
        is contracts (`choice.py`); in trade mode it is left out, so the ship is not given a contract it would not
        choose (it trades in the pool).
@@ -48,6 +65,8 @@ def desired_policy(phase: Phase, obs: Observation, progress: Progress, cfg: Star
     (The gate's buyers trade in a pool in EARN: phases/late.py, so that contracts can borrow them.)
     """
     rules = []
+    if command_survey_wanted(phase, obs, progress, cfg):
+        rules.append(_command_survey_rule(obs, cfg))
     if not phase.at_least(Phase.TRADE) or progress.command_mode == CONTRACT:
         rules.append(contract_rule(cfg))
     if phase.at_least(Phase.PROBES):

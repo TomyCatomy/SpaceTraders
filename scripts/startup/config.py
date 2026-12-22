@@ -90,6 +90,7 @@ class StartupConfig(PlanSettings):
     siphons: int = 1  # SHIP_SIPHON_DRONE, the extractor of a gas giant site
     surveyors: int = 3  # SHIP_SURVEYOR: surveys candidates first, then keeps the mining site's surveys valid
     min_surveys: int = 1  # valid surveys in the system before the mining site is ranked and started
+    command_surveys: int = 3  # sites the command ship surveys first, once, from FLEET on (0: never)
     stores: int = 2  # SHIP_LIGHT_SHUTTLE parked at the sites as stores (one per site)
     transports: int = 1  # SHIP_LIGHT_SHUTTLE carrying the sites' output to market
     extraction_drift: bool = True  # a site no ship cruises to (tank too small for the escape): drift there, last

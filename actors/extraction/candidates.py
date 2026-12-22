@@ -3,8 +3,9 @@ from datetime import datetime
 from typing import Any
 
 from actors.extraction.access import craft_of, flight_seconds, fuel_stations, site_access
+from actors.extraction.rank import good_values
 from actors.routing import distance
-from actors.survey import SURVEYABLE_TYPES
+from actors.survey import SURVEYABLE_TYPES, TRAIT_GOODS
 from actors.trade import cached_coords
 
 DEFAULT_MAX_DISTANCE = 500  # an asteroid farther than this from every market is not worth hauling from
@@ -74,7 +75,27 @@ def quickest_first(reader: Any, system: str, ship: str, waypoints: list[str], co
     return first + _tour(rest, coords[first[0]])
 
 
+def most_promising(reader: Any, system: str, waypoints: list[str], limit: int) -> list[str]:
+    """
+    The `limit` of `waypoints` likely worth mining, best first (ties keep their order): the mean, over the goods its
+    deposit traits suggest (`TRAIT_GOODS`), of the positive net value of each hauled from there (`good_values`).
+    """
+    cached = reader.waypoints(system)
+    traits = {w.symbol: [t.symbol for t in w.traits or []] for w in (cached.value if cached else [])}
+
+    def promise(site: str) -> float:
+        goods = {g for t in traits.get(site, []) for g in TRAIT_GOODS.get(t, ())}
+        values = good_values(reader, system, site)
+        return sum(max(0.0, values.get(g, 0.0)) for g in goods) / max(1, len(goods))
+
+    return sorted(waypoints, key=lambda w: -promise(w))[:limit]
+
+
 def tour_in_reach(reader: Any, system: str, ship: str, candidates: list[str], one_way: bool,
-                  heads: int) -> list[str]:
-    """The survey tour of the `candidates`: those `within_reach`, the `heads` soonest flown to leading."""
-    return quickest_first(reader, system, ship, within_reach(reader, system, ship, candidates, one_way), heads)
+                  heads: int, limit: int | None = None) -> list[str]:
+    """The survey tour of the `candidates`: those `within_reach` (with `limit`, only the `most_promising`), the
+    `heads` soonest flown to leading."""
+    reach = within_reach(reader, system, ship, candidates, one_way)
+    if limit:
+        reach = most_promising(reader, system, reach, limit)
+    return quickest_first(reader, system, ship, reach, heads)

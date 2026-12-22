@@ -55,7 +55,7 @@ def _surveys_done(obs: Observation, progress: Progress, cfg: StartupConfig, phas
 
 def decide(phase: Phase, obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Action]:
     """The phase's actions and the refill, with the probe top-up (only when the others start no purchase this tick)."""
-    command = command_ship(obs, progress, cfg) if phase.at_least(Phase.TRADE) and phase is not Phase.DONE else []
+    command = command_ship(obs, progress, cfg, phase) if phase.at_least(Phase.TRADE) and phase is not Phase.DONE else []
     refilling = refill(obs, progress, cfg, phase) if phase.at_least(Phase.FLEET) else []
     later = PHASES[phase](obs, progress, cfg) + refilling + _gate_early(obs, progress, cfg, phase) + (
         extraction(obs, progress, cfg, phase) + feed(obs, progress, cfg, phase))

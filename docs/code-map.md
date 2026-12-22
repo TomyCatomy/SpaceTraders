@@ -224,7 +224,10 @@ make no progress (never one that waits by design: a state's `parked()` note puts
   market and its inputs (`extract` for raw goods no market makes, else `buy`) into `Progress.plan`, waiting `plan_wait`
   for makers; no schedule yet; TRADE: `trade_ships`
   cargo ships bought one at a time into one trade pool; from there the command ship picks contracts or trading in
-  the pool by measured net per hour, `choice.py`; extraction takes its transport from the pool and BuildGate
+  the pool by measured net per hour, `choice.py`; from FLEET on, until `surveys_done`, it first makes one survey tour
+  of the `command_surveys` most promising sites (`survey_sites` with `limit`, rule ahead of its contract rule, out of
+  the pool only when empty, `observe_survey.py`, milestone `command_surveyed`); extraction takes its transport from
+  the pool and BuildGate
   borrows its buyers from it); a controller (a front end like HQ, not an actor) observes, sets the automation rules
   (`rules.py`: AddRule / DeleteRule / OrderRules, a rule equal to a stored one keeps it) and sends operation commands
   (`StartOperation` with buy entries, `AddMembers` incl. `buy`, `RemoveMembers`, `StopOperation`; `StartActor` only for

@@ -32,7 +32,9 @@ automation rules the phase wants (`policy.py`, `rules.py`), and takes the phase'
    `AddMembers` buy entries; the type by credits/h per credit, `cargo.py`). From here the command ship picks
    contracts or trading in the pool by the measured net per hour (`choice.py`, `income.py`, `phases/command.py`).
 4. FLEET: buy the extraction fleet in order (2 mining drones, 3 surveyors, 1 siphon drone, the stores), each only
-   above `contract_reserve`; each surveyor surveys its share of the candidate sites (`survey_sites` rules).
+   above `contract_reserve`; each surveyor surveys its share of the candidate sites (`survey_sites` rules). The
+   command ship (surveyor, 400 fuel, fast) surveys the `command_surveys` most promising sites first, once, at its
+   next idle moment (the bought surveyor drifts to its first one; `policy.command_survey_wanted`).
 5. EXTRACTION: passes at once. From here the one `extraction` operation (`crew.py`, `phases/extraction.py`) runs in
    the background: started with what can run (the siphon at the best gas giant; the miners with a store and a
    surveyor once a survey is cached, else added to the running operation when one is, `phases/mining.py`), the

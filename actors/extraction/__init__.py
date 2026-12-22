@@ -77,7 +77,7 @@ by gases; with `crafts`, per ship `access.py`: `site_access`, how it gets there 
 `survey_candidates`, `within_reach` (the candidates a surveyor can reach and leave), `quickest_first` (the
 quickest to fly to lead the tour); `earnings.py`: `with_earnings`, one extractor's
 expected credits per hour per site. Jobs
-(`job.py`): `extraction`, `survey_sites`.
+(`job.py`, `survey_job.py`): `extraction`, `survey_sites`.
 """
 from actors.extraction.access import Craft, SiteAccess, craft_of, fuel_stations, site_access
 from actors.extraction.actor import Extraction
@@ -85,7 +85,7 @@ from actors.extraction.candidates import DEFAULT_MAX_DISTANCE, survey_candidates
 from actors.extraction.closing import close_empty_sites, stranded
 from actors.extraction.control import ExtractionControl
 from actors.extraction.earnings import with_earnings
-from actors.extraction.job import extraction_job, survey_sites_job
+from actors.extraction.job import extraction_job
 from actors.extraction.nearby import SELL_HERE_DISTANCE, market_here, nearby_markets
 from actors.extraction.rank import HAUL_TIME_VALUE, SIPHON_GOODS, Hauler, SiteRank, good_values, rank_sites
 from actors.extraction.rates import DEFAULT_RATE, rate_of
@@ -94,6 +94,7 @@ from actors.extraction.sell_here import NoSaleMarket, resolve_sell_at, sale_valu
 from actors.extraction.site import SiteSpec
 from actors.extraction.stand import SiteRole, SiteStand, SiteStandState
 from actors.extraction.state import DEFAULT_MIN_VALUE_SHARE, ExtractionError, ExtractionState, stop_extraction
+from actors.extraction.survey_job import survey_sites_job
 from actors.extraction.view import extraction_view
 
 __all__ = [

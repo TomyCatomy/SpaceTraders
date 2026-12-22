@@ -15,7 +15,9 @@ from scripts.startup.observe_freeze import Freeze, observe_freeze
 from scripts.startup.observe_gate import observe_gate, observe_site, observe_yards
 from scripts.startup.observe_next import observe_next
 from scripts.startup.observe_plan import observe_plan
+from scripts.startup.observe_survey import observe_survey
 from scripts.startup.observe_trade import observe_trade
+from scripts.startup.observe_yards import observe_yards
 from scripts.startup.plan import Maker
 from scripts.startup.progress import Phase
 from scripts.startup.runtime import StartupRuntime
@@ -45,6 +47,8 @@ class Observation:
     gate: str | None = None  # the home system's JUMP_GATE
     gate_complete: bool | None = None  # None: not known yet
     surveys: int = 0  # valid surveys cached in the system
+    command_targets: bool = False  # the command ship has sites it could survey (observe_survey.py, FLEET on)
+    command_surveyed: bool = False  # its survey tour has been started (ever)
     refused_surveys: list[str] = field(default_factory=list)  # survey targets refused for good (dispatcher)
     cargo: dict[str, CargoOption] = field(default_factory=dict)  # cargo ship types sold, with their credits/h (TRADE)
     income: Income = field(default_factory=Income)  # measured contract and trade rates (from TRADE on)
@@ -126,6 +130,8 @@ def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: Phase |
     obs.freeze = observe_freeze(obs, reader, cfg) if cfg is not None else None
     if cfg is not None and phase is not None and phase.at_least(Phase.TRADE):
         observe_trade(obs, reader, cfg, phase)
+    if cfg is not None and phase is not None and phase.at_least(Phase.FLEET):
+        observe_survey(obs, rt, cfg)
     if cfg is not None and phase is not None and phase.at_least(Phase.PLAN) and obs.gate_complete is not True:
         observe_gate(obs, reader, cfg)
         observe_plan(obs, reader)
