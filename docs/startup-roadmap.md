@@ -41,7 +41,7 @@ supply chain), and our own buying exhausts it faster than it restocks.
    better, pause at LIMITED/SCARCE. Also in the GATE phase, where the staged cap (2.2x resting) still allows a burst.
 4. **Choose extraction sites by gate inputs**: survey early (drifting surveyor), `prefer_goods` = inputs,
    per-good modes (keep inputs, sell the rest, jettison junk), store ships at those sites.
-   Built: a site more than `site_flight_max` (1 h) of flight from a ship that would work it is never chosen.
+   Built: a site more than `site_flight_max` (1 h) of flight from its fuel station (or `site_relocation_max` from the ship) is never chosen.
 5. **Survey rule remembers permanent refusals.**
 
 ## Data to collect to decide the numbers (data-driven)
