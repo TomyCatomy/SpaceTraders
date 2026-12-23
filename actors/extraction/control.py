@@ -20,7 +20,7 @@ from runtime.supervisor import Supervisor
 
 class ExtractionControl:
     """
-    Adds ships to a running Extraction by role (extractor, transport, store, surveyor), removes them and moves
+    Adds ships to a running Extraction by role (extractor, transport, surveyor), removes them and moves
     extractors to another site. `fleet` is the fleet as the caller knows it (symbol -> ShipInfo). Every method raises
     an `AllocationError` on an erroneous request and then has changed nothing. Ships added must be free (no actor
     holds them); removed ships finish their cycle first and leave in the extraction's next step after it.
@@ -48,20 +48,20 @@ class ExtractionControl:
     async def move_extractors(self, actor_id: str, ships: str | Iterable[str], waypoint: str,
                               mode: str | None = None, sale: str | None = None,
                               drift: bool | None = None) -> list[str]:
-        """Extractors go on to the site at `waypoint` (a new site without a store if none; `sale` and `drift` as
+        """Extractors go on to the site at `waypoint` (a new site if none; `sale` and `drift` as
         for add_ships) after their cycle."""
         ids = _ids(ships)
         self.state(actor_id)
         return await self._members().move(actor_id, ids, waypoint, mode=mode, sale=sale, drift=drift)
 
     async def remove_site(self, actor_id: str, waypoint: str) -> list[str]:
-        """Wind the site down (RemoveSite). Returns the ships that go with it (extractors, store, surveyor)."""
+        """Wind the site down (RemoveSite). Returns the ships that go with it (extractors, surveyor)."""
         site = self.state(actor_id).site_of(waypoint)
         await self._update(actor_id, RemoveSite(waypoint))
         return [] if site is None else site.crew()
 
     def stranded(self, actor_id: str, ships: str | Iterable[str]) -> list[str]:
-        """The stores and surveyors that would lose their site if `ships` were removed."""
+        """The surveyors that would lose their site if `ships` were removed."""
         return stranded(self.state(actor_id), _ids(ships))
 
     async def set_sale(self, actor_id: str, waypoint: str, sale: str) -> None:

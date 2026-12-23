@@ -21,7 +21,7 @@ async def test_the_site_runs_far_out_and_no_leg_touches_the_escape_fuel():
     assert final.trip_count == 1 and final.sold == {"IRON_ORE": 40} and final.trips[0]["site"] == FAR
     snap = server.snapshot()
     assert snap["ships"]["M1"][1] == FAR and ("FUEL", 2) in snap["cargo"]["M1"]  # kept for leaving
-    assert snap["ships"]["ST1"][1] == FAR and snap["ships"]["SV"][1] == FAR
+    assert snap["ships"]["SV"][1] == FAR
     assert snap["ships"]["T1"][1] == A1  # the transport came, took the yield and sold it at A1
     assert not any(c.endswith("/jettison") for c in server.calls)
     assert calls(server, "SV", "survey") >= 1

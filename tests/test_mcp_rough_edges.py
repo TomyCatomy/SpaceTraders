@@ -12,7 +12,7 @@ from mcp_server import views
 from models.fleet.ship import Ship
 from runtime.clock import FakeClock
 
-CREW = {"extractor": [{"ship": "M1", "site": AST}], "store": [{"ship": "ST1", "site": AST}], "transport": ["T1"]}
+CREW = {"extractor": [{"ship": "M1", "site": AST}], "transport": ["T1"]}
 
 
 async def test_a_wrong_argument_name_is_one_short_line():

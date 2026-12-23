@@ -2,7 +2,7 @@
 import asyncio
 
 import pytest
-from support.extraction import A1, AST, GAS, extraction, gas_site, mine_site, seed, world
+from support.extraction import A1, AST, extraction, gas_site, mine_site, seed, world
 
 from actors.extraction import ExtractionControl, ExtractionState
 from actors.extraction.changes import AddRole, NotAnExtraction, Remove
@@ -35,26 +35,26 @@ def test_changes_on_the_state():
     s = extraction([mine_site(surveyor="SV")], system="X1-TEST")
     AddRole(no_lease, "transport", ["T2"])(s)
     AddRole(no_lease, "extractor", ["M2"], AST2, "MINE")(s)
-    assert s.transports == ["T1", "T2"] and s.site_of(AST2).extractors == ["M2"] and not s.site_of(AST2).want_store
-    AddRole(no_lease, "store", ["ST9"], AST)(s)  # replaces ST1, which retires
-    assert s.sites[0].store == "ST9" and s.sites[0].retiring == ["ST1"] and s.leaving == {"ST1": None}
-    assert s.unread == ["T2", "M2", "ST9"] and "ship:ST1" in s.claims()
-    for bad in [AddRole(no_lease, "store", ["X", "Y"], AST), AddRole(no_lease, "pilot", ["X"]),
-                AddRole(no_lease, "surveyor", ["X"], GAS), AddRole(no_lease, "store", ["X"], "NOWHERE"),
+    assert s.transports == ["T1", "T2"] and s.site_of(AST2).extractors == ["M2"]
+    AddRole(no_lease, "surveyor", ["SV2"], AST)(s)  # replaces SV, which retires
+    assert s.sites[0].surveyor == "SV2" and s.sites[0].retiring == ["SV"] and s.leaving == {"SV": None}
+    assert s.unread == ["T2", "M2", "SV2"] and "ship:SV" in s.claims()
+    for bad in [AddRole(no_lease, "surveyor", ["X", "Y"], AST), AddRole(no_lease, "pilot", ["X"]),
+                AddRole(no_lease, "store", ["X"], AST), AddRole(no_lease, "surveyor", ["X"], "NOWHERE"),
                 AddRole(no_lease, "extractor", ["X"], AST, "SIPHON")]:
         with pytest.raises(AllocationError):
             bad(s)
     with pytest.raises(ShipAlreadyHeld):
         AddRole(no_lease, "transport", ["M1"])(s)
-    Remove(["SV", "T2"])(s)
-    assert s.sites[0].surveyor is None and s.leaving == {"ST1": None, "SV": None, "T2": None}
+    Remove(["SV2", "T2"])(s)
+    assert s.sites[0].surveyor is None and s.leaving == {"SV": None, "SV2": None, "T2": None}
     with pytest.raises(ShipNotHeld):
         Remove(["NOPE"])(s)
     MoveExtractors(["M1"], AST2)(s)
     assert s.leaving["M1"] == AST2
-    assert settle_leaving(s) == ["ST1", "SV", "T2"] and s.leaving == {}
+    assert settle_leaving(s) == ["SV", "SV2", "T2"] and s.leaving == {}
     assert s.sites[0].extractors == [] and s.site_of(AST2).extractors == ["M2", "M1"] and s.transports == ["T1"]
-    assert s.released == ["ST1", "SV", "T2"] and "ship:ST1" not in s.claims()
+    assert s.released == ["SV", "SV2", "T2"] and "ship:SV" not in s.claims()
 
 
 def test_a_change_leaves_the_wait_of_an_extraction_that_has_a_step_to_finish():
@@ -64,8 +64,8 @@ def test_a_change_leaves_the_wait_of_an_extraction_that_has_a_step_to_finish():
     assert s.awaiting_nudge and s.busy_until is None and "T1" in s.leaving
 
 
-def test_a_running_extraction_may_have_sites_without_extractors_and_a_store_not_wanted():
-    s = ExtractionState(sites=[mine_site(extractors=[], store=None, want_store=False)], phase="RUN", system="X")
+def test_a_running_extraction_may_have_sites_without_extractors():
+    s = ExtractionState(sites=[mine_site(extractors=[])], phase="RUN", system="X")
     assert s.ship_request() is None
 
 
@@ -85,7 +85,7 @@ async def test_ships_join_and_leave_a_running_extraction():
     ctx = StepContext(make_api(server.transport()), server.clock, cache=seed(SqlFetchCache(store.engine), server))
     async with Supervisor(ctx, store) as supervisor:
         control = ExtractionControl(supervisor, lambda: fleet(server))
-        state = extraction([mine_site(), gas_site(store=None, want_store=False)], max_trips=6)
+        state = extraction([mine_site(), gas_site()], max_trips=6)
         supervisor.add(state)
         with pytest.raises(UnknownShip):
             await control.add_ships(state.actor_id, "transport", ["NOPE"])
@@ -101,7 +101,7 @@ async def test_ships_join_and_leave_a_running_extraction():
         await wait_until(lambda: "T1" in supervisor.get(state.actor_id).released)
         final = await supervisor.wait(state.actor_id)
         assert final.status is Status.DONE, final.last_error
-        assert {"T1", "SV", "ST1"} <= set(final.released) and final.transports == ["T2"]
+        assert {"T1", "SV"} <= set(final.released) and final.transports == ["T2"]
         assert final.site_of(AST) is None and final.site_of(AST2).extractors == ["M1"]  # AST: no extractor left
         assert "T2" in {t["ship"] for t in final.trips} and server.ships["M1"].location == AST2
     with pytest.raises(NotAnExtraction):
@@ -109,9 +109,9 @@ async def test_ships_join_and_leave_a_running_extraction():
 
 
 def moving() -> ExtractionState:
-    """M1 is to move from AST to AST2, a new site without a store: it goes there before its first cycle."""
-    ast2 = mine_site(waypoint=AST2, extractors=[], store=None, want_store=False)
-    state = extraction([mine_site(store=None), ast2], transports=("T1",))
+    """M1 is to move from AST to AST2, a new site: it goes there before its first cycle."""
+    ast2 = mine_site(waypoint=AST2, extractors=[])
+    state = extraction([mine_site(), ast2], transports=("T1",))
     state.leaving = {"M1": AST2}
     return state
 

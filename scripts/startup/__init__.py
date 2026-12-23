@@ -32,12 +32,12 @@ automation rules the phase wants (`policy.py`, `rules.py`), and takes the phase'
 3. TRADE: buy `trade_ships` cargo ships, one at a time, into one trade pool (a `StartOperation` buy entry, then
    `AddMembers` buy entries; the type by credits/h per credit, `cargo.py`). From here the command ship picks
    contracts or trading in the pool by the measured net per hour (`choice.py`, `income.py`, `phases/command.py`).
-4. FLEET: buy the extraction fleet in order (2 mining drones, 3 surveyors, 1 siphon drone, the stores), each as
+4. FLEET: buy the extraction fleet in order (2 mining drones, 3 surveyors, 1 siphon drone, the transport), each as
    the budget allows; each surveyor surveys its share of the candidate sites (`survey_sites` rules). The
    command ship (surveyor, 400 fuel, fast) surveys the `command_surveys` most promising sites first, once, at its
    next idle moment (the bought surveyor drifts to its first one; `policy.command_survey_wanted`).
 5. EXTRACTION: passes at once. From here the one `extraction` operation (`crew.py`, `phases/extraction.py`) runs in
-   the background: started with what can run (the siphon at the best gas giant; the miners with a store and a
+   the background: started with what can run (the siphon at the best gas giant; the miners with a
    surveyor once a survey is cached, else added to the running operation when one is, `phases/mining.py`), the
    transports shared (all bought; `pool_transports` > 0 takes that many out of the trade pool, which cuts the pool's
    refill target: `Progress.pool_target_cut`).

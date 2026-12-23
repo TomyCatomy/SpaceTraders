@@ -26,7 +26,7 @@ async def test_a_self_selling_sale_at_a_one_way_drift_site_is_refused_with_the_t
     store = StateStore.in_memory()
     supervisor = Supervisor(StepContext(make_api(server.transport()), server.clock, cache=far_seeded(store)), store)
     control = ExtractionControl(supervisor, lambda: _fleet(server))
-    state = ExtractionState(sites=[SiteSpec(waypoint=NEAR, extractors=["M1"], store="ST1")], transports=["T1"],
+    state = ExtractionState(sites=[SiteSpec(waypoint=NEAR, extractors=["M1"])], transports=["T1"],
                             time_value=0.1, burn=False, system=SYSTEM)
     supervisor.add(state)
     monkeypatch.setattr("actors.extraction.reach.site_access",
@@ -37,7 +37,7 @@ async def test_a_self_selling_sale_at_a_one_way_drift_site_is_refused_with_the_t
     assert error.code == "mode_unavailable" and "M1" in error.args[0]
     assert [(f.method, f.path, f.body) for f in error.fix[:1]] == [
         ("PATCH", f"/operations/{state.actor_id}/sites/{NEAR}", {"sale": "transport"})]
-    assert error.fix[1].body["role"] == "store"
+    assert error.fix[1].body["role"] == "transport"
     assert supervisor.get(state.actor_id).site_of(NEAR).sale == "transport"  # nothing changed
     await control.set_site(state.actor_id, NEAR, sale="transport")  # the way out is allowed
     await supervisor.cancel(state.actor_id)

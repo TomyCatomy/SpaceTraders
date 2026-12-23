@@ -61,7 +61,7 @@ def _gate_open(obs: Observation, phase: Phase) -> bool:
 
 
 def _strays(obs: Observation, progress: Progress) -> list[str]:
-    """Cargo ships no actor holds, once the extraction runs (before, they are its stores and transports to be)."""
+    """Cargo ships no actor holds, once the extraction runs (before, they are its transports to be)."""
     if EXTRACTION_STARTED not in progress.milestones:
         return []
     held = extracting(obs)

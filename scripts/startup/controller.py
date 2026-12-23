@@ -27,11 +27,9 @@ log = logging.getLogger("startup")
 
 class StartupController:
     """
-    A front end of HQ: it reads and commands HQ over its HTTP API only. It sends the commands
-    (rules, StartOperation, AddMembers / RemoveMembers, StopOperation, StartActor for what is no operation: reads, ship
-    purchases, the borrowing gate). Every action is logged as a `Decision` with its reason and outcome; waiting reasons
-    only when they change. `report` (a JSON file, plus a markdown summary next to it) is rewritten after every tick, so
-    a restart continues from it.
+    A front end of HQ over its HTTP API only: it sends rules, StartOperation, AddMembers / RemoveMembers,
+    StopOperation and StartActor (reads, ship purchases, the borrowing gate). Every action is logged as a `Decision`
+    (waiting reasons only when they change). `report` (JSON, plus markdown) is rewritten each tick and resumes a run.
     """
 
     def __init__(self, rt: StartupRuntime, progress: Progress, cfg: StartupConfig, report: Path | None = None):
@@ -62,8 +60,7 @@ class StartupController:
         self._note_freeze(obs)
         keep_rows(self.progress, data_rows(obs, self.progress, self.cfg))
         lines = await shadow(obs, self.progress, self.cfg, lambda: obs.history, self.rt.hq)
-        lines += await feed_test(obs, self.progress, self.rt.hq, self.cfg)  # before decide: it holds feeds
-        for key, text in lines:
+        for key, text in lines + await feed_test(obs, self.progress, self.rt.hq, self.cfg):  # before decide
             self._log(obs.now, key, text)
         for action in decide(self.progress.phase, obs, self.progress, self.cfg):
             await self.apply(action, obs.now)
@@ -106,13 +103,13 @@ class StartupController:
             self.progress.waits.clear()  # the last phase's reasons to wait are over
 
     async def _policy(self, obs: Observation) -> None:
-        """The rules the phase wants, as the commands that change the stored ones (none when they already are)."""
+        """The commands that change the stored rules into the phase's."""
         rules = rule_actions(desired_policy(self.progress.phase, obs, self.progress, self.cfg), obs.policy)
         for action in rules + await threshold_actions(self.rt.hq, self.progress, obs.now, self.cfg):
             await self.apply(action, obs.now)
 
     def _note_contract_rate(self, obs: Observation) -> None:
-        """Keep the latest measured contract rate: it is the one trading is compared with once the window forgets it."""
+        """Keep the latest measured contract rate: trading is compared with it once the window forgets it."""
         income = obs.income
         if income.contract_rate is not None:
             self.progress.contract_rate, self.progress.contract_rate_at = income.contract_rate, income.contract_at
@@ -124,8 +121,7 @@ class StartupController:
             self._log(obs.now, "frozen", text)
 
     async def _rescan_after_orders(self, obs: Observation) -> None:
-        """An order that ended changed the fleet: have the dispatcher list it now (its own nudge may be missed while
-        it is busy), so the next purchase decision counts the new ships."""
+        """An ended order changed the fleet: have the dispatcher list it now (its own nudge may be missed)."""
         orders = {s.actor_id for s in obs.of_kind("buy_ships")}
         if self._orders - orders:
             await self.rt.hq.rescan()
@@ -150,5 +146,5 @@ class StartupController:
 
 
 def _ended_meanwhile(action: Action, result: Result) -> bool:
-    """A stop of an operation that finished between the look and the command did what it was for."""
+    """Stopping an operation that finished meanwhile did what it was for."""
     return isinstance(action.command, StopOperation) and result.error_kind == ErrorKind.CONFLICT

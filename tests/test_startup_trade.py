@@ -81,20 +81,20 @@ def test_the_cargo_type_is_the_best_credits_per_hour_per_credit_unless_configure
     assert cargo.choose({}, cfg) == "SHIP_LIGHT_SHUTTLE"
 
 
-def test_the_extraction_takes_its_transport_from_the_pool_and_the_fleet_buys_only_the_stores():
-    cfg = config(pool_transports=1)  # (off by default: the stores and transports are bought)
-    assert dict(cfg.extraction_fleet())["SHIP_LIGHT_SHUTTLE"] == 2 and dict(cfg.extraction_fleet(False))[
-        "SHIP_LIGHT_SHUTTLE"] == 3
+def test_the_extraction_takes_its_transport_from_the_pool_and_the_fleet_buys_no_shuttle_for_it():
+    cfg = config(pool_transports=1)  # (off by default: the transports are bought)
+    assert dict(cfg.extraction_fleet()).get("SHIP_LIGHT_SHUTTLE", 0) == 0 and dict(cfg.extraction_fleet(False))[
+        "SHIP_LIGHT_SHUTTLE"] == 1
     obs = observation("FPMMVSHHHHH", running=[pool("A-7", "A-8", "A-9", "A-10", "A-11"), *parked(("A-2", Y1))])
     action = decide(Phase.FLEET, obs, progress(Phase.FLEET), cfg)[-1]
-    assert action.command.state["order"] == {"SHIP_LIGHT_SHUTTLE": 7}  # the pool's 5 and the 2 stores
+    assert action.command is None  # the pool's 5 ships are there: no store to buy on top
 
 
 def test_a_crew_ship_the_pool_holds_is_taken_out_of_it_before_the_extraction_starts():
     cfg, running = config(pool_transports=1), pool("A-6", "A-7", "A-8", "A-9", "A-10")
-    obs = observation("FPMMVHHHHHHH", surveys=3, running=[running], leased={"A-10"})
+    obs = observation("FPMMVHHHHH", surveys=3, running=[running], leased={"A-10"})
     crew = extraction_crew(obs, cfg)
-    assert crew.params["transports"] == ["A-10"] and crew.params["sites"][0]["store"] == "A-11"
+    assert crew.params["transports"] == ["A-10"]
     taking = progress(Phase.EXTRACTION)
     action = decide(Phase.EXTRACTION, obs, taking, cfg)[-1]
     assert isinstance(action.command, RemoveMembers) and action.command.ships == ["A-10"]
@@ -109,7 +109,7 @@ def test_a_crew_ship_the_pool_holds_is_taken_out_of_it_before_the_extraction_sta
 def test_the_gate_borrows_its_buyers_from_the_pool_and_buys_none():
     running = pool("A-3", "A-4", "A-5")
     obs = observation("FPHHH", credits=200_000, running=[running], leased={"A-3", "A-4", "A-5"})
-    actions = decide(Phase.GATE, obs, progress(Phase.GATE), config(stores=0, transports=0, trade_ships=3))
+    actions = decide(Phase.GATE, obs, progress(Phase.GATE), config(transports=0, trade_ships=3))
     state = actions[-1].command.state
     assert (state["kind"], state["buyers"], state["borrow"]) == ("build_gate", [], 2)
 

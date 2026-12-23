@@ -53,10 +53,9 @@ def test_the_policy_of_each_phase():
 def test_the_extraction_crew_mines_with_both_miners_and_siphons_at_the_gas_giant():
     crew = extraction_crew(observation("FPMMVSHHH"), config())
     mine, gas = crew.params["sites"]
-    assert (mine["extractors"], mine["store"], mine["surveyor"], mine["mode"]) == (["A-3", "A-4"], "A-7", "A-5",
-                                                                                  "MINE")
-    assert (gas["extractors"], gas["store"], gas["mode"], gas["waypoint"]) == (["A-6"], "A-8", "SIPHON", "auto")
-    assert crew.params["transports"] == ["A-9"] and crew.first == "A-3"
+    assert (mine["extractors"], mine["surveyor"], mine["mode"]) == (["A-3", "A-4"], "A-5", "MINE")
+    assert (gas["extractors"], gas["mode"], gas["waypoint"]) == (["A-6"], "SIPHON", "auto")
+    assert crew.params["transports"] == ["A-7"] and crew.first == "A-3"
     no_gas = observation("FPMMVSHHH", waypoints=[w for w in observation().waypoints if w.type != "GAS_GIANT"])
     assert [s["mode"] for s in extraction_crew(no_gas, config()).params["sites"]] == ["MINE"]
     assert extraction_crew(observation("FP"), config()) is None
@@ -76,12 +75,11 @@ def test_the_extraction_starts_at_once_and_mines_once_surveys_are_cached():
     assert {r: [(e.ship, e.site, e.mode) if not isinstance(e, str) else e for e in es]
             for r, es in start.ships.items()} == {
         "extractor": [("A-3", "auto", "MINE"), ("A-4", "auto", "MINE"), ("A-6", "auto", "SIPHON")],
-        "store": [("A-7", "auto", "MINE"), ("A-8", "auto", "SIPHON")], "surveyor": [("A-5", "auto", "MINE")],
-        "transport": ["A-9"]}
+        "surveyor": [("A-5", "auto", "MINE")], "transport": ["A-7"]}
 
 
 def test_the_gate_waits_for_its_buyers_and_credits_then_ends_when_complete():
-    cfg = config(stores=0, transports=0, gate_buyers=2)
+    cfg = config(transports=0, gate_buyers=2)
     assert "credits" in decide(Phase.GATE, observation("FPHH", credits=100_000), progress(Phase.GATE), cfg)[-1].text
     action = decide(Phase.GATE, observation("FPHH", credits=200_000), progress(Phase.GATE), cfg)[-1]
     assert action.command.state["kind"] == "build_gate" and action.command.state["buyers"] == ["A-3", "A-4"]

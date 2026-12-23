@@ -10,7 +10,6 @@ class Site(BaseModel):
     waypoint: str
     mode: str = "MINE"
     extractors: list[str] = []
-    store: str | None = None
     surveyor: str | None = None
     prefer_goods: list[str] = []
     goods: dict[str, str] = {}

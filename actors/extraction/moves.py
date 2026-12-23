@@ -9,7 +9,7 @@ from runtime.state import BaseState
 
 @dataclass
 class MoveExtractors:
-    """Extractors go to the site at `waypoint` (made with `mode` and `sale`, without a store, if new; here and auto
+    """Extractors go to the site at `waypoint` (made with `mode` and `sale` if new; here and auto
     sell at `sell_at`; `drift`: a far site) once their cycle ends."""
     ships: list[str]
     waypoint: str
@@ -37,9 +37,8 @@ class MoveExtractors:
 @dataclass
 class SetSale:
     """The site's `sale` from each extractor's next cycle (a running leg ends as it was built, a sale included).
-    Here and auto need `sell_at` (found by the caller where the site has none); a site with a store cannot sell
-    itself (remove the store first). Extractors waiting for a transport at a site that now sells itself are released
-    (the actor's next step) and sell what they hold in their next cycle."""
+    Here and auto need `sell_at` (found by the caller where the site has none). Extractors waiting for a transport at
+    a site that now sells itself are released (the actor's next step) and sell what they hold in their next cycle."""
     waypoint: str
     sale: str
     sell_at: list[str] = field(default_factory=list)
@@ -54,14 +53,14 @@ class SetSale:
                                                                 "sell_at": site.sell_at or list(self.sell_at)})
         except ValueError as error:
             raise AllocationError(str(error)) from error
-        site.sale, site.sell_at, site.want_store = new.sale, new.sell_at, new.want_store
+        site.sale, site.sell_at = new.sale, new.sell_at
         _look_now(s)
 
 
 @dataclass
 class RemoveSite:
-    """Wind the site at `waypoint` down: its extractors are removed (each finishes its cycle), then its store gives
-    its cargo away and leaves with the surveyor, and the site is dropped (closing.py). `finishing`: extractors still
+    """Wind the site at `waypoint` down: its extractors are removed (each finishes its cycle), then its surveyor
+    leaves, and the site is dropped (closing.py). `finishing`: extractors still
     in a cycle."""
     waypoint: str
     finishing: list[str] = field(default_factory=list)

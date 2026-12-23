@@ -16,8 +16,8 @@ ORDER = ["BOOT", "PROBES", "PLAN", "TRADE", "trade_pool_started", "trade_ships_r
 # Reached by the background extraction: when, against the phases, depends on the surveys and on where a run resumed.
 BACKGROUND = ("surveys_done", "replan:EXTRACTION", "extraction_started", "mining_started")
 FLEET = {"FRAME_FRIGATE": 1, "FRAME_PROBE": 4, "MOUNT_MINING_LASER_I": 2, "MOUNT_SURVEYOR_I": 1,
-         "MOUNT_GAS_SIPHON_I": 1, "FRAME_SHUTTLE": 8}
-# ... 5 trade shuttles + 3 shuttles bought for the extraction (2 stores, 1 transport)
+         "MOUNT_GAS_SIPHON_I": 1, "FRAME_SHUTTLE": 6}
+# ... 5 trade shuttles + 1 shuttle bought for the extraction (its transport)
 
 
 def _phases(progress) -> list[str]:
@@ -147,7 +147,7 @@ async def test_pool_ships_the_extraction_takes_on_purpose_are_not_bought_again(t
     server, store = world(), StateStore.in_memory()
     run = options(tmp_path, pool_transports=1)
     progress = await run_startup(run, hooks(server, store))
-    assert progress.phase is Phase.DONE and _types(server)["FRAME_SHUTTLE"] == 7  # 5 + 2 stores, no refill purchase
+    assert progress.phase is Phase.DONE and _types(server)["FRAME_SHUTTLE"] == 5  # the pool's 5, no refill purchase
     assert len(progress.pool_target_cut) == 1 and not any(d.key.startswith("refill:") for d in progress.decisions)
     pool = next(p for p in store.load() if p.kind == "multi_ship" and p.template.kind == "trade" and not p.finished)
     assert len(pool.ships) + len(pool.lent) == 4  # the extraction's transport left it for good

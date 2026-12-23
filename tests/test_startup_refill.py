@@ -102,4 +102,4 @@ def test_a_ship_taken_for_good_that_comes_back_does_not_cut_the_target_twice():
 
 def test_the_extraction_takes_no_pool_ships_by_default_so_its_haulers_are_bought():
     assert config().pool_share() == 0
-    assert dict(config().extraction_fleet(True))["SHIP_LIGHT_SHUTTLE"] == config().stores + config().transports
+    assert dict(config().extraction_fleet(True))["SHIP_LIGHT_SHUTTLE"] == config().transports

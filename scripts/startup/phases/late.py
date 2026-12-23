@@ -18,7 +18,7 @@ def gate(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Actio
     With a trade pool: (from `gate_start_credits`) one BuildGate with no ship of its own that borrows up to
     `gate_buyers` pool ships (the pool keeps trading while they are not needed). It is the one operation still started
     with `StartActor`: `StartOperation` needs a ship to lead a gate and this one has none. Without a pool: shuttles
-    bought up to stores + transports + `gate_buyers`, and the free haulers as its buyers, borrowing none. Started
+    bought up to transports + `gate_buyers`, and the free haulers as its buyers, borrowing none. Started
     again (after `gate_retry`) if it ends with the gate unfinished. Complete (as cached): EARN.
     """
     if obs.gate is None or obs.gate_complete:
@@ -27,7 +27,7 @@ def gate(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Actio
     if obs.of_kind("build_gate"):
         return tune(obs, progress, cfg, Phase.GATE) or [wait("gate", "BuildGate runs")]
     pool = obs.trade_pool()
-    target = cfg.stores + cfg.transports + cfg.gate_buyers
+    target = cfg.transports + cfg.gate_buyers
     if pool is None and SHUTTLE in {t for types in obs.yards.values() for t in types} and owned(obs, SHUTTLE) < target:
         return [purchase(obs, progress, cfg, SHUTTLE, target)]
     buyers = [] if pool is not None else _free_haulers(obs)[:max(1, cfg.gate_buyers)]
@@ -65,6 +65,6 @@ def earn(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Actio
 
 
 def _free_haulers(obs: Observation) -> list[str]:
-    """Haulers no actor holds, the extraction's left out (its stores and transports may be between legs)."""
+    """Haulers no actor holds, the extraction's left out (its transports may be between legs)."""
     held = extracting(obs)
     return [s for s in obs.free(HAULERS) if s not in held]

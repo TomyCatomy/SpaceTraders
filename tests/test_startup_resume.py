@@ -15,7 +15,7 @@ from scripts.startup import Phase, run_startup
 from scripts.startup.progress import load_progress
 
 FLEET = {"FRAME_FRIGATE": 1, "FRAME_PROBE": 4, "MOUNT_MINING_LASER_I": 2, "MOUNT_SURVEYOR_I": 1,
-         "MOUNT_GAS_SIPHON_I": 1, "FRAME_SHUTTLE": 8}
+         "MOUNT_GAS_SIPHON_I": 1, "FRAME_SHUTTLE": 6}
 
 
 def _running(store, kind: str) -> list:

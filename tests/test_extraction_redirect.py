@@ -1,4 +1,4 @@
-"""A transport waiting at a site with nothing to take goes to a site whose store has cargo waiting."""
+"""A transport waiting at a site with nothing to take goes to a site whose extractor has cargo waiting."""
 from types import SimpleNamespace
 
 import pytest
@@ -16,12 +16,11 @@ from runtime.store import StateStore
 
 def away() -> FakeServer:
     """The miner brings nothing for a long while (its asteroid yields almost only ice, which is jettisoned: like a
-    miner on a long drift flight); the mine's store already has a little ore."""
+    miner on a long drift flight)."""
     server = world(transport_hold=8)  # small holds and a half-full miner keep the run (and its replays) short
-    server.ships["ST2"].cargo_capacity = 8
     server.ships["M1"].cargo = {"IRON_ORE": 4}
+    server.ships["D1"].cargo = {"HYDROCARBON": 8}  # a full hold waiting at the gas site from the start
     server.add_asteroid(AST, 30, 40, ["ICE_WATER"] * 20 + ["IRON_ORE"])
-    server.ships["ST1"].cargo = {"IRON_ORE": 2}
     return server
 
 
@@ -31,7 +30,7 @@ def state() -> ExtractionState:
     return s
 
 
-async def test_the_transport_goes_to_the_full_store_keeping_its_cargo():
+async def test_the_transport_goes_to_the_waiting_extractor_keeping_its_cargo():
     server = away()
     final, _ = await run_actor(server, StateStore.in_memory(), state(), cache=seeded_cache)
     assert final.status is Status.DONE, final.last_error
@@ -44,7 +43,7 @@ async def test_the_transport_goes_to_the_full_store_keeping_its_cargo():
 
 async def test_redirecting_survives_a_crash_anywhere():
     def compare(snapshot: dict) -> dict:  # which gas is aboard when depends on how the parallel legs interleave
-        return {ship: snapshot["cargo"][ship] for ship in ("ST1", "T1")}  # the mine's ore moved over and was sold
+        return {"T1": snapshot["cargo"]["T1"]}  # the mine's ore moved over and was sold
 
     await assert_crash_safe(away, state, cache=seeded_cache, compare=compare, extra_actors=1)
 
@@ -78,24 +77,24 @@ def waiting(ship: str, at: str, role: SiteRole, capacity: int, units: int) -> Si
                           ready=True, phase=StandPhase.WAIT)
 
 
-@pytest.mark.parametrize("stored, sent", [(0, []), (10, []), (20, ["T1"]), (30, ["T1"]), (40, ["T1", "T2"])])
+@pytest.mark.parametrize("stored, sent", [(0, []), (10, ["T1"]), (20, ["T1"]), (30, ["T1"]), (40, ["T1", "T2"])])
 async def test_only_as_many_transports_go_as_the_waiting_cargo_calls_for(stored: int, sent: list[str]):
     s = extraction([mine_site(), gas_site()], transports=("T1", "T2"))
-    s.heading, s.legs = {"T1": AST, "T2": AST}, {ship: ship for ship in ("T1", "T2", "ST2")}
+    s.heading, s.legs = {"T1": AST, "T2": AST}, {ship: ship for ship in ("T1", "T2", "D1")}
     legs = Legs(waiting("T1", AST, SiteRole.TAKE, 20, 0), waiting("T2", AST, SiteRole.TAKE, 20, 1),
-                waiting("ST2", GAS, SiteRole.STORE, 100, stored))
+                waiting("D1", GAS, SiteRole.GIVE, 100, stored))
     for _ in range(3):
         await send_over(SimpleNamespace(supervisor=legs), s)
     assert legs.changed == sent and [t for t, at in s.heading.items() if at == GAS] == sent
 
 
-@pytest.mark.parametrize("stored, sent", [(39, []), (40, ["T1"])])
+@pytest.mark.parametrize("stored, sent", [(0, []), (5, ["T1"])])
 async def test_a_blocked_site_gets_the_transport_waiting_elsewhere_for_a_diverted_good(stored: int, sent: list[str]):
     held = Diversion(holder="P", contract_id="C1", good="COPPER_ORE", units=20, until=T0 + LATER,
                      reserved={"T1": 20})
     s = extraction([mine_site(), gas_site()], diversions=[held])
-    s.heading, s.legs = {"T1": AST}, {ship: ship for ship in ("T1", "ST2")}
-    legs = Legs(waiting("T1", AST, SiteRole.TAKE, 20, 1), waiting("ST2", GAS, SiteRole.STORE, 40, stored))
+    s.heading, s.legs = {"T1": AST}, {ship: ship for ship in ("T1", "D1")}
+    legs = Legs(waiting("T1", AST, SiteRole.TAKE, 20, 1), waiting("D1", GAS, SiteRole.GIVE, 40, stored))
     for _ in range(2):
         await send_over(SimpleNamespace(supervisor=legs), s)
     assert legs.changed == sent

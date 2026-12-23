@@ -24,7 +24,7 @@ class Phase(StrEnum):
     PLAN = "PLAN"  # the gate's makers and inputs read into a GatePlan (plan_wait at most)
     TRADE = "TRADE"  # cargo ships bought into one trade pool (trade_ships); the command ship picks contracts or trading
     FLEET = "FLEET"  # the extraction fleet bought; the surveyor surveys candidate sites
-    EXTRACTION = "EXTRACTION"  # one extraction operation started (mining site + gas giant site, stores, transports)
+    EXTRACTION = "EXTRACTION"  # one extraction operation started (mining site + gas giant site, transports)
     GATE = "GATE"  # the gate's buyers bought and BuildGate run until the gate is complete
     EARN = "EARN"  # keep earning until the spare cash target
     DONE = "DONE"

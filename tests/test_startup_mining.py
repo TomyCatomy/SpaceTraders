@@ -35,19 +35,17 @@ def test_mining_waits_for_a_survey_then_joins_the_running_extraction():
     assert order.ships == ["A-3", "A-4"]
 
 
-def test_the_surveyor_and_a_store_follow_and_then_it_has_started():
+def test_the_surveyor_follows_and_then_it_has_started():
     site = SiteSpec(waypoint=NEAR, mode="MINE", extractors=["A-3", "A-4"])
     obs, op = gas_only(site)
     assert added(obs, op).command.role == "surveyor"
     site.surveyor = "A-5"
-    assert added(obs, op).command.role == "store"
-    site.store = "A-7"
     assert added(obs, op).milestone == MINING_STARTED
 
 
 def test_a_good_the_plan_wants_is_kept_at_the_added_site():
     from scripts.startup.phases import mining
-    obs, op = gas_only(SiteSpec(waypoint=NEAR, mode="MINE", extractors=["A-3"], store="A-7", surveyor="A-5"))
+    obs, op = gas_only(SiteSpec(waypoint=NEAR, mode="MINE", extractors=["A-3"], surveyor="A-5"))
     inputs, mining.plan_inputs = mining.plan_inputs, lambda *_: ["IRON_ORE", "QUARTZ_SAND"]
     try:
         order = added(obs, op).command
@@ -58,7 +56,7 @@ def test_a_good_the_plan_wants_is_kept_at_the_added_site():
 
 
 def test_the_configured_params_are_set_on_the_added_site():
-    site = SiteSpec(waypoint=NEAR, mode="MINE", extractors=["A-3", "A-4"], store="A-7", surveyor="A-5")
+    site = SiteSpec(waypoint=NEAR, mode="MINE", extractors=["A-3", "A-4"], surveyor="A-5")
     obs, op = gas_only(site)
     params = {"prefer_goods": ["IRON_ORE"], "goods": {"IRON_ORE": "keep"}, "backup": {"IRON_ORE": "transport"}}
     cfg = config(extraction_site_params={"MINE": params})
@@ -108,7 +106,7 @@ def test_goods_no_one_asteroid_yields_get_a_second_site(monkeypatch):
     both = SiteView([quartz, iron], [NEAR], [NEAR])
     obs, op = two_goods(both)
     assert added(obs, op).command.ships == ["A-3"]  # half the miners; the rest wait for the second site
-    done = dict(mode="MINE", store="A-7", surveyor="A-5", prefer_goods=["QUARTZ_SAND"], goods={"QUARTZ_SAND": "keep"})
+    done = dict(mode="MINE", surveyor="A-5", prefer_goods=["QUARTZ_SAND"], goods={"QUARTZ_SAND": "keep"})
     obs, op = two_goods(both, SiteSpec(waypoint=NEAR, extractors=["A-3"], **done))
     order = added(obs, op).command
     assert (order.role, order.site, order.ships) == ("extractor", "X1-TEST-ORE", ["A-4"])

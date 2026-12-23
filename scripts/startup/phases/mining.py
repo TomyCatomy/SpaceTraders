@@ -3,7 +3,7 @@ from scripts.startup.actions import Action, wait
 from scripts.startup.api import AddMembers, RemoveMembers, RunningActor, SetExtractionSale, Site, StopOperation, given
 from scripts.startup.config import StartupConfig
 from scripts.startup.crew import Crew, named_site, share, site_miners
-from scripts.startup.fleet import HAULERS, MINERS, SURVEYORS
+from scripts.startup.fleet import MINERS, SURVEYORS
 from scripts.startup.observe import Observation
 from scripts.startup.plan import wanted_goods
 from scripts.startup.policy import MINING_STARTED
@@ -20,7 +20,7 @@ def plan_inputs(obs: Observation, progress: Progress) -> list[str]:
 def add_mining(obs: Observation, progress: Progress, cfg: StartupConfig, op: RunningActor) -> list[Action]:
     """
     What the running operation still lacks, one step a tick. A first mining site (once surveys are cached), then for
-    each site its surveyor, a store (a free hauler, if any) and the goods to keep and survey for; then a further
+    each site its surveyor and the goods to keep and survey for; then a further
     site for the wanted goods no site yields (`further.py`). With all there, the `mining_started` milestone.
     """
     miners = obs.classes().get(MINERS, [])[:cfg.miners]
@@ -51,13 +51,10 @@ def _first_site(obs: Observation, progress: Progress, cfg: StartupConfig, op: Ru
 
 def _complete(obs: Observation, progress: Progress, cfg: StartupConfig, op: RunningActor, site: Site,
               index: int) -> list[Action]:
-    """The next thing the mining `site` (the `index`th) lacks: its surveyor, a store, its goods."""
+    """The next thing the mining `site` (the `index`th) lacks: its surveyor, its goods."""
     surveyors = obs.classes().get(SURVEYORS, [])
     if site.surveyor is None and index < len(surveyors):
         return _join(obs, progress, cfg, op, "surveyor", [surveyors[index]], site.waypoint)
-    spare = obs.free(HAULERS)
-    if site.store is None and spare:
-        return _join(obs, progress, cfg, op, "store", spare[:1], site.waypoint)
     settings = _settings(obs, progress, cfg, site.waypoint)
     if not _applied(site, settings):
         order = SetExtractionSale(actor_id=op.actor_id, site=site.waypoint, **settings)

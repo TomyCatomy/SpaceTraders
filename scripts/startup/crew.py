@@ -31,9 +31,8 @@ def start_command(crew: Crew, labels: list[str], route_trade: bool = False) -> S
     for spec in crew.params["sites"]:
         at = {"site": spec["waypoint"], "mode": spec["mode"]}
         ships.setdefault("extractor", []).extend(SlotEntry(ship=s, **at) for s in spec["extractors"])
-        for role in ("store", "surveyor"):
-            if spec.get(role):
-                ships.setdefault(role, []).append(SlotEntry(ship=spec[role], **at))
+        if spec.get("surveyor"):
+            ships.setdefault("surveyor", []).append(SlotEntry(ship=spec["surveyor"], **at))
     ships["transport"] = list(crew.params["transports"])
     sites = [{"waypoint": s["waypoint"], "mode": s["mode"], "drift": s["drift"],
               **{k: s[k] for k in SITE_PARAMS if s.get(k)}} for s in crew.params["sites"]]
@@ -45,10 +44,10 @@ def extraction_crew(obs: Observation, cfg: StartupConfig, mine: bool = True, ref
                     inputs: Sequence[str] = ()) -> Crew | None:
     """
     One operation, as run live: a MINE site with the miners (first bought first) at the best ranked surveyed asteroid
-    ("auto"), its store and the surveyor keeping its surveys valid; a SIPHON site with the siphon drones at the best
-    gas giant ("auto") and the second store, if the system has a gas giant; the transports shared. Stores are the
-    first haulers bought, transports the next; haulers the trade pool holds are not taken, except `pool_share` of them
-    when too few others exist (`pool_ships`). Without `mine` only the gas giant site. None when there is no site.
+    ("auto") and the surveyor keeping its surveys valid; a SIPHON site with the siphon drones at the best gas giant
+    ("auto"), if the system has one; the transports shared. Transports are the first haulers bought; haulers the
+    trade pool holds are not taken, except `pool_share` of them when too few others exist (`pool_ships`). Without
+    `mine` only the gas giant site. None when there is no site.
     With the observed `sites` each site is named: the best one its ships reach (cruising before drifting; one that
     `refused` starts counted against twice is passed over; of the rest the one yielding most of the `inputs` goods,
     the plan's wanted goods, and then its surveyor keeps surveys with them: `prefer_goods`), a mode with none
@@ -60,23 +59,21 @@ def extraction_crew(obs: Observation, cfg: StartupConfig, mine: bool = True, ref
     miners = site_miners(obs, cfg, miners, refused or {}, inputs)
     pool = obs.trade_pool()
     outside = [h for h in classes.get(HAULERS, []) if pool is None or h not in pool.ships]
-    wanted = cfg.stores + cfg.transports
+    wanted = cfg.transports
     taken = pool_ships(obs, pool, min(cfg.pool_share(), wanted - len(outside[:wanted])))
-    haulers = outside[:wanted] + taken
-    stores = iter(haulers[:cfg.stores])
-    transports = haulers[cfg.stores:wanted]
+    haulers = transports = outside[:wanted] + taken
     sites = []
     if miners and mine:
-        sites.append({"extractors": miners, "mode": "MINE", "store": next(stores, None), "surveyor": surveyor})
+        sites.append({"extractors": miners, "mode": "MINE", "surveyor": surveyor})
     if siphons and any(w.type == "GAS_GIANT" for w in obs.waypoints or []):
-        sites.append({"extractors": siphons, "mode": "SIPHON", "store": next(stores, None)})
+        sites.append({"extractors": siphons, "mode": "SIPHON"})
     if not sites:
         return None
     sites = [named_site(site, obs, cfg, refused or {}, inputs) for site in sites]
     sites = [site for site in sites if site is not None]
     if not sites:
         return None
-    named = [s for site in sites for s in [*site["extractors"], site.get("store"), site.get("surveyor")] if s]
+    named = [s for site in sites for s in [*site["extractors"], site.get("surveyor")] if s]
     return Crew(ships=named + transports, params={"sites": sites, "transports": transports},
                 from_pool=tuple(s for s in haulers if s in taken))
 

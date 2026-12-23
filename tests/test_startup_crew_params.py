@@ -1,5 +1,5 @@
-"""The startup's extraction crew forwards the config's site params (prefer_goods, goods, ...) and its store and
-transport roles to the extraction operation."""
+"""The startup's extraction crew forwards the config's site params (prefer_goods, goods, ...) and its transport
+role to the extraction operation."""
 from support.startup import config, hooks, options, world
 from support.startup_obs import observation
 
@@ -11,13 +11,13 @@ PARAMS = {"MINE": {"prefer_goods": ["QUARTZ_SAND"], "goods": {"QUARTZ_SAND": "ke
                    "backup": {"QUARTZ_SAND": "transport"}}}
 
 
-def test_the_start_command_forwards_the_configured_site_params_and_the_store_and_transport_roles():
+def test_the_start_command_forwards_the_configured_site_params_and_the_transport_role():
     cfg = config(extraction_site_params=PARAMS)
     cmd = start_command(extraction_crew(observation("FPMMVSHHH"), cfg), [])
     mine, gas = cmd.params["sites"]
     assert mine["prefer_goods"] == ["QUARTZ_SAND"] and mine["goods"]["ICE_WATER"] == "jettison"
     assert mine["backup"] == {"QUARTZ_SAND": "transport"} and "prefer_goods" not in gas
-    assert [e.ship for e in cmd.ships["store"]] == ["A-7", "A-8"] and cmd.ships["transport"] == ["A-9"]
+    assert "store" not in cmd.ships and cmd.ships["transport"] == ["A-7"]
 
 
 def test_without_config_the_sites_carry_only_waypoint_mode_and_drift():

@@ -38,9 +38,9 @@ class StartupConfig(PlanSettings):
     - Probes are cheap (23-27k) and make purchases immediate: one parked at each shipyard we buy from (`stay`; at most
       `parked_probes_max`, X1-AN9 had 3 yards), plus as many scouting probes as keep every market re-read within
       `scout_refresh` (`scout`; `scouting.py`, from `scout_probes` up to `scout_probes_max`).
-    - Extraction fleet (the shape running live): 2 mining drones in one operation, 1 siphon drone, 1 surveyor, a
-      store ship per site and transports. Drones net about 5-8k/h each (journal "Decisions"): they never pay for the
-      gate, so they come after the probes.
+    - Extraction fleet: 2 mining drones in one operation, 1 siphon drone, 1 surveyor and transports (no store ships:
+      extractors sell at a market next to their site or wait for a transport). Drones net about 5-8k/h each (journal
+      "Decisions"): they never pay for the gate, so they come after the probes.
     - The gate cost 1,171,428 live (FAB_MATS 335 units at 1,270-2,784, ADVANCED_CIRCUITRY 79 at 5,912-8,555) and took
       about 2 h of running with 3 shuttles. A price cap of 2,000 stalled it for 30 min (our own buying lifted FAB_MATS
       from 1,270 to 2,003), so by default no cap: BuildGate pays at most the known price x 1.25 each round.
@@ -89,7 +89,6 @@ class StartupConfig(PlanSettings):
     surveyors: int = 3  # SHIP_SURVEYOR: surveys candidates first, then keeps the mining site's surveys valid
     min_surveys: int = 1  # valid surveys in the system before the mining site is ranked and started
     command_surveys: int = 3  # sites the command ship surveys first, once, from FLEET on (0: never)
-    stores: int = 2  # SHIP_LIGHT_SHUTTLE parked at the sites as stores (one per site)
     transports: int = 1  # SHIP_LIGHT_SHUTTLE carrying the sites' output to market
     extraction_drift: bool = True  # a site no ship cruises to (tank too small for the escape): drift there, last
     extraction_site_params: dict[str, dict[str, Any]] = field(default_factory=dict)  # by mode: crew.SITE_PARAMS
@@ -122,9 +121,9 @@ class StartupConfig(PlanSettings):
 
     def extraction_fleet(self, pooled: bool = True) -> list[tuple[str, int]]:
         """What the FLEET phase buys, in this order (the order is the priority when money runs short). Shuttles: the
-        stores and the transports a trade pool does not give (`pool_share`; `pooled`: whether one trades)."""
+        transports a trade pool does not give (`pool_share`; `pooled`: whether one trades)."""
         return [(MINER, self.miners), (SURVEYOR, self.surveyors), (SIPHON, self.siphons),
-                (SHUTTLE, self.stores + self.transports - self.pool_share(pooled))]
+                (SHUTTLE, self.transports - self.pool_share(pooled))]
 
     def pool_share(self, pooled: bool = True) -> int:
         """Transports the extraction takes from the trade pool (none when nothing trades)."""
@@ -139,6 +138,7 @@ class StartupConfig(PlanSettings):
 
     @classmethod
     def from_dict(cls, values: dict[str, Any]) -> "StartupConfig":
+        values = {k: v for k, v in values.items() if k != "stores"}  # sites have no store ship any more
         known = {f.name for f in fields(cls)}
         unknown = sorted(set(values) - known)
         if unknown:

@@ -146,18 +146,20 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   has the good, jettison other yields, until `units` gained or the hold is full). `extract/` (`ExtractCargo`, kind `extract_cargo`: extract (MINE, best
   survey by value) or siphon (SIPHON, `fleet.siphon`) at one site until free room is under one yield, jettisoning
   only goods no market buys). `extraction/` (`Extraction`: extraction sites, one actor over every site's extractors,
-  parked store ship and surveyor, and the transports they share; it does every transfer; transports sell with
+  and surveyor, and the transports they share (no store ships: a site sells directly or by transports; an idle
+  transport waits at an uncovered site; `meanwhile.py`: sell at the market next to the site while no transport is at
+  hand; `legacy.py`: states saved with stores); it does every transfer; transports sell with
   `SellCargo(route=True)`, a per-trip sale route priced with our own impact; `rank_sites` / `survey_candidates`; the
-  `extraction` and `survey_sites` jobs; store and transports from params or pool loans; far sites: trips carry FUEL,
+  `extraction` and `survey_sites` jobs; transports from params or pool loans; far sites: trips carry FUEL,
   a site's `drift` / `SurveyState.one_way` fly there keeping only the fuel to drift out; `access.py`: how each ship
   reaches a site, for the ranking and HQ `extraction-sites?ships=&drift=`; a transport leaves once the site will fill
   it on arrival (`departure.py`, from each extractor's measured `rates.py`); goods worth less than `min_value_share`
   x the site's best are jettisoned; `ExtractionControl` adds, removes (after their cycle) and moves ships of a
   running extraction by role, like MultiShipControl, with `drift` for far sites (`reach.py`: found per ship and site
-  from `access.py` when not given); a site left without extractors winds down (`closing.py`: store and surveyor
+  from `access.py` when not given); a site left without extractors winds down (`closing.py`: surveyor
   released, site dropped, no site left: DONE; `remove_extraction_site`, HQ `DELETE /operations/{id}/sites/{w}`); `sizing.py`: `transports_needed`; `earnings.py`: credits per
   hour per extractor per site; `sale.py`: a site's `sale` mode, chosen per extractor cycle:
-  `transport` (default), `here` (no store or transports: the extractors sell their own cargo at the markets within
+  `transport` (default), `here` (no transports: the extractors sell their own cargo at the markets within
   `SELL_HERE_DISTANCE` (10, `nearby.py`) that buy its goods, `SellCargo(markets=sell_at)`, checked when set:
   `NoSaleMarket`), `auto` (here, or transports once they net 25% more; never extractors travelling), `best` (manual
   only: extractors carry their cargo away; discouraged); job param / `AddMembers` / `MoveMembers` `sale`,
@@ -167,9 +169,9 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   / `backups`; `selling.py`: the steps after extracting, per mode: `SellCargo(only=, hold=, reserve=)` here / best,
   a GIVE stand-by for transports, `ExtractCargo(dump=, hold=, overflow=)`; `setsite.py`: the `SetSite` change;
   `actors/holdroom.py`: `excess_units`, what a hold keeps of its kept goods, capacity less one yield) the modes are
-  transport, here, best, auto, keep (store, else the extractor's hold, else the backup) and jettison; legacy `keep`
-  lists map onto `goods`; `sale.hauls` says whether a site needs transports; `transfers.hold_kept` makes an extractor
-  hold kept goods once the store is full; `diversion.reserve_held`: an extractor delivers a diverted good it holds;
+  transport, here, best, auto, keep (the extractor's hold, else the backup) and jettison; legacy `keep`
+  lists map onto `goods`; `sale.hauls` says whether a site needs transports; `transfers.hold_kept` makes extractors
+  hold their kept goods; `diversion.reserve_held`: an extractor delivers a diverted good it holds;
   `diversion.py`: a contract plan's claim on units of a good (`ExtractionState.diversions`), carried to
   the contract by the transports (or the extractors of a sell-here site) before they sell the rest, lapsing with its
   window or its holder. FakeServer: `add_gas_giant`.

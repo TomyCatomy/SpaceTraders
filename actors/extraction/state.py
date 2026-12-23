@@ -7,6 +7,7 @@ from pydantic import model_validator
 
 from actors.extract import MINE, SIPHON
 from actors.extraction.diversion_model import Diversion, ExtractionDiversions
+from actors.extraction.legacy import drop_stores
 from actors.extraction.members import ExtractionMembers
 from actors.extraction.rank import HAUL_TIME_VALUE
 from actors.extraction.site import SiteSpec
@@ -47,6 +48,7 @@ class ExtractionState(ExtractionMembers, ExtractionDiversions, BaseState):
     min_value_share: float = DEFAULT_MIN_VALUE_SHARE  # a site without `min_value`: keep goods worth this x the best
     leaving: dict[str, str | None] = {}  # ship -> the site it moves to once its leg ends (None: it leaves the actor)
     released: list[str] = []  # the latest ships that left (removed by a control command)
+    selling_off: list[str] = []  # leaving ships that still make one sale of their cargo (legacy.py)
     unread: list[str] = []  # ships added while running, read before their first leg
     diversions: list[Diversion] = []  # units carried to a contract instead of sold (diversion.py)
 
@@ -65,7 +67,6 @@ class ExtractionState(ExtractionMembers, ExtractionDiversions, BaseState):
     location: dict[str, str] = {}  # transport -> its waypoint as last seen (between cycles)
     sale_point: dict[str, str] = {}  # site -> where its latest load was sold last
     sale_view: dict[str, Any] = {}  # self-selling site -> its latest leg's sale choice and values (sale.py)
-    held: dict[str, dict[str, int]] = {}  # site -> the goods its store holds, as of the latest RUN step
     sizing: dict[str, Any] = {}  # transports needed per site and in all (sizing.py), as of the latest RUN step
     cycles: dict[str, int] = {}  # ship -> cycles finished
     ship_failures: dict[str, int] = {}  # ship -> failed cycles in a row
@@ -80,6 +81,11 @@ class ExtractionState(ExtractionMembers, ExtractionDiversions, BaseState):
     earned: int = 0
     trips: list[dict[str, Any]] = []  # the latest sale trips: ship, site, sold, earned, planned value
     problems: list[str] = []  # the latest failures
+
+    @model_validator(mode="before")
+    @classmethod
+    def _without_stores(cls, data: Any) -> Any:
+        return drop_stores(data)
 
     @model_validator(mode="after")
     def _check(self) -> "ExtractionState":
@@ -106,8 +112,7 @@ class ExtractionState(ExtractionMembers, ExtractionDiversions, BaseState):
         return {ship_lease(ship) for ship in self.all_ships()}  # lent to the legs; this actor transfers between them
 
     def missing(self) -> int:
-        stores = sum(site.store is None and site.want_store for site in self.sites)
-        return stores + max(0, self.transports_wanted - len(self.transports))
+        return max(0, self.transports_wanted - len(self.transports))
 
     def ship_request(self) -> ShipRequest | None:
         count = self.missing() - len(self.offered)

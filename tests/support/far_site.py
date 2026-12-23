@@ -56,7 +56,7 @@ def seed_far(cache: SqlFetchCache, server: FakeServer | None = None) -> SqlFetch
 
 
 def far_extraction(**site) -> ExtractionState:
-    spec = SiteSpec(**{"waypoint": FAR, "extractors": ["M1"], "store": "ST1", **site})
+    spec = SiteSpec(**{"waypoint": FAR, "extractors": ["M1"], **site})
     return ExtractionState(sites=[spec], transports=["T1"], max_trips=1, time_value=0.1, burn=False)
 
 

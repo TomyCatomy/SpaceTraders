@@ -44,11 +44,13 @@ class Ctx:
 
 
 def test_a_transport_leaves_once_the_site_will_fill_it_on_arrival():
-    s = extraction([mine_site(store=None, extractors=["M1", "M2"])], system=SYSTEM)
+    s = extraction([mine_site(extractors=["M1", "M2"])], system=SYSTEM)
     s.capacity, s.speed, s.location = {"T1": 16, "M1": 8, "M2": 8}, {"T1": 10}, {"T1": A1}
     ctx = Ctx(seeded_cache(StateStore.in_memory()))
     s.rates = {"M1": [[4.0, 100.0]], "M2": [[4.0, 100.0]]}  # 0.08/s; A1 -> AST: 50 in BURN at speed 10, 78 s
-    assert departs_for(s, ctx, "T1", {}) is None  # nothing there, no trip time known
+    assert departs_for(s, ctx, "T1", {}).waypoint == AST  # no transport at the site or on its way: it waits there
+    s.transports, s.legs, s.heading = ["T1", "T2"], {"T2": "leg"}, {"T2": AST}
+    assert departs_for(s, ctx, "T1", {}) is None  # covered; nothing there, no trip time known
     s.rates = {"M1": [[16.0, 100.0]], "M2": [[16.0, 100.0]]}  # 0.32/s x 78 s = 25 > 16 (capped at the holds)
     assert departs_for(s, ctx, "T1", {A1: (0, 0), AST: (30, 40)}).waypoint == AST
     s.burn = False  # CRUISE: 140 s
@@ -60,9 +62,10 @@ def test_a_transport_leaves_once_the_site_will_fill_it_on_arrival():
 
 
 def test_a_small_site_fills_a_big_transport_when_full():
-    s = extraction([mine_site(store=None)], system=SYSTEM)
+    s = extraction([mine_site()], system=SYSTEM)
     s.capacity, s.location = {"T1": 80, "M1": 8}, {"T1": AST}
     s.rates = {"M1": [[10.0, 10.0]]}
+    s.transports, s.legs, s.heading = ["T1", "T2"], {"T2": "leg"}, {"T2": AST}
     assert departs_for(s, Ctx(), "T1", {}) is None  # full on arrival, but nothing held now
     outlook = {"held": 8, "rate": 1.0, "capacity": 8, "committed": 0}
     assert expected(outlook, 0) == (8, True)

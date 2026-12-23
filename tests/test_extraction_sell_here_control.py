@@ -33,12 +33,12 @@ def job(site: dict):
 def test_the_job_checks_for_a_market_nearby():
     state = job({"extractor": "D1", "mode": "SIPHON", "waypoint": GAS, "sale": "here"})
     site = state.sites[0]
-    assert site.sale == "here" and site.sell_at == [GM] and site.store is None and not site.want_store
-    assert state.missing() == 0  # nothing to borrow: no store, no transport
+    assert site.sale == "here" and site.sell_at == [GM]
+    assert state.missing() == 0  # nothing to borrow: no transport
     with pytest.raises(NoSaleMarket, match="no known market"):
         job({"extractor": "D1", "mode": "SIPHON", "waypoint": GAS2, "sale": "here"})
-    with pytest.raises(ValueError, match="no store"):
-        job({"extractor": "D1", "mode": "SIPHON", "waypoint": GAS, "sale": "here", "store": "ST2"})
+    legacy = job({"extractor": "D1", "mode": "SIPHON", "waypoint": GAS, "sale": "here", "store": "ST2"})
+    assert "ship:ST2" not in legacy.claims()  # older settings naming a store: ignored
     assert not job({"extractor": "D1", "mode": "SIPHON", "waypoint": GAS}).sites[0].self_selling()  # as before
 
 
@@ -46,7 +46,7 @@ def test_changes_at_a_sell_here_site():
     s = selling_here()
     AddRole(lambda *_: None, "extractor", ["D2"], GAS)(s)  # sale None: as the site is
     assert s.sites[0].extractors == ["D1", "D2"]
-    for bad in [AddRole(lambda *_: None, "store", ["ST2"], GAS),
+    for bad in [AddRole(lambda *_: None, "store", ["ST2"], GAS),  # no such role any more
                 AddRole(lambda *_: None, "extractor", ["X"], GAS, sale="transport"),
                 AddRole(lambda *_: None, "extractor", ["X"], GAS2, "SIPHON", sale="here")]:  # unchecked: no sell_at
         with pytest.raises(AllocationError):
@@ -74,7 +74,7 @@ async def test_drones_join_leave_and_move_to_a_sell_here_site():
     fleet = {s: info(s, ship.location) for s, ship in server.ships.items()}
     async with Supervisor(ctx, store) as supervisor:
         control = ExtractionControl(supervisor, lambda: fleet)
-        normal = SiteSpec(waypoint=GAS2, mode="SIPHON", extractors=["D2"], want_store=False)
+        normal = SiteSpec(waypoint=GAS2, mode="SIPHON", extractors=["D2"])
         state = selling_here([normal], transports=("T1",), max_trips=None)
         supervisor.add(state)
         with pytest.raises(AllocationError, match="sells transport"):

@@ -64,11 +64,11 @@ def test_a_pool_whose_ships_all_wait_out_of_work_is_waiting():
 
 
 def test_members_by_role():
-    site = SiteSpec(waypoint="X1-T-A", mode="MINE", extractors=["E1", "E2"], store="ST", surveyor="SU")
+    site = SiteSpec(waypoint="X1-T-A", mode="MINE", extractors=["E1", "E2"], surveyor="SU")
     extraction = ExtractionState(sites=[site], transports=["H1"], borrowed=["H1"])
     assert {(m.ship, m.role, m.site, m.lent) for m in members_of(extraction)} == {
-        ("E1", "extractor", "X1-T-A", False), ("E2", "extractor", "X1-T-A", False), ("ST", "store", "X1-T-A", False),
-        ("SU", "surveyor", "X1-T-A", False), ("H1", "transport", None, True)}
+        ("E1", "extractor", "X1-T-A", False), ("E2", "extractor", "X1-T-A", False), ("SU", "surveyor", "X1-T-A", False),
+        ("H1", "transport", None, True)}
     contract = ContractPlanState(ship="C1", buyers=["B1"], borrowed=["B1"])
     assert [(m.ship, m.role, m.lent) for m in members_of(contract)] == [
         ("C1", "command", False), ("B1", "buyer", True)]
