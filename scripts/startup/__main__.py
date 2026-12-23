@@ -8,10 +8,14 @@ import signal
 import sys
 from pathlib import Path
 
-from client.client import API_BASE_URL
 from scripts.startup.app import RunHooks, StartupOptions, run_startup
 from scripts.startup.config import StartupConfig
-from scripts.startup.register import ACCOUNT_TOKEN_VARIABLE, RegistrationError, account_token
+from scripts.startup.register import (
+    ACCOUNT_TOKEN_VARIABLE,
+    API_BASE_URL,
+    RegistrationError,
+    account_token,
+)
 from scripts.startup.serve import parse_bind
 
 

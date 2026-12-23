@@ -48,7 +48,7 @@ def flight_times(cache: Cache, system: str, ship: Annotated[list[str], Query()],
 
 @router.get("/systems/{system}/scout-plan", response_model=ScoutPlan)
 def scout_plan(cache: Cache, system: str, refresh: Annotated[float, Query(gt=0)],
-               floor: Annotated[int, Query(ge=1)] = 1, ceiling: Annotated[int, Query(ge=1)] = 20) -> ScoutPlan:
+               floor: Annotated[int, Query(ge=0)] = 1, ceiling: Annotated[int, Query(ge=0)] = 20) -> ScoutPlan:
     """The fewest scout probes (from `floor` to `ceiling`) that re-read every cached marketplace of `system` within
     `refresh` seconds."""
     cached = cache.waypoints(system)

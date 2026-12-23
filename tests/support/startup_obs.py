@@ -4,12 +4,13 @@ from pydantic_core import to_jsonable_python
 from actors.jobs import ShipInfo
 from actors.multi_ship import MultiShipState
 from actors.operations import actor_view
+from actors.scout.plan import probes_for
 from actors.stay import StayState
 from actors.trade import TradeState
 from models.systems.waypoint import Waypoint
 from runtime.clock import FakeClock
 from runtime.state import BaseState
-from scripts.startup.api import RunningActor
+from scripts.startup.api import RunningActor, ScoutPlan
 from scripts.startup.observe import Observation
 from scripts.startup.progress import Phase, Progress
 from support.startup import A1, GATE, Y1, Y2
@@ -29,6 +30,15 @@ def ships(spec: str) -> dict[str, ShipInfo]:
     """One ship per letter (F frigate, P probe, M miner, S siphon, V surveyor, H hauler), named A-1, A-2, ..."""
     return {f"A-{n}": ShipInfo(symbol=f"A-{n}", system="X1-TEST", waypoint=A1, nav_status="DOCKED", **KINDS[c])
             for n, c in enumerate(spec, start=1)}
+
+
+def scouted(obs: Observation, cfg) -> Observation:
+    """`obs` with the scout plan HQ would answer for its waypoints (`GET /systems/{s}/scout-plan`)."""
+    coords = {w.symbol: (w.x, w.y) for w in sorted(obs.waypoints or [], key=lambda w: w.symbol)
+              if any(t.symbol == "MARKETPLACE" for t in w.traits or [])}
+    probes, longest = probes_for(coords, cfg.scout_refresh, cfg.scout_probes, cfg.scout_probes_max)
+    obs.scouting = ScoutPlan(markets=len(coords), probes=probes, rotation_seconds=longest)
+    return obs
 
 
 def views(*states) -> list:

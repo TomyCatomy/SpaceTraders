@@ -12,7 +12,7 @@ async def test_a_failing_part_is_passed_over_and_logs_nothing():
             raise RuntimeError(name)
 
     run = progress(Phase.GATE)
-    assert await shadow(observation("FPHH"), run, Broken(), config(), lambda: [], Broken()) == []
+    assert await shadow(observation("FPHH"), run, config(), lambda: [], Broken()) == []
 
 
 def test_the_planner_line_names_both_forecasts():

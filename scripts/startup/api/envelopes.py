@@ -56,3 +56,45 @@ class Ship(BaseModel):
 
 class ShipRead(BaseModel):
     ship: Ship
+
+
+class Destination(BaseModel):
+    symbol: str
+
+
+class Route(BaseModel):
+    destination: Destination
+    departureTime: datetime
+    arrival: datetime
+
+
+class Nav(BaseModel):
+    status: str
+    route: Route
+
+
+class Cooldown(BaseModel):
+    expiration: datetime | None = None
+
+
+class CargoItem(BaseModel):
+    symbol: str
+    units: int
+
+
+class Cargo(BaseModel):
+    capacity: int
+    units: int
+    inventory: list[CargoItem] = []
+
+
+class ShipState(BaseModel):
+    """What the checks read of a ship in `/fleet/details`."""
+    symbol: str
+    nav: Nav
+    cooldown: Cooldown
+    cargo: Cargo
+
+
+class ShipStateRead(BaseModel):
+    ship: ShipState

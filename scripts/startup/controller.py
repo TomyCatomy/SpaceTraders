@@ -26,7 +26,7 @@ log = logging.getLogger("startup")
 
 class StartupController:
     """
-    A front end of HQ: it reads (HQ's API; for now also cache and supervisor) and sends HQ, over HTTP, the commands
+    A front end of HQ: it reads and commands HQ over its HTTP API only: the commands
     (rules, StartOperation, AddMembers / RemoveMembers, StopOperation, StartActor for what is no operation: reads, ship
     purchases, the borrowing gate). Every action is logged as a `Decision` with its reason and outcome; waiting reasons
     only when they change. `report` (a JSON file, plus a markdown summary next to it) is rewritten after every tick, so
@@ -44,7 +44,8 @@ class StartupController:
         self.progress.runs += 1
         self.progress.command_mode_at = self.progress.command_mode_at or now
         self.progress.reach(self.progress.phase, now)
-        with Waker(self.rt, self.cfg.tick_seconds, next_event) as waker:
+        self._save()  # this run counts even if it is killed before its first look ends
+        async with Waker(self.rt, self.cfg.tick_seconds, next_event) as waker:
             while not await self.tick():
                 await waker.wait()
         return self.progress
@@ -59,7 +60,7 @@ class StartupController:
         self._note_contract_rate(obs)
         self._note_freeze(obs)
         keep_rows(self.progress, data_rows(obs, self.progress, self.cfg))
-        lines = await shadow(obs, self.progress, self.rt.cache.reader, self.cfg, lambda: obs.history, self.rt.hq)
+        lines = await shadow(obs, self.progress, self.cfg, lambda: obs.history, self.rt.hq)
         lines += await feed_test(obs, self.progress, self.rt.hq, self.cfg)  # before decide: it holds feeds
         for key, text in lines:
             self._log(obs.now, key, text)

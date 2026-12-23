@@ -13,9 +13,11 @@ class HqComputedReads(HistoryReads):
         return await self._get(f"/systems/{system}/extraction-sites", list[computed.SiteRank], mode=mode,
                                ships=ships, drift=ships if drift else [], order="value")
 
-    async def flight_times(self, system: str, ships: list[str], sites: list[str]) -> list[computed.FlightTime]:
+    async def flight_times(self, system: str, ships: list[str], sites: list[str],
+                           drift: bool = False) -> list[computed.FlightTime]:
         """Each cached ship's flight to each site; neither list may be empty."""
-        return await self._get(f"/systems/{system}/flight-times", list[computed.FlightTime], ship=ships, site=sites)
+        return await self._get(f"/systems/{system}/flight-times", list[computed.FlightTime], ship=ships, site=sites,
+                               drift=drift)
 
     async def survey_tour(self, ship: str, **params: Any) -> bool:
         """Whether the `survey_sites` job would take `ship` (params `drift`, `within`, `near`)."""

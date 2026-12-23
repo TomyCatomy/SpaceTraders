@@ -6,6 +6,7 @@ from typing import Any
 
 from scripts.startup.api import HqClient
 from scripts.startup.checks import check
+from scripts.startup.checks.reads import check_reads
 from scripts.startup.config import StartupConfig
 from scripts.startup.observe import Observation
 from scripts.startup.plan import pick_maker
@@ -19,12 +20,12 @@ from scripts.startup.rates.trade import trade_rate
 log = logging.getLogger("startup")
 
 
-async def shadow(obs: Observation, progress: Progress, reader: Any, cfg: StartupConfig,
+async def shadow(obs: Observation, progress: Progress, cfg: StartupConfig,
                  operations: Any, hq: HqClient) -> list[tuple[str, str]]:
     """The (key, text) lines to log now: each finding when it first holds, the planner's view every `data_every`."""
     lines: list[tuple[str, str]] = []
     try:
-        lines += _findings(obs, progress, reader, cfg, operations)
+        lines += _findings(obs, progress, await check_reads(hq, obs), cfg, operations)
     except Exception:  # report only: never the reason a run stops
         log.exception("shadow: _findings failed")
     try:

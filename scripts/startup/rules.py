@@ -9,6 +9,11 @@ def _body(rule: Rule) -> dict[str, Any]:
     return rule.model_dump(mode="json", exclude={"id"})
 
 
+def _changes(rule: Rule) -> dict[str, Any]:
+    """What an update sends: HQ's rule patch takes no `when` (every rule's is "idle") and refuses unknown fields."""
+    return {k: v for k, v in _body(rule).items() if k != "when"}
+
+
 def rule_commands(wanted: Policy, current: dict) -> list[tuple[str, str, Any]]:
     """
     (key, text, command) steps. A wanted rule that equals a stored one (ids aside: the rules a run stored before step 8
@@ -40,7 +45,7 @@ def rule_commands(wanted: Policy, current: dict) -> list[tuple[str, str, Any]]:
 def _change(rule: Rule, old: Rule | None, position: int) -> tuple[str, str, Any]:
     if old is not None:
         return (f"policy:update:{rule.id}", f"change rule {rule.id} to {_what(rule)}",
-                UpdateRule(rule_id=rule.id, changes=_body(rule)))
+                UpdateRule(rule_id=rule.id, changes=_changes(rule)))
     return (f"policy:add:{rule.id}", f"add rule {rule.id}: {_what(rule)}",
             AddRule(rule=rule.model_dump(mode="json"), position=position))
 

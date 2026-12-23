@@ -1,8 +1,6 @@
 """The extraction's reads: what each miner, siphon and surveyor has produced, and how far its site is."""
 from typing import Any
 
-from actors.extraction import craft_of, flight_seconds, fuel_stations
-from actors.trade import cached_coords
 from scripts.startup.checks.facts import ExtractorFact
 from scripts.startup.observe import Observation
 
@@ -12,19 +10,18 @@ def observe_extractors(obs: Observation, reader: Any) -> dict[str, ExtractorFact
     runs = [s for s in obs.of_kind("extraction") if not s.paused and not s.stopping]
     if not runs or obs.system is None:
         return out
-    coords, stations = cached_coords(reader, obs.system), fuel_stations(reader, obs.system)
     for state in runs:
         for site in state.sites:
             for ship in site.extractors:
                 role = "miner" if site.mode == "MINE" else "siphon"
                 out[ship] = ExtractorFact(role, site.waypoint, _marks(state, reader, ship),
-                                          flight=_flight(reader, coords, stations, ship, site),
+                                          flight=_flight(reader, ship, site),
                                           why=_why(state, reader, ship))
             if site.surveyor:
                 views = reader.surveys(waypoint=site.waypoint, valid_at=obs.now)
                 out[site.surveyor] = ExtractorFact(
                     "surveyor", site.waypoint, [v.signature for v in views], idle_ok=bool(views),
-                    flight=_flight(reader, coords, stations, site.surveyor, site),
+                    flight=_flight(reader, site.surveyor, site),
                     why=_why(state, reader, site.surveyor))
     return out
 
@@ -54,7 +51,7 @@ def _why(state: Any, reader: Any, ship: str) -> str:
     return "its leg runs: check where it is (fuel, a long trip) and whether the site yields goods worth keeping"
 
 
-def _flight(reader: Any, coords: dict, stations: list[str], ship: str, site: Any) -> float | None:
+def _flight(reader: Any, ship: str, site: Any) -> float | None:
     """Its whole flight to the site as known now: the leg it is flying, plus the rest as TravelTo would plan it from
     where that leg ends (a long trip is several legs, and timing the last alone calls the ship idle)."""
     cached = reader.ship(ship)
@@ -64,6 +61,5 @@ def _flight(reader: Any, coords: dict, stations: list[str], ship: str, site: Any
     leg = (route.arrival - route.departureTime).total_seconds() if nav.status == "IN_TRANSIT" else 0.0
     if leg and route.destination.symbol == site.waypoint:
         return leg
-    rest = flight_seconds(coords, stations, route.destination.symbol, site.waypoint,
-                          craft_of(cached.value, site.drift), cached.value.fuel.current)
+    rest = reader.flight(ship, site.waypoint)
     return None if rest is None else leg + rest

@@ -6,12 +6,16 @@ from typing import Any
 import httpx
 
 from scripts.startup.api.computed_reads import HqComputedReads
+from scripts.startup.api.events import HqEvents
 from scripts.startup.api.reads import HqUnavailable
 from scripts.startup.api.requests import request_of
 from scripts.startup.api.results import ErrorKind, Result
 
 
 class HqClient(HqComputedReads):
+    def events(self, types: list[str]) -> HqEvents:
+        return HqEvents(self._http, types)
+
     async def execute(self, command: Any) -> Result:
         method, path, body = request_of(command)
         try:

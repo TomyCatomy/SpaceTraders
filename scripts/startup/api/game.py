@@ -68,6 +68,7 @@ class Market(BaseModel):
 
 
 class Survey(BaseModel):
+    signature: str = ""
     waypoint: str
     deposits: list[str]
 
@@ -75,6 +76,7 @@ class Survey(BaseModel):
 class Price(BaseModel):
     market: str
     good: str
+    listing: str = ""
     purchase_price: int
 
 

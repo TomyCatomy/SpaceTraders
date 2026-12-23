@@ -1,6 +1,7 @@
 """How many probes the startup script keeps: scouts follow the system's market tour, one parked per yard, top-ups."""
 from support.startup import A1, Y1, Y2, config
-from support.startup_obs import observation, parked, progress
+from support.startup_obs import observation as unscouted
+from support.startup_obs import parked, progress, scouted
 
 from models.systems.waypoint import Waypoint, WaypointTrait
 from scripts.startup.api import StartActor
@@ -8,7 +9,11 @@ from scripts.startup.buying import park_yards, probes_base, probes_wanted
 from scripts.startup.phases import decide
 from scripts.startup.phases.topup import topup
 from scripts.startup.progress import Phase
-from scripts.startup.scouting import scouting_note, scouts_for
+from scripts.startup.scouting import scouting_note
+
+
+def observation(*args, **kwargs):
+    return scouted(unscouted(*args, **kwargs), config())
 
 
 def _trait(symbol: str) -> WaypointTrait:
@@ -27,26 +32,27 @@ def system(markets: int, spacing: int = 60, yards: tuple[str, ...] = (Y1, Y2)) -
 
 def test_scouts_follow_the_tour_more_markets_need_more_probes():
     cfg = config(scout_probes=1)
-    counts = [probes_wanted(observation(waypoints=system(n)), cfg) - len(park_yards(observation(), cfg))
+    counts = [probes_wanted(scouted(observation(waypoints=system(n)), cfg), cfg) - len(park_yards(observation(), cfg))
               for n in (2, 8, 16, 30)]
     assert counts == sorted(counts) and counts[0] == 1 and counts[-1] > counts[1] > 1
-    obs = observation(waypoints=system(30))
-    count, longest = scouts_for(*_args(obs, cfg))
-    assert longest <= cfg.scout_refresh and scouts_for(_args(obs, cfg)[0], cfg.scout_refresh, 1, count - 1)[1] > longest
+    obs = scouted(observation(waypoints=system(30)), cfg)
+    count, longest = obs.scouting.probes, obs.scouting.rotation_seconds
+    assert longest <= cfg.scout_refresh
+    fewer = scouted(observation(waypoints=system(30)), config(scout_probes=1, scout_probes_max=count - 1))
+    assert fewer.scouting.rotation_seconds > longest
     assert f"30 markets: {count} scouting probes" in scouting_note(obs, cfg)
-
-
-def _args(obs, cfg):
-    from scripts.startup.scouting import market_places
-    return market_places(obs), cfg.scout_refresh, cfg.scout_probes, cfg.scout_probes_max
 
 
 def test_a_shorter_refresh_needs_more_probes_and_the_maximum_caps_them():
     obs = observation(waypoints=system(30))
     slow, fast = config(scout_refresh=7200.0), config(scout_refresh=600.0)
-    assert probes_wanted(obs, slow) < probes_wanted(obs, config()) < probes_wanted(obs, fast)
+
+    def wanted(cfg) -> int:
+        return probes_wanted(scouted(obs, cfg), cfg)
+
+    assert wanted(slow) < wanted(config()) < wanted(fast)
     capped = config(scout_refresh=60.0, scout_probes_max=3)
-    assert probes_wanted(obs, capped) == len(park_yards(obs, capped)) + 3
+    assert wanted(capped) == len(park_yards(obs, capped)) + 3
     assert "capped" in scouting_note(obs, capped)
 
 

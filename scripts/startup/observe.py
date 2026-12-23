@@ -2,7 +2,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from scripts.startup.api import RunningActor, ShipInfo, SupplyChain, Waypoint
+from scripts.startup.api import RunningActor, ScoutPlan, ShipInfo, SupplyChain, Waypoint
 from scripts.startup.cargo import CargoOption
 from scripts.startup.fleet import COMMAND, HAULERS, by_class
 from scripts.startup.income import Income
@@ -22,6 +22,7 @@ class Observation:
     waypoints: list[Waypoint] | None = None  # the home system's complete list, if cached
     yards: dict[str, list[str]] = field(default_factory=dict)  # cached shipyard -> ship types it sells
     prices: dict[str, int] = field(default_factory=dict)  # ship type -> cheapest known price in the system
+    scouting: ScoutPlan | None = None  # HQ's scout plan for the system's markets
     ships: dict[str, ShipInfo] = field(default_factory=dict)  # the dispatcher's last scan
     scanned_at: datetime | None = None  # ... and when it was taken
     leased: set[str] = field(default_factory=set)  # ships some actor holds

@@ -10,6 +10,7 @@ from runtime.store import StateStore
 from scripts.startup import RunHooks, StartupConfig, StartupOptions
 from support.hq import on_loop
 from support.idle import next_event_or_idle
+from support.sse import streamed
 
 AGENT = "STARTER"
 A1, M1, Y1, Y2 = "X1-TEST-A1", "X1-TEST-M1", "X1-TEST-Y1", "X1-TEST-Y2"
@@ -91,10 +92,13 @@ def hooks(server: FakeServer, store: StateStore) -> RunHooks:
 
 class InProcessHQ(httpx.ASGITransport):
     """The run's HQ requests answered in process, all on the event loop (`support.hq.on_loop`): over a socket, or with
-    a route on a worker thread, how far the actors get under the FakeClock would depend on the machine."""
+    a route on a worker thread, how far the actors get under the FakeClock would depend on the machine. The endless
+    `GET /events` is streamed (`support.sse`): `ASGITransport` would wait for its end."""
 
     async def handle_async_request(self, request):
         with on_loop():
+            if request.url.path == "/events":
+                return await streamed(self.app, request)
             return await super().handle_async_request(request)
 
 

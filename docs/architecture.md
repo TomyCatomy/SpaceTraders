@@ -1478,22 +1478,24 @@ times. Shutdown saves nothing extra: the store already holds each actor's last c
 `python -m scripts.startup --symbol S --faction F --token-file T --target-credits N` registers a new agent (the token
 into `T`, 0600, never printed; a saved token is reused) and runs it unattended to a complete jump gate plus `N`
 credits. Run the same command again after a crash: it resumes.
-- **In-process, on HQ's runtime** (`runtime.py`, the wiring of `live_services`): scheduler, client, store, SQL cache,
-  Supervisor, Dispatcher in one process, with its own database (`--db`). Driving an HQ over HTTP would add a port,
-  a second process holding the token and a second failure point for nothing: the controller sends the same
-  commands HQ does (`Dispatcher.execute`). The database can be handed to HQ afterwards to keep the agent running.
-- **The controller** (`controller.py`) is a front end, not an actor: each tick (`waker.py`: when a top-level actor
-  finishes, else every `tick_seconds` of the runtime's clock) it observes (`observe.py`: cached agent, waypoints,
-  shipyards, construction and surveys; the dispatcher's scan; running actors and leases; the operations and pending
-  starts), sets the automation rules the phase wants (`policy.py` builds them, `rules.py` turns the difference to the
-  stored rules into `AddRule` / `UpdateRule` / `DeleteRule` / `OrderRules` / `SetAutomation`: a rule equal to a stored
-  one keeps it whatever its id, so a resumed run does not churn the rules) and applies the phase's decisions
-  (`phases/`, pure functions returning `Action`s). It speaks the operations interface (operations design, "Step 8 as
-  built"): `StartOperation` (trade pool, extraction), `AddMembers` (with `buy` entries), `RemoveMembers`,
-  `StopOperation`, `UpdateOperation` (the `startup` labels); `StartActor` only for what is no operation (reads, the
-  fleet purchases, the borrowing gate).
+- **A client of HQ.** `serve.py` starts HQ inside the script's process through HQ's one entry point for that
+  (`hq/launch.py` `launched_hq(settings)`: database, token, port, game URL; `live_services` behind the HTTP API), with
+  its own database (`--db`), and from then on the script only speaks HTTP to it: reads, commands and `GET /events`.
+  The one other import of the code base is registration's `client/` (there is no agent for HQ to run yet);
+  `tests/test_startup_imports.py` allows exactly these two. One process, so one token holder; the database can be
+  handed to `python -m hq` afterwards to keep the agent running.
+- **The controller** (`controller.py`) is a front end, not an actor: each tick (`waker.py`: when `/events` shows a
+  top-level actor finishing, else every `tick_seconds` of the run's clock) it observes (`look.py` / `snapshot.py`:
+  agent, waypoints, shipyards, construction, surveys, `GET /observation` and HQ's computed views, such as site ranks,
+  flight times and the scout plan), sets the automation rules the phase wants (`policy.py` builds them, `rules.py`
+  turns the difference to the stored rules into `AddRule` / `UpdateRule` / `DeleteRule` / `OrderRules` /
+  `SetAutomation`: a rule equal to a stored one keeps it whatever its id, so a resumed run does not churn the rules)
+  and applies the phase's decisions (`phases/`, pure functions returning `Action`s). It speaks the operations interface
+  (operations design, "Step 8 as built"): `StartOperation` (trade pool, extraction), `AddMembers` (with `buy`
+  entries), `RemoveMembers`, `StopOperation`, `UpdateOperation` (the `startup` labels); `StartActor` only for what is
+  no operation (reads, the fleet purchases, the borrowing gate).
 - **Phases**, forward only: BOOT (waypoints and shipyards read; contracts start) -> PROBES (one probe parked per
-  shipyard we buy from with unique `stay` rules, plus the scouting probes that keep every market re-read within `scout_refresh`, `scouting.py`; `phases/topup.py` buys what is missing later) -> TRADE (`phases/trade.py`:
+  shipyard we buy from with unique `stay` rules, plus the scouting probes that keep every market re-read within `scout_refresh`, HQ's scout plan; `phases/topup.py` buys what is missing later) -> TRADE (`phases/trade.py`:
   `trade_ships` (5) cargo ships, one at a time, into one trade pool; below) -> FLEET (2 mining drones, 3 surveyors,
   siphon drone, the stores and the transports the pool does not give, each when the credits cover it; each surveyor runs `survey_sites` over its share of the candidates) -> EXTRACTION (passes at once; in the background one
   `extraction` operation (`StartOperation`, ships by role, each site named `auto` and told apart by its mode): the

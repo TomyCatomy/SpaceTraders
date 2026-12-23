@@ -4,7 +4,7 @@ from typing import Any
 import httpx
 from pydantic import TypeAdapter
 
-from scripts.startup.api import envelopes, game
+from scripts.startup.api import computed, envelopes, game
 from scripts.startup.api.views import AgentRead, DispatcherView
 
 TIMEOUT = 120.0  # seconds of real time
@@ -86,3 +86,11 @@ class HqReads:
         """The cached ship's engine speed; None if it was never read."""
         found = await self._get("/fleet/details", list[envelopes.ShipRead], ship=symbol)
         return found[0].ship.engine.speed if found else None
+
+    async def ship_details(self, symbols: list[str]) -> list[envelopes.ShipState]:
+        """The cached ships of `symbols` (ones never read are left out)."""
+        return [r.ship for r in await self._get("/fleet/details", list[envelopes.ShipStateRead], ship=symbols)]
+
+    async def scout_plan(self, system: str, refresh: float, floor: int, ceiling: int) -> computed.ScoutPlan:
+        return await self._get(f"/systems/{system}/scout-plan", computed.ScoutPlan, refresh=refresh, floor=floor,
+                               ceiling=ceiling)

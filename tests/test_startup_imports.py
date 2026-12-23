@@ -1,12 +1,17 @@
-"""The startup script is to reach the runtime only through HQ's HTTP API. Until the switch is done, the direct imports
-it still has are listed in `support/startup_imports.json`; the list may only shrink."""
+"""The startup script reaches the runtime only through HQ's HTTP API: it imports nothing of it but the two entries
+below."""
 import ast
-import json
 from pathlib import Path
 
-BANNED = ("actors", "client", "models", "runtime")
+BANNED = ("actors", "client", "hq", "models", "runtime")
 ROOT = Path(__file__).resolve().parents[1] / "scripts" / "startup"
-ALLOWED = Path(__file__).parent / "support" / "startup_imports.json"
+ALLOWED = {
+    # The launcher starts HQ, in its own process, through HQ's one entry point; then it is an HTTP client like any.
+    ("serve.py", "hq.launch"),
+    # Registering comes before there is an agent for HQ to run: it calls the game itself.
+    ("register.py", "client.client"),
+    ("register.py", "client.httpx_wrapping.internal_client"),
+}
 
 
 def _modules(path: Path) -> set[str]:
@@ -23,14 +28,6 @@ def _direct_imports() -> set[tuple[str, str]]:
     return {(path.relative_to(ROOT).as_posix(), module) for path in ROOT.rglob("*.py") for module in _modules(path)}
 
 
-def _allowed() -> set[tuple[str, str]]:
-    listed = json.loads(ALLOWED.read_text(encoding="utf-8"))
-    return {(file, module) for file, modules in listed.items() for module in modules.split()}
-
-
-def test_the_startup_script_gains_no_direct_runtime_import():
-    assert sorted(_direct_imports() - _allowed()) == [], "go through HQ's HTTP API instead"
-
-
-def test_the_list_of_remaining_direct_imports_holds_no_stale_entry():
-    assert sorted(_allowed() - _direct_imports()) == [], "remove them from support/startup_imports.json"
+def test_the_startup_script_imports_the_runtime_only_where_justified():
+    assert sorted(_direct_imports() - ALLOWED) == [], "go through HQ's HTTP API instead"
+    assert sorted(ALLOWED - _direct_imports()) == [], "drop the stale entry from ALLOWED"

@@ -41,6 +41,7 @@ class DispatcherView(BaseModel):
 
 
 class AgentData(BaseModel):
+    symbol: str
     credits: int
     headquarters: str
 

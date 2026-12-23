@@ -14,10 +14,8 @@ from scripts.startup.checks import observe_extraction as seen
     ("IN_ORBIT", "STOP", 5000.0, 5000.0),
     ("IN_TRANSIT", "STOP", None, None),  # the rest cannot be planned
 ])
-def test_the_flight_is_the_leg_flown_plus_the_rest(monkeypatch, status, heading, rest, whole):
+def test_the_flight_is_the_leg_flown_plus_the_rest(status, heading, rest, whole):
     route = NS(departureTime=NOW, arrival=NOW + timedelta(seconds=1200), destination=NS(symbol=heading))
-    ship = NS(nav=NS(status=status, route=route), fuel=NS(current=50))
-    monkeypatch.setattr(seen, "craft_of", lambda *_: None)
-    monkeypatch.setattr(seen, "flight_seconds", lambda *_: rest)
-    reader = NS(ship=lambda _: NS(value=ship))
-    assert seen._flight(reader, {}, [], "A-1", NS(waypoint="SITE", drift=True)) == whole
+    ship = NS(nav=NS(status=status, route=route))
+    reader = NS(ship=lambda _: NS(value=ship), flight=lambda *_: rest)
+    assert seen._flight(reader, "A-1", NS(waypoint="SITE", drift=True)) == whole

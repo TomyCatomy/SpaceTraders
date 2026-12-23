@@ -16,6 +16,12 @@ class FlightTime(BaseModel):
     seconds: int | None = None
 
 
+class ScoutPlan(BaseModel):
+    markets: int
+    probes: int
+    rotation_seconds: float
+
+
 class SurveyTour(BaseModel):
     takes: bool
 

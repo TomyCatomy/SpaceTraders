@@ -53,5 +53,5 @@ def test_a_rule_with_a_stored_id_and_other_content_is_updated_and_the_rescan_per
     wanted = policy(Rule.starting("survey_sites", id="startup-survey", ships=["A-6"]), rescan=300)
     update, rescan = commands(wanted, current)
     assert isinstance(update, UpdateRule) and update.rule_id == "startup-survey"
-    assert update.changes["match"]["ships"] == ["A-6"]
+    assert update.changes["match"]["ships"] == ["A-6"] and "when" not in update.changes
     assert rescan == SetAutomation(changes={"rescan_seconds": 300})

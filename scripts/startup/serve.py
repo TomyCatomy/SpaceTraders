@@ -1,22 +1,34 @@
-"""`serving_hq`: HQ's HTTP API (`hq.app.create_app`) over the startup run's own runtime, inside the same event loop."""
-import asyncio
-import contextlib
-import logging
-import socket
-from collections.abc import AsyncIterator, Iterator
+"""The launcher: start HQ through its one entry point (`hq/launch.py`) on the run's database, then talk to it over HTTP
+like any client. The only module of the script that imports HQ."""
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from typing import Any
 
 import httpx
-import uvicorn
-from fastapi import FastAPI
 
-from hq.app import create_app
-from hq.services import HQServices
+from hq.launch import HQSettings, Wiring, launched_hq
 from scripts.startup.api import HqClient
-from scripts.startup.runtime import StartupRuntime
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 LOOPBACK = ("127.0.0.1", 0)  # any free port
+
+
+@dataclass
+class Launch:
+    """What HQ is started with."""
+    db: str
+    token: str
+    game_url: str
+    policy: dict[str, Any]  # used only when the database holds no dispatcher yet
+    bind: tuple[str, int] = LOOPBACK
+    # test stand-ins (see `RunHooks`)
+    transport: httpx.AsyncBaseTransport | None = None
+    clock: Any = None
+    store: Any = None
+    rate_limited: bool = True
+    hq_transport: Callable[[Any], httpx.AsyncBaseTransport] | None = None
+    hq_serving: Callable[[str], Awaitable[None]] | None = None
 
 
 def parse_bind(text: str) -> tuple[str, int]:
@@ -28,63 +40,18 @@ def parse_bind(text: str) -> tuple[str, int]:
     return host, int(port)
 
 
-def hq_services(rt: StartupRuntime) -> HQServices:
-    """The run's objects as HQ's services (the same set `hq/services.py` `live_services` builds)."""
-    return HQServices(dispatcher=rt.dispatcher, cache=rt.cache.reader, scheduler=rt.scheduler,
-                      agent_symbol=rt.agent_symbol, clock=rt.clock, api_usage=rt.api_usage, budget=rt.budget)
-
-
-class _EmbeddedServer(uvicorn.Server):
-    """No signal handlers: the run's own Ctrl-C handling stays in charge."""
-
-    @contextlib.contextmanager
-    def capture_signals(self) -> Iterator[None]:
-        yield
-
-
 @asynccontextmanager
-async def serving_hq(rt: StartupRuntime, bind: tuple[str, int]) -> AsyncIterator[tuple[str, FastAPI]]:
-    """Serve HQ on `bind` while the block runs (yields its base URL and the app).
-    The socket is bound first, so a busy port fails before anything starts; requests wait in its backlog until the
-    server runs. On exit the server stops (open `/events` streams are ended) before the runtime goes down."""
-    sock = _listen(*bind)
-    services = hq_services(rt)
-    app = create_app(services=_provided(services))
-    app.state.hq = services  # requests in process (tests) need not wait for the server's startup
-    server = _EmbeddedServer(uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=5))
-    task = asyncio.create_task(server.serve([sock]))
-    host, port = sock.getsockname()[:2]
-    logging.getLogger("startup").info("serving HQ on http://%s:%s (no authentication)", host, port)
-    try:
-        yield f"http://{host}:{port}", app
-    finally:
-        server.should_exit = True
-        await task
-        sock.close()
-
-
-@asynccontextmanager
-async def connected(rt: StartupRuntime, url: str,
-                    transport: httpx.AsyncBaseTransport | None = None) -> AsyncIterator[None]:
-    """`rt.hq`: the client the controller sends its commands with, while the block runs."""
-    rt.hq = HqClient(url, transport)
-    try:
-        yield
-    finally:
-        await rt.hq.close()
-
-
-def _listen(host: str, port: int) -> socket.socket:
-    sock = socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    sock.bind((host, port))
-    sock.listen(128)
-    sock.setblocking(False)
-    return sock
-
-
-def _provided(services: HQServices):
-    @asynccontextmanager
-    async def factory() -> AsyncIterator[HQServices]:
-        yield services  # owned by the run, not by the app
-    return factory
+async def running_hq(launch: Launch) -> AsyncIterator[HqClient]:
+    """HQ runs (and serves `launch.bind`) while the block does; yields the client connected to it."""
+    host, port = launch.bind
+    settings = HQSettings(host=host, port=port, db_path=launch.db, agent_token=launch.token,
+                          game_url=launch.game_url, initial_policy=launch.policy)
+    wiring = Wiring(launch.transport, launch.clock, launch.store, launch.rate_limited)
+    async with launched_hq(settings, wiring) as served:
+        hq = HqClient(served.url, launch.hq_transport and launch.hq_transport(served.app))
+        try:
+            if launch.hq_serving:
+                await launch.hq_serving(served.url)
+            yield hq
+        finally:
+            await hq.close()

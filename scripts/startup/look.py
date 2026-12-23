@@ -1,9 +1,8 @@
-"""`observe`: fill an `Observation` from HQ's answers (`snapshot.py`), the computed views among them; only the check
-that they match the running actors still reads the supervisor."""
+"""`observe`: fill an `Observation` from HQ's answers (`snapshot.py`), the computed views among them."""
 import logging
 
 from scripts.startup import trade_budget
-from scripts.startup.api import HqUnavailable
+from scripts.startup.api import DispatcherView, HqUnavailable
 from scripts.startup.config import StartupConfig
 from scripts.startup.fleet import SURVEYORS
 from scripts.startup.observe import Observation
@@ -30,7 +29,7 @@ async def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: P
     try:
         for _ in range(SNAPSHOT_TRIES):  # an actor started or ended meanwhile: the answers may disagree
             snap = await take_snapshot(rt.hq, cfg, phase, rt.clock.now())
-            if [a.actor_id for a in snap.view.actors] == [s.actor_id for s in _running(rt)]:
+            if _ids(snap.view) == _ids(await rt.hq.observation()):
                 break
         return await _build(rt, snap, cfg, phase, feeders)
     except HqUnavailable as error:
@@ -38,9 +37,9 @@ async def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: P
         return None
 
 
-def _running(rt: StartupRuntime) -> list:
-    """The running top-level actors' states, live."""
-    return [s for s in rt.supervisor.running() if s.parent_id is None]
+def _ids(view: DispatcherView) -> list[str]:
+    """The running top-level actors."""
+    return [a.actor_id for a in view.actors]
 
 
 async def _build(rt: StartupRuntime, snap: Snapshot, cfg: StartupConfig | None, phase: Phase | None,
@@ -59,6 +58,8 @@ async def _build(rt: StartupRuntime, snap: Snapshot, cfg: StartupConfig | None, 
     obs.feed_sales, obs.bought_at = snap.feed_sales, snap.bought_at
     observe_yards(obs, snap)
     observe_site(obs, snap)
+    if cfg is not None:
+        obs.scouting = await rt.hq.scout_plan(obs.system, cfg.scout_refresh, cfg.scout_probes, cfg.scout_probes_max)
     obs.surveys = len(snap.surveys)
     obs.freeze = observe_freeze(snap, cfg) if cfg is not None else None
     if cfg is not None and phase is not None and phase.at_least(Phase.TRADE):

@@ -86,7 +86,8 @@ def test_the_job_takes_the_most_promising_sites_and_no_loaded_hold():
 async def test_a_run_surveys_once_with_the_command_ship_and_then_goes_on(tmp_path):
     server, store = world(), StateStore.in_memory()
     server.ships[f"{AGENT}-1"].mounts = ["MOUNT_SURVEYOR_I"]
-    progress_ = await run_startup(options(tmp_path), hooks(server, store))
+    # no bought surveyor: else whether it or the command ship gets to the sites first is a matter of timing
+    progress_ = await run_startup(options(tmp_path, surveyors=0), hooks(server, store))
 
     assert progress_.phase is Phase.DONE and COMMAND_SURVEYED in progress_.milestones
     records = next(s for s in store.load() if s.kind == "dispatcher").operations.values()
