@@ -59,7 +59,7 @@ def scout_plan(cache: Cache, system: str, refresh: Annotated[float, Query(gt=0)]
 
 @router.get("/fleet/ships/{ship}/survey-tour", response_model=SurveyTour)
 def survey_tour(hq: Services, cache: Cache, ship: str, drift: bool = True,
-                within: Annotated[float | None, Query(gt=0)] = None, near: str | None = None) -> SurveyTour:
+                within: Annotated[float | None, Query(ge=0)] = None, near: str | None = None) -> SurveyTour:
     """Whether the `survey_sites` job (params `drift`, `within`, `near`) would take the ship now, without starting
     anything. Sites refused for good before are skipped."""
     state = hq.dispatcher.scan_state()

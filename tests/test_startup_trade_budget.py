@@ -3,7 +3,8 @@ from types import SimpleNamespace as NS
 
 from support.startup_obs import NOW, observation
 
-from scripts.startup.trade_budget import traders, trading_budget
+from runtime.budget import BudgetSpec, cargo_value, unit_price
+from scripts.startup.trade_budget import TRADERS, traders, trading_budget
 
 
 def _buy(ship, good, units, price, kind="multi_ship"):
@@ -19,8 +20,14 @@ def _reader(entries, aboard, sells=0, listed=()):
 
 
 def _cash(obs, reader):
-    spec = trading_budget(obs, reader)
-    return None if spec is None else spec.cash_target
+    body = trading_budget(obs, unit_price(reader, obs.now, obs.system, TRADERS))
+    if body is None:
+        return None
+    cargo = body.pop("cargo")
+    spec = BudgetSpec(name="trading", **body)  # as HQ's PUT builds it
+    ships = list(dict.fromkeys([*cargo["ships"], *cargo["destinations"]]))
+    spec.held = cargo_value(reader, spec, obs.now, ships, cargo["destinations"], per_unit=cargo["per_unit"])
+    return spec.cash_target
 
 
 def test_room_times_price_less_the_goods_aboard_and_a_feeder_load_only_at_a_profit():

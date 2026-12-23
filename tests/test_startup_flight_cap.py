@@ -1,6 +1,7 @@
 """The flight cap: a site a ship that would work it needs longer than `site_flight_max` to fly to is not used."""
 from support.extraction import AST, T0, seed
 from support.extraction import world as extraction_world
+from support.hq import serving_cache
 from support.startup import A1, config, hooks, options
 from support.startup_far import FAR_AST, far_world
 from support.startup_obs import observation, progress
@@ -34,17 +35,17 @@ def seconds_to(cache, symbol: str, site: str) -> int:
                           ship.nav.route.destination.symbol, site, craft_of(ship), ship.fuel.current)
 
 
-def test_the_views_mark_the_sites_the_whole_flight_to_which_is_too_long():
+async def test_the_views_mark_the_sites_the_whole_flight_to_which_is_too_long():
     cache, ship = seeded()
     seconds = seconds_to(cache, ship, AST)
     assert seconds > 0
 
-    def view(limit: int) -> SiteView:
-        cfg = config(site_flight_max=limit)
-        return site_views(cache.reader, SYSTEM, T0, cfg, {"MINE": [ship]})["MINE"]
+    async def view(limit: int) -> SiteView:
+        async with serving_cache(cache.reader, T0) as hq:
+            return (await site_views(hq, SYSTEM, config(site_flight_max=limit), {"MINE": [ship]}))["MINE"]
 
-    assert view(seconds).within(AST) and not view(seconds - 1).within(AST)
-    assert view(seconds - 1).far[AST] == (ship,)
+    assert (await view(seconds)).within(AST) and not (await view(seconds - 1)).within(AST)
+    assert (await view(seconds - 1)).far[AST] == (ship,)
 
 
 def test_the_survey_tour_takes_only_sites_within_the_flight_cap():

@@ -1,6 +1,8 @@
 """Shared helpers of the hq tests."""
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from unittest.mock import patch
 
@@ -16,9 +18,12 @@ from hq.settings import HQSettings
 from runtime.actor import StepContext
 from runtime.api_usage import ApiUsageReader, ApiUsageRecorder
 from runtime.budget import Budget
-from runtime.cache import SqlFetchCache
+from runtime.cache import CacheReader, SqlFetchCache
+from runtime.clock import FakeClock
+from runtime.events import EventBus
 from runtime.store import StateStore
 from runtime.supervisor import Supervisor
+from scripts.startup.api import HqClient
 from support.dispatcher import settle, world
 
 
@@ -117,3 +122,15 @@ class _TestServices:
         finally:
             await scheduler.aclose()
             self.usage.flush()
+
+
+@asynccontextmanager
+async def serving_cache(cache: CacheReader, now: datetime) -> AsyncIterator[HqClient]:
+    """The startup script's client of an HQ with only `cache`, at `now`: for the routes that read nothing else."""
+    app = create_app()
+    app.state.hq = HQServices(dispatcher=None, cache=cache, events=EventBus(), clock=FakeClock(now))
+    hq = HqClient("http://hq", httpx.ASGITransport(app))
+    try:
+        yield hq
+    finally:
+        await hq.close()

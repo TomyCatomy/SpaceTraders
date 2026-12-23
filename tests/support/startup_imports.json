@@ -1,14 +1,10 @@
 {
  "__main__.py": "client.client",
  "app.py": "actors.dispatcher client.client runtime.clock runtime.store",
- "cargo.py": "actors.prospect.opportunities actors.prospect.score",
  "checks/observe_extraction.py": "actors.extract actors.extraction actors.trade",
  "checks/observe_feeds.py": "runtime.stalled",
  "income.py": "runtime.cache.reader_ledger",
  "observe.py": "runtime.state",
- "observe_plan.py": "actors.extract actors.extraction.rank",
- "observe_survey.py": "actors.extraction actors.jobs",
- "observe_trade.py": "actors.prospect.opportunities actors.prospect.score",
  "phases/mining.py": "actors.extraction actors.extraction.setsite",
  "phases/scouts.py": "actors.multi_ship actors.scout",
  "rates/feed.py": "runtime.cache.reader_ledger",
@@ -17,7 +13,5 @@
  "register.py": "client.client client.httpx_wrapping.internal_client models.agents.requests.register_agent_req",
  "runtime.py": "actors.dispatcher actors.fetch client.agent client.client client.contracts client.fleet client.httpx_wrapping.internal_client client.scheduler client.systems runtime.actor runtime.api_usage runtime.budget runtime.cache runtime.clock runtime.store runtime.supervisor",
  "scouting.py": "actors.scout.assign actors.scout.split",
- "sites.py": "actors.extract actors.extraction actors.trade",
- "trade_budget.py": "runtime.budget",
  "waker.py": "runtime.events"
 }

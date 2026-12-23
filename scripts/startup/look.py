@@ -1,5 +1,6 @@
 """`observe`: fill an `Observation` from HQ's answers (`snapshot.py`), plus, until they move there too, the running
-actors' states and the views computed on the cache."""
+actors' states and what is still computed on the cache
+here (ledger and price history)."""
 import logging
 
 from scripts.startup import trade_budget
@@ -32,10 +33,10 @@ async def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: P
             snap = await take_snapshot(rt.hq, cfg, phase)
             if snap.view.running == [s.actor_id for s in _running(rt)]:
                 break
+        return await _build(rt, snap, cfg, phase, feeders)
     except HqUnavailable as error:
         log.warning("no look this tick: %s", error)
         return None
-    return _build(rt, snap, cfg, phase, feeders)
 
 
 def _running(rt: StartupRuntime) -> list:
@@ -43,7 +44,7 @@ def _running(rt: StartupRuntime) -> list:
     return [s for s in rt.supervisor.running() if s.parent_id is None]
 
 
-def _build(rt: StartupRuntime, snap: Snapshot, cfg: StartupConfig | None, phase: Phase | None,
+async def _build(rt: StartupRuntime, snap: Snapshot, cfg: StartupConfig | None, phase: Phase | None,
            feeders) -> Observation:
     reader, now, view = rt.cache.reader, rt.clock.now(), snap.view
     obs = Observation(now=now, feeders=set(feeders), ships={s.symbol: s for s in view.ships}, running=_running(rt),
@@ -55,16 +56,15 @@ def _build(rt: StartupRuntime, snap: Snapshot, cfg: StartupConfig | None, phase:
         return obs
     obs.credits, obs.agent_at, obs.hq = agent.agent.credits, agent.fetched_at, agent.agent.headquarters
     obs.system = obs.hq.rsplit("-", 1)[0]
-    obs.ship_room = rt.budget and trade_budget.ship_room(rt, obs, cfg)
     obs.waypoints = snap.waypoints
     observe_yards(obs, snap)
     observe_site(obs, snap)
     obs.surveys = len(snap.surveys)
     obs.freeze = observe_freeze(obs, reader, cfg) if cfg is not None else None
     if cfg is not None and phase is not None and phase.at_least(Phase.TRADE):
-        observe_trade(obs, snap, reader, cfg, phase)
+        await observe_trade(obs, snap, rt.hq, reader, cfg, phase)
     if cfg is not None and phase is not None and phase.at_least(Phase.FLEET):
-        observe_survey(obs, rt, cfg)
+        await observe_survey(obs, rt.hq, cfg)
     if cfg is not None and phase is not None and phase.at_least(Phase.PLAN) and obs.gate_complete is not True:
         observe_gate(obs, snap, reader, cfg)
         observe_plan(obs, snap)
@@ -72,5 +72,6 @@ def _build(rt: StartupRuntime, snap: Snapshot, cfg: StartupConfig | None, phase:
         observe_next(obs, snap)
     if cfg is not None and phase in (Phase.EXTRACTION, Phase.GATE, Phase.EARN):
         classes = obs.classes()
-        obs.sites = site_views(reader, obs.system, now, cfg, crews_of(classes, cfg), classes.get(SURVEYORS, []))
+        obs.sites = await site_views(rt.hq, obs.system, cfg, crews_of(classes, cfg), classes.get(SURVEYORS, []))
+    obs.ship_room = await trade_budget.ship_room(rt.hq, obs, cfg)
     return obs

@@ -1,14 +1,14 @@
-"""Where the extraction may go: the sites its ships can reach and leave again, best first (read from the cache).
+"""Where the extraction may go: the sites its ships can reach and leave again, best first (HQ's site ranks and flight
+times).
 A site farther than `site_flight_max` of flight (all hops) from a ship that would work it is not used."""
 from dataclasses import dataclass, field
-from datetime import datetime
-from typing import Any, Sequence
+from typing import Sequence
 
-from actors.extract import MINE, SIPHON
-from actors.extraction import SiteRank, craft_of, flight_seconds, fuel_stations, rank_sites
-from actors.trade import cached_coords
+from scripts.startup.api import HqClient, SiteRank
 from scripts.startup.config import StartupConfig
 from scripts.startup.fleet import MINERS, SIPHONS, SURVEYORS
+
+MINE, SIPHON = "MINE", "SIPHON"  # the extraction modes
 
 
 @dataclass(frozen=True)
@@ -33,47 +33,40 @@ class SiteView:
         return not set(self.far.get(waypoint, ())) & set(self.crew if ships is None else ships)
 
 
-def site_views(reader: Any, system: str, now: datetime, cfg: StartupConfig,
-               crews: dict[str, list[str]],
-               surveyors: Sequence[str] = ()) -> dict[str, SiteView]:
+async def site_views(hq: HqClient, system: str, cfg: StartupConfig, crews: dict[str, list[str]],
+                     surveyors: Sequence[str] = ()) -> dict[str, SiteView]:
     """Per mode (MINE, SIPHON) the view for the ships that would run there (`crews`: mode -> ships); `surveyors`:
     all of them, each timed for the mining sites."""
     views = {}
     for mode, ships in crews.items():
-        view = _view(reader, system, now, mode, ships, cfg.extraction_drift)
+        view = await _view(hq, system, mode, ships, cfg.extraction_drift)
         others = [s for s in surveyors[:cfg.surveyors] if mode == MINE and s not in ships]
         view.crew = tuple(ships)
-        view.far = _far(reader, system, view.reachable, [*ships, *others], cfg.site_flight_max)
+        view.far = await _far(hq, system, view.reachable, [*ships, *others], cfg.site_flight_max)
         views[mode] = view
     return views
 
 
-def _view(reader: Any, system: str, now: datetime, mode: str, ships: list[str], drift: bool) -> SiteView:
-    cached = [c for c in (reader.ship(s) for s in ships) if c is not None]
-    plain = rank_sites(reader, system, now, mode, crafts=[craft_of(c.value) for c in cached])
+async def _view(hq: HqClient, system: str, mode: str, ships: list[str], drift: bool) -> SiteView:
+    plain = await hq.extraction_sites(system, mode, ships)
     view = SiteView(known=[r.waypoint for r in plain])
     view.choices = [_choice(r, False) for r in plain if _usable(r) and r.reachable is not False]
     view.reachable = [r.waypoint for r in plain if r.reachable is not False]
-    if drift and cached:
-        far = rank_sites(reader, system, now, mode, crafts=[craft_of(c.value, True) for c in cached])
+    if drift and ships:  # none of them cached: every site is in `reachable` already, so nothing is added
+        far = await hq.extraction_sites(system, mode, ships, drift=True)
         view.choices += [_choice(r, True) for r in far if _usable(r) and r.waypoint not in view.reachable
                          and r.reachable is not False]
         view.reachable += [r.waypoint for r in far if r.reachable is not False and r.waypoint not in view.reachable]
     return view
 
 
-def _far(reader: Any, system: str, sites: list[str], ships: list[str], limit: int) -> dict[str, tuple[str, ...]]:
+async def _far(hq: HqClient, system: str, sites: list[str], ships: list[str],
+               limit: int) -> dict[str, tuple[str, ...]]:
     """site -> the `ships` whose flight there from where they are takes over `limit` seconds or cannot be planned (a
     ship the cache does not know is not judged)."""
-    cached = [c.value for c in (reader.ship(s) for s in ships) if c is not None]
-    coords, stations = cached_coords(reader, system), fuel_stations(reader, system)
-
-    def too_far(ship: Any, site: str) -> bool:
-        seconds = flight_seconds(coords, stations, ship.nav.route.destination.symbol, site, craft_of(ship),
-                                 ship.fuel.current)
-        return seconds is None or seconds > limit
-
-    return {site: tuple(s.symbol for s in cached if too_far(s, site)) for site in sites}
+    times = await hq.flight_times(system, ships, sites) if ships and sites else []
+    return {site: tuple(t.ship for t in times if t.site == site and (t.seconds is None or t.seconds > limit))
+            for site in sites}
 
 
 def _choice(rank: SiteRank, drift: bool) -> SiteChoice:

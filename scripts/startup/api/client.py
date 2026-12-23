@@ -4,12 +4,13 @@ from typing import Any
 
 import httpx
 
-from scripts.startup.api.reads import HqReads
+from scripts.startup.api.computed_reads import HqComputedReads
+from scripts.startup.api.reads import HqUnavailable
 from scripts.startup.api.requests import request_of
 from scripts.startup.api.results import ErrorKind, Result
 
 
-class HqClient(HqReads):
+class HqClient(HqComputedReads):
     async def execute(self, command: Any) -> Result:
         method, path, body = request_of(command)
         try:
@@ -28,6 +29,22 @@ class HqClient(HqReads):
             await self._http.post("/automation/rescan")
         except httpx.TransportError:
             pass
+
+    async def set_budget(self, name: str, body: dict[str, Any]) -> None:
+        """Create or replace budget `name` (PUT: safe to send again, so it is, every look)."""
+        await self._write("PUT", f"/budget/budgets/{name}", json=body)
+
+    async def remove_budget(self, name: str) -> None:
+        """Remove budget `name`, if there is one."""
+        await self._write("DELETE", f"/budget/budgets/{name}", missing=404)
+
+    async def _write(self, method: str, path: str, missing: int | None = None, **body: Any) -> None:
+        try:
+            response = await self._http.request(method, path, **body)
+        except httpx.TransportError as error:
+            raise HqUnavailable(f"{method} {path}: {type(error).__name__}") from error
+        if not response.is_success and response.status_code != missing:
+            raise HqUnavailable(f"{method} {path}: {response.status_code} {response.text[:200]}")
 
     async def close(self) -> None:
         await self._http.aclose()

@@ -22,6 +22,7 @@ class Snapshot:
     outcomes: list[api.Outcome] = field(default_factory=list)  # contract runs (TRADE on)
     supply_chain: api.SupplyChain | None = None  # PLAN on
     markets: list[api.Market] = field(default_factory=list)  # PLAN on
+    siphon_goods: set[str] = field(default_factory=set)  # what the system's gas giants yield (PLAN on)
     connections: list[str] | None = None  # the gate's (EARN with next_hooks)
     beyond: dict[str, list[str]] = field(default_factory=dict)  # connected system -> its shipyards
 
@@ -40,6 +41,7 @@ async def take_snapshot(hq: HqClient, cfg: StartupConfig | None, phase: Phase | 
         await _trading(hq, snap, system)
     if cfg is not None and phase is not None and phase.at_least(Phase.PLAN):
         snap.supply_chain, snap.markets = await hq.supply_chain(), await hq.markets(system)
+        snap.siphon_goods = {g for site in await hq.extraction_sites(system, "SIPHON") for g in site.found}
     if cfg is not None and cfg.next_hooks and phase is Phase.EARN:
         await _beyond(hq, snap, system)
     return snap

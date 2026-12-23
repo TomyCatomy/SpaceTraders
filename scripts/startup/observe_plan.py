@@ -1,10 +1,9 @@
 """The reads behind the gate plan: the supply chain and each gate material's exporting markets."""
 from typing import TYPE_CHECKING
 
-from actors.extract import SIPHON
-from actors.extraction.rank import SIPHON_GOODS
 from scripts.startup.api import Market
 from scripts.startup.plan import Maker, pick_maker
+from scripts.startup.sites import SIPHON
 from scripts.startup.snapshot import Snapshot
 
 if TYPE_CHECKING:
@@ -33,7 +32,7 @@ def _mined(obs: "Observation", snap: Snapshot) -> set[str]:
     for op in obs.of_kind("extraction"):
         for site in (s for s in op.sites if s.extractors):
             if site.mode == SIPHON:
-                goods.update(SIPHON_GOODS)
+                goods.update(snap.siphon_goods)
                 continue
             for survey in (s for s in snap.surveys if s.waypoint == site.waypoint):
                 goods.update(survey.deposits)

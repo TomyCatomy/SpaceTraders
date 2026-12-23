@@ -32,6 +32,10 @@ class _FleetViews:
                 "running": [s.actor_id for s in self._supervisor.running() if s.parent_id is None],
                 "operations": self.operations(), "history": self.operations(finished=True)}
 
+    def running_states(self) -> list[Any]:
+        """The live states of the running top-level actors. Read only (on the event loop)."""
+        return [s for s in self._supervisor.running() if s.parent_id is None]
+
     def fleet_ships(self, state: str | None = None, operation: str | None = None,
                     system: str | None = None) -> list[dict[str, Any]]:
         """Every ship of the last scan by symbol; filters: `state`, `operation` (also a lent ship's home), `system`."""

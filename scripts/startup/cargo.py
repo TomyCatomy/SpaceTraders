@@ -1,10 +1,10 @@
-"""Which cargo ship type to buy for trading: credits per hour per credit of price, from cached prices and specs."""
+"""Which cargo ship type to buy for trading: credits per hour per credit of price, from the prices, specs and trade
+rates HQ knows."""
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Any
 
-from actors.prospect.opportunities import trade_prospects
-from actors.prospect.score import ShipSpec
+from scripts.startup.api import HqClient
 from scripts.startup.config import SHUTTLE, StartupConfig
 
 PRICE_AGE = timedelta(hours=1)  # the route prices a quote rests on must be this fresh
@@ -38,21 +38,17 @@ def hold_of(spec: Any, ship_type: str, cfg: StartupConfig) -> int | None:
     return shown or cfg.cargo_estimates.get(ship_type)
 
 
-def read_options(reader: Any, system: str | None, now: datetime, cfg: StartupConfig,
-                 running: list | None = None) -> dict[str, CargoOption]:
+async def read_options(hq: HqClient, system: str, cfg: StartupConfig) -> dict[str, CargoOption]:
     """Every ship type of the cached shipyard reads that has a hold and a tank, no extractor mounts and a known
-    price, with the best route per hour a ship of its spec would have in `system` (from `trade_prospects`)."""
+    price, with the best route per hour a ship of its spec would have in `system`."""
     options = {}
-    for ship_type, spec in reader.ship_specs().items():
-        prices, cargo = reader.ship_prices(ship_type), hold_of(spec, ship_type, cfg)
-        if not prices or not cargo or spec.frame.fuelCapacity <= 0 or any(
-                m.symbol.startswith(EXTRACTOR_MOUNTS) for m in spec.mounts):
+    for ship_type, spec in (await hq.ship_specs()).items():
+        cargo, tank, speed = hold_of(spec, ship_type, cfg), spec.frame.fuelCapacity, spec.engine.speed
+        if not cargo or tank <= 0 or any(m.symbol.startswith(EXTRACTOR_MOUNTS) for m in spec.mounts):
             continue
-        ship = ShipSpec(speed=spec.engine.speed, cargo=cargo, fuel_capacity=spec.frame.fuelCapacity)
-        routes = trade_prospects(reader, now, ship, system=system, max_age=PRICE_AGE, kind="intra",
-                                 links=[], running=running or [])
-        options[ship_type] = CargoOption(ship_type, prices[0].purchase_price, cargo, spec.engine.speed,
-                                         spec.frame.fuelCapacity, routes[0].credits_per_hour if routes else 0.0)
+        if prices := await hq.ship_type_prices(ship_type):
+            rate = await hq.trade_rate(system, speed, cargo, tank, PRICE_AGE.total_seconds())
+            options[ship_type] = CargoOption(ship_type, prices[0].purchase_price, cargo, speed, tank, rate)
     return options
 
 

@@ -37,6 +37,17 @@ def cargo_value(reader: Any, spec: BudgetSpec, now: datetime, ships: list[str], 
     return round(value)
 
 
+def unit_price(reader: Any, now: datetime, system: str, kinds: list[str]) -> float | None:
+    """The average price per unit (FUEL aside) the actors of `kinds` paid in the last WINDOW; while they bought
+    nothing, the average price of the goods sold in `system`. None while no price is known."""
+    bought = [e for e in reader.ledger(now - WINDOW, limit=None)
+              if e.kind == "PURCHASE" and e.units and e.good != "FUEL" and e.actor_kind in kinds]
+    if bought:
+        return -sum(e.amount for e in bought) / sum(e.units for e in bought)
+    prices = [p.purchase_price for p in reader.system_prices(system) if p.good != "FUEL"]
+    return sum(prices) / len(prices) if prices else None
+
+
 def _sells_at(reader: Any, market: str | None, good: str) -> int:
     seen = None if market is None else reader.market(market)
     goods = (seen.market.tradeGoods if seen else None) or []

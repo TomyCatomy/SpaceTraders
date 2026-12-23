@@ -1,11 +1,13 @@
 """The budgets beside the default one: create or replace, list, remove, and what a request could get now."""
-from fastapi import APIRouter
+from typing import Annotated
+
+from fastapi import APIRouter, Query
 
 from hq.budget_bodies import BudgetBody
 from hq.deps import Services
 from hq.errors import HQError
 from hq.overview import credits_of
-from runtime.budget import MAIN, Budget, BudgetSpec, ClaimKind, cargo_value
+from runtime.budget import MAIN, Budget, BudgetSpec, ClaimKind, cargo_value, unit_price
 
 router = APIRouter(tags=["budget"])
 
@@ -49,6 +51,16 @@ async def room(hq: Services, key: str, kind: ClaimKind) -> dict[str, int | None]
     """What funding request `key` of `kind` (made or not) could hold reserved now; null: the credits are unknown."""
     budget, credits = _budget(hq), credits_of(hq)
     return {"room": None if credits is None else budget.room(key, kind, credits)}
+
+
+@router.get("/budget/unit-price")
+async def price_per_unit(hq: Services, system: str,
+                         kinds: Annotated[list[str], Query()]) -> dict[str, float | None]:
+    """The average price per unit (FUEL aside) the actors of `kinds` paid in the last 3 h; while they bought nothing,
+    the average price of the goods sold in `system`. null: no price is known."""
+    if hq.cache is None:
+        raise HQError(404, "no cache configured", "no_cache")
+    return {"per_unit": unit_price(hq.cache, hq.clock.now(), system, kinds)}
 
 
 def _aboard(hq: Services, spec: BudgetSpec, body: BudgetBody) -> int:

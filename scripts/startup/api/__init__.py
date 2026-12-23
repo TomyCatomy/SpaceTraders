@@ -27,6 +27,7 @@ from scripts.startup.api.commands import (
     StopOperation,
     UpdateOperation,
 )
+from scripts.startup.api.computed import SiteRank
 from scripts.startup.api.game import Construction, Contract, Market, Outcome, Price, SupplyChain, Survey, Waypoint
 from scripts.startup.api.reads import HqUnavailable
 from scripts.startup.api.results import ErrorKind, Result
@@ -36,6 +37,7 @@ __all__ = [
     "AddMembers", "AddRule", "AgentRead", "BuyDetail", "BuyEntry", "Construction", "Contract", "DeleteRule",
     "DispatcherView", "Do", "ErrorKind", "HqClient", "HqUnavailable", "Join", "Market", "Match", "MoveMembers",
     "OrderRules", "Outcome", "Policy", "Price", "RemoveMembers", "Result", "Rule", "SetAutomation", "SetExtractionSale",
-    "ShipInfo", "SlotEntry", "Start", "StartActor", "StartOperation", "StopOperation", "SupplyChain", "Survey",
+    "ShipInfo",
+    "SiteRank", "SlotEntry", "Start", "StartActor", "StartOperation", "StopOperation", "SupplyChain", "Survey",
     "UpdateOperation", "UpdateRule", "Waypoint",
 ]
