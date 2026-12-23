@@ -53,8 +53,8 @@ def _rate(material: str, units: Counter, bought: Counter, paid: Counter, sold: C
     return FeedRate(good=material, recovery_gain=0.0, cost_per_unit=cost / delivered)
 
 
-async def feed_rates(hq: HqClient, plan: GatePlan, now: datetime,
-                     window: timedelta = WINDOW) -> dict[str, FeedRate]:
+async def feed_rates(hq: HqClient, plan: GatePlan, now: datetime, window: timedelta = WINDOW,
+                     makers: dict | None = None) -> dict[str, FeedRate]:
     """Each fed gate material's rate over the last `window`."""
-    targets = feed_targets(plan, await hq.supply_chain())
+    targets = feed_targets(plan, await hq.supply_chain(), makers)
     return estimate_feeding(await hq.ledger(actor_kind=FEED_KIND, since=now - window), targets)

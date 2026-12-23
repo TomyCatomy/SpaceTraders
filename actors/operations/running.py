@@ -13,7 +13,7 @@ _FIELDS = {
     "scout_probe": ("ship", "balanced"),
     "sequence": ("ship",),
     "stay": ("ship", "at", "since"),
-    "supply_plan": ("ship", "market", "good", "source", "reason", "sold"),
+    "supply_plan": ("ship", "market", "good", "source", "reason", "sold", "max_loss_per_unit"),
     "contract_plan": ("expected_margin",),
     "build_gate": ("borrowed", "batches", "waiting", "spent", "max_spend", "borrow", "max_unit_price"),
     "extraction": ("sites", "transports", "cycles", "yields", "ship_failures", "problems", "stopping"),
@@ -21,7 +21,8 @@ _FIELDS = {
 
 
 def _multi_ship(state: Any) -> dict[str, Any]:
-    return {"template": {"kind": state.template.kind, "system": getattr(state.template, "system", None)}}
+    return {"template": {"kind": state.template.kind, "system": getattr(state.template, "system", None)},
+            "idle": state.idle()}
 
 
 def _extraction(state: Any) -> dict[str, Any]:

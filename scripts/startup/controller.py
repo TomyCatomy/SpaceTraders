@@ -8,7 +8,7 @@ from scripts.startup.api import ErrorKind, RemoveMembers, Result, StopOperation
 from scripts.startup.config import StartupConfig
 from scripts.startup.datalog import data_rows, keep_rows
 from scripts.startup.experiment import feed_test
-from scripts.startup.feeders import note_feeders
+from scripts.startup.feeders import note_feeders, note_loan
 from scripts.startup.freeze_note import note_freeze
 from scripts.startup.look import observe
 from scripts.startup.observe import Observation
@@ -27,10 +27,9 @@ log = logging.getLogger("startup")
 class StartupController:
     """
     A front end of HQ: it reads (HQ's API; for now also cache and supervisor) and sends HQ, over HTTP, the commands
-    (rules, StartOperation, AddMembers / RemoveMembers, StopOperation, StartActor for what is no operation: reads, ship
-    purchases, the borrowing gate). Every action is logged as a `Decision` with its reason and outcome; waiting reasons
-    only when they change. `report` (a JSON file, plus a markdown summary next to it) is rewritten after every tick, so
-    a restart continues from it.
+    (rules, operation commands, StartActor for what is no operation: reads, ship purchases, the borrowing gate). Every
+    action is logged as a `Decision` with its reason and outcome; waiting reasons only when they change. `report` (a
+    JSON file, plus a markdown summary next to it) is rewritten after every tick, so a restart continues from it.
     """
 
     def __init__(self, rt: StartupRuntime, progress: Progress, cfg: StartupConfig, report: Path | None = None):
@@ -89,6 +88,7 @@ class StartupController:
             self._log(now, action.key, action.text, ok, None if result is None else result.error)
         if ok is False:
             return
+        note_loan(self.progress, action)
         if action.milestone:
             self.progress.reach(action.milestone, now)
         if action.plan is not None:
