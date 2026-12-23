@@ -3,7 +3,8 @@ import asyncio
 
 from actors.dispatcher.start_buy import _Buying
 from actors.operations import Buy, OperationStatus
-from runtime.control import BuyDetail, CommandResult
+from actors.operations.pending import stored_detail
+from runtime.control import CommandResult
 
 
 class _StartRecovery(_Buying):
@@ -29,7 +30,7 @@ class _StartRecovery(_Buying):
                 continue
             have = {*pending.orders, *self._orders_for(operation_id)}
             live = any((o := self._supervisor.get(a)) is not None and not o.finished for a in have)
-            buys = [Buy(b["role"], BuyDetail.model_validate(b["detail"])) for b in pending.buys]
+            buys = [Buy(b["role"], stored_detail(b["detail"])) for b in pending.buys]
             if unrecorded := [o for o in have if o not in pending.orders]:  # placed, the crash cut recording short
                 await self._orders_recorded(operation_id, unrecorded)
             if not have and buys:
