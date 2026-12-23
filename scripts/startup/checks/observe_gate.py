@@ -17,7 +17,7 @@ def observe_gate(obs: Observation, reader: Any) -> GateFact | None:
     elif builds[0].paused:
         why = "BuildGate is paused"
     else:
-        why = builds[0].parked() or builds[0].last_error or "BuildGate runs; see its batches"
+        why = builds[0].parked or builds[0].last_error or "BuildGate runs; see its batches"
     fulfilled = {m.tradeSymbol: m.fulfilled for m in site.value.materials}
     return GateFact(obs.credits, fulfilled, why)
 

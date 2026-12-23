@@ -18,7 +18,7 @@ class ObservationView(BaseModel):
     refused: dict[str, list[str]]  # job -> targets it failed on for good
     leased: list[str]  # ships some actor holds
     incoming: int  # ships being handed over
-    running: list[str]  # ids of the running top-level actors
+    actors: list[dict[str, Any]]  # the running top-level actors, per kind the fields a controller decides by
     operations: list[dict[str, Any]]  # as GET /operations
     history: list[dict[str, Any]]  # as GET /operations?finished=true
 

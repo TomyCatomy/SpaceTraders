@@ -86,10 +86,10 @@ def test_a_run_with_several_scout_operations_in_a_system_folds_them_into_the_old
     moves = [a.command for a in consolidate_scouts(obs)]
     assert moves == [MoveMembers(operation_id="young", to="old", ships=["A-3"]),
                      MoveMembers(operation_id="other", to="old", ships=["A-4"])]
-    young.ships, other.ships = [], []  # moved: the empty ones are stopped
+    obs.running[0].ships, obs.running[2].ships = [], []  # moved: the empty ones are stopped
     assert [a.command for a in consolidate_scouts(obs)] == [StopOperation(operation_id="young"),
                                                            StopOperation(operation_id="other")]
-    other.template.system = "X1-ELSEWHERE"  # another system keeps its own operation
+    obs.running[2].template.system = "X1-ELSEWHERE"  # another system keeps its own operation
     assert [a.command for a in consolidate_scouts(obs)] == [StopOperation(operation_id="young")]
 
 

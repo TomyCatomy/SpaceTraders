@@ -13,22 +13,23 @@ if TYPE_CHECKING:
     from scripts.startup.observe import Observation
 
 
-def observe_trade(obs: "Observation", snap: Snapshot, reader: Any, cfg: StartupConfig, phase: Phase) -> None:
+def observe_trade(obs: "Observation", snap: Snapshot, reader: Any, cfg: StartupConfig, phase: Phase,
+                  live: list) -> None:
     """Fill `obs.cargo` (in TRADE, and later while the trade pool is short: the refill's type and price) and
     `obs.income` (the measured rates, the planner's quote, a margin)."""
     short = obs.trade_pool() is not None and len(obs.pool_members()) < cfg.trade_ships
     if cfg.trade_ships > 0 and (phase is Phase.TRADE or (short and phase is not Phase.DONE)):
-        obs.cargo = cargo.read_options(reader, obs.system, obs.now, cfg, obs.running)
+        obs.cargo = cargo.read_options(reader, obs.system, obs.now, cfg, live)
     entries = reader.ledger(obs.now - timedelta(seconds=cfg.choice_window), limit=None)
     pool = obs.trade_pool()
     obs.income = income.Income(trade_rate=None if pool is None else income.trade_rate(entries, pool.actor_id, obs.now,
                                                                                    cfg),
-                               trade_quote=_quote(obs, snap, reader), margin=_margin(obs, snap))
+                               trade_quote=_quote(obs, snap, reader, live), margin=_margin(obs, snap))
     obs.income.contract_rate, obs.income.contract_at = income.contract_rate(entries, obs.now, cfg)
     obs.income.contract_window = contract_window.window_of(snap.outcomes, obs.now, cfg)
 
 
-def _quote(obs: "Observation", snap: Snapshot, reader: Any) -> float | None:
+def _quote(obs: "Observation", snap: Snapshot, reader: Any, live: list) -> float | None:
     """The best route per hour the cache knows for the command ship's hold, speed and tank; None without a ship."""
     symbol = obs.command_ship()
     if symbol not in snap.speeds or symbol not in obs.ships:
@@ -36,7 +37,7 @@ def _quote(obs: "Observation", snap: Snapshot, reader: Any) -> float | None:
     info = obs.ships[symbol]
     spec = ShipSpec(speed=snap.speeds[symbol], cargo=info.cargo_capacity, fuel_capacity=info.fuel_capacity)
     routes = trade_prospects(reader, obs.now, spec, system=obs.system, max_age=cargo.PRICE_AGE, kind="intra", links=[],
-                             running=obs.running)
+                             running=live)
     return routes[0].credits_per_hour if routes else 0.0
 
 

@@ -2,7 +2,7 @@
 from datetime import timedelta
 
 from support.startup import GATE
-from support.startup_obs import NOW, observation, progress
+from support.startup_obs import NOW, observation, progress, views
 
 from scripts.startup import Phase, StartupConfig
 from scripts.startup.gate_caps import caps, full_cap, paused
@@ -66,7 +66,7 @@ def test_tune_sets_the_paused_caps_to_zero_on_the_running_gate():
     gate = BuildGateState(system="X1-TEST", gate=GATE, borrow=1, max_unit_price={"FAB_MATS": 1150,
                           "ADVANCED_CIRCUITRY": 5750})
     obs = _obs("LIMITED")
-    obs.running = [gate]
+    obs.running = views(gate)
     cfg = StartupConfig(gate_stages=())
     actions = tune(obs, _prog(), cfg, Phase.FLEET)
     assert actions and actions[0].command.params["max_unit_price"] == {"FAB_MATS": 0, "ADVANCED_CIRCUITRY": 0}
@@ -97,6 +97,6 @@ def test_with_idle_credits_the_running_gate_may_borrow_more_buyers():
     from actors.build_gate import BuildGateState
     obs, run = _obs("HIGH"), _prog()
     obs.credits = CFG.gate_surplus
-    obs.running = [BuildGateState(system=obs.system, gate=GATE, borrow=CFG.gate_buyers)]
+    obs.running = views(BuildGateState(system=obs.system, gate=GATE, borrow=CFG.gate_buyers))
     [action] = tune(obs, run, CFG, Phase.GATE)
     assert action.command.params["borrow"] == CFG.gate_surplus_buyers

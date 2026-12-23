@@ -2,8 +2,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from runtime.state import BaseState
-from scripts.startup.api import ShipInfo, SupplyChain, Waypoint
+from scripts.startup.api import RunningActor, ShipInfo, SupplyChain, Waypoint
 from scripts.startup.cargo import CargoOption
 from scripts.startup.fleet import COMMAND, HAULERS, by_class
 from scripts.startup.income import Income
@@ -26,7 +25,7 @@ class Observation:
     ships: dict[str, ShipInfo] = field(default_factory=dict)  # the dispatcher's last scan
     scanned_at: datetime | None = None  # ... and when it was taken
     leased: set[str] = field(default_factory=set)  # ships some actor holds
-    running: list[BaseState] = field(default_factory=list)  # top-level actors running
+    running: list[RunningActor] = field(default_factory=list)  # top-level actors running
     policy: dict = field(default_factory=dict)  # the dispatcher's current policy (JSON)
     operations: dict[str, dict] = field(default_factory=dict)  # running operations by id (`GET /operations`)
     history: list[dict] = field(default_factory=list)  # ... and with the finished ones (`?finished=true`)
@@ -60,12 +59,12 @@ class Observation:
         return [s for s in self.classes().get(ship_class, []) if s not in self.leased]
 
     def running_kinds(self) -> set[str]:
-        return {state.kind for state in self.running}
+        return {actor.kind for actor in self.running}
 
-    def of_kind(self, kind: str) -> list[BaseState]:
+    def of_kind(self, kind: str) -> list[RunningActor]:
         return [s for s in self.running if s.kind == kind]
 
-    def trade_pool(self) -> BaseState | None:
+    def trade_pool(self) -> RunningActor | None:
         """The running multi-ship actor whose template trades, if any."""
         return next((s for s in self.of_kind("multi_ship") if s.template.kind == "trade"), None)
 
@@ -77,7 +76,7 @@ class Observation:
 
     def pending(self, kind: str) -> list[dict]:
         """Operations of `kind` started with only ships to buy: a record, no actor yet (status `starting`)."""
-        running = {state.actor_id for state in self.running}
+        running = {actor.actor_id for actor in self.running}
         return [o for o in self.operations.values()
                 if o["kind"] == kind and o["id"] not in running and o["status"] == "starting"]
 

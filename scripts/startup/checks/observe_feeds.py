@@ -2,7 +2,6 @@
 from datetime import datetime, timedelta
 from typing import Any, Iterable
 
-from runtime.stalled import parked_note
 from scripts.startup.checks.facts import FeedFact
 from scripts.startup.checks.finding import CheckThresholds
 from scripts.startup.feeders import FEED_LABEL
@@ -24,7 +23,7 @@ def observe_feeds(obs: Observation, reader: Any, th: CheckThresholds,
             continue
         fact, state = feeds.setdefault(label, FeedFact()), running.get(op["id"])
         sold = sales.get((op["id"], label.removeprefix(FEED_LABEL)), 0)
-        fact.delivered[op["id"]] = max(sold, getattr(state, "sold", 0))
+        fact.delivered[op["id"]] = max(sold, (state.sold if state else 0))
         fact.started = min(filter(None, (fact.started, _time(op.get("started_at")))), default=None)
         if finished is None and op.get("status") != "paused":
             _note_active(fact, op, state)
@@ -37,7 +36,7 @@ def _note_active(fact: FeedFact, op: dict, state: Any) -> None:
         fact.why = f"the operation is {op.get('status')} (its ship may still be bought or handed over)"
         return
     fact.extracts = state.source == "extract"
-    fact.why = parked_note(state) or state.reason or state.last_error
+    fact.why = state.parked_note or state.reason or state.last_error
 
 
 def _time(value: str | None) -> datetime | None:
