@@ -1,6 +1,6 @@
 """The command ship, from TRADE on: contracts or trading in the pool, by the measured rates (`choice.py`)."""
-from runtime.control import AddMembers, RemoveMembers
 from scripts.startup.actions import Action, wait
+from scripts.startup.api import AddMembers, RemoveMembers
 from scripts.startup.choice import CONTRACT, TRADE, choose_mode
 from scripts.startup.config import StartupConfig
 from scripts.startup.observe import Observation

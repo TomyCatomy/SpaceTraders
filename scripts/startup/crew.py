@@ -2,13 +2,13 @@
 from dataclasses import dataclass
 from typing import Any, Sequence
 
-from actors.extraction.site import KEEP
-from runtime.control import SlotEntry, StartOperation
+from scripts.startup.api import SlotEntry, StartOperation
 from scripts.startup.config import StartupConfig
 from scripts.startup.fleet import HAULERS, MINERS, SIPHONS, SURVEYORS
 from scripts.startup.observe import Observation
 from scripts.startup.sites import SiteChoice, usable_choice
 
+KEEP = "keep"  # the mode of a good the site holds back
 SITE_PARAMS = ("prefer_goods", "goods", "jettison", "backup", "keep")  # the site's job params the config can set
 
 

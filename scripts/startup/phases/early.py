@@ -1,5 +1,4 @@
 """BOOT, PROBES and FLEET: read the home system, park and buy probes, buy the extraction fleet (after TRADE)."""
-from actors.fetch import FetchShipyardState, FetchWaypointsState
 from scripts.startup.actions import Action, advance, wait
 from scripts.startup.buying import (
     fleet_missing,
@@ -23,11 +22,11 @@ def boot(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Actio
         return [wait("boot", "no cached agent yet")]
     if obs.waypoints is None:
         return [fetch(obs, progress, cfg, "fetch:waypoints", f"read the waypoints of {obs.system}",
-                      FetchWaypointsState(system=obs.system))]
+                      {"kind": "fetch_waypoints", "system": obs.system})]
     missing = [y for y in obs.shipyard_waypoints() if y not in obs.yards]
     if missing:
         return [fetch(obs, progress, cfg, f"fetch:shipyard:{y}", f"read what shipyard {y} sells",
-                      FetchShipyardState(system=obs.system, waypoint=y)) for y in missing]
+                      {"kind": "fetch_shipyard", "system": obs.system, "waypoint": y}) for y in missing]
     return [advance(Phase.PROBES, f"home system {obs.system}: {len(obs.waypoints)} waypoints; shipyards {obs.yards}; "
                                   f"gate {obs.gate} complete={obs.gate_complete}; probes park at "
                                   f"{park_yards(obs, cfg)}; {scouting_note(obs, cfg)}")]

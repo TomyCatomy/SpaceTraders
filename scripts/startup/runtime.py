@@ -22,6 +22,7 @@ from runtime.cache import SqlFetchCache
 from runtime.clock import Clock, RealClock
 from runtime.store import StateStore
 from runtime.supervisor import Supervisor
+from scripts.startup.api import HqClient
 
 
 @dataclass
@@ -34,7 +35,8 @@ class StartupRuntime:
     agent_symbol: str
     scheduler: ApiScheduler | None = None
     budget: Budget | None = None
-    api_usage: ApiUsageReader | None = None  # for HQ's /requests* when the run serves HQ
+    api_usage: ApiUsageReader | None = None  # for HQ's /requests*
+    hq: HqClient | None = None  # how the controller commands the run (serve.py `connected`)
 
 
 @asynccontextmanager

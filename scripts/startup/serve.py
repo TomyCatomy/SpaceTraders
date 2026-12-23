@@ -6,13 +6,17 @@ import socket
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 
+import httpx
 import uvicorn
+from fastapi import FastAPI
 
 from hq.app import create_app
 from hq.services import HQServices
+from scripts.startup.api import HqClient
 from scripts.startup.runtime import StartupRuntime
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
+LOOPBACK = ("127.0.0.1", 0)  # any free port
 
 
 def parse_bind(text: str) -> tuple[str, int]:
@@ -39,25 +43,35 @@ class _EmbeddedServer(uvicorn.Server):
 
 
 @asynccontextmanager
-async def serving_hq(rt: StartupRuntime, bind: tuple[str, int] | None) -> AsyncIterator[str | None]:
-    """Serve HQ on `bind` while the block runs (yields its base URL; None and nothing served when `bind` is None).
+async def serving_hq(rt: StartupRuntime, bind: tuple[str, int]) -> AsyncIterator[tuple[str, FastAPI]]:
+    """Serve HQ on `bind` while the block runs (yields its base URL and the app).
     The socket is bound first, so a busy port fails before anything starts; requests wait in its backlog until the
     server runs. On exit the server stops (open `/events` streams are ended) before the runtime goes down."""
-    if bind is None:
-        yield None
-        return
     sock = _listen(*bind)
-    app = create_app(services=_provided(hq_services(rt)))
+    services = hq_services(rt)
+    app = create_app(services=_provided(services))
+    app.state.hq = services  # requests in process (tests) need not wait for the server's startup
     server = _EmbeddedServer(uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=5))
     task = asyncio.create_task(server.serve([sock]))
     host, port = sock.getsockname()[:2]
     logging.getLogger("startup").info("serving HQ on http://%s:%s (no authentication)", host, port)
     try:
-        yield f"http://{host}:{port}"
+        yield f"http://{host}:{port}", app
     finally:
         server.should_exit = True
         await task
         sock.close()
+
+
+@asynccontextmanager
+async def connected(rt: StartupRuntime, url: str,
+                    transport: httpx.AsyncBaseTransport | None = None) -> AsyncIterator[None]:
+    """`rt.hq`: the client the controller sends its commands with, while the block runs."""
+    rt.hq = HqClient(url, transport)
+    try:
+        yield
+    finally:
+        await rt.hq.close()
 
 
 def _listen(host: str, port: int) -> socket.socket:

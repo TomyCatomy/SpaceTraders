@@ -1,24 +1,22 @@
 """From the rules a phase wants to the automation commands that make the dispatcher's stored rules so."""
 from typing import Any
 
-from actors.automation import Rule
-from actors.dispatcher import DispatcherPolicy
-from runtime.control import AddRule, DeleteRule, OrderRules, SetAutomation, UpdateRule
 from scripts.startup.actions import Action
+from scripts.startup.api import AddRule, DeleteRule, OrderRules, Policy, Rule, SetAutomation, UpdateRule
 
 
 def _body(rule: Rule) -> dict[str, Any]:
     return rule.model_dump(mode="json", exclude={"id"})
 
 
-def rule_commands(wanted: DispatcherPolicy, current: dict) -> list[tuple[str, str, Any]]:
+def rule_commands(wanted: Policy, current: dict) -> list[tuple[str, str, Any]]:
     """
     (key, text, command) steps. A wanted rule that equals a stored one (ids aside: the rules a run stored before step 8
     have ids `r1`, `r2`, ...) keeps it, so a resumed run changes nothing; else the stored rule with its id is updated,
     else it is added; stored rules nobody wants are deleted, then the order is set. Adds come first, so the ships
     are never without the rules that stay.
     """
-    stored = DispatcherPolicy.model_validate(current)
+    stored = Policy.model_validate(current)
     free, ids, steps = list(stored.rules), [], []
     order = [r.id for r in stored.rules]  # what the stored order becomes after the steps
     for position, rule in enumerate(wanted.rules):
@@ -51,5 +49,5 @@ def _what(rule: Rule) -> str:
     return f"{rule.job} {rule.roles or rule.frames or rule.ships or ''}".strip()
 
 
-def rule_actions(wanted: DispatcherPolicy, current: dict) -> list[Action]:
+def rule_actions(wanted: Policy, current: dict) -> list[Action]:
     return [Action(key, text, command) for key, text, command in rule_commands(wanted, current)]

@@ -4,8 +4,8 @@ single-probe scout jobs are stopped and released: the `scout` rule joins them to
 restart between the stop and the join only leaves idle probes for that rule."""
 from actors.multi_ship import MultiShipState
 from actors.scout import ScoutProbeState
-from runtime.control import MoveMembers, StopOperation
 from scripts.startup.actions import Action
+from scripts.startup.api import MoveMembers, StopOperation
 from scripts.startup.observe import Observation
 
 

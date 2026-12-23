@@ -82,10 +82,10 @@ class Observation:
         return next((s for s in self.of_kind("multi_ship") if s.template.kind == "trade"), None)
 
     def pool_members(self) -> list[str]:
-        """The cargo ships the trade pool counts as its own: running in it or lent out (they return), still ours."""
-        pool = self.trade_pool()
-        haulers = set(self.classes().get(HAULERS, []))
-        return [s for s in ([] if pool is None else [*pool.ships, *pool.lent]) if s in haulers]
+        """The trade pool's cargo ships, still ours: running in it, lent out, or borrowed by the gate (mid-loan)."""
+        pool, haulers = self.trade_pool(), set(self.classes().get(HAULERS, []))
+        lent = [] if pool is None else [*pool.lent, *(s for g in self.of_kind("build_gate") for s in g.borrowed)]
+        return [s for s in dict.fromkeys([*(pool.ships if pool else []), *lent]) if s in haulers]
 
     def pending(self, kind: str) -> list[dict]:
         """Operations of `kind` started with only ships to buy: a record, no actor yet (status `starting`)."""

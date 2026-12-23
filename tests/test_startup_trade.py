@@ -5,8 +5,8 @@ from support.startup import Y1, config
 from support.startup_obs import NOW, observation, parked, pool, progress
 
 from actors.buy_ships import BuyShipsState
-from runtime.control import AddMembers, RemoveMembers, StartOperation, StopOperation
 from scripts.startup import cargo
+from scripts.startup.api import AddMembers, RemoveMembers, StartOperation, StopOperation
 from scripts.startup.cargo import CargoOption
 from scripts.startup.crew import extraction_crew
 from scripts.startup.phases import decide

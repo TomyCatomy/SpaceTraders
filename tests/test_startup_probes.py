@@ -3,7 +3,7 @@ from support.startup import A1, Y1, Y2, config
 from support.startup_obs import observation, parked, progress
 
 from models.systems.waypoint import Waypoint, WaypointTrait
-from runtime.control import StartActor
+from scripts.startup.api import StartActor
 from scripts.startup.buying import park_yards, probes_base, probes_wanted
 from scripts.startup.phases import decide
 from scripts.startup.phases.topup import topup

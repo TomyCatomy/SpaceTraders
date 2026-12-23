@@ -2,9 +2,13 @@
 from datetime import timedelta
 from pathlib import Path
 
+import httpx
+
+import runtime.control
 from harness.fake_server import FakeServer
 from runtime.store import StateStore
 from scripts.startup import RunHooks, StartupConfig, StartupOptions
+from support.hq import on_loop
 from support.idle import next_event_or_idle
 
 AGENT = "STARTER"
@@ -82,4 +86,18 @@ def options(tmp: Path, **kwargs) -> StartupOptions:
 
 def hooks(server: FakeServer, store: StateStore) -> RunHooks:
     return RunHooks(transport=server.transport(), base_url=FAKE_URL, clock=server.clock, store=store,
-                    rate_limited=False, next_event=next_event_or_idle)
+                    rate_limited=False, next_event=next_event_or_idle, hq_transport=InProcessHQ)
+
+
+class InProcessHQ(httpx.ASGITransport):
+    """The run's HQ requests answered in process, all on the event loop (`support.hq.on_loop`): over a socket, or with
+    a route on a worker thread, how far the actors get under the FakeClock would depend on the machine."""
+
+    async def handle_async_request(self, request):
+        with on_loop():
+            return await super().handle_async_request(request)
+
+
+def as_runtime(command):
+    """The runtime's own command for one the script sends (the same JSON), to hand it to a dispatcher directly."""
+    return getattr(runtime.control, type(command).__name__).model_validate(command.model_dump(exclude_unset=True))

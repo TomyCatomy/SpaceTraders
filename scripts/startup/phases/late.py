@@ -1,7 +1,6 @@
 """GATE and EARN: buy the gate's buyers and run BuildGate to completion; then earn until the target."""
-from actors.build_gate import BuildGateState
-from runtime.control import SlotEntry, StartOperation
 from scripts.startup.actions import Action, start, wait
+from scripts.startup.api import SlotEntry, StartOperation
 from scripts.startup.buying import owned, purchase
 from scripts.startup.config import SHUTTLE, StartupConfig
 from scripts.startup.fleet import HAULERS
@@ -38,11 +37,11 @@ def gate(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Actio
     if since is not None and since < cfg.gate_retry:
         return [wait("gate", f"BuildGate ended {since:.0f} s ago with the gate unfinished; retry later")]
     borrow = cfg.gate_buyers if pool is not None else 0
-    state = BuildGateState(system=obs.system, gate=obs.gate, buyers=buyers, borrow=borrow,
-                           max_unit_price=full_cap(cfg, obs.resting, obs.gate_goods))
+    state = {"kind": "build_gate", "system": obs.system, "gate": obs.gate, "buyers": buyers, "borrow": borrow,
+             "max_unit_price": full_cap(cfg, obs.resting, obs.gate_goods)}
     return [start("gate", f"build the gate {obs.gate} with {buyers or 'ships borrowed from the pool'} (borrowing "
                           f"{borrow}), credits {obs.credits}, max unit price "
-                          f"{state.max_unit_price}", state)]
+                          f"{state['max_unit_price']}", state)]
 
 
 def earn(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Action]:

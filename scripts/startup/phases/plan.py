@@ -1,5 +1,4 @@
 """PLAN: read the gate's materials and the supply chain, find each material's maker, store the GatePlan."""
-from actors.fetch import FetchConstructionState, FetchSupplyChainState
 from scripts.startup.actions import Action, advance, wait
 from scripts.startup.config import StartupConfig
 from scripts.startup.observe import Observation
@@ -19,9 +18,10 @@ def plan(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Actio
     reads = []
     if obs.gate_needs is None:
         reads.append(fetch(obs, progress, cfg, "fetch:gate", "read the gate's construction site",
-                           FetchConstructionState(system=obs.system, waypoint=obs.gate)))
+                           {"kind": "fetch_construction", "system": obs.system, "waypoint": obs.gate}))
     if obs.chain is None:
-        reads.append(fetch(obs, progress, cfg, "fetch:supply_chain", "read the supply chain", FetchSupplyChainState()))
+        reads.append(fetch(obs, progress, cfg, "fetch:supply_chain", "read the supply chain",
+                           {"kind": "fetch_supply_chain"}))
     if reads:
         return reads
     missing = [g for g in obs.gate_needs if not obs.makers.get(g)]

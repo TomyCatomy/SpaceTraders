@@ -14,9 +14,10 @@ Everything the actors do is in the run's database, so a restart (the same comman
 HQ does (also a store the controller before step 8 wrote: `tests/test_startup_resume.py`); the database can later be
 handed to HQ (`HQ_DB=<db> python -m hq`) to keep the agent running.
 
-`--serve-hq [HOST:]PORT` (off by default, local hosts only) also serves HQ's HTTP API (`serve.py`: uvicorn in this
-event loop, `create_app` over this run's services) so HQ clients, e.g. the MCP server, can watch and command the run;
-HQ itself cannot share the database (one process per db).
+The run always serves HQ's HTTP API (`serve.py`: uvicorn in this event loop, `create_app` over this run's services)
+and sends every command to it over HTTP (`api/`); `--serve-hq [HOST:]PORT` (local hosts only; default: any free port)
+picks where, so other HQ clients, e.g. the MCP server, can watch and command the run. HQ itself cannot share the
+database (one process per db).
 
 The controller (`controller.py`) is a front end, not an actor: each tick it observes (`observe.py`: cached agent,
 waypoints, shipyards, gate construction, surveys; the dispatcher's scan; running actors and leases), sets the

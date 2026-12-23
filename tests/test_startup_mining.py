@@ -3,7 +3,7 @@ from support.startup import config
 from support.startup_obs import observation, progress
 
 from actors.extraction import ExtractionState, SiteSpec
-from runtime.control import AddMembers, SetExtractionSale
+from scripts.startup.api import AddMembers, SetExtractionSale
 from scripts.startup.phases.mining import add_mining
 from scripts.startup.policy import MINING_STARTED, SURVEYS_DONE, survey_rules
 from scripts.startup.progress import Phase
@@ -101,7 +101,7 @@ def two_goods(mine: SiteView, *sites):
 
 
 def test_goods_no_one_asteroid_yields_get_a_second_site(monkeypatch):
-    from runtime.control import RemoveMembers
+    from scripts.startup.api import RemoveMembers
     from scripts.startup.phases import mining
     monkeypatch.setattr(mining, "plan_inputs", mining.plan_inputs)
     quartz, iron = SiteChoice(NEAR, False, ("QUARTZ_SAND",)), SiteChoice("X1-TEST-ORE", False, ("IRON_ORE",))

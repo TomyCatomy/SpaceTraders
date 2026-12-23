@@ -4,8 +4,8 @@ from datetime import datetime
 from functools import partial
 from pathlib import Path
 
-from runtime.control import CommandResult, ErrorKind, RemoveMembers, StopOperation
 from scripts.startup.actions import Action
+from scripts.startup.api import ErrorKind, RemoveMembers, Result, StopOperation
 from scripts.startup.config import StartupConfig
 from scripts.startup.datalog import data_rows, keep_rows
 from scripts.startup.experiment import feed_test
@@ -26,7 +26,7 @@ log = logging.getLogger("startup")
 
 class StartupController:
     """
-    The front end of the runtime, as HQ is: it only reads (cache, dispatcher, supervisor) and sends the dispatcher
+    A front end of HQ: it reads (cache, dispatcher, supervisor) and sends HQ, over HTTP, the
     commands (rules, StartOperation, AddMembers / RemoveMembers, StopOperation, StartActor for what is no operation:
     reads, ship purchases, the borrowing gate). Every action is logged as a `Decision` with its reason
     and outcome; waiting reasons only when they change. `report` (a JSON file, plus a markdown summary next to it)
@@ -53,7 +53,7 @@ class StartupController:
         """One look and the decisions it leads to. True once DONE."""
         obs = observe(self.rt, self.cfg, self.progress.phase, self.progress.feeders)
         note_feeders(obs, self.progress)
-        self._rescan_after_orders(obs)
+        await self._rescan_after_orders(obs)
         self._sample(obs)
         self._note_contract_rate(obs)
         self._note_freeze(obs)
@@ -82,7 +82,7 @@ class StartupController:
         result = None
         if action.command is not None:
             self.progress.attempts[action.key] = now
-            result = await self.rt.dispatcher.execute(action.command)
+            result = await self.rt.hq.execute(action.command)
         ok = None if result is None else (result.ok or _ended_meanwhile(action, result))
         self.progress.waits.pop(action.key, None)
         if ok is False or not action.quiet:
@@ -96,7 +96,7 @@ class StartupController:
         if action.mode is not None:
             self.progress.command_mode, self.progress.command_mode_at = action.mode, now
         if isinstance(action.command, RemoveMembers):
-            self.rt.dispatcher.rescan()  # a ship that left a pool is idle: have the dispatcher see it now
+            await self.rt.hq.rescan()  # a ship that left a pool is idle: have the dispatcher see it now
         if action.advance is not None and action.advance is not self.progress.phase:
             self.progress.phase = action.advance
             self.progress.reach(action.advance, now)
@@ -119,12 +119,12 @@ class StartupController:
         if text is not None:
             self._log(obs.now, "frozen", text)
 
-    def _rescan_after_orders(self, obs: Observation) -> None:
+    async def _rescan_after_orders(self, obs: Observation) -> None:
         """An order that ended changed the fleet: have the dispatcher list it now (its own nudge may be missed while
         it is busy), so the next purchase decision counts the new ships."""
         orders = {s.actor_id for s in obs.of_kind("buy_ships")}
         if self._orders - orders:
-            self.rt.dispatcher.rescan()
+            await self.rt.hq.rescan()
         self._orders = orders
 
     def _sample(self, obs: Observation, force: bool = False) -> None:
@@ -145,6 +145,6 @@ class StartupController:
             write_summary(self.progress, self.report.with_suffix(".md"))
 
 
-def _ended_meanwhile(action: Action, result: CommandResult) -> bool:
+def _ended_meanwhile(action: Action, result: Result) -> bool:
     """A stop of an operation that finished between the look and the command did what it was for."""
-    return isinstance(action.command, StopOperation) and result.error_kind is ErrorKind.CONFLICT
+    return isinstance(action.command, StopOperation) and result.error_kind == ErrorKind.CONFLICT

@@ -1,9 +1,7 @@
 """The gate's trickle, FLEET to EXTRACTION: BuildGate alongside growth, and the stages of its price cap, every phase."""
-from actors.build_gate import BuildGateState
-from actors.fetch import FetchConstructionState
-from runtime.control import UpdateOperation
 from scripts.startup import gate_caps as g
 from scripts.startup.actions import Action, start, wait
+from scripts.startup.api import UpdateOperation
 from scripts.startup.config import StartupConfig
 from scripts.startup.observe import Observation
 from scripts.startup.phases.common import fetch
@@ -26,17 +24,17 @@ def trickle(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Pha
         return []
     if obs.gate_goods is None:
         return [fetch(obs, progress, cfg, "fetch:gate", "read the gate's construction site",
-                      FetchConstructionState(system=obs.system, waypoint=obs.gate))]
+                      {"kind": "fetch_construction", "system": obs.system, "waypoint": obs.gate})]
     net, since = g.net_per_hour(obs, progress), progress.since("gate", obs.now)
     pause = g.paused(obs, progress, cfg)
     caps = g.caps(cfg, obs.resting, obs.gate_goods, 0, pause)
     if not net or net <= 0 or not any(caps.values()) or (since is not None and since < cfg.gate_retry):
         return [wait("gate", f"trickle waits: net {net}, resting {obs.resting}, started {since} s ago")]
-    state = BuildGateState(system=obs.system, gate=obs.gate, borrow=cfg.gate_trickle_borrow, max_unit_price=caps,
-                           max_spend=g.spend_cap(cfg, 0, net))
+    state = {"kind": "build_gate", "system": obs.system, "gate": obs.gate, "borrow": cfg.gate_trickle_borrow,
+             "max_unit_price": caps, "max_spend": g.spend_cap(cfg, 0, net)}
     action = start("gate", f"trickle the gate {obs.gate}: stage 0, caps {caps} ({cfg.gate_trickle_premium} x resting "
                            f"{obs.resting}), {cfg.gate_trickle_share:.0%} of {net:,.0f}/h net, at most "
-                           f"{state.max_spend}", state)
+                           f"{state['max_spend']}", state)
     return [Action(action.key, action.text, action.command, milestone=f"{g.STAGE}0")]
 
 

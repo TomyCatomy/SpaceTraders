@@ -1,8 +1,8 @@
 """The mining site added to a running extraction that started without it, one member command a tick."""
 from actors.extraction import ExtractionState, SiteSpec
 from actors.extraction.setsite import given
-from runtime.control import AddMembers, RemoveMembers, SetExtractionSale, StopOperation
 from scripts.startup.actions import Action, wait
+from scripts.startup.api import AddMembers, RemoveMembers, SetExtractionSale, StopOperation
 from scripts.startup.config import StartupConfig
 from scripts.startup.crew import Crew, named_site, share, site_miners
 from scripts.startup.fleet import HAULERS, MINERS, SURVEYORS

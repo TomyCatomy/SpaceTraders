@@ -1,5 +1,4 @@
 """NEXT hooks (off by default): once the gate is complete, record where it leads. A decision and a record only."""
-from actors.fetch import FetchJumpGateState
 from scripts.startup.actions import Action
 from scripts.startup.config import StartupConfig
 from scripts.startup.observe import Observation
@@ -20,7 +19,7 @@ def next_hooks(obs: Observation, progress: Progress, cfg: StartupConfig, phase: 
         return []
     if obs.connections is None:
         return [fetch(obs, progress, cfg, "fetch:jump_gate", "read the gate's connections",
-                      FetchJumpGateState(system=obs.system, waypoint=obs.gate))]
+                      {"kind": "fetch_jump_gate", "system": obs.system, "waypoint": obs.gate})]
     progress.next_stage = dict(obs.beyond)
     known = {s: y for s, y in obs.beyond.items() if y}
     return [Action("next", f"the gate {obs.gate} leads to {obs.connections}; shipyards known beyond: {known or 'none'}",

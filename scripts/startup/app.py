@@ -2,6 +2,7 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import httpx
 
@@ -15,7 +16,7 @@ from scripts.startup.policy import contract_rule
 from scripts.startup.progress import Progress, load_progress
 from scripts.startup.register import RegistrationError, ensure_agent_token
 from scripts.startup.runtime import startup_runtime
-from scripts.startup.serve import serving_hq
+from scripts.startup.serve import LOOPBACK, connected, serving_hq
 from scripts.startup.waker import NextEvent, next_event_within
 
 
@@ -28,7 +29,7 @@ class StartupOptions:
     report: Path  # the JSON report (and controller memory); a markdown summary goes next to it
     config: StartupConfig = field(default_factory=StartupConfig)
     account_token: str | None = field(default=None, repr=False)  # only needed for the first run (registration)
-    serve_hq: tuple[str, int] | None = None  # (host, port): also serve HQ's HTTP API on the run's runtime (serve.py)
+    serve_hq: tuple[str, int] | None = None  # (host, port) of the run's HQ (serve.py); default: any free local port
 
 
 @dataclass
@@ -40,12 +41,13 @@ class RunHooks:
     store: StateStore | None = None
     rate_limited: bool = True
     next_event: NextEvent = next_event_within  # how the controller waits for events (waker.py)
+    hq_transport: Callable[[Any], httpx.AsyncBaseTransport] | None = None  # for HQ's app; default: its socket
     hq_serving: Callable[[str], Awaitable[None]] | None = None  # awaited with HQ's base URL once it is bound
 
 
 def initial_policy(cfg: StartupConfig) -> DispatcherPolicy:
     """Only used when the database holds no dispatcher yet: contracts from the very first scan."""
-    return DispatcherPolicy(rules=[contract_rule(cfg)], rescan_seconds=cfg.rescan_seconds)
+    return DispatcherPolicy(rules=[contract_rule(cfg).model_dump()], rescan_seconds=cfg.rescan_seconds)
 
 
 def new_progress(options: StartupOptions) -> Progress:
@@ -72,7 +74,8 @@ async def run_startup(options: StartupOptions, hooks: RunHooks | None = None) ->
         if rt.agent_symbol != options.symbol.upper():
             raise RegistrationError(f"{options.token_file} is the token of {rt.agent_symbol}, not {options.symbol}")
         controller = StartupController(rt, progress, options.config, options.report)
-        async with serving_hq(rt, options.serve_hq) as url:
-            if url and hooks.hq_serving:
-                await hooks.hq_serving(url)
-            return await controller.run(hooks.next_event)
+        async with serving_hq(rt, options.serve_hq or LOOPBACK) as (url, app):
+            async with connected(rt, url, hooks.hq_transport and hooks.hq_transport(app)):
+                if hooks.hq_serving:
+                    await hooks.hq_serving(url)
+                return await controller.run(hooks.next_event)

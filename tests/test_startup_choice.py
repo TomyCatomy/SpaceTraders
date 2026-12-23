@@ -6,7 +6,7 @@ from support.startup import config
 from support.startup_obs import NOW, observation, pool, progress
 
 from runtime.cache.reader_ledger import LedgerEntry
-from runtime.control import AddMembers, RemoveMembers
+from scripts.startup.api import AddMembers, RemoveMembers
 from scripts.startup.choice import CONTRACT, TRADE, choose_mode
 from scripts.startup.contract_window import ContractWindow, window_of
 from scripts.startup.income import Income, contract_rate, offer_margin, trade_rate

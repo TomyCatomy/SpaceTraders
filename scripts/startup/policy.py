@@ -1,6 +1,5 @@
 """The automation rules each phase wants: the idle-ship rules, built from the phase and what the controller sees."""
-from actors.automation import Do, Join, Match, Rule, Start
-from actors.dispatcher import DispatcherPolicy
+from scripts.startup.api import Do, Join, Match, Policy, Rule, Start
 from scripts.startup.buying import park_yards, watch_markets
 from scripts.startup.choice import CONTRACT
 from scripts.startup.config import StartupConfig
@@ -49,7 +48,7 @@ def _command_survey_rule(obs: Observation, progress: Progress, cfg: StartupConfi
     return _rule(COMMAND_SURVEY_RULE, "survey_sites", Match(ships=[obs.command_ship()]), params)
 
 
-def desired_policy(phase: Phase, obs: Observation, progress: Progress, cfg: StartupConfig) -> DispatcherPolicy:
+def desired_policy(phase: Phase, obs: Observation, progress: Progress, cfg: StartupConfig) -> Policy:
     """
     Rules, in the order the dispatcher tries them (`rules.py` turns the difference to the stored rules into
     AddRule / DeleteRule / OrderRules commands):
@@ -80,7 +79,7 @@ def desired_policy(phase: Phase, obs: Observation, progress: Progress, cfg: Star
         rules.append(scout_rule())
     if phase.at_least(Phase.FLEET):
         rules += survey_rules(obs, progress, cfg)
-    return DispatcherPolicy(rules=rules, rescan_seconds=cfg.rescan_seconds)
+    return Policy(rules=rules, rescan_seconds=cfg.rescan_seconds)
 
 
 def survey_rules(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Rule]:

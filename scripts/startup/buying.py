@@ -1,7 +1,6 @@
 """Where probes park and when a ship purchase starts: pure decisions over an Observation."""
 import math
 
-from actors.buy_ships import BuyShipsState
 from scripts.startup.actions import Action, start, wait
 from scripts.startup.config import PROBE, SHUTTLE, StartupConfig
 from scripts.startup.fleet import FEEDERS, TYPE_CLASS
@@ -104,6 +103,7 @@ def purchase(obs: Observation, progress: Progress, cfg: StartupConfig, ship_type
         return waiting
     kept = sum(1 for s in obs.classes().get(FEEDERS, []) if obs.ships[s].cargo_capacity > 0) \
         if ship_type == SHUTTLE else 0  # the order counts the whole fleet, feeders included
-    state = BuyShipsState(order={ship_type: target + kept}, fleet_target=True, system=obs.system, shipyard=yards[0])
+    state = {"kind": "buy_ships", "order": {ship_type: target + kept}, "fleet_target": True, "system": obs.system,
+             "shipyard": yards[0]}
     return start(key, f"buy {ship_type} up to {target} (have {owned(obs, ship_type)}) at {yards[0]}, price about "
                       f"{price}, credits {obs.credits}", state)

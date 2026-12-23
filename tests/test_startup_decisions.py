@@ -6,7 +6,7 @@ from support.startup import Y1, Y2, config
 from support.startup_obs import NOW, observation, parked, progress
 
 from actors.buy_ships import BuyShipsState
-from runtime.control import StartActor, StartOperation
+from scripts.startup.api import StartActor, StartOperation
 from scripts.startup.buying import park_yards, probes_base, probes_wanted, purchase
 from scripts.startup.crew import extraction_crew
 from scripts.startup.phases import decide
