@@ -90,7 +90,7 @@ def _unaffordable(obs: Observation, cfg: StartupConfig) -> str | None:
     price = obs.prices.get(SHUTTLE) or cfg.price_estimates.get(SHUTTLE, 0)
     if (obs.credits or 0) < cfg.contract_reserve + price:
         return f"no shuttle for it, credits {obs.credits}"
-    room = obs.ship_room
-    if room is not None and room - max(0, cfg.contract_reserve - cfg.trade_reserve) < price:
+    room = None if obs.ship_room is None else obs.ship_room(cfg.contract_reserve)
+    if room is not None and room < price:
         return f"no shuttle for it, the budget holds it back: {room} credits free of other claims, price {price}"
     return None

@@ -5,9 +5,9 @@ from datetime import datetime
 from actors.jobs import ShipInfo
 from models.systems.supply_chain import SupplyChain
 from models.systems.waypoint import Waypoint
-from runtime.budget import ClaimKind
 from runtime.leases import ship_lease
 from runtime.state import BaseState
+from scripts.startup import trade_budget
 from scripts.startup.cargo import CargoOption
 from scripts.startup.config import StartupConfig
 from scripts.startup.fleet import COMMAND, HAULERS, SURVEYORS, by_class
@@ -29,7 +29,7 @@ from scripts.startup.sites import SiteView, crews_of, site_views
 class Observation:
     now: datetime
     credits: int | None = None  # the cached agent's
-    ship_room: int | None = None  # what the budget would let a ship purchase hold now
+    ship_room: object = None  # reserve -> what the budget would let a ship purchase keeping it hold now
     agent_at: datetime | None = None  # when the cached agent was read
     system: str | None = None  # the headquarters' system
     hq: str | None = None
@@ -125,7 +125,7 @@ def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: Phase |
         return obs
     obs.credits, obs.agent_at, obs.hq = agent.value.credits, agent.fetched_at, agent.value.headquarters
     obs.system = obs.hq.rsplit("-", 1)[0]
-    obs.ship_room = rt.budget and rt.budget.room("startup:ship", ClaimKind.SHIP, obs.credits)
+    obs.ship_room = rt.budget and trade_budget.ship_room(rt, obs, cfg)
     obs.waypoints = getattr(reader.waypoints(obs.system), "value", None)
     observe_yards(obs, reader)
     observe_site(obs, reader)

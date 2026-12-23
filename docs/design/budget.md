@@ -98,3 +98,11 @@ more: contract goods are the first claim. Config fields keep their meaning.
 - Scores of ship claims are fleet-wide when no operation kind is known; a role-aware rate would rank an extra
   probe against an extra miner better.
 - The gate's own round sizing (`credits - credit_reserve - committed`) still runs before its buyers ask.
+
+## The trading and contracts budget (startup runs)
+
+Trading and contracts share a budget so growth is always seeded: (cargo room of the pool's ships that are not lent
+out, and of the command ship) x (the average price per unit they paid in the last 3 h). Goods bought and not yet
+sold count towards it, and so does a feeder's load if its maker pays more than it cost. The rest is held as cash:
+ships and the gate leave it, contracts and trading may spend it (`Budget.trade_floor`, `scripts/startup/trade_budget.py`).
+With no purchase in 3 h, `working_cash` holds as before.

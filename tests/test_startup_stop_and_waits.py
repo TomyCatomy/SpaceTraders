@@ -15,10 +15,10 @@ from scripts.startup.progress import Phase
 def test_a_ship_the_budget_holds_back_waits():
     obs = observation("FPHH", credits=300_000)
     cfg, run = config(), progress(Phase.FLEET)
-    obs.ship_room = 90_000
+    obs.ship_room = lambda reserve: 90_000
     waiting = purchase_wait(obs, run, cfg, "buy:X", "X", 100_000)
     assert "budget holds it back" in waiting.text
-    obs.ship_room = 250_000
+    obs.ship_room = lambda reserve: 250_000
     assert purchase_wait(obs, run, cfg, "buy:X", "X", 100_000) is None
 
 

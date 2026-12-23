@@ -38,6 +38,7 @@ class Budget:
     def __init__(self, engine: Engine, clock: Clock, working_cash: int = 0):
         db.create_all(engine)
         self.engine, self.clock, self.working_cash = engine, clock, working_cash
+        self.trade_floor: int | None = None  # the trading and contracts budget (ranking.py)
 
     def ask(self, key: str, kind: ClaimKind, credits: int, need: int, want: int | None = None,
             minimum: int | None = None, keep: int = 0, score: float | None = None, reason: str = "",
@@ -53,18 +54,18 @@ class Budget:
             row = self._upsert(session, key, kind, need, keep, score, reason, owner or current_actor.get(), now)
             claims = [_claim(r) for r in session.scalars(select(ClaimRow))]
             me = next(c for c in claims if c.key == key)
-            can = min(ranking.available(claims, me, credits, self.working_cash), want)
+            can = min(ranking.available(claims, me, credits, self.working_cash, self.trade_floor), want)
             total = max(me.reserved, can) if can >= minimum else me.reserved  # less than `minimum`: no part-grant
             short = want > 0 and total < minimum
             row.waiting = ranking.waiting_reason(claims, me, credits, want) if short else None
             row.reserved = total
             return Grant(total, row.waiting)
 
-    def room(self, key: str, kind: ClaimKind, credits: int) -> int:
+    def room(self, key: str, kind: ClaimKind, credits: int, keep: int = 0) -> int:
         """What claim `key` (made or not) could hold reserved now: a trade actor's cash to plan with."""
         claims = self.claims()
-        mine = next((c for c in claims if c.key == key), Claim(key, kind, 0, 0, 0, None, self.clock.now()))
-        return ranking.available(claims, mine, credits, self.working_cash)
+        mine = next((c for c in claims if c.key == key), Claim(key, kind, 0, 0, keep, None, self.clock.now()))
+        return ranking.available(claims, mine, credits, self.working_cash, self.trade_floor)
 
     def spent(self, key: str, amount: int) -> None:
         """`amount` of the reservation was spent: it no longer holds those credits (they left the account)."""

@@ -10,6 +10,8 @@ A claim asks for `want` credits now (at least `minimum`) while it needs `need` i
 - a ranked claim may reserve up to `free - ahead - floor`; the floor is 0 for a CONTRACT whose whole need the cash
   pays (so a contract is never left half bought), else the larger of the claim's own `keep` and `working_cash`
   (the cash trading compounds from; a contract short of cash buys only above it);
+- with a `trade_floor` (one budget for trading and contracts), it replaces `working_cash`: ships and the gate leave
+  what of it those two have not reserved, contracts may spend it, and a TRADE claim can always have its share;
 - a TRADE claim is behind every ranked claim, but only the ones the cash can pay in full: if `free` covers `ahead`
   it gets the rest, otherwise all of `free` (waiting would not fund them, trading will). No floor.
 A claim never loses what it already reserved.
@@ -61,14 +63,25 @@ def free_for(claims: list[Claim], me: Claim, credits: int) -> int:
     return credits - sum(c.reserved for c in claims if c.key != me.key)
 
 
-def available(claims: list[Claim], me: Claim, credits: int, working_cash: int) -> int:
+def unfilled(claims: list[Claim], me: Claim, floor: int) -> int:
+    """What of the trading and contracts budget their other claims have not reserved."""
+    held = sum(c.reserved for c in claims if c.key != me.key and c.kind in (ClaimKind.TRADE, ClaimKind.CONTRACT))
+    return max(0, floor - held)
+
+
+def available(claims: list[Claim], me: Claim, credits: int, working_cash: int, trade_floor: int | None = None) -> int:
     """The most `me` may hold reserved now (at least what it holds)."""
     free, ahead = free_for(claims, me, credits), ahead_of(claims, me)
     if me.kind not in TIERS:
         room = free - ahead if free >= ahead else free
+        if trade_floor is not None:  # its own budget is not spent on what ranks ahead
+            room = max(room, min(free, unfilled(claims, me, trade_floor)))
+    elif me.kind is ClaimKind.CONTRACT:
+        floor = me.keep if trade_floor is not None else max(me.keep, working_cash)  # the budget is theirs too
+        room = free - ahead - (0 if me.need <= free - ahead else floor)
     else:
-        full = me.kind is ClaimKind.CONTRACT and me.need <= free - ahead
-        room = free - ahead - (0 if full else max(me.keep, working_cash))
+        floor = working_cash if trade_floor is None else unfilled(claims, me, trade_floor)
+        room = free - ahead - max(me.keep, floor)
     return max(me.reserved, room)
 
 

@@ -144,7 +144,7 @@ def test_the_scarcest_input_is_fed_first_and_a_well_supplied_one_not_at_all():
 
 def test_a_feed_waits_while_the_budget_would_refuse_its_shuttle():
     obs, run = _feeding(credits=300_000)
-    obs.ship_room = 10_000
+    obs.ship_room = lambda reserve: 10_000
     actions = _orders(obs, run)
     assert not [a for a in actions if a.command is not None]
     assert any("budget holds it back" in a.text for a in actions if a.waiting)
