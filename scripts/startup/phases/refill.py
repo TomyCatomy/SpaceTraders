@@ -5,11 +5,11 @@ from scripts.startup.actions import Action, wait
 from scripts.startup.api import AddMembers, BuyDetail
 from scripts.startup.buying import fleet_missing, purchase_wait
 from scripts.startup.config import StartupConfig
-from scripts.startup.fleet import HAULERS, MINERS
+from scripts.startup.fleet import HAULERS
 from scripts.startup.observe import Observation
 from scripts.startup.phases.common import extracting
 from scripts.startup.phases.traders import trades_waiting
-from scripts.startup.policy import EXTRACTION_STARTED, MINING_STARTED
+from scripts.startup.policy import EXTRACTION_STARTED
 from scripts.startup.progress import Phase, Progress
 
 KEY = "refill"
@@ -61,10 +61,6 @@ def pool_target(obs: Observation, progress: Progress, cfg: StartupConfig) -> int
     return max(0, wanted - len({*progress.pool_target_cut, *progress.borrowed_feeders} - members))
 
 
-def _gate_open(obs: Observation, phase: Phase) -> bool:
-    return phase is Phase.GATE and obs.gate is not None and not obs.gate_complete
-
-
 def _strays(obs: Observation, progress: Progress) -> list[str]:
     """Cargo ships no actor holds and the pool has not lent, once the extraction runs (before, they are its
     transports to be). None while a purchase is handed over: its ship is about to be held by its receiver."""
@@ -73,10 +69,7 @@ def _strays(obs: Observation, progress: Progress) -> list[str]:
         return []
     pool = obs.trade_pool()
     held = extracting(obs) | set(pool.ships) | set(pool.lent)
-    free = [s for s in obs.free(HAULERS) if s not in held]
-    if MINING_STARTED not in progress.milestones and obs.classes().get(MINERS):
-        return free[1:]  # one stays free: the mining site's store
-    return free
+    return [s for s in obs.free(HAULERS) if s not in held]
 
 
 def _adopt(pool, strays: list[str]) -> Action:

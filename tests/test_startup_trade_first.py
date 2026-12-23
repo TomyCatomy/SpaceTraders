@@ -71,3 +71,10 @@ def test_a_ship_a_feed_takes_is_not_also_sent_back():
 
 def test_a_contract_borrows_no_pool_ship():
     assert contract_rule(config()).do.start.params == {"borrow": 0, "route_trade": True}
+
+
+def test_no_ship_is_kept_back_for_a_store_while_the_mining_site_is_still_to_come():
+    run = progress(Phase.GATE, extraction_started=NOW)  # mining not started, miners owned
+    obs = _obs("FPMHHHHHH", [pool("A-4", "A-5", "A-6", "A-7", "A-8")], leased={"A-4", "A-5", "A-6", "A-7", "A-8"})
+    [adopt] = refill(obs, run, config(), Phase.GATE)
+    assert adopt.command.ships == ["A-9"]
