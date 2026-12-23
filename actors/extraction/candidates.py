@@ -4,6 +4,7 @@ from typing import Any
 
 from actors.extraction.access import craft_of, flight_seconds, fuel_stations, site_access
 from actors.extraction.rank import good_values
+from actors.extraction.relocation import closeness, station_seconds
 from actors.routing import distance
 from actors.survey import SURVEYABLE_TYPES, TRAIT_GOODS
 from actors.trade import cached_coords
@@ -57,9 +58,10 @@ def within_reach(reader: Any, system: str, ship: str, waypoints: list[str], one_
 
 def quickest_first(reader: Any, system: str, ship: str, waypoints: list[str], count: int = 1) -> list[str]:
     """
-    The `count` of `waypoints` the cached `ship` flies to soonest (the first stops of `count` surveyors sharing the
-    tour), then the others in a nearest-neighbour tour from the quickest. By flight time, not distance: a farther
-    site with fuel on the way to it leaves less to DRIFT. A ship the cache does not know keeps the order.
+    The `count` of `waypoints` to fly to first (the first stops of `count` surveyors sharing the tour): those closest
+    to a fuel station (in bands, `closeness`), of equally close ones the soonest flown to from where the cached `ship`
+    is; then the others in a nearest-neighbour tour from the first. By flight time, not distance: a farther site with
+    fuel on the way to it leaves less to DRIFT. A ship the cache does not know keeps the order.
     """
     cached = reader.ship(ship) if hasattr(reader, "ship") else None
     if cached is None:
@@ -68,7 +70,9 @@ def quickest_first(reader: Any, system: str, ship: str, waypoints: list[str], co
     coords = cached_coords(reader, system)
     start, fuel = cached.value.nav.route.destination.symbol, cached.value.fuel.current
     seconds = {w: flight_seconds(coords, stations, start, w, craft, fuel) for w in waypoints}
-    first = sorted((w for w in waypoints if seconds[w] is not None), key=lambda w: (seconds[w], w))[:count]
+    work = craft_of(cached.value, True)
+    close = {w: closeness(station_seconds(coords, stations, w, work)) for w in waypoints}
+    first = sorted((w for w in waypoints if seconds[w] is not None), key=lambda w: (close[w], seconds[w], w))[:count]
     if not first:
         return list(waypoints)
     rest = {w: coords[w] for w in waypoints if w not in first and w in coords}
@@ -97,17 +101,6 @@ def most_promising(reader: Any, system: str, waypoints: list[str], limit: int,
         picks.append(pick)
         missing -= goods[pick]
     return (picks + [w for w in best if w not in picks])[:limit]
-
-
-def near(reader: Any, system: str, ship: str | None, waypoints: list[str], within: float) -> list[str]:
-    """The `waypoints` the cached `ship` flies to within `within` seconds; all of them if it is unknown."""
-    cached = reader.ship(ship) if ship and hasattr(reader, "ship") else None
-    if cached is None:
-        return waypoints
-    craft, stations = craft_of(cached.value, True), fuel_stations(reader, system)
-    coords, start = cached_coords(reader, system), cached.value.nav.route.destination.symbol
-    seconds = {w: flight_seconds(coords, stations, start, w, craft, cached.value.fuel.current) for w in waypoints}
-    return [w for w in waypoints if seconds[w] is not None and seconds[w] <= within]
 
 
 def tour_in_reach(reader: Any, system: str, ship: str, candidates: list[str], one_way: bool,

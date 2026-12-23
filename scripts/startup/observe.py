@@ -39,6 +39,7 @@ class Observation:
     command_targets: bool = False  # the command ship has sites it could survey (observe_survey.py, FLEET on)
     command_surveyed: bool = False  # its survey tour has been started (ever)
     refused_surveys: list[str] = field(default_factory=list)  # survey targets refused for good (dispatcher)
+    survey_blocked: dict[str, str] = field(default_factory=dict)  # idle surveyor -> why it gets no tour (no surveys)
     cargo: dict[str, CargoOption] = field(default_factory=dict)  # cargo ship types sold, with their credits/h (TRADE)
     income: Income = field(default_factory=Income)  # measured contract and trade rates (from TRADE on)
     gate_goods: list[str] | None = None  # the gate's materials still missing (None: the site was never read)

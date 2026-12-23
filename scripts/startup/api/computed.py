@@ -14,10 +14,13 @@ class FlightTime(BaseModel):
     ship: str
     site: str
     seconds: int | None = None
+    from_station: int | None = None  # from the site's nearest fuel station; None: cannot get there and away
+    to_station: int | None = None
 
 
 class SurveyTour(BaseModel):
     takes: bool
+    reason: str | None = None  # why the job would decline
 
 
 class Module(BaseModel):

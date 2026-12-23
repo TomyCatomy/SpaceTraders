@@ -60,15 +60,17 @@ def test_the_survey_tour_takes_only_sites_within_the_flight_cap():
 
 
 def test_the_surveys_are_limited_to_the_flight_cap_with_or_without_miners():
-    assert survey_limits(observation("FP"), config()) == {"within": 3600}
-    assert survey_limits(observation("FPM"), config()) == {"within": 3600, "near": "A-3"}
+    limits = {"within": 3600, "relocation": 8100}
+    assert survey_limits(observation("FP"), config()) == limits
+    assert survey_limits(observation("FPM"), config()) == {**limits, "near": "A-3"}
 
 
 def test_no_site_in_range_is_waited_on_with_the_reason():
     view = SiteView([SiteChoice(FAR_AST, True)], [FAR_AST], [FAR_AST], crew=("A-3",), far={FAR_AST: ("A-3",)})
     obs = observation("FPMMVSHHH", surveys=1, sites={"MINE": view})
     action = extraction(obs, progress(Phase.EXTRACTION), config(), Phase.EXTRACTION)[-1]
-    assert action.waiting and f"no mining site within a 3600 s flight: {FAR_AST}" in action.text
+    text = f"no mining site within a 3600 s flight of a fuel station and a relocation of 8100 s: {FAR_AST}"
+    assert action.waiting and text in action.text
 
 
 def test_the_idle_miners_join_the_first_site_when_no_other_is_in_range(monkeypatch):

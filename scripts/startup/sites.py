@@ -1,10 +1,12 @@
 """Where the extraction may go: the sites its ships can reach and leave again, best first (HQ's site ranks and flight
 times).
-A site farther than `site_flight_max` of flight (all hops) from a ship that would work it is not used."""
+A site farther than `site_flight_max` of flight (all hops) from its nearest fuel station, for a ship that would work
+it, is not used, nor one the ship cannot get to from where it is within `site_relocation_max` (once). Sites with a
+close fuel station are preferred."""
 from dataclasses import dataclass, field
 from typing import Sequence
 
-from scripts.startup.api import HqClient, SiteRank
+from scripts.startup.api import FlightTime, HqClient, SiteRank
 from scripts.startup.config import StartupConfig
 from scripts.startup.fleet import MINERS, SIPHONS, SURVEYORS
 
@@ -27,9 +29,10 @@ class SiteView:
     known: list[str] = field(default_factory=list)  # every site of the mode in the cache
     crew: tuple[str, ...] = ()  # the ships that would work a site: the extractors and, mining, the first surveyor
     far: dict[str, tuple[str, ...]] = field(default_factory=dict)  # site -> ships too long a flight from it
+    station: dict[str, int] = field(default_factory=dict)  # site -> the longest crew flight from its fuel station
 
     def within(self, waypoint: str, ships: Sequence[str] | None = None) -> bool:
-        """Whether each of `ships` (default: `crew`) flies to `waypoint` within `site_flight_max`."""
+        """Whether each of `ships` (default: `crew`) is in range of `waypoint`."""
         return not set(self.far.get(waypoint, ())) & set(self.crew if ships is None else ships)
 
 
@@ -42,7 +45,10 @@ async def site_views(hq: HqClient, system: str, cfg: StartupConfig, crews: dict[
         view = await _view(hq, system, mode, ships, cfg.extraction_drift)
         others = [s for s in surveyors[:cfg.surveyors] if mode == MINE and s not in ships]
         view.crew = tuple(ships)
-        view.far = await _far(hq, system, view.reachable, [*ships, *others], cfg.site_flight_max)
+        times = await _times(hq, system, view.reachable, [*ships, *others])
+        view.far = {w: tuple(t.ship for t in times if t.site == w and _too_far(t, cfg)) for w in view.reachable}
+        view.station = {w: max(t.from_station for t in times if t.site == w and t.from_station is not None)
+                        for w in view.reachable if any(t.site == w and t.from_station is not None for t in times)}
         views[mode] = view
     return views
 
@@ -60,13 +66,16 @@ async def _view(hq: HqClient, system: str, mode: str, ships: list[str], drift: b
     return view
 
 
-async def _far(hq: HqClient, system: str, sites: list[str], ships: list[str],
-               limit: int) -> dict[str, tuple[str, ...]]:
-    """site -> the `ships` whose flight there from where they are takes over `limit` seconds or cannot be planned (a
-    ship the cache does not know is not judged)."""
-    times = await hq.flight_times(system, ships, sites) if ships and sites else []
-    return {site: tuple(t.ship for t in times if t.site == site and (t.seconds is None or t.seconds > limit))
-            for site in sites}
+async def _times(hq: HqClient, system: str, sites: list[str], ships: list[str]) -> list[FlightTime]:
+    """Each cached ship's flights for each site (a ship the cache does not know is not judged)."""
+    return await hq.flight_times(system, ships, sites) if ships and sites else []
+
+
+def _too_far(t: FlightTime, cfg: StartupConfig) -> bool:
+    """Too long a flight from the site's fuel station, or to get to the station or the site from where it is."""
+    approach = min((s for s in (t.seconds, t.to_station) if s is not None), default=None)
+    return (t.from_station is None or t.from_station > cfg.site_flight_max
+            or approach is None or approach > max(cfg.site_flight_max, cfg.site_relocation_max))
 
 
 def _choice(rank: SiteRank, drift: bool) -> SiteChoice:
@@ -85,18 +94,24 @@ def crews_of(obs_classes: dict[str, list[str]], cfg: StartupConfig) -> dict[str,
 
 
 LABELS = {MINE: "mining", SIPHON: "gas giant"}
+CLOSE_BAND = 600  # s: sites whose fuel stations are within the same band are equally close
 REFUSALS = 2  # starts naming a site that were refused before the next best site is tried
 
 
 def usable_choice(view: SiteView | None, refused: dict[str, int], wanted: Sequence[str] = (),
                   ships: Sequence[str] | None = None) -> SiteChoice | None:
     """The best choice of `view` that fewer than REFUSALS starts named in vain and every one of `ships` (default: the
-    view's crew) reaches within `site_flight_max`: the one yielding most of the `wanted` goods (the plan's inputs),
-    then the view's own order (cruising before drifting, best value first)."""
+    view's crew) is in range of: the one yielding most of the `wanted` goods (the plan's inputs), then the one closest
+    to a fuel station (in bands of 10 minutes), then the view's own order (cruising before drifting, best value
+    first)."""
     open_ = [c for c in (view.choices if view else [])
              if refused.get(c.waypoint, 0) < REFUSALS and view.within(c.waypoint, ships)]
-    return max(open_, key=lambda c: hits(c, wanted), default=None)
+    return max(open_, key=lambda c: (hits(c, wanted), -_closeness(view.station.get(c.waypoint))), default=None)
 
 
 def hits(choice: SiteChoice, wanted: Sequence[str]) -> int:
     return len(set(choice.goods) & set(wanted))
+
+
+def _closeness(seconds: int | None) -> int:
+    return 0 if seconds is None else seconds // CLOSE_BAND

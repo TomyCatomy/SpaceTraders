@@ -28,7 +28,7 @@ from scripts.startup.api.commands import (
     StopOperation,
     UpdateOperation,
 )
-from scripts.startup.api.computed import SiteRank
+from scripts.startup.api.computed import FlightTime, SiteRank
 from scripts.startup.api.game import Construction, Contract, Market, Outcome, Price, SupplyChain, Survey, Waypoint
 from scripts.startup.api.history import LedgerEntry, LedgerGroup, MarketReads, PricePoint
 from scripts.startup.api.reads import HqUnavailable
@@ -40,6 +40,6 @@ __all__ = [
     "DispatcherView", "Do", "ErrorKind", "HqClient", "HqUnavailable", "Join", "LedgerEntry",
     "LedgerGroup", "Market", "MarketReads", "PricePoint", "Match", "MoveMembers",
     "OrderRules", "Outcome", "Policy", "Price", "RemoveMembers", "Result", "Rule", "SetAutomation", "SetExtractionSale",
-    "RunningActor", "ShipInfo", "Site", "SiteRank", "SlotEntry", "Start", "StartActor", "StartOperation",
+    "FlightTime", "RunningActor", "ShipInfo", "Site", "SiteRank", "SlotEntry", "Start", "StartActor", "StartOperation",
     "StopOperation", "SupplyChain", "Survey", "Template", "UpdateOperation", "UpdateRule", "Waypoint", "given",
 ]
