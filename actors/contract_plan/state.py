@@ -60,6 +60,7 @@ class ContractPlanState(PlanHooks, ContractDiversions, ContractMembers, Contract
     system: str | None = None
     location: str | None = None
     nav_status: str | None = None
+    aboard: dict[str, int] = {}  # its hold, as last seen
 
     # The contract, as last seen.
     accepted: bool = False

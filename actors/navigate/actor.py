@@ -8,6 +8,7 @@ from actors.navigate.state import (
     cargo_fuel,
 )
 from actors.routing import FUEL_UNIT
+from client.errors import INSUFFICIENT_CREDITS, error_code
 from models.fleet.ship import Ship
 from runtime.actor import Actor, Outcome, StepContext
 from runtime.state import Status
@@ -57,7 +58,13 @@ async def dock(s: NavigateState, ctx: StepContext) -> Outcome:
 
 
 async def refuel(s: NavigateState, ctx: StepContext) -> Outcome:
-    result = await ctx.api.fleet.refuel(s.ship)
+    try:
+        result = await ctx.api.fleet.refuel(s.ship)
+    except Exception as error:
+        if error_code(error) != INSUFFICIENT_CREDITS:
+            raise
+        s.refuel, s.unpaid = False, True  # no money for fuel must not fail the trip: go on with what is in the tank
+        return _after_dock(s)
     note_response(ctx, s.ship, result)
     s.fuel, s.fuel_capacity = result.fuel.current, result.fuel.capacity
     return _after_dock(s)
@@ -77,7 +84,13 @@ async def buy_fuel(s: NavigateState, ctx: StepContext) -> Outcome:
     if s.cargo_fuel is None:  # only after a restart, and reconcile reads the cargo: not expected
         raise RuntimeError("the FUEL in the hold is unknown")
     units = min(s.buy_fuel_to - s.cargo_fuel, s.fuel_trade_volume)
-    result = await ctx.api.fleet.purchase(s.ship, "FUEL", units)
+    try:
+        result = await ctx.api.fleet.purchase(s.ship, "FUEL", units)
+    except Exception as error:
+        if error_code(error) != INSUFFICIENT_CREDITS:
+            raise
+        s.buy_fuel_to, s.unpaid = None, True
+        return _after_dock(s)
     note_response(ctx, s.ship, result)
     s.cargo_fuel = cargo_fuel(result.cargo)
     return _after_dock(s)

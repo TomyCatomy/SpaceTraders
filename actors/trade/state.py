@@ -74,6 +74,7 @@ class TradeState(BaseState):
 
     rounds_done: int = 0
     reason: str | None = None  # why the actor stopped or last dropped a plan
+    unloaded: list[str] = []  # what was tried to get rid of the cargo found aboard (unload.py)
     ran_out: bool = False  # stopped at PLAN with no paying route (not at its `rounds` limit): a pool runs it again
 
     # Bookkeeping for observability. Lost for a transaction whose response a crash lost; fuel not included.

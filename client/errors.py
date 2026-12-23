@@ -8,6 +8,7 @@ retry usually succeeds or finishes the step.
 """
 import httpx
 
+INSUFFICIENT_CREDITS = 4600  # MarketTradeInsufficientCreditsError
 INSUFFICIENT_FUEL = 4203  # ShipInsufficientFuelError: permanent for the request, but a replan may find a fuel stop
 COOLDOWN_CONFLICT = 4000  # CooldownConflictError (409): the ship's reactor is cooling down; wait and retry
 SURVEY_VERIFICATION = 4220  # ShipSurveyVerificationError: the survey sent with an extract is not a valid survey

@@ -6,6 +6,7 @@ from typing import ClassVar, Literal
 from actors.navigate import NavigateState
 from actors.routing import Hop
 from actors.sequence import SequenceBase
+from actors.travel.broke import mode_within_fuel
 from client.errors import INSUFFICIENT_FUEL
 from runtime.actor import Outcome, StepContext
 from runtime.leases import ship_lease
@@ -84,6 +85,7 @@ class TravelState(SequenceBase):
     escape_cargo: int = 0  # FUEL units the plan keeps in the hold for leaving (escape CARGO_FUEL)
     replans: int = 0
     hop_failures: int = 0  # failed hops replanned around
+    broke: bool = False  # a refuel could not be paid: later hops fly in a mode the tank covers
 
     def claims(self) -> set[str]:
         return {ship_lease(self.ship)}
@@ -103,16 +105,21 @@ class TravelState(SequenceBase):
     def build_step(self, index: int) -> BaseState:
         step = self.hops[index]
         last = index == len(self.hops) - 1
+        mode = step.mode
+        if self.broke and self.fuel is not None:
+            mode = mode_within_fuel(step, self.coords[self.location], self.coords[step.waypoint], self.fuel,
+                                    self.fuel_capacity)
         return NavigateState(ship=self.ship, dest=step.waypoint, refuel=step.refuel,
-                             dock=step.docks or (last and self.dock), flight_mode=step.mode,
+                             dock=step.docks or (last and self.dock), flight_mode=mode,
                              nav_status=self.nav_status, location=self.location, fuel=self.fuel,
                              fuel_capacity=self.fuel_capacity, ship_mode=self.flight_mode, cargo_fuel=self.cargo_fuel,
                              buy_fuel_to=self.cargo_fuel + step.buy_fuel if step.buy_fuel else None,
-                             cargo_fuel_to=self.cargo_fuel - step.cargo_refuel if step.cargo_refuel else None)
+                             cargo_fuel_to=max(0, self.cargo_fuel - step.cargo_refuel) if step.cargo_refuel else None)
 
     def step_done(self, done: BaseState) -> None:
         """What the hop learnt about the ship, for the next hop."""
         self.nav_status, self.location, self.flight_mode = done.nav_status, done.location, done.ship_mode
+        self.broke = self.broke or done.unpaid
         if done.fuel is not None:
             self.fuel = done.fuel
         if done.cargo_fuel is not None:

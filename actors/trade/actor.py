@@ -20,6 +20,7 @@ from actors.trade.steps import (
     sell,
 )
 from actors.trade.systems import trade_coords, trade_links, trade_systems
+from actors.trade.unload import holds_goods
 from client.errors import is_permanent_error
 from client.scheduler import Priority
 from runtime.actor import Actor, StepContext
@@ -68,6 +69,7 @@ def trade_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> Tr
     `jump_cooldown` (seconds a jump costs: the observed cooldown, else DEFAULT_JUMP_COOLDOWN),
     `lean_margin` (LEAN_MARGIN; null:
     off: below this the round is lean, lean.py).
+    A ship with goods aboard always gets one (it delivers or sells them first, unload.py).
     Declines ships without a hold, without a cache to plan from, when the cache knows no route that clears
     `min_profit` for this ship (its free hold, the cached agent's credits, prices within `price_max_age`), and for
     NO_TRADE_COOLDOWN after a run of this ship found nothing to trade.
@@ -77,7 +79,7 @@ def trade_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> Tr
         return None
     params = {k: params[k] for k in _PARAMS if k in params}
     state = TradeState(ship=ship.symbol, **params)
-    return state if _known_routes(state, ship, context) else None
+    return state if holds_goods(reader, ship) or _known_routes(state, ship, context) else None
 
 
 def _known_routes(state: TradeState, ship: ShipInfo, context: JobContext) -> list[TradePlan]:

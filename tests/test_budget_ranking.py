@@ -124,3 +124,10 @@ def test_ship_scores_use_the_measured_rate_else_the_documented_default():
     score, note = ship_score(Reader(entries), now, 30_000, "trade")
     assert score == 6_000 / 30_000 and "measured for trade" in note
     assert ship_score(Reader(entries), now, 30_000, "extraction")[1] == "6000 credits/h measured fleet-wide"
+
+
+def test_a_waiting_gate_claim_beside_a_feed_claim_has_a_reason():
+    budget, _ = make()
+    budget.ask("feed", ClaimKind.FEED, 100, 500, want=0)
+    grant = budget.ask("gate", ClaimKind.GATE, 100, 1_000, want=1_000)
+    assert grant.waiting  # no KeyError for the unranked FEED claim

@@ -3,7 +3,6 @@ from actors.fetch import FetchMarketState, FetchShipState
 from actors.supply.acquire import SupplyError, acquired_enough, free_room, see_cargo, see_ship
 from actors.supply.buy_state import BuyGoodState, BuyPhase
 from actors.supply.credits import (
-    INSUFFICIENT_CREDITS,
     affordable_units,
     buy_fetch_credits,
     buy_saw_credits,
@@ -14,7 +13,7 @@ from actors.supply.credits import (
 )
 from actors.supply.turns import buy_take_turn
 from actors.travel import TravelState
-from client.errors import error_code, is_permanent_error
+from client.errors import INSUFFICIENT_CREDITS, error_code, is_permanent_error
 from client.scheduler import Priority
 from runtime.actor import Actor, Call, Outcome, StepContext
 from runtime.state import finished_sub

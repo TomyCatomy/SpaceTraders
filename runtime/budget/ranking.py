@@ -77,7 +77,7 @@ def blockers(claims: list[Claim], me: Claim) -> list[Claim]:
     before = [c for c in ranked(claims) if c.key != me.key and c.open > 0]
     if me.kind not in TIERS:
         return [c for c in before if c.kind in TIERS]
-    return [c for c in before if rank_key(c) < rank_key(me)]
+    return [c for c in before if c.kind in TIERS and rank_key(c) < rank_key(me)]
 
 
 def waiting_reason(claims: list[Claim], me: Claim, credits: int, wanted: int) -> str:

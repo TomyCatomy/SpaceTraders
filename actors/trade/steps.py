@@ -13,6 +13,7 @@ from actors.trade.rounds import (
     _units_to_buy,
 )
 from actors.trade.state import TradePhase, TradeState
+from actors.trade.unload import unload
 from actors.travel import STATIC_MAX_AGE, TravelState
 from runtime.actor import Call, Outcome, StepContext
 from runtime.state import finished_sub
@@ -51,6 +52,9 @@ async def plan(s: TradeState, ctx: StepContext) -> Outcome:
         return _stop(s, ctx, f"gave up after {MAX_REPLANS} vanished margins; last: {s.reason}")
     refresh_cash(s, ctx)
     plans = _plans(s, ctx)
+    cleared = unload(s, ctx, plans[0].good if plans else None)
+    if cleared is not None:
+        return cleared
     if not plans:
         return _stop(s, ctx, f"no trade route in {s.system} clears {s.min_profit} credits with prices from the "
                              f"last {s.price_max_age}")

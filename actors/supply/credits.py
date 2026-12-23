@@ -16,7 +16,6 @@ from actors.supply.buy_state import BuyGoodState, BuyPhase
 from runtime.actor import Call, Outcome, StepContext
 from runtime.state import finished_sub
 
-INSUFFICIENT_CREDITS = 4600  # MarketTradeInsufficientCreditsError
 CREDITS_WAIT = timedelta(seconds=60)  # between checks while the agent cannot afford one unit
 CREDITS_MAX_AGE = timedelta(seconds=10)  # how old cached credits may be for the check, unless `recheck`
 DEFAULT_PRICE_HINT = 100  # the unit price a claim is sized with before any is known
