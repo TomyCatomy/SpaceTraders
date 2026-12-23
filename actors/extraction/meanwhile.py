@@ -32,6 +32,4 @@ def sells_meanwhile(s: ExtractionState, ctx: StepContext, site: SiteSpec, ship: 
     room = s.capacity.get(ship, 0) - sum(s.carried.get(ship, {}).values())
     rate = rate_of(s.rates, ship)
     fills = timedelta(seconds=max(0, room) / rate) if rate > 0 else timedelta()
-    absent = not due_within(s, ctx, site.waypoint, fills)
-    s.sale_view[site.waypoint]["meanwhile"] = absent
-    return absent
+    return not due_within(s, ctx, site.waypoint, fills)

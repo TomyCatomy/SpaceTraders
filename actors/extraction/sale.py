@@ -101,7 +101,7 @@ def _finish(s: ExtractionState, site: SiteSpec, choice: SaleChoice, values: dict
             choice.values.pop(good, None)
     view = s.sale_view[site.waypoint]
     used = {choice.sale, *choice.sellers.values(), *choice.backups.values()}
-    view["hauls"] = choice.meanwhile or TRANSPORT in used
+    view["hauls"], view["meanwhile"] = choice.meanwhile or TRANSPORT in used, choice.meanwhile
     view["effective"] = {g: choice.sellers.get(g, choice.sale) for g in sorted({*found, *choice.sellers})}
     view["backups"] = dict(choice.backups)
     view["available"] = available if available is not None else available_modes(s, site)
