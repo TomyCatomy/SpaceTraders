@@ -19,6 +19,7 @@ class Fleet:
         self.shuttles_due = settings.shuttles
         self.shuttles = at.owned_shuttles
         self.bought_traders = 0
+        self.buying = True  # False: the gate can buy nothing, so it hands its borrowed ships back
 
     def pay(self, credits: float) -> bool:
         """Spend unless it would take the cash below the reserve."""
@@ -49,7 +50,7 @@ class Fleet:
         and earn what the least profitable ship does now."""
         if self.pool is None:
             return 0.0
-        trading = max(0, self.pool + self.bought_traders - self.buyers)
+        trading = max(0, self.pool + self.bought_traders - (self.buyers if self.buying else 0))
         new = min(trading, self.bought_traders)
         return self.per_ship * (trading - new) + self.per_new * new
 

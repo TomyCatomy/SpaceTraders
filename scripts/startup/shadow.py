@@ -64,14 +64,13 @@ def situation(obs: Observation, progress: Progress, reader: Any, cfg: StartupCon
 
 
 def describe(plan: Plan) -> str:
-    def one(settings: Settings, hours: float | None, spend: int) -> str:
+    def one(settings: Settings, hours: float | None, spend: int, why: str) -> str:
         caps = settings.ceilings
         caps = f"{caps.lead}/{caps.other}" if isinstance(caps, LeaderRule) else str(caps)
-        when = "never" if hours is None else f"{hours:.1f} h"
+        when = f"no estimate ({why or 'unknown'})" if hours is None else f"{hours:.1f} h"
         return (f"ceilings {caps}, {settings.buyers} buyers, +{settings.traders} traders, "
                 f"+{settings.shuttles} shuttles: {when}, spends {spend}")
 
     best, now = plan.forecast, plan.current_forecast
-    note = f" ({best.note})" if best.note else ""
-    return (f"would pick {one(plan.settings, best.hours, best.spend)}{note} | current rule "
-            f"{one(plan.current, now.hours, now.spend)}")
+    return (f"would pick {one(plan.settings, best.hours, best.spend, best.note)} | current rule "
+            f"{one(plan.current, now.hours, now.spend, now.note)}")

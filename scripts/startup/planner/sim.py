@@ -14,6 +14,8 @@ class Simulation:
         self.markets = [Market(at.rates.markets[g], n, at.rates.feeding.get(g))
                         for g, n in at.needs.items() if n > 0]
         self.capacity = 0.0
+        self.measured = at.rates.trade is not None
+        self._note_buying()
 
     def _left(self) -> int:
         return sum(m.left for m in self.markets)
@@ -46,6 +48,16 @@ class Simulation:
             if not market.left:
                 open_.remove(market)
         self.capacity = min(self.capacity, max(m.lot for m in self.markets))  # idle time is not saved up
+        self._note_buying()
+
+    def _note_buying(self) -> None:
+        """Whether any material is under its ceiling with the cash for a lot."""
+        left = [m for m in self.markets if m.left]
+        most = max((m.left for m in left), default=0)
+        self.fleet.buying = any(self._affordable(m, self._ceiling(m, most)) for m in left)
+
+    def _affordable(self, market: Market, cap: int) -> bool:
+        return market.price <= cap and self.fleet.cash - self.fleet.reserve >= market.next_lot()[1]
 
     def _feed_and_recover(self) -> None:
         """Shuttles split over the materials that feeding helps (most left first); a losing feed needs the cash."""
@@ -67,12 +79,17 @@ class Simulation:
         cheapest = min(min(m.price, m.resting) * min(m.lot, m.left) for m in self.markets if m.left)
         return self.fleet.income() <= 0 and self.fleet.cash - self.fleet.reserve < cheapest
 
+    def _no_income(self) -> str:
+        if self.measured:
+            return "out of cash with no income"
+        return "not enough data yet: no trading income measured"
+
     def run(self, limit: float = HORIZON) -> Forecast:
         for tick in range(int(limit / DT + 1e-9)):
             if not self._left():
                 return self._result(tick * DT)
             if self._stuck():
-                return self._result(None, "out of cash with no income")
+                return self._result(None, self._no_income())
             self.fleet.buy_ships()
             self._buy()
             self._feed_and_recover()

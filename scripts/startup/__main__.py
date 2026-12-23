@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import json
 import logging
+import signal
 import sys
 from pathlib import Path
 
@@ -47,10 +48,18 @@ def options(args: argparse.Namespace) -> StartupOptions:
                           serve_hq=parse_bind(args.serve_hq) if args.serve_hq else None)
 
 
+def stop_on_signals() -> None:
+    """Interrupt and terminate both stop the run cleanly. A shell that starts it in the background ignores the
+    interrupt, so the default handler is put back; `asyncio.run` then cancels the run on it."""
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    signal.signal(signal.SIGTERM, lambda *_: signal.raise_signal(signal.SIGINT))
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     logging.basicConfig(level=args.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     run = options(args)
+    stop_on_signals()
     try:
         progress = asyncio.run(run_startup(run, RunHooks(base_url=args.base_url)))
     except RegistrationError as error:

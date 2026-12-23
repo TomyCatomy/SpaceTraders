@@ -39,7 +39,7 @@ def test_no_trade_rate_buys_no_ships_and_stops_at_the_reserve():
     plan = choose(situation(Rates(MARKETS)))
     assert (plan.settings.traders, plan.settings.shuttles) == (0, 0)
     assert plan.forecast.hours is None and plan.forecast.lowest_cash >= 1_000_000
-    assert plan.forecast.note == "out of cash with no income"
+    assert plan.forecast.note == "not enough data yet: no trading income measured"
 
 
 def test_no_market_rate_is_cautious():
@@ -58,3 +58,9 @@ def test_feeding_shortens_the_gate_and_owned_shuttles_are_free():
 
 def test_nothing_needed_is_done():
     assert choose(situation(needs={FAB: 0})).forecast.hours == 0
+
+
+def test_buyers_that_cannot_buy_go_back_to_trading():
+    poor = situation(needs={FAB: 100}, credits=1_000_000, pool_ships=2)  # every pool ship is wanted as a buyer
+    result = forecast(poor, Settings({FAB: 2.0}, 4, 0, 0))
+    assert result.hours is not None and result.note == ""

@@ -69,6 +69,10 @@ def purchase_wait(obs: Observation, progress: Progress, cfg: StartupConfig, key:
     reserve = cfg.contract_reserve if reserve is None else reserve
     if obs.credits is None or obs.credits - reserve < price:
         return wait(key, f"{ship_type}: credits {obs.credits} - reserve {reserve} < price {price}")
+    room = obs.ship_room  # the budget keeps `trade_reserve` itself; a higher reserve comes off on top
+    if room is not None and room - max(0, reserve - cfg.trade_reserve) < price:
+        return wait(key, f"{ship_type}: the budget holds it back: {room} of {obs.credits} credits are free of other "
+                         f"claims, price {price}")
     last = progress.attempts.get(key)
     if last is not None and (obs.scanned_at is None or obs.scanned_at <= last):
         return wait(key, f"{ship_type}: waiting for the dispatcher's fleet scan after the last order")

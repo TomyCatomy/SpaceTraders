@@ -54,6 +54,11 @@ supply chain), and our own buying exhausts it faster than it restocks.
 - Yield shares per asteroid with and without `prefer_goods` surveys.
 - Cost per gate material unit by approach: burst, trickle, trickle + supply.
 
+## To raise once the real run's gate is built
+
+The planner's finish estimates for the gate looked high on the first real run (84 to 142 hours early on; a wide
+spread that early is expected). Compare them with the actual build time and bring it up with the user.
+
 ## Next live run: what to watch (startup v2, built 2026-12-22, never run live)
 
 Nothing below has met the real game. Every number named is a **guess** (all are `StartupConfig` fields, `--config` JSON

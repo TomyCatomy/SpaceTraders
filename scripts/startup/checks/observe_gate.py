@@ -22,6 +22,13 @@ def observe_gate(obs: Observation, reader: Any) -> GateFact | None:
     return GateFact(obs.credits, fulfilled, why)
 
 
+def _short_of_cash(credits: int | None, build: Any, price: int) -> str | None:
+    """Cash holding the buyer back, whatever its note about the price says."""
+    if credits is not None and credits - build.credit_reserve < price:
+        return f"cash {credits} is not a unit's price ({price}) above the gate's reserve {build.credit_reserve}"
+    return None
+
+
 def observe_materials(obs: Observation, reader: Any, th: CheckThresholds) -> dict[str, MaterialFact]:
     """Per material of the running BuildGate with a known price at or under its ceiling."""
     build = next((b for b in obs.of_kind("build_gate") if not b.paused), None)
@@ -37,7 +44,7 @@ def observe_materials(obs: Observation, reader: Any, th: CheckThresholds) -> dic
                       if p.listing != "IMPORT" and p.purchase_price > 0), None)
         if remaining <= 0 or price is None or (ceiling is not None and price > ceiling):
             continue  # a ceiling of 0 (paused) is below every price
-        why = build.waiting.get(good)
+        why = _short_of_cash(obs.credits, build, price) or build.waiting.get(good)
         flying = [b.ship for b in build.batches.values() if b.good == good]
         if why is None and flying:
             why = f"batches of {flying} run but have bought nothing"
