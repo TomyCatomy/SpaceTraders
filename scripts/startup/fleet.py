@@ -1,5 +1,5 @@
 """What each ship is for: a class from its scan (role, frame, mounts, holds), and the ship types of each class."""
-from actors.jobs import ShipInfo
+from scripts.startup.api import ShipInfo
 from scripts.startup.config import MINER, PROBE, SHUTTLE, SIPHON, SURVEYOR
 
 COMMAND, PROBES, MINERS, SIPHONS, SURVEYORS, HAULERS, OTHER, FEEDERS = (

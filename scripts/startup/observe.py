@@ -1,28 +1,15 @@
-"""What the controller sees each tick (`Observation`): read from the cache, the dispatcher and the supervisor only."""
+"""What the controller sees each tick (`Observation`); `look.py` fills it."""
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from actors.jobs import ShipInfo
-from models.systems.supply_chain import SupplyChain
-from models.systems.waypoint import Waypoint
-from runtime.leases import ship_lease
 from runtime.state import BaseState
-from scripts.startup import trade_budget
+from scripts.startup.api import ShipInfo, SupplyChain, Waypoint
 from scripts.startup.cargo import CargoOption
-from scripts.startup.config import StartupConfig
-from scripts.startup.fleet import COMMAND, HAULERS, SURVEYORS, by_class
+from scripts.startup.fleet import COMMAND, HAULERS, by_class
 from scripts.startup.income import Income
-from scripts.startup.observe_freeze import Freeze, observe_freeze
-from scripts.startup.observe_gate import observe_gate, observe_site
-from scripts.startup.observe_next import observe_next
-from scripts.startup.observe_plan import observe_plan
-from scripts.startup.observe_survey import observe_survey
-from scripts.startup.observe_trade import observe_trade
-from scripts.startup.observe_yards import observe_yards
+from scripts.startup.observe_freeze import Freeze
 from scripts.startup.plan import Maker
-from scripts.startup.progress import Phase
-from scripts.startup.runtime import StartupRuntime
-from scripts.startup.sites import SiteView, crews_of, site_views
+from scripts.startup.sites import SiteView
 
 
 @dataclass
@@ -41,7 +28,8 @@ class Observation:
     leased: set[str] = field(default_factory=set)  # ships some actor holds
     running: list[BaseState] = field(default_factory=list)  # top-level actors running
     policy: dict = field(default_factory=dict)  # the dispatcher's current policy (JSON)
-    operations: dict[str, dict] = field(default_factory=dict)  # running operations by id (`Dispatcher.operations()`)
+    operations: dict[str, dict] = field(default_factory=dict)  # running operations by id (`GET /operations`)
+    history: list[dict] = field(default_factory=list)  # ... and with the finished ones (`?finished=true`)
     feeders: set[str] = field(default_factory=set)  # cargo ships kept for feeding the gate's makers
     mined: set[str] = field(default_factory=set)  # goods running extraction sites yield
     traders: dict[str, dict] = field(default_factory=dict)  # raw input -> market -> (sells it, its supply)
@@ -105,46 +93,3 @@ class Observation:
 
     def coords(self) -> dict[str, tuple[int, int]]:
         return {w.symbol: (w.x, w.y) for w in self.waypoints or []}
-
-
-def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: Phase | None = None,
-            feeders=()) -> Observation:
-    """What the controller sees; with `cfg` and a `phase` from TRADE on also the income and cargo views."""
-    reader, now = rt.cache.reader, rt.clock.now()
-    obs = Observation(now=now, feeders=set(feeders), ships=dict(_dispatcher(rt).ships),
-                      running=[s for s in rt.supervisor.running() if s.parent_id is None],
-                      policy=_dispatcher(rt).policy.model_dump(mode="json"),
-                      operations={op["id"]: op for op in rt.dispatcher.operations()},
-                      incoming=len(rt.dispatcher.fleet_ships(state="incoming")))
-    obs.scanned_at = _dispatcher(rt).scanned_at
-    obs.refused_surveys = list(_dispatcher(rt).refused.get("survey_sites", []))
-    leases = rt.supervisor.leases.snapshot()
-    obs.leased = {s for s in obs.ships if leases.get(ship_lease(s))}
-    agent = reader.agent(rt.agent_symbol)
-    if agent is None:
-        return obs
-    obs.credits, obs.agent_at, obs.hq = agent.value.credits, agent.fetched_at, agent.value.headquarters
-    obs.system = obs.hq.rsplit("-", 1)[0]
-    obs.ship_room = rt.budget and trade_budget.ship_room(rt, obs, cfg)
-    obs.waypoints = getattr(reader.waypoints(obs.system), "value", None)
-    observe_yards(obs, reader)
-    observe_site(obs, reader)
-    obs.surveys = reader.survey_count(system=obs.system, valid_at=now)
-    obs.freeze = observe_freeze(obs, reader, cfg) if cfg is not None else None
-    if cfg is not None and phase is not None and phase.at_least(Phase.TRADE):
-        observe_trade(obs, reader, cfg, phase)
-    if cfg is not None and phase is not None and phase.at_least(Phase.FLEET):
-        observe_survey(obs, rt, cfg)
-    if cfg is not None and phase is not None and phase.at_least(Phase.PLAN) and obs.gate_complete is not True:
-        observe_gate(obs, reader, cfg)
-        observe_plan(obs, reader)
-    if cfg is not None and cfg.next_hooks and phase is Phase.EARN:
-        observe_next(obs, reader)
-    if cfg is not None and phase in (Phase.EXTRACTION, Phase.GATE, Phase.EARN):
-        classes = obs.classes()
-        obs.sites = site_views(reader, obs.system, now, cfg, crews_of(classes, cfg), classes.get(SURVEYORS, []))
-    return obs
-
-
-def _dispatcher(rt: StartupRuntime):
-    return rt.supervisor.get(rt.dispatcher.actor_id)

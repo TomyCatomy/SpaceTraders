@@ -27,7 +27,7 @@ class WaypointView(BaseModel):
     x: int
     y: int
     traits: list[str]
-    under_construction: bool
+    under_construction: bool | None  # None: the game did not say
 
 
 class SurveyItem(BaseModel):
@@ -58,7 +58,7 @@ def waypoints(cache: Cache, system: str, type: str | None = None, trait: str | N
     else:
         found = cache.waypoints_with_trait(system, trait)
     return [WaypointView(symbol=w.symbol, type=w.type, x=w.x, y=w.y, traits=[t.symbol for t in w.traits or []],
-                         under_construction=bool(w.isUnderConstruction))
+                         under_construction=w.isUnderConstruction)
             for w in found if type is None or w.type == type]
 
 

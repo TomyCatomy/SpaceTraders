@@ -22,6 +22,16 @@ class _FleetViews:
         """The dispatcher's state as of its last step: the last scan's ships, refused targets, policy. Read only."""
         return self._dispatcher_state()
 
+    def observation(self) -> dict[str, Any]:
+        """What a front end's look takes from the dispatcher and the supervisor, all from one moment (no await)."""
+        d = self._dispatcher_state()
+        leases = self._supervisor.leases.snapshot()
+        return {"scanned_at": d.scanned_at, "ships": list(d.ships.values()), "policy": d.policy.model_dump(mode="json"),
+                "refused": d.refused, "leased": [s for s in d.ships if leases.get(ship_lease(s))],
+                "incoming": len(self.fleet_ships(state="incoming")),
+                "running": [s.actor_id for s in self._supervisor.running() if s.parent_id is None],
+                "operations": self.operations(), "history": self.operations(finished=True)}
+
     def fleet_ships(self, state: str | None = None, operation: str | None = None,
                     system: str | None = None) -> list[dict[str, Any]]:
         """Every ship of the last scan by symbol; filters: `state`, `operation` (also a lent ship's home), `system`."""

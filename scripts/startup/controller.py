@@ -1,7 +1,6 @@
 """StartupController: each tick observes the game, sets the policy, takes the phase's decisions and saves Progress."""
 import logging
 from datetime import datetime
-from functools import partial
 from pathlib import Path
 
 from scripts.startup.actions import Action
@@ -11,7 +10,8 @@ from scripts.startup.datalog import data_rows, keep_rows
 from scripts.startup.experiment import feed_test
 from scripts.startup.feeders import note_feeders
 from scripts.startup.freeze_note import note_freeze
-from scripts.startup.observe import Observation, observe
+from scripts.startup.look import observe
+from scripts.startup.observe import Observation
 from scripts.startup.phases import decide
 from scripts.startup.policy import desired_policy
 from scripts.startup.progress import Decision, Phase, Progress, save_progress
@@ -26,11 +26,11 @@ log = logging.getLogger("startup")
 
 class StartupController:
     """
-    A front end of HQ: it reads (cache, dispatcher, supervisor) and sends HQ, over HTTP, the
-    commands (rules, StartOperation, AddMembers / RemoveMembers, StopOperation, StartActor for what is no operation:
-    reads, ship purchases, the borrowing gate). Every action is logged as a `Decision` with its reason
-    and outcome; waiting reasons only when they change. `report` (a JSON file, plus a markdown summary next to it)
-    is rewritten after every tick, so a restart continues from it.
+    A front end of HQ: it reads (HQ's API; for now also cache and supervisor) and sends HQ, over HTTP, the commands
+    (rules, StartOperation, AddMembers / RemoveMembers, StopOperation, StartActor for what is no operation: reads, ship
+    purchases, the borrowing gate). Every action is logged as a `Decision` with its reason and outcome; waiting reasons
+    only when they change. `report` (a JSON file, plus a markdown summary next to it) is rewritten after every tick, so
+    a restart continues from it.
     """
 
     def __init__(self, rt: StartupRuntime, progress: Progress, cfg: StartupConfig, report: Path | None = None):
@@ -50,17 +50,17 @@ class StartupController:
         return self.progress
 
     async def tick(self) -> bool:
-        """One look and the decisions it leads to. True once DONE."""
-        obs = observe(self.rt, self.cfg, self.progress.phase, self.progress.feeders)
+        """One look and the decisions it leads to (none when HQ did not answer). True once DONE."""
+        if (obs := await observe(self.rt, self.cfg, self.progress.phase, self.progress.feeders)) is None:
+            return False
         note_feeders(obs, self.progress)
         await self._rescan_after_orders(obs)
         self._sample(obs)
         self._note_contract_rate(obs)
         self._note_freeze(obs)
         keep_rows(self.progress, data_rows(obs, self.progress, self.cfg))
-        ops = partial(self.rt.dispatcher.operations, finished=True)
         reader = self.rt.cache.reader
-        for key, text in (shadow(obs, self.progress, reader, self.cfg, ops)
+        for key, text in (shadow(obs, self.progress, reader, self.cfg, lambda: obs.history)
                           + feed_test(obs, self.progress, reader, self.cfg)):  # before decide: it holds feeds
             self._log(obs.now, key, text)
         for action in decide(self.progress.phase, obs, self.progress, self.cfg):

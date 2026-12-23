@@ -15,6 +15,7 @@ from hq.routes import (
     game,
     health,
     ledger,
+    observation,
     operation_lifecycle,
     operation_ships,
     operation_sites,
@@ -39,4 +40,4 @@ ROUTERS = [health.router, stalled.router, actors.router, events.router, automati
            prospects.router, opportunities.router, outcomes.router,
            scouting.router, explore.router, requests.router, construction.router,
            extraction.router, supply_chain.router,
-           game.router, estimates.router, dispatcher.router]
+           game.router, estimates.router, observation.router, dispatcher.router]

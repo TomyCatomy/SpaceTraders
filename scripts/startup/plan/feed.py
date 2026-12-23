@@ -3,7 +3,7 @@ import math
 from dataclasses import dataclass
 from datetime import datetime
 
-from models.systems.supply_chain import SupplyChain
+from scripts.startup.api import SupplyChain
 from scripts.startup.plan.build import source_of
 from scripts.startup.plan.model import AUTO, BUY, EXTRACT, GatePlan
 from scripts.startup.plan.schedule import low, rate

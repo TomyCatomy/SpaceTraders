@@ -24,10 +24,6 @@ def window_of(rows: list[Any], now: datetime, cfg: StartupConfig) -> ContractWin
     return ContractWindow(len(done), sum(r.actual for r in done))
 
 
-def read_window(reader: Any, now: datetime, cfg: StartupConfig) -> ContractWindow:
-    return window_of(reader.outcomes(now, kind="contract", limit=None), now, cfg)
-
-
 def losing(window: ContractWindow) -> bool:
     """Contracts lose money: at least one completed run in the window and a negative net."""
     return window.runs > 0 and window.net < 0

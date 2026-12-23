@@ -27,10 +27,15 @@ from scripts.startup.api.commands import (
     StopOperation,
     UpdateOperation,
 )
+from scripts.startup.api.game import Construction, Contract, Market, Outcome, Price, SupplyChain, Survey, Waypoint
+from scripts.startup.api.reads import HqUnavailable
 from scripts.startup.api.results import ErrorKind, Result
+from scripts.startup.api.views import AgentRead, DispatcherView, ShipInfo
 
 __all__ = [
-    "AddMembers", "AddRule", "BuyDetail", "BuyEntry", "DeleteRule", "Do", "ErrorKind", "HqClient", "Join", "Match",
-    "MoveMembers", "OrderRules", "Policy", "RemoveMembers", "Result", "Rule", "SetAutomation", "SetExtractionSale",
-    "SlotEntry", "Start", "StartActor", "StartOperation", "StopOperation", "UpdateOperation", "UpdateRule",
+    "AddMembers", "AddRule", "AgentRead", "BuyDetail", "BuyEntry", "Construction", "Contract", "DeleteRule",
+    "DispatcherView", "Do", "ErrorKind", "HqClient", "HqUnavailable", "Join", "Market", "Match", "MoveMembers",
+    "OrderRules", "Outcome", "Policy", "Price", "RemoveMembers", "Result", "Rule", "SetAutomation", "SetExtractionSale",
+    "ShipInfo", "SlotEntry", "Start", "StartActor", "StartOperation", "StopOperation", "SupplyChain", "Survey",
+    "UpdateOperation", "UpdateRule", "Waypoint",
 ]

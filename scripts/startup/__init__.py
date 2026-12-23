@@ -19,8 +19,8 @@ and sends every command to it over HTTP (`api/`); `--serve-hq [HOST:]PORT` (loca
 picks where, so other HQ clients, e.g. the MCP server, can watch and command the run. HQ itself cannot share the
 database (one process per db).
 
-The controller (`controller.py`) is a front end, not an actor: each tick it observes (`observe.py`: cached agent,
-waypoints, shipyards, gate construction, surveys; the dispatcher's scan; running actors and leases), sets the
+The controller (`controller.py`) is a front end, not an actor: each tick it observes (`look.py`: asks HQ for the
+agent, waypoints, shipyards, gate construction, surveys, the dispatcher's scan and operations, `snapshot.py`), sets the
 automation rules the phase wants (`policy.py`, `rules.py`), and takes the phase's decisions (`phases/`, pure functions):
 
 1. BOOT: read the home system's waypoints and shipyards (fetch actors). Contracts start at once (`contract` rule).

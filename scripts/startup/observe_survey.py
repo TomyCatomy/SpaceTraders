@@ -23,8 +23,7 @@ def observe_survey(obs: "Observation", rt: StartupRuntime, cfg: StartupConfig) -
     """Fill `obs.command_surveyed` (an operation of the rule exists, running or finished) and `obs.command_targets`
     (the `survey_sites` job would take the command ship; asked of the job itself, so a ship is never taken out of
     the pool for a tour the job declines)."""
-    obs.command_surveyed = any(op["origin"]["rule_id"] == COMMAND_SURVEY_RULE
-                               for op in rt.dispatcher.operations(finished=True))
+    obs.command_surveyed = any(op["origin"]["rule_id"] == COMMAND_SURVEY_RULE for op in obs.history)
     ship = obs.command_ship()
     if cfg.command_surveys <= 0 or ship is None or obs.command_surveyed:
         return

@@ -229,7 +229,7 @@ make no progress (never one that waits by design: a state's `parked()` note puts
   of the `command_surveys` most promising sites (`survey_sites` with `limit`, rule ahead of its contract rule, out of
   the pool only when empty, `observe_survey.py`, milestone `command_surveyed`); extraction takes its transport from
   the pool and BuildGate
-  borrows its buyers from it); a controller (a front end like HQ, not an actor) observes, sets the automation rules
+  borrows its buyers from it); a controller (a front end like HQ, not an actor) observes (`look.py`: each tick a snapshot of plain data asked of HQ's API, `snapshot.py`, reads in `api/`; dispatcher state from `GET /observation`; computed views and actor states still read directly), sets the automation rules
   (`rules.py`: AddRule / DeleteRule / OrderRules, a rule equal to a stored one keeps it) and sends operation commands
   (`StartOperation` with buy entries, `AddMembers` incl. `buy`, `RemoveMembers`, `StopOperation`; `StartActor` only for
   reads, fleet purchases and the ship-less gate); every threshold is a
