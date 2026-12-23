@@ -56,6 +56,7 @@ class RunningActor(BaseModel):
     reason: str | None = None
     sold: int = 0
     max_loss_per_unit: int | None = None
+    wind_down: bool = False
     expected_margin: int | None = None  # contract_plan
     borrowed: list[str] = []  # build_gate
     batches: dict[str, Batch] = {}
@@ -67,6 +68,7 @@ class RunningActor(BaseModel):
     sites: list[Site] = []  # extraction
     all_ships: list[str] = []
     transports: list[str] = []
+    sizing: dict = {}  # transports needed (actors/extraction/sizing.py)
     cycles: dict[str, int] = {}
     yields: dict[str, list[list[float]]] = {}
     ship_failures: dict[str, int] = {}

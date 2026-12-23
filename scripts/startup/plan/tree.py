@@ -14,12 +14,14 @@ def chain_goods(chain: SupplyChain | None, roots: list[str]) -> list[str]:
     return goods
 
 
-def wanted_goods(plan: GatePlan, chain: SupplyChain | None) -> list[str]:
+def wanted_goods(plan: GatePlan, chain: SupplyChain | None, needs: dict[str, int] | None = None) -> list[str]:
     """What the extraction should yield for the plan: its `extract` inputs, and every raw good further down the
-    chain of the bought ones (IRON_ORE for IRON: mined and sold where it is refined, which keeps that input cheap)."""
-    out = [i.good for i in plan.materials_inputs() if i.source == EXTRACT]
+    chain of the bought ones (IRON_ORE for IRON: mined and sold where it is refined, which keeps that input cheap).
+    With `needs`, only for the materials with units still missing in it."""
+    inputs = [i for m in plan.materials if needs is None or needs.get(m.good, 0) > 0 for i in m.inputs]
+    out = [i.good for i in inputs if i.source == EXTRACT]
     if chain is not None:
-        bought = [i.good for i in plan.materials_inputs() if i.source == BUY]
+        bought = [i.good for i in inputs if i.source == BUY]
         out += [g for g in chain_goods(chain, bought) if g not in bought and source_of(g, chain) == EXTRACT]
     return list(dict.fromkeys(out))
 

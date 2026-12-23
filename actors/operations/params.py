@@ -67,6 +67,7 @@ class SupplyMarketParams(_Params):
                                    "the market's sell price by more than this")
     max_total_loss: int | None = _live(default=None, ge=0, description="stop once the operation's ledger loss "
                                        "exceeds this")
+    wind_down: bool = _live(default=False, description="stop: buy no more, sell what is aboard, end")
     buyers: list[str] = []
     borrow: int = Field(default=3, ge=0)
     burn: bool = True

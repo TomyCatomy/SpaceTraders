@@ -38,7 +38,7 @@ class StartupConfig(PlanSettings):
     - Probes are cheap (23-27k) and make purchases immediate: one parked at each shipyard we buy from (`stay`; at most
       `parked_probes_max`, X1-AN9 had 3 yards), plus as many scouting probes as keep every market re-read within
       `scout_refresh` (`scout`; `scouting.py`, from `scout_probes` up to `scout_probes_max`).
-    - Extraction fleet: 2 mining drones in one operation, 1 siphon drone, 1 surveyor and transports (no store ships:
+    - Extraction fleet: 2 mining drones in one operation, 3 siphon drones, 1 surveyor and transports (no store ships:
       extractors sell at a market next to their site or wait for a transport). Drones net about 5-8k/h each (journal
       "Decisions"): they never pay for the gate, so they come after the probes.
     - The gate cost 1,171,428 live (FAB_MATS 335 units at 1,270-2,784, ADVANCED_CIRCUITRY 79 at 5,912-8,555) and took
@@ -85,7 +85,7 @@ class StartupConfig(PlanSettings):
     scout_refresh: float = 1800.0
     scout_probes_max: int = 12  # at most this many scouting probes (25k each), whatever the system's size
     miners: int = 4  # SHIP_MINING_DRONE, shared by the `mine_sites` mining sites (all at one that yields it all)
-    siphons: int = 1  # SHIP_SIPHON_DRONE, the extractor of a gas giant site
+    siphons: int = 3  # SHIP_SIPHON_DRONE, the extractor of a gas giant site
     surveyors: int = 3  # SHIP_SURVEYOR: surveys candidates first, then keeps the mining site's surveys valid
     min_surveys: int = 1  # valid surveys in the system before the mining site is ranked and started
     command_surveys: int = 3  # sites the command ship surveys first, once, from FLEET on (0: never)

@@ -23,6 +23,7 @@ class SupplyPlanState(ContractPlanState):
     source: Literal["auto", "buy", "extract"] = "auto"
     max_loss_per_unit: int = 0  # buyers stop above the market's price + this - fuel per unit (loss.py)
     max_total_loss: int | None = None  # the operation stops once its ledger loss passes this
+    wind_down: bool = False  # stop: buy no more, sell what is aboard (live)
     negotiate: bool = False
     accepted: bool = True  # there is no contract to accept
 
@@ -60,6 +61,7 @@ class SupplyPlanState(ContractPlanState):
                                time_value=self.time_value, diverted=list(self.diversion.granted), market=self.market,
                                good=self.good, units=self.units - self.sold, max_unit_price=self.max_unit_price,
                                max_loss_per_unit=self.max_loss_per_unit, max_total_loss=self.max_total_loss,
+                               wind_down=self.wind_down,
                                fuel_per_unit=fuel)
 
     def clear_hold_keep(self) -> list[str]:

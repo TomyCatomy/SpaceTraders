@@ -16,7 +16,7 @@ ORDER = ["BOOT", "PROBES", "PLAN", "TRADE", "trade_pool_started", "trade_ships_r
 # Reached by the background extraction: when, against the phases, depends on the surveys and on where a run resumed.
 BACKGROUND = ("surveys_done", "replan:EXTRACTION", "extraction_started", "mining_started")
 FLEET = {"FRAME_FRIGATE": 1, "FRAME_PROBE": 4, "MOUNT_MINING_LASER_I": 2, "MOUNT_SURVEYOR_I": 1,
-         "MOUNT_GAS_SIPHON_I": 1, "FRAME_SHUTTLE": 6}
+         "MOUNT_GAS_SIPHON_I": 3, "FRAME_SHUTTLE": 6}
 # ... 5 trade shuttles + 1 shuttle bought for the extraction (its transport)
 
 

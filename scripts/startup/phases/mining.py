@@ -14,7 +14,8 @@ SETTINGS = ("prefer_goods", "goods", "keep", "jettison", "backup")
 
 
 def plan_inputs(obs: Observation, progress: Progress) -> list[str]:
-    return list(wanted_goods(progress.plan, obs.chain)) if progress.plan else []
+    needs = {} if obs.gate_complete else obs.gate_needs
+    return list(wanted_goods(progress.plan, obs.chain, needs)) if progress.plan else []
 
 
 def add_mining(obs: Observation, progress: Progress, cfg: StartupConfig, op: RunningActor) -> list[Action]:

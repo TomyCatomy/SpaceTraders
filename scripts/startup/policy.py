@@ -45,7 +45,7 @@ def _command_survey_rule(obs: Observation, progress: Progress, cfg: StartupConfi
     params = {"drift": cfg.extraction_drift, "limit": cfg.command_surveys, "empty_hold": True,
               **survey_limits(obs, cfg)}
     if progress.plan:
-        params["goods"] = wanted_goods(progress.plan, obs.chain)
+        params["goods"] = wanted_goods(progress.plan, obs.chain, obs.gate_needs)
     return _rule(COMMAND_SURVEY_RULE, "survey_sites", Match(ships=[obs.command_ship()]), params)
 
 
