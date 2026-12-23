@@ -6,6 +6,7 @@ from actors.supply.credits import (
     affordable_units,
     buy_fetch_credits,
     buy_saw_credits,
+    delivers_short,
     paid,
     register_claim,
     release_claim,
@@ -84,6 +85,9 @@ async def buy_purchase(s: BuyGoodState, ctx: StepContext) -> Outcome:
     lot = min(s.trade_volume, s.start_held + s.units - s.held, free_room(s))
     affordable = affordable_units(s, lot, ctx)
     if affordable < 1:
+        if delivers_short(s):
+            release_claim(s, ctx)
+            return None
         return wait_for_credits(s, ctx)
     s.waiting_credits = False
     units = min(lot, affordable)

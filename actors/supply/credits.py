@@ -8,12 +8,15 @@ accepted contract still needs goods. Failing then would give the contract up for
 buyer waits CREDITS_WAIT, re-reads the market and the credits, and carries on once one unit is affordable. The
 credits come from the last purchase response (write-back) or a short-lived read (`CREDITS_MAX_AGE`); after a refused
 purchase (4600) or a crash they are read fresh from the API. The waiting buyer is `parked()`, not stalled.
+A gate buyer does not wait once it has some of the good aboard: it ends and the drop-off takes what it has
+(`delivers_short`); its next batch buys the rest.
 """
 from datetime import timedelta
 
 from actors.fetch import FetchAgentState
 from actors.supply.buy_state import BuyGoodState, BuyPhase
 from runtime.actor import Call, Outcome, StepContext
+from runtime.budget import ClaimKind
 from runtime.state import finished_sub
 
 CREDITS_WAIT = timedelta(seconds=60)  # between checks while the agent cannot afford one unit
@@ -69,13 +72,19 @@ def affordable_units(s: BuyGoodState, lot: int, ctx: StepContext) -> int:
                            minimum=s.price, score=s.budget.score,
                            reason=s.budget.reason or f"{s.good} for {s.budget.ref}")
     s.budget_note = grant.waiting
-    return grant.amount // s.price
+    # A reservation can outlast the credits (a crash lost a purchase's `paid`): never ask for more than there is.
+    return min(grant.amount, s.credits) // s.price
 
 
 def paid(s: BuyGoodState, ctx: StepContext, amount: int) -> None:
     """The purchase left the account: its credits are no longer held."""
     if ctx.budget is not None and s.budget is not None:
         ctx.budget.spent(claim_key(s), amount)
+
+
+def delivers_short(s: BuyGoodState) -> bool:
+    """A gate buyer short of credits with some of the good aboard is done: it delivers that rather than wait."""
+    return s.held > 0 and s.budget is not None and s.budget.kind is ClaimKind.GATE
 
 
 def wait_for_credits(s: BuyGoodState, ctx: StepContext) -> Outcome:

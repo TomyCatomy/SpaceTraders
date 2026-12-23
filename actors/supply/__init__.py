@@ -25,6 +25,7 @@ construction site; storage drop-offs and sales can follow.
 - `BuyGood` (`BuyGoodState`, kind `acquire_buy`): buy at the market at `at`; with a price limit, re-read the market
   before every lot: above `max_unit_price` stop (DONE) with what it has, or fail if it bought none; above
   `stop_above` stop (DONE) even with nothing; `paced`: re-read and take turns, never stop on price.
+  Short of credits it waits; a gate buyer (GATE budget tag) with some of the good aboard stops (DONE) instead.
 - `MineGood` (`MineGoodState`, kind `acquire_mine`, actors/mining.py): extract at the asteroid at `at`.
 
 **Every actor a supplier runs for a ship is a cyclical actor** (`CyclicalState`, actors/cyclical.py): one cycle per
