@@ -104,3 +104,23 @@ report does not (our own buys and sales per maker).
 
 Not built and so not testable yet: the allowance's units-per-hour limit (buying is paced by the brake, the stage caps and the
 trickle's credit allowance only), `trade_ships` 3 -> 5, and the after-the-gate hook is off (`next_hooks`).
+
+## Next version
+
+Open items, not built yet.
+
+1. **Feed idle check is too tight.** `checks/finding.py` `feed_buy_seconds` allows 30 min, but a normal IRON_ORE round
+   takes about 32 min: false alarms. Scale it to the flight time.
+2. **Feeding economics.** Nothing weighs whether a feed raises the maker's output (H49's IRON output stayed SCARCE with
+   IRON_ORE HIGH); the effect on the gate's price is unmeasured.
+3. **Planner.** Its estimates swing widely and seemed high (raise with the user once the gate is built). Acting on its
+   choices is not approved.
+4. **MCP `set_budget`** cannot set the cargo fields.
+5. **The run lives in the container.** Its token and progress exist only there, and only an hourly check restarts it.
+6. **Quick test run** misses the under-10%-of-original target.
+7. **Mining** had never run because of the flight cap (fixed in f36de75): verify the first ore live. Ships bought but
+   idle for an hour should raise a check finding (7 idle ships went unnoticed for over 7 h).
+8. **Cash** can run near zero between loads: confirm the fuel budget is enough. The budget also
+   holds 50,000 back from growth: with little income the trade pool's first ship can wait for it.
+9. **Jumps bypass the budget.** `actors/jump` buys ANTIMATTER (about 5,000) without a funding request, so it can spend
+   money held by any budget, the fuel budget included. It is the only non-fuel purchase that does so.

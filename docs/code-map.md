@@ -230,7 +230,7 @@ make no progress (never one that waits by design: a state's `parked()` note puts
   of the `command_surveys` most promising sites (`survey_sites` with `limit`, rule ahead of its contract rule, out of
   the pool only when empty, `observe_survey.py`, milestone `command_surveyed`); extraction takes its transport from
   the pool and BuildGate
-  borrows its buyers from it); a controller (a front end of HQ, not an actor; woken by HQ's `GET /events`, `waker.py`, `api/events.py`) observes (`look.py`: each tick a snapshot of plain data asked of HQ's API, `snapshot.py`, reads in `api/`; dispatcher state from `GET /observation`; the ledger, price history, running actors, extraction sites, flight times, survey tour, trade rates and the trading budget come from HQ too), sets the automation rules
+  borrows its buyers from it); a controller (a front end of HQ, not an actor; woken by HQ's `GET /events`, `waker.py`, `api/events.py`) observes (`look.py`: each tick a snapshot of plain data asked of HQ's API, `snapshot.py`, reads in `api/`; dispatcher state from `GET /observation`; the ledger, price history, running actors, extraction sites, flight times, survey tour, trade rates and the trading budget come from HQ too; it keeps the `fuel` budget, `fuel_budget.py`), sets the automation rules
   (`rules.py`: AddRule / DeleteRule / OrderRules, a rule equal to a stored one keeps it) and sends operation commands
   (`StartOperation` with buy entries, `AddMembers` incl. `buy`, `RemoveMembers`, `StopOperation`; `StartActor` only for
   reads, fleet purchases and the ship-less gate); every threshold is a

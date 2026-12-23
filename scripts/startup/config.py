@@ -50,6 +50,7 @@ class StartupConfig(PlanSettings):
     """
     target_credits: int = 1_000_000  # spare cash to reach once the gate is complete (the CLI's --target-credits)
     # The budgets (docs/design/budget.md) rank the spenders.
+    fuel_budget: int = 50_000  # held for fuel alone (fuel_budget.py): no funding request draws from it; 0: none
     trade_ships: int = 5  # cargo ships bought into the trade pool in the TRADE phase (0: no TRADE phase)
     cargo_type: str | None = None  # the cargo ship type to buy; None: the best credits/h per credit among those sold
     cargo_estimates: dict[str, int] = field(default_factory=lambda: dict(CARGO_ESTIMATES))

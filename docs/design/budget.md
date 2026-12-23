@@ -127,6 +127,10 @@ listed price. This budget is what trading and contracts have set aside for them.
 `budget_specs`, `runtime/budget/stored.py`) and restored on a restart, so money held back does not become spendable
 again; they stay until removed, also when whoever defined them is gone.
 
+It also defines `fuel` (`scripts/startup/fuel_budget.py`, `StartupConfig.fuel_budget`, 50,000; 0 removes it): no
+routes and `funding` 10, so it is filled first and no request draws from it. Refuels and FUEL bought into the hold never
+ask the budget, so they can spend it.
+
 ## Cancelling a funding request
 
 `DELETE /budget/claims/{key}` (the keys of `GET /budget`) drops the request and refuses it until a restart. A ship

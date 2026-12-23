@@ -6,6 +6,7 @@ import pytest
 from support.startup import AGENT, GATE, hooks, options, world
 from support.startup_kill import killed_when, shuttles, trade_pools
 
+from runtime.budget import Budget
 from runtime.store import StateStore
 from scripts.startup import Phase, run_startup
 from scripts.startup.progress import load_progress
@@ -37,6 +38,7 @@ async def test_a_new_agent_runs_to_a_complete_gate_and_the_target(tmp_path):
     progress = await run_startup(run, hooks(server, store))
 
     assert progress.phase is Phase.DONE and server.credits >= 600_000
+    assert Budget(store.engine, server.clock).specs["fuel"].target == run.config.fuel_budget == 50_000
     assert any(d.key.startswith("buy:") and "a new operation" in d.text and d.ok for d in progress.decisions)  # TRADE
     pool = next(o for o in store.load() if o.kind == "multi_ship" and o.template.kind == "trade")
     labelled = {i for i, r in next(s for s in store.load() if s.kind == "dispatcher").operations.items()
@@ -118,7 +120,8 @@ def _no_contract_rule(store) -> bool:
 
 async def test_the_command_ship_trades_in_the_pool_when_contracts_pay_little(tmp_path):
     server, store = world(routes=True, pay=1, accepted=1, offers=60), StateStore.in_memory()
-    run = options(tmp_path, contract_dwell=0.0)  # contracts lose money
+    # Contracts lose money, so nothing refills: 50,000 held for fuel would leave less than a shuttle costs here.
+    run = options(tmp_path, contract_dwell=0.0, fuel_budget=5_000)
     await _killed(lambda: _went_trading(run) and _no_contract_rule(store), run, server, store)
     saved = load_progress(run.report)
     assert saved.command_mode == "trade"

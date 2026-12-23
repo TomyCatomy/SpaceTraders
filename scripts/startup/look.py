@@ -5,6 +5,7 @@ from scripts.startup import trade_budget
 from scripts.startup.api import DispatcherView, HqUnavailable
 from scripts.startup.config import StartupConfig
 from scripts.startup.fleet import SURVEYORS
+from scripts.startup.fuel_budget import keep_fuel_budget
 from scripts.startup.observe import Observation
 from scripts.startup.observe_freeze import observe_freeze
 from scripts.startup.observe_gate import observe_gate, observe_site
@@ -74,5 +75,7 @@ async def _build(rt: StartupRuntime, snap: Snapshot, cfg: StartupConfig | None, 
     if cfg is not None and phase in (Phase.EXTRACTION, Phase.GATE, Phase.EARN):
         classes = obs.classes()
         obs.sites = await site_views(rt.hq, obs.system, cfg, crews_of(classes, cfg), classes.get(SURVEYORS, []))
+    if cfg is not None:  # before the room is read: what it holds is no ship's
+        await keep_fuel_budget(rt.hq, cfg.fuel_budget)
     obs.ship_room = await trade_budget.ship_room(rt.hq, obs, cfg)
     return obs
