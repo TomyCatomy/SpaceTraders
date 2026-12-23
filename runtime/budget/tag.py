@@ -10,7 +10,7 @@ class BudgetTag(BaseModel):
     kind: ClaimKind
     ref: str
     keep: int = 0
-    score: float | None = None  # expected return on the money, ranking the trading budget (pool.py)
+    score: float | None = None  # expected return on the money, ranking it in a budget (waterfall.py)
     reason: str = ""
 
     def key(self, actor_id: str) -> str:

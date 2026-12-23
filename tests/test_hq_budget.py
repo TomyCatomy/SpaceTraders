@@ -40,3 +40,12 @@ async def test_a_claim_waiting_for_cash_is_an_attention_item_with_a_fix():
         [item] = items
         assert item["subject"] == {"kind": "budget", "id": "ship:a"} and "rank 2" in item["message"]
         assert item["fix"][0]["path"] == "/budget" and item["fix"][0]["method"] == "GET"
+
+
+async def test_a_claim_can_be_cancelled_over_http():
+    async with running_hq(with_budget=True) as hq:
+        hq.budget.ask("ship:a", ClaimKind.SHIP, 10_000, need=4_000)
+        body = (await hq.http.delete("/budget/claims/ship:a")).json()
+        assert body["claims"] == [] and body["reserved"] == 0
+        again = await hq.http.delete("/budget/claims/ship:a")
+        assert again.status_code == 404 and again.json()["code"] == "no_claim"

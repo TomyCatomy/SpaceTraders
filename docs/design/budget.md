@@ -99,14 +99,26 @@ more: contract goods are the first claim. Config fields keep their meaning.
   probe against an extra miner better.
 - The gate's own round sizing (`credits - credit_reserve - committed`) still runs before its buyers ask.
 
-## The trading and contracts budget (startup runs)
+## Budgets beside the default one
 
-Trading and contracts share a budget so growth is always seeded: (cargo room of the pool's ships that are not lent
-out, and of the command ship) x (the average price per unit they paid in the last 3 h). Goods bought and not yet
-sold count towards it, and so does a feeder's load if its maker pays more than it cost. The rest is held as cash:
-ships and the gate leave it, contracts and trading may spend it (`Budget.trade_floor`, `scripts/startup/trade_budget.py`).
-Inside that budget trades and contracts are ranked by expected return on the money (a contract's at 1.5 x, counting
-its payment on completion). What it cannot pay may also come from the main budget, behind every ship and gate claim,
-in the same order. A feed takes from the main budget, and from the trading budget ahead of its queue only when the
-main one is short (`runtime/budget/pool.py`).
-With no purchase in 3 h, `working_cash` holds as before.
+`Budget.define(BudgetSpec)` adds one (`runtime/budget/specs.py`); without any, the default budget works as above.
+
+- **Target:** the credits it should hold. Cash fills the targets in `funding` order; the default budget has the rest.
+- **Routes:** which requests go to it (claim kind, key prefix), and how: `boost` of the score, `main_first` (ask the
+  default budget first), `jumps` (go ahead of its queue when coming from elsewhere), `compounds` (a claim ahead that
+  cannot be paid in full does not block).
+- **Priority:** a request that fits several budgets tries them highest first, the default one (0) at the bottom, and
+  goes down the chain for what is not covered at once. Within a budget, claims rank by expected return (`score`).
+- **Goods aboard:** opt in with `cargo_kinds` (bought goods still aboard count towards the target) and
+  `profit_cargo_kinds` (only a load whose destination pays more than it cost).
+
+The startup run defines one, `trading` (`scripts/startup/trade_budget.py`): (cargo room of the pool's ships that are
+not lent out, and of the command ship) x (the average price per unit they paid in the last 3 h), for trades and
+contracts (boost 1.5), feeds asking the default budget first; with no purchase in 3 h it is removed. Budgets live in
+memory: whoever defines them does so again after a restart. HQ has no routes for them yet.
+
+## Cancelling a funding request
+
+`DELETE /budget/claims/{key}` (the keys of `GET /budget`) drops the request and refuses it until a restart. A ship
+order then ends; a buyer of goods waits until its operation is stopped. Whoever still wants the thing (the startup
+script) may order anew, under a new key.

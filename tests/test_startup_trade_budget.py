@@ -3,7 +3,7 @@ from types import SimpleNamespace as NS
 
 from support.startup_obs import NOW, observation
 
-from scripts.startup.trade_budget import trade_floor, traders
+from scripts.startup.trade_budget import traders, trading_budget
 
 
 def _buy(ship, good, units, price, kind="multi_ship"):
@@ -17,6 +17,11 @@ def _reader(entries, aboard, sells=0):
     return NS(ledger=lambda since, limit=None: entries, ship=cargo.get, market=lambda _: market)
 
 
+def _cash(obs, reader):
+    spec = trading_budget(obs, reader)
+    return None if spec is None else spec.cash_target
+
+
 def test_room_times_price_less_the_goods_aboard_and_a_feeder_load_only_at_a_profit():
     obs = observation("FPHH")
     obs.now = NOW
@@ -24,11 +29,11 @@ def test_room_times_price_less_the_goods_aboard_and_a_feeder_load_only_at_a_prof
     assert traders(obs) == [command]
     room = obs.ships[command].cargo_capacity
     entries = [_buy(command, "GOLD", 10, 2_000), _buy("A-9", "IRON", 5, 100, kind="supply_plan")]
-    assert trade_floor(obs, _reader(entries, {command: [("GOLD", 10)]})) == room * 2_000 - 20_000
-    assert trade_floor(obs, _reader(entries, {})) == room * 2_000
-    assert trade_floor(obs, _reader([], {})) is None
+    assert _cash(obs, _reader(entries, {command: [("GOLD", 10)]})) == room * 2_000 - 20_000
+    assert _cash(obs, _reader(entries, {})) == room * 2_000
+    assert _cash(obs, _reader([], {})) is None
     obs.running = [NS(kind="supply_plan", ship="A-3", market="M")]
     entries[1] = _buy("A-3", "IRON", 5, 100, kind="supply_plan")
     loaded = {"A-3": [("IRON", 5)]}
-    assert trade_floor(obs, _reader(entries, loaded, sells=150)) == room * 2_000 - 500
-    assert trade_floor(obs, _reader(entries, loaded, sells=90)) == room * 2_000
+    assert _cash(obs, _reader(entries, loaded, sells=150)) == room * 2_000 - 500
+    assert _cash(obs, _reader(entries, loaded, sells=90)) == room * 2_000

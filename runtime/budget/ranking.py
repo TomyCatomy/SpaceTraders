@@ -10,7 +10,7 @@ A claim asks for `want` credits now (at least `minimum`) while it needs `need` i
 - a ranked claim may reserve up to `free - ahead - floor`; the floor is 0 for a CONTRACT whose whole need the cash
   pays (so a contract is never left half bought), else the larger of the claim's own `keep` and `working_cash`
   (the cash trading compounds from; a contract short of cash buys only above it);
-- with a `trade_floor` (one budget for trading and contracts) the rules of pool.py apply instead;
+- with further budgets defined (specs.py) the rules of waterfall.py apply, these ranking the default one;
 - a TRADE claim is behind every ranked claim, but only the ones the cash can pay in full: if `free` covers `ahead`
   it gets the rest, otherwise all of `free` (waiting would not fund them, trading will). No floor.
 A claim never loses what it already reserved.
@@ -19,7 +19,6 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from runtime.budget.kinds import TIERS, ClaimKind
-from runtime.budget.pool import pooled_available
 
 
 @dataclass(frozen=True)
@@ -63,10 +62,8 @@ def free_for(claims: list[Claim], me: Claim, credits: int) -> int:
     return credits - sum(c.reserved for c in claims if c.key != me.key)
 
 
-def available(claims: list[Claim], me: Claim, credits: int, working_cash: int, trade_floor: int | None = None) -> int:
+def available(claims: list[Claim], me: Claim, credits: int, working_cash: int) -> int:
     """The most `me` may hold reserved now (at least what it holds)."""
-    if trade_floor is not None:
-        return pooled_available(claims, me, credits, trade_floor)
     free, ahead = free_for(claims, me, credits), ahead_of(claims, me)
     if me.kind is ClaimKind.FEED:  # its loss cap bounds it: whatever is not reserved
         room = free
