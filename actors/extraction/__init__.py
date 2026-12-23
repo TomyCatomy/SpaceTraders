@@ -43,7 +43,9 @@ transport, then extractor or retiring store -> store. A waiting transport stays 
 its site runs a leg; only then (nothing more will come), or when it is removed or the actor stops, it goes with
 what it holds. A waiting transport whose site has nothing to give it now moves, keeping its cargo, to a site whose
 waiting cargo (not covered by transports on their way) would fill it or blocks the site (`redirect.py`: one per
-step; `heading` follows the stand-by's `at`). The API wants both ships at the same waypoint in orbit (4271): every
+step; `heading` follows the stand-by's `at`). A blocked site with no transport coming gets one from a site that is
+not blocked, even one waiting there for a diverted good. The API wants both ships at the same waypoint in orbit
+(4271): every
 stand-by orbits. A store is optional (`want_store`): with many extractors and transports always present it may be
 left out.
 Ships come from params or are borrowed from pools (Dispatcher lending): a site without `store`, and transports up to

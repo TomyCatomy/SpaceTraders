@@ -2,9 +2,10 @@
 from types import SimpleNamespace
 
 import pytest
-from support.extraction import AST, GAS, extraction, gas_site, mine_site, seeded_cache, world
+from support.extraction import AST, GAS, LATER, T0, extraction, gas_site, mine_site, seeded_cache, world
 
 from actors.extraction import ExtractionState, SiteRole, SiteStandState
+from actors.extraction.diversion import Diversion
 from actors.extraction.redirect import send_over
 from actors.multi_step import StandPhase
 from harness.crash import assert_crash_safe, run_actor
@@ -86,3 +87,15 @@ async def test_only_as_many_transports_go_as_the_waiting_cargo_calls_for(stored:
     for _ in range(3):
         await send_over(SimpleNamespace(supervisor=legs), s)
     assert legs.changed == sent and [t for t, at in s.heading.items() if at == GAS] == sent
+
+
+@pytest.mark.parametrize("stored, sent", [(39, []), (40, ["T1"])])
+async def test_a_blocked_site_gets_the_transport_waiting_elsewhere_for_a_diverted_good(stored: int, sent: list[str]):
+    held = Diversion(holder="P", contract_id="C1", good="COPPER_ORE", units=20, until=T0 + LATER,
+                     reserved={"T1": 20})
+    s = extraction([mine_site(), gas_site()], diversions=[held])
+    s.heading, s.legs = {"T1": AST}, {ship: ship for ship in ("T1", "ST2")}
+    legs = Legs(waiting("T1", AST, SiteRole.TAKE, 20, 1), waiting("ST2", GAS, SiteRole.STORE, 40, stored))
+    for _ in range(2):
+        await send_over(SimpleNamespace(supervisor=legs), s)
+    assert legs.changed == sent
