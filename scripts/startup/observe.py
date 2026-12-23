@@ -49,6 +49,8 @@ class Observation:
     connections: list[str] | None = None  # the complete gate's connected gates (cfg.next_hooks, EARN)
     beyond: dict[str, list[str]] = field(default_factory=dict)  # their systems -> shipyards cached there
     watch: list[str] = field(default_factory=list)  # the gate materials' makers (PLAN on)
+    feed_sales: dict = field(default_factory=dict)  # (operation, good) -> units it sold lately (the checks)
+    bought_at: dict[str, datetime] = field(default_factory=dict)  # good -> our latest purchase (the checks)
     freeze: Freeze | None = None  # how many untraded markets stand still (observe_freeze.py)
     sites: dict[str, SiteView] | None = None  # per extraction mode, where its ships can go (in EXTRACTION only)
 

@@ -1,9 +1,11 @@
 """TradeRate and FeedRate from the ledger: whole cycles per pool ship, net cost per unit fed."""
 from datetime import timedelta
 
+from support.history import hq_over, ledger_cache
 from support.startup_obs import NOW
 
 from runtime.cache.reader_ledger import LedgerEntry
+from scripts.startup.api import history
 from scripts.startup.plan import BUY, EXTRACT, Feed
 from scripts.startup.rates.feed import estimate_feeding, feed_rates
 from scripts.startup.rates.trade import estimate_trade, trade_rate
@@ -74,18 +76,16 @@ def test_nothing_delivered_gives_no_rate():
     assert estimate_feeding([_fed(-400, "IRON", 40, "B", "a")], TARGETS) == {}
 
 
-class Reader:
-    def ledger(self, since, limit=None):
-        self.since, self.limit = since, limit
-        return []
-
-    def supply_chain(self):
-        return None
-
-
-def test_the_readers_are_asked_for_the_whole_window():
-    reader = Reader()
-    assert trade_rate(reader, 3, NOW, timedelta(hours=1)) is None
-    assert (reader.since, reader.limit) == (NOW - timedelta(hours=1), None)
+async def test_hq_is_asked_for_the_whole_window_only():
+    sold = [entry(-400, 500), entry(-50, -100), entry(-10, 4000)]  # the first one is older than any window
+    hq = hq_over(ledger_cache(sold))
+    assert len(await hq.ledger(since=NOW - timedelta(hours=6))) == 2
+    assert await trade_rate(hq, 3, NOW, timedelta(minutes=5)) is None
     plan = type("Plan", (), {"materials": []})()
-    assert feed_rates(reader, plan, NOW) == {} and reader.since == NOW - timedelta(hours=6)
+    assert await feed_rates(hq, plan, NOW) == {}
+
+
+async def test_more_rows_than_one_answer_are_read_in_pages(monkeypatch):
+    monkeypatch.setattr(history, "LEDGER_PAGE", 2)
+    hq = hq_over(ledger_cache([entry(-n, n + 1) for n in range(5)]))
+    assert [e.amount for e in await hq.ledger()] == [1, 2, 3, 4, 5]

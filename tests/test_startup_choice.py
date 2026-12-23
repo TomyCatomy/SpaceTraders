@@ -2,6 +2,7 @@
 from datetime import timedelta
 from types import SimpleNamespace
 
+from support.history import hq_over, ledger_cache
 from support.startup import config
 from support.startup_obs import NOW, observation, pool, progress
 
@@ -37,13 +38,14 @@ def test_the_contract_rate_counts_whole_contracts_only_over_the_window():
     assert contract_rate(done, NOW + 4 * HOUR, cfg) == (None, None)  # older than the window
 
 
-def test_the_trade_rate_is_the_net_per_ship_hour_of_the_pools_trades_once_measured_long_enough():
+async def test_the_trade_rate_is_the_net_per_ship_hour_of_the_pools_trades_once_measured_long_enough():
     cfg, now = config(), NOW + HOUR
     trades = [entry(0, -4_000, "PURCHASE"), entry(10, 9_000), entry(0, -1_000, "PURCHASE", ship="A-4"),
               entry(20, 2_000, ship="A-4"), entry(5, 50_000, actor="other")]
-    assert round(trade_rate(trades, "p1", now, cfg)) == 3_000  # 6,000 net over two ship-hours
-    assert trade_rate(trades, "p1", NOW + timedelta(minutes=10), cfg) is None  # 20 ship-minutes: too short
-    assert trade_rate(trades, "none", now, cfg) is None
+    groups = await hq_over(ledger_cache(trades)).ledger_groups("actor_id", "ship", "kind", since=NOW)
+    assert round(trade_rate(groups, "p1", now, cfg)) == 3_000  # 6,000 net over two ship-hours
+    assert trade_rate(groups, "p1", NOW + timedelta(minutes=10), cfg) is None  # 20 ship-minutes: too short
+    assert trade_rate(groups, "none", now, cfg) is None
 
 
 def obs_with(mode_rates: Income, **kwargs):

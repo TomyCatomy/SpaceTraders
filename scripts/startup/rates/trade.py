@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from runtime.cache.reader_ledger import LedgerEntry
+from scripts.startup.api import HqClient, LedgerEntry
 from scripts.startup.rates.model import TradeRate
 
 POOL_KIND = "multi_ship"  # the trade pool's actor kind; a ship lent out is written under its borrower's kind
@@ -66,7 +66,7 @@ def estimate_trade(entries: list[LedgerEntry], pool_size: int, members: list[str
                      samples=count, least_ship_hour=_least(ships, members))
 
 
-def trade_rate(reader, pool_size: int, now: datetime, window: timedelta = WINDOW,
-               members: list[str] | None = None) -> TradeRate | None:
-    """The trade pool's measured rate over the last `window`; `reader` is a CacheReader."""
-    return estimate_trade(reader.ledger(now - window, limit=None), pool_size, members)
+async def trade_rate(hq: HqClient, pool_size: int, now: datetime, window: timedelta = WINDOW,
+                     members: list[str] | None = None) -> TradeRate | None:
+    """The trade pool's measured rate over the last `window`."""
+    return estimate_trade(await hq.ledger(since=now - window), pool_size, members)

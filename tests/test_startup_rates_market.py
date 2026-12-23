@@ -3,9 +3,11 @@ import math
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from support.history import hq_over, ledger_cache
 
 from runtime.cache.reader_history import PricePoint
 from runtime.cache.reader_ledger import LedgerEntry
+from runtime.cache_tables import PriceHistoryRow
 from scripts.startup.rates.market import market_rate
 from scripts.startup.rates.market_fit import DEFAULT_RECOVERY, DEFAULT_STEP, Seen, fit
 
@@ -81,17 +83,6 @@ def test_back_to_back_purchases_measure_the_step_from_the_prices_paid():
     assert fit(seen, RESTING).step == pytest.approx((0.1 * 2 + DEFAULT_STEP) / 3)
 
 
-class Reader:
-    def __init__(self, points, entries):
-        self.points, self.entries = points, entries
-
-    def price_history(self, market, good, limit):
-        return self.points
-
-    def ledger(self, since, limit):
-        return [e for e in reversed(self.entries) if since is None or e.at >= since]
-
-
 def point(minutes: float, price: int) -> PricePoint:
     return PricePoint(market="M", good="G", at=at(minutes), purchase_price=price, sell_price=price // 2,
                       trade_volume=20, supply=None, activity=None)
@@ -102,11 +93,19 @@ def purchase(minutes: float, price: int) -> LedgerEntry:
                        waypoint="M", actor_id=None, actor_kind=None)
 
 
-def test_market_rate_reads_the_history_and_lifts_an_unread_purchase():
-    reader = Reader([point(0, 1000), point(1.1, 1100)], [purchase(1, 1000), purchase(2, 1100)])
-    rate = market_rate(reader, "G", "M", RESTING, at(10))
+def hq(points, entries):
+    cache = ledger_cache(entries)
+    with cache.engine.begin() as connection:
+        for p in points:
+            connection.execute(PriceHistoryRow.__table__.insert().values(system="X1", **p.model_dump()))
+    return hq_over(cache)
+
+
+async def test_market_rate_reads_the_history_and_lifts_an_unread_purchase():
+    reads = hq([point(0, 1000), point(1.1, 1100)], [purchase(1, 1000), purchase(2, 1100)])
+    rate = await market_rate(reads, "G", "M", RESTING, at(10))
     assert (rate.price, rate.lot, rate.resting, rate.samples) == (round(1100 * (1 + rate.step)), 20, RESTING, 1)
 
 
-def test_market_rate_is_none_for_a_market_never_read():
-    assert market_rate(Reader([], []), "G", "M", RESTING, at(0)) is None
+async def test_market_rate_is_none_for_a_market_never_read():
+    assert await market_rate(hq([], []), "G", "M", RESTING, at(0)) is None

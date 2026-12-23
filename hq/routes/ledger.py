@@ -7,6 +7,7 @@ from fastapi import APIRouter, Query, Response
 from hq.deps import Cache, Services
 from hq.errors import HQError
 from hq.ledger_query import LedgerFilter, entries, groups
+from hq.price_summary import MarketReads, lowest_prices, market_reads
 from runtime.cache import GROUP_KEYS, LedgerEntry, LedgerGroups, PricePoint
 
 router = APIRouter(tags=["cache"])
@@ -51,6 +52,20 @@ def price_history(hq: Services, cache: Cache, market: str | None = None, good: s
                   ) -> list[PricePoint]:
     """Every priced market read kept (one point per good and read), oldest first: how prices move and recover."""
     return cache.price_history(market, good, system, since or _since(hq, hours), limit, offset)
+
+
+@router.get("/price-history/lows", response_model=dict[str, int])
+def price_lows(cache: Cache, system: str, since: datetime) -> dict[str, int]:
+    """Per good the lowest purchase price any read in `system` showed from `since` on."""
+    return lowest_prices(cache.price_history(system=system, since=since, limit=None))
+
+
+@router.get("/price-history/reads", response_model=list[MarketReads])
+def price_reads(cache: Cache, system: str, since: datetime,
+                last: Annotated[int, Query(gt=0, description="judge each market's last this many reads")]
+                ) -> list[MarketReads]:
+    """Per market of `system` how many reads it has from `since` on, their span and whether they show no change."""
+    return market_reads(cache.price_history(system=system, since=since, limit=None), last)
 
 
 def _since(hq: Services, hours: float | None):

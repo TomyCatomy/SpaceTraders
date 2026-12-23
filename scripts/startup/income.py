@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from runtime.cache.reader_ledger import LedgerEntry
+from scripts.startup.api import LedgerEntry, LedgerGroup
 from scripts.startup.config import StartupConfig
 from scripts.startup.contract_window import ContractWindow
 
@@ -41,20 +41,21 @@ def contract_rate(entries: list[LedgerEntry], now: datetime,
     return sum(e.amount for e in mine if e.at <= end) / span * HOUR, end
 
 
-def trade_rate(entries: list[LedgerEntry], pool: str, now: datetime, cfg: StartupConfig) -> float | None:
+def trade_rate(groups: list[LedgerGroup], pool: str, now: datetime, cfg: StartupConfig) -> float | None:
     """
     Net credits per hour per ship of the trade pool `pool`: each ship's net from its first entry in the window to now,
     over its hours, summed over the ships. None until the ships have together traded `min_rate_span` seconds.
+    `groups`: the window's ledger summed per actor_id, ship and kind.
     """
-    since = now - timedelta(seconds=cfg.choice_window)
-    by_ship: dict[str, list[LedgerEntry]] = {}
-    for entry in entries:
-        if entry.actor_id == pool and entry.ship and entry.kind in ("PURCHASE", "SELL") and entry.at >= since:
-            by_ship.setdefault(entry.ship, []).append(entry)
-    seconds = sum((now - min(e.at for e in es)).total_seconds() for es in by_ship.values())
+    mine = [g for g in groups if g.keys["actor_id"] == pool and g.keys["ship"]
+            and g.keys["kind"] in ("PURCHASE", "SELL")]
+    first: dict[str, datetime] = {}
+    for g in mine:
+        first[g.keys["ship"]] = min(g.first_at, first.get(g.keys["ship"], g.first_at))
+    seconds = sum((now - at).total_seconds() for at in first.values())
     if seconds < cfg.min_rate_span:
         return None
-    return sum(e.amount for es in by_ship.values() for e in es) / seconds * HOUR
+    return sum(g.net for g in mine) / seconds * HOUR
 
 
 def offer_margin(contract: Any, reader: Any, system: str | None) -> int | None:

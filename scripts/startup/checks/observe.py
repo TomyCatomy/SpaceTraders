@@ -14,7 +14,7 @@ from scripts.startup.progress import Phase, Progress
 def observe(obs: Observation, progress: Progress, reader: Any, cfg: StartupConfig, th: CheckThresholds,
             operations: Iterable[dict]) -> Facts:
     facts = Facts(now=obs.now)
-    facts.feeds = observe_feeds(obs, reader, th, operations)
+    facts.feeds = observe_feeds(obs, th, operations)
     if progress.phase.at_least(Phase.FLEET) and obs.gate_complete is not True:
         facts.gate = observe_gate(obs, reader)
         facts.materials = observe_materials(obs, reader, th)

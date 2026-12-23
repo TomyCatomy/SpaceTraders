@@ -29,7 +29,7 @@ async def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: P
     None: HQ did not answer."""
     try:
         for _ in range(SNAPSHOT_TRIES):  # an actor started or ended meanwhile: the answers may disagree
-            snap = await take_snapshot(rt.hq, cfg, phase)
+            snap = await take_snapshot(rt.hq, cfg, phase, rt.clock.now())
             if [a.actor_id for a in snap.view.actors] == [s.actor_id for s in _running(rt)]:
                 break
     except HqUnavailable as error:
@@ -57,16 +57,17 @@ def _build(rt: StartupRuntime, snap: Snapshot, cfg: StartupConfig | None, phase:
     obs.system = obs.hq.rsplit("-", 1)[0]
     obs.ship_room = rt.budget and trade_budget.ship_room(rt, obs, cfg)
     obs.waypoints = snap.waypoints
+    obs.feed_sales, obs.bought_at = snap.feed_sales, snap.bought_at
     observe_yards(obs, snap)
     observe_site(obs, snap)
     obs.surveys = len(snap.surveys)
-    obs.freeze = observe_freeze(obs, reader, cfg) if cfg is not None else None
+    obs.freeze = observe_freeze(snap, cfg) if cfg is not None else None
     if cfg is not None and phase is not None and phase.at_least(Phase.TRADE):
         observe_trade(obs, snap, reader, cfg, phase, _running(rt))
     if cfg is not None and phase is not None and phase.at_least(Phase.FLEET):
         observe_survey(obs, rt, cfg)
     if cfg is not None and phase is not None and phase.at_least(Phase.PLAN) and obs.gate_complete is not True:
-        observe_gate(obs, snap, reader, cfg)
+        observe_gate(obs, snap)
         observe_plan(obs, snap)
     if cfg is not None and cfg.next_hooks and phase is Phase.EARN:
         observe_next(obs, snap)

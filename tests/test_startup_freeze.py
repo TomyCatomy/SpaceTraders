@@ -1,13 +1,28 @@
 """The frozen-market detector: stale markets we did not trade, over enough reads spanning enough time."""
+from datetime import UTC, datetime, timedelta
+
+from support.cache import new_cache
 from support.freeze import MARKETS, drifting_world, sample
+from support.history import hq_over
 from support.startup_obs import progress
 
+from hq.price_summary import market_reads
+from runtime.cache_tables import PriceHistoryRow
 from scripts.startup.config import StartupConfig
 from scripts.startup.freeze_note import note_freeze
-from scripts.startup.observe_freeze import judge
+from scripts.startup.observe_freeze import judge as judge_reads
 
 CFG = StartupConfig()
 M1 = MARKETS[0]
+
+
+def sample_time(minutes: int) -> datetime:
+    return datetime(2026, 1, 1, tzinfo=UTC) + timedelta(minutes=minutes)
+
+
+def judge(points, traded, cfg):
+    """HQ's summary of the points, judged."""
+    return judge_reads(market_reads(points, cfg.freeze_reads), traded, cfg)
 
 
 def test_a_drifting_world_is_not_frozen():
@@ -85,3 +100,18 @@ def test_unfreeze_does_not_make_up_the_frozen_time():
     assert server.snapshot()["prices"] == before  # the hour is gone
     server.clock.advance(600)
     assert server.snapshot()["prices"] != before
+
+
+async def test_hq_summarizes_the_reads_and_the_lowest_prices():
+    cache, now = new_cache(), sample_time(0)
+    with cache.engine.begin() as connection:
+        for minute, price in ((0, 90), (10, 120), (20, 120)):
+            connection.execute(PriceHistoryRow.__table__.insert().values(
+                system="X1", market="M", good="G", at=sample_time(minute), purchase_price=price, sell_price=1,
+                trade_volume=20, supply=None, activity=None))
+    hq = hq_over(cache)
+    [last_two] = await hq.market_reads("X1", now, 2)
+    assert (last_two.market, last_two.reads, last_two.span_seconds, last_two.unchanged) == ("M", 2, 600.0, True)
+    assert (await hq.market_reads("X1", now, 3))[0].unchanged is False
+    assert await hq.price_lows("X1", now) == {"G": 90}
+    assert await hq.price_lows("X1", sample_time(5)) == {"G": 120}
