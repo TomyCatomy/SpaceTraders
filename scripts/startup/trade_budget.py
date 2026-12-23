@@ -13,13 +13,12 @@ ROUTES = [Route(kind=ClaimKind.CONTRACT, boost=1.5), Route(kind=ClaimKind.TRADE,
 
 
 def ship_room(rt: Any, obs: Any, cfg: Any) -> Any:
-    """Keep the trading budget up to date and return `room(reserve)`: what a ship purchase keeping `reserve` could
-    hold."""
+    """Keep the trading budget up to date and return `room()`: what a ship purchase could hold."""
     budget, credits = rt.budget, obs.credits
     if cfg is not None:
         spec = trading_budget(obs, rt.cache.reader)
         budget.remove(NAME) if spec is None else budget.define(spec)
-    return lambda reserve: budget.room("startup:ship", ClaimKind.SHIP, credits, keep=reserve)
+    return lambda: budget.room("startup:ship", ClaimKind.SHIP, credits)
 
 
 def trading_budget(obs: Any, reader: Any) -> BudgetSpec | None:

@@ -19,8 +19,8 @@ def gate(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Actio
     With a trade pool: (from `gate_start_credits`) one BuildGate with no ship of its own that borrows up to
     `gate_buyers` pool ships (the pool keeps trading while they are not needed). It is the one operation still started
     with `StartActor`: `StartOperation` needs a ship to lead a gate and this one has none. Without a pool: shuttles
-    bought up to stores + transports + `gate_buyers`, and the free haulers as its buyers, borrowing none. Never below
-    `gate_reserve`; started again (after `gate_retry`) if it ends with the gate unfinished. Complete (as cached): EARN.
+    bought up to stores + transports + `gate_buyers`, and the free haulers as its buyers, borrowing none. Started
+    again (after `gate_retry`) if it ends with the gate unfinished. Complete (as cached): EARN.
     """
     if obs.gate is None or obs.gate_complete:
         what = "no jump gate in the home system" if obs.gate is None else f"the gate {obs.gate} is complete"
@@ -39,9 +39,9 @@ def gate(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Actio
         return [wait("gate", f"BuildGate ended {since:.0f} s ago with the gate unfinished; retry later")]
     borrow = cfg.gate_buyers if pool is not None else 0
     state = BuildGateState(system=obs.system, gate=obs.gate, buyers=buyers, borrow=borrow,
-                           credit_reserve=cfg.gate_reserve, max_unit_price=full_cap(cfg, obs.resting, obs.gate_goods))
+                           max_unit_price=full_cap(cfg, obs.resting, obs.gate_goods))
     return [start("gate", f"build the gate {obs.gate} with {buyers or 'ships borrowed from the pool'} (borrowing "
-                          f"{borrow}), credits {obs.credits}, reserve {cfg.gate_reserve}, max unit price "
+                          f"{borrow}), credits {obs.credits}, max unit price "
                           f"{state.max_unit_price}", state)]
 
 
@@ -60,9 +60,8 @@ def earn(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Actio
     if not cfg.earn_trade or not traders or obs.of_kind("multi_ship") or obs.pending("trade") or (
             since is not None and since < cfg.gate_retry):
         return [waiting]
-    pool = StartOperation(kind="trade", ships={"ship": [SlotEntry(ship=s) for s in traders]}, labels=LABELS,
-                          params={"credit_reserve": cfg.trade_reserve})
-    return [Action("pool", f"trade pool of {traders} (contracts borrow from it), reserve {cfg.trade_reserve}", pool),
+    pool = StartOperation(kind="trade", ships={"ship": [SlotEntry(ship=s) for s in traders]}, labels=LABELS)
+    return [Action("pool", f"trade pool of {traders} (contracts borrow from it)", pool),
             waiting]
 
 

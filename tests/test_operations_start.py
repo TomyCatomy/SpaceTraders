@@ -31,9 +31,9 @@ async def test_kinds_carry_their_schema_roles_and_needs():
         kinds = {k["kind"]: k for k in (await hq.http.get("/operations/kinds")).json()}
         trade = kinds["trade"]
         assert trade["startable"] and trade["run_mode"] == "copies"
-        assert trade["params_schema"]["properties"]["credit_reserve"]["x-live"] is True
+        assert trade["params_schema"]["properties"]["min_profit"]["x-live"] is True
         assert "x-live" not in trade["params_schema"]["properties"]["cross_system"]
-        assert trade["live_params"] == ["burn", "credit_reserve", "min_profit", "price_max_age"]
+        assert trade["live_params"] == ["burn", "min_profit", "price_max_age"]
         assert trade["roles"]["ship"]["prerequisites"] == {"min_cargo_capacity": 1}
         [need] = trade["needs"]
         assert need["ok"] is False and need["code"] == "no_market_data" and need["fix"]["path"] == "/operations"
@@ -62,21 +62,21 @@ async def test_trade_is_a_pool_of_copies_and_its_live_params_change_the_copies()
     server = priced_world()
     async with running_hq(server) as hq:
         seed(hq.cache, server)
-        body = {"kind": "trade", "ships": {"ship": ["SHIP-1"]}, "params": {"credit_reserve": 100}}
+        body = {"kind": "trade", "ships": {"ship": ["SHIP-1"]}, "params": {"min_profit": 100}}
         view = (await start(hq, body)).json()
         pool = hq.supervisor.get(view["id"])
-        assert pool.kind == "multi_ship" and pool.ships == ["SHIP-1"] and pool.template.credit_reserve == 100
+        assert pool.kind == "multi_ship" and pool.ships == ["SHIP-1"] and pool.template.min_profit == 100
         await wait_for(lambda: pool.running)
         copy = hq.supervisor.get(next(iter(pool.running.values())))
-        assert copy.rounds is None and copy.credit_reserve == 100
-        response = await hq.http.patch(f"/operations/{view['id']}", json={"params": {"credit_reserve": 7,
+        assert copy.rounds is None and copy.min_profit == 100
+        response = await hq.http.patch(f"/operations/{view['id']}", json={"params": {"min_profit": 7,
                                                                                     "price_max_age": 60}})
         assert response.status_code == 200, response.text
         pool = hq.supervisor.get(view["id"])
         copies = [hq.supervisor.get(c) for c in pool.running.values()]
-        assert pool.template.credit_reserve == 7 and all(c.credit_reserve == 7 for c in copies if c)
+        assert pool.template.min_profit == 7 and all(c.min_profit == 7 for c in copies if c)
         assert pool.template.price_max_age.total_seconds() == 60
-        assert (await hq.http.get(f"/operations/{view['id']}")).json()["params"]["credit_reserve"] == 7
+        assert (await hq.http.get(f"/operations/{view['id']}")).json()["params"]["min_profit"] == 7
 
 
 async def test_bad_requests_are_refused_before_anything_starts():
@@ -146,7 +146,7 @@ async def test_patch_params_refuses_what_is_not_live():
     async with running_hq(server) as hq:
         seed(hq.cache, server)
         op = (await start(hq, {"kind": "trade", "ships": {"ship": ["SHIP-1"]}})).json()["id"]
-        for params in ({"cross_system": True}, {"nope": 1}, {"credit_reserve": -5}, {"burn": "maybe"}):
+        for params in ({"cross_system": True}, {"nope": 1}, {"min_profit": -5}, {"burn": "maybe"}):
             data = (await hq.http.patch(f"/operations/{op}", json={"params": params})).json()
             assert data["code"] == "bad_params" and SHAPE <= data.keys(), params
         await hq.http.delete(f"/operations/{op}")

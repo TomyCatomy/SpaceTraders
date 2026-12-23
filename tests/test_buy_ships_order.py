@@ -68,14 +68,14 @@ async def test_lease_conflicts():
             supervisor.add(BuyShipsState(order={HAULER: 1}, ship="SHIP-1"))
 
 
-async def test_stops_at_the_credit_reserve_and_the_budget():
-    server = world(credits=160_000)
+async def test_stops_when_the_credits_run_out_and_at_max_total_price():
+    server = world(credits=140_000)
     final, _ = await run_actor(server, StateStore.in_memory(),
-                               BuyShipsState(order={MINER: 2, HAULER: 2}, ship="SHIP-2", credit_reserve=20_000))
+                               BuyShipsState(order={MINER: 2, HAULER: 2}, ship="SHIP-2"))
     assert final.status is Status.DONE, final.last_error
-    assert [b.ship_type for b in final.bought] == [MINER, MINER]  # 79,000 left: a hauler (70,000) would break 20,000
-    assert "reserve" in final.skipped[HAULER]
-    assert server.credits == 160_000 - 81_000
+    assert [b.ship_type for b in final.bought] == [MINER, MINER]  # 59,000 left: a hauler (70,000) does not fit
+    assert "the agent has" in final.skipped[HAULER]
+    assert server.credits == 140_000 - 81_000
 
     server = world()
     final, _ = await run_actor(server, StateStore.in_memory(),

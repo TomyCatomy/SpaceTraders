@@ -28,7 +28,7 @@ def _command(operation_id: str, queued: QueuedOrder) -> BuyShipsOrder:
     return BuyShipsOrder(
         ship_type=detail.type, count=len(then), shipyard=detail.shipyard, system=detail.system,
         delivery=detail.delivery, deliver_to=detail.deliver_to, time_value=detail.time_value,
-        credit_reserve=detail.credit_reserve, max_price=detail.max_price, then=then[0] if len(then) == 1 else then)
+        max_price=detail.max_price, then=then[0] if len(then) == 1 else then)
 
 
 class _OrderQueue(_Orders):

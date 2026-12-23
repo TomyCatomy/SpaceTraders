@@ -77,7 +77,7 @@ async def live_services(settings: HQSettings) -> AsyncIterator[HQServices]:
         agent = await _checked_agent(api)
         cache = SqlFetchCache(store.engine, agent_symbol=agent.symbol)
         cache.store(FetchAgentState(result=agent, fetched_at=clock.now()))  # the token check's answer
-        budget = Budget(store.engine, clock, working_cash=settings.working_cash)
+        budget = Budget(store.engine, clock)
         async with Supervisor(StepContext(api, clock, cache=cache, budget=budget), store) as supervisor:
             dispatcher = await _started_dispatcher(supervisor, settings)
             yield HQServices(dispatcher=dispatcher, cache=cache.reader, scheduler=scheduler,

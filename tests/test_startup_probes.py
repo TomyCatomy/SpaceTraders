@@ -64,7 +64,7 @@ def test_probes_phase_buys_the_base_first_then_one_at_a_time_while_credits_allow
     ready = observation("FPPP", waypoints=system(30), running=parked(("A-2", Y1)), credits=200_000)
     more = decide(Phase.PROBES, ready, progress(Phase.PROBES), cfg)[-1]
     assert isinstance(more.command, StartActor) and more.command.state["order"] == {"SHIP_PROBE": 4}
-    poor = observation("FPPP", waypoints=system(30), running=parked(("A-2", Y1)), credits=50_000)
+    poor = observation("FPPP", waypoints=system(30), running=parked(("A-2", Y1)), credits=10_000)
     advance = decide(Phase.PROBES, poor, progress(Phase.PROBES), cfg)[-1]
     assert advance.advance is Phase.PLAN and "as credits allow" in advance.text
 
@@ -73,7 +73,7 @@ def _buys(actions):
     return [a for a in actions if isinstance(a.command, StartActor) and "SHIP_PROBE" in str(a.command.state)]
 
 
-def test_a_run_past_probes_tops_up_the_missing_probes_within_the_reserves():
+def test_a_run_past_probes_tops_up_the_missing_probes_as_credits_cover_them():
     cfg = config(trade_ships=0)
     busy = dict(waypoints=system(30), running=parked(("A-2", Y1)))
     for phase in (Phase.EXTRACTION, Phase.GATE, Phase.EARN):
@@ -83,8 +83,8 @@ def test_a_run_past_probes_tops_up_the_missing_probes_within_the_reserves():
         assert buys and "scouting probes" in buys[0].text and buys[0].command.state["order"] == {"SHIP_PROBE": 3}, phase
     fleet = decide(Phase.FLEET, observation("FPP", credits=300_000, **busy), progress(Phase.FLEET), cfg)
     assert not _buys(fleet)  # the fleet comes first
-    gate = topup(observation("FPP", credits=110_000, **busy), progress(Phase.GATE), cfg, Phase.GATE)
-    assert gate[-1].waiting and "reserve 100000" in gate[-1].text  # BuildGate's floor stays
+    gate = topup(observation("FPP", credits=10_000, **busy), progress(Phase.GATE), cfg, Phase.GATE)
+    assert gate[-1].waiting and "credits 10000 < price" in gate[-1].text
     assert not _buys(decide(Phase.DONE, observation("FPP", credits=300_000, **busy), progress(Phase.DONE), cfg))
     enough = observation("F" + "P" * probes_wanted(observation(**busy), cfg), credits=300_000, **busy)
     assert not _buys(decide(Phase.GATE, enough, progress(Phase.GATE), cfg))

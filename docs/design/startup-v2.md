@@ -20,7 +20,7 @@ run: plan the gate first, buy it slowly alongside the maker's inputs, let one bu
 | Area | Built (file) | Missing |
 |---|---|---|
 | Supply chain | `models/systems/supply_chain.py` (`inputs(good)`, `outputs(good)`), `FetchSupplyChain` (`actors/fetch`), `CacheReader.supply_chain()`, HQ `GET /supply-chain` | BOOT never reads it; nothing maps gate material -> maker market |
-| Gate buying | `BuildGate` (kind `gate`, `GateParams`: `max_unit_price` per good, live `credit_reserve`/`borrow`), trickle + stages (`phases/trickle.py`, `gate_caps.py`), resting price (`observe_gate.py`) | pacing by the maker's supply level (`activity`/`supply` from the market read); inputs feeding |
+| Gate buying | `BuildGate` (kind `gate`, `GateParams`: `max_unit_price` per good, live `max_spend`/`borrow`), trickle + stages (`phases/trickle.py`, `gate_caps.py`), resting price (`observe_gate.py`) | pacing by the maker's supply level (`activity`/`supply` from the market read); inputs feeding |
 | Feeding a maker | `supply_market` kind (`SupplyMarketParams`: `market`, `good`, `units`, `source` auto/buy/extract, `max_loss_per_unit`, live caps); extraction diversion sells at a market | no script rule starts it; no schedule of units/hour; extraction sites cannot yet be told "keep for the maker" by the script |
 | Extraction | `ExtractionParams.sites[]` accepts `prefer_goods`, `goods` (per-good mode: keep/sell/jettison), `store`, `drift`, `min_value` (`actors/extraction/site.py`, `job.py`); `rank_sites` (`sites.py`) | `crew.start_command` forwards only `waypoint`, `mode`, `drift` (drops the rest); `rank_sites` ranks by value per unit, not by gate input need; sites started without store/transport |
 | Surveys | `survey_sites` rule, `prefer_goods` in `SiteSpec`/`SetSite` | rule `startup-survey` follows milestones only (`SURVEYS_DONE`, `EXTRACTION_STARTED`); refused survey targets come from `DispatcherState.refused` (`Observation.refused_surveys`) |
@@ -87,7 +87,7 @@ the maker's `supply` is at or above `gate_min_supply` (**guess**: MODERATE; the 
 by `UpdateOperation(max_unit_price={good: 0})` (0 = never bought, as `gate_caps.caps` already does for goods with no
 resting price) when supply is low and restores the cap when it recovers. No BuildGate change needed for a first step;
 a later step (**guess**) adds `min_supply` to `GateParams` if the controller's 1-tick lag (`tick_seconds` 60 s) is too slow.
-Rate: at most `plan units/hour` via the allowance (`gate_caps.reserve`).
+Rate: at most `plan units/hour` via the allowance (`gate_caps.spend_cap`).
 
 **Supplying**: for each plan input with a maker, start a `supply_market` operation (`source="extract"` when the
 extraction keeps that good, else `"buy"` with `max_loss_per_unit` from the plan and `max_total_loss`), a few units per
@@ -126,10 +126,9 @@ with two asteroids (one yields QUARTZ_SAND) asserting the plan picks it even if 
 
 The budget exists and ranks CONTRACT > SHIP > GATE with TRADE working cash. What is left is **making the startup
 script a budget citizen**:
-- Ship purchases the script starts (`BuyShips` via `buying.purchase`, `refill`, `topup`) go through SHIP claims with
-  `keep = contract_reserve` (the budget already scores by measured rate / price) instead of `purchase_wait` local
-  reserve checks (`buying.py`). BuildGate's `credit_reserve` becomes a GATE claim `keep` (verify in
-  `actors/build_gate` how it asks: the design says GATE claims exist; **not verified in code**).
+- Ship purchases the script starts (`BuyShips` via `buying.purchase`, `refill`, `topup`) go through SHIP claims
+  (scored by measured rate / price). No reserves: BuildGate is bounded by `max_spend`, trading and contracts have
+  the `trading` budget (docs/design/budget.md).
 - **Contract guard**: `contract_rule` passes `max_unit_price` = k x the good's resting price from price history
   (`k` = `contract_price_ratio`, **guess** 2.0), else the rule skips buying and lets extraction/market supply it. The
   43 FABRICS at ~8.3k vs 4.9k cheapest would have been refused. A single contract claim may use at most

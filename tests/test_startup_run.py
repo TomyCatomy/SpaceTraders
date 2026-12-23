@@ -41,7 +41,7 @@ async def test_a_new_agent_runs_to_a_complete_gate_and_the_target(tmp_path):
     pool = next(o for o in store.load() if o.kind == "multi_ship" and o.template.kind == "trade")
     labelled = {i for i, r in next(s for s in store.load() if s.kind == "dispatcher").operations.items()
                 if "startup" in r.labels}
-    assert pool.template.credit_reserve == 40_000 and pool.actor_id in labelled  # the operations carry the label
+    assert pool.actor_id in labelled  # the operations carry the label
     assert {s.actor_id for s in store.load() if s.kind in ("extraction", "build_gate")} <= labelled
     assert not any(d.key.startswith(("extraction:pool", "refill:")) for d in progress.decisions)  # pool untouched
     assert progress.command_mode == "contract"  # contracts pay far more than trading here

@@ -7,7 +7,7 @@ Source: the CLBR1512TR and CLBR1512BG runs (2026-12-15/16); journal in `docs/liv
 
 | # | Problem | Cost | Status |
 |---|---|---|---|
-| 1 | TR: an accepted EQUIPMENT contract drained cash to 1.5k; everything stalled for hours | the TR run | fixed: contract buyers keep the trade reserve; budget system |
+| 1 | TR: an accepted EQUIPMENT contract drained cash to 1.5k; everything stalled for hours | the TR run | fixed: budget system |
 | 2 | BG: extraction never started; the chosen sites were out of fuel range | hours without mining income | fixed: only reachable sites (30c800c) |
 | 3 | Gate bought late (GATE phase, 400k+) and in a burst with 4 buyers: FAB_MATS 1,391 -> 5,206, SCARCE/RESTRICTED, then stuck above the cap | ~1.5M at inflated prices, gate unfinished | partly: trickle buying from FLEET + staged caps (6ca218f) |
 | 4 | Gate deadlocked on a stale price | ~4 h idle | fixed (6c408be) |

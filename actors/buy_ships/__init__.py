@@ -17,7 +17,7 @@ reaches the first shipyard soonest, satellites first on a tie) and claims it fro
 3. Types are bought in the order's order (its priority when the money runs out): travel the presence ship there
    (`Call(TravelState)`), read the shipyard fresh (price, and the specs of every type it sells), read the agent's
    credits fresh, then buy ONE ship per step and read the shipyard again (the price rises with each purchase).
-   A type is skipped (`skipped`, with the reason) when its next ship would leave less than `credit_reserve`, would
+   A type is skipped (`skipped`, with the reason) when its next ship would cost more than the credits, would
    push `spent` above `max_total_price`, or is not sold in the system / at the shipyard. The actor ends DONE when
    every type is bought or skipped.
 

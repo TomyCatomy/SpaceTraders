@@ -15,7 +15,7 @@ async def test_without_a_budget_the_route_answers_503_in_the_uniform_error_shape
 async def test_an_empty_budget_shows_the_credits_and_no_claims():
     async with running_hq(with_budget=True) as hq:
         body = (await hq.http.get("/budget")).json()
-        assert body == {"credits": None, "reserved": 0, "free": None, "working_cash": 0, "claims": []}
+        assert body == {"credits": None, "reserved": 0, "free": None, "claims": []}
 
 
 async def test_claims_come_in_rank_order_with_their_reasons():

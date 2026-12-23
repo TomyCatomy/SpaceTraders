@@ -23,9 +23,9 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
 - `runtime/budget/` – the budget, the one owner of the agent's credits (design: `docs/design/budget.md`): `Budget`
   (`StepContext.budget`, None = off; persistent `budget_claims` table; `ask` / `spent` / `release` / `release_owner` /
   `sweep` / `room`), the pure ranking (`ranking.py`: contract goods, then ship purchases by expected payback per credit
-  (`scoring.py`), then the gate; trade working cash unranked and lean), `BudgetTag` (how BuyGood is told to ask),
+  (`scoring.py`), then the gate; trade working cash unranked), `BudgetTag` (how BuyGood is told to ask),
   `budget_view` (HQ `GET /budget`, `waiting_on_cash` attention items). Spenders: BuyGood with a tag (contract goods,
-  gate), BuyShips (`actors/buy_ships/budget.py`), TradeState (`actors/trade/budget.py`); never check your own floor.
+  gate), BuyShips (`actors/buy_ships/budget.py`), TradeState (`actors/trade/budget.py`); never keep a reserve of your own (money held back is a budget no request is routed to).
   Claims are released at the end of their owner's runner, swept by the dispatcher's PLAN, and lapse after 30 min.
 
 ## `actors/`
@@ -106,9 +106,9 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   handoff; `CacheReader.first_read(system)` and HQ `/systems/{s}/scouting` show first-read progress and shares),
   `explore/` (`Explore`, kind `explore`, one at a time (lease `explore`): probes expand through the jump gates; claims
   (one probe per system) live in its state; per probe it spawns `TravelTo` (`allow_jump`, `via`), `BuyShips` (on
-  arrival at a system, at a normal probe price, within `credit_reserve`, `then` hold) and a `ScoutLeg` (balanced
+  arrival at a system, at a normal probe price, `then` hold) and a `ScoutLeg` (balanced
   `ScoutProbe` rounds until `first_read` is complete: onward probes leave only then); systems without a probe yard are
-  supplied from the nearest one that has it; params `credit_reserve` (500,000), `max_probe_price`, `probes_per_system`,
+  supplied from the nearest one that has it; params `max_probe_price`, `probes_per_system`,
   `max_probes`, `max_systems`, `max_depth`, `keep_scouting`; the `explore` job; HQ `GET /explore`),
   `buy_ships/` (`BuyShips`: buys an order of
   ship types with a "presence" ship at the shipyard (by default the cheapest known yard per type in ANY known system
@@ -126,7 +126,7 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   dock, supply what is aboard, capped at what is still required), `build_gate/` (`BuildGate` + `gate` job: reads the
   site each round and buys each missing material at the cheapest known seller with DirectTradeSuppliers whose BuyGood
   re-reads the market every lot and stops above the round's unit price (`stop_above`: `max_unit_price`, else the known
-  price x 1.25), within `credit_reserve`, at most `units_under(...)` per material less running batches (the rest
+  price x 1.25), within the credits and `max_spend`, at most `units_under(...)` per material less running batches (the rest
   waits); borrows pool ships like contracts; no ship of its own needed via `POST
   /actors`), `stay.py` (`Stay`: hold a ship at a waypoint until cancelled, e.g. a probe at a shipyard; the `stay`
   job), `multi_ship/` (`MultiShipState` pools: an actor template run once on each ship of a changing set

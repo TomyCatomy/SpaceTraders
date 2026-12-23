@@ -41,7 +41,7 @@ async def test_start_operation_buy_entries_are_typed_with_short_errors():
         seed(hq.cache)
         tools = {t.name: t for t in (await agent.client.list_tools()).tools}
         schema = json.dumps(tools["start_operation"].input_schema)
-        assert "credit_reserve" in schema and "max_price" in schema and "INSIDE" in tools["start_operation"].description
+        assert "max_price" in schema and "INSIDE" in tools["start_operation"].description
         beside = await agent.refused("start_operation", kind="extraction",
                                      ships={"extractor": [{"buy": {"count": 1}, "site": AST}]})
         assert beside["code"] == "bad_arguments" and len(beside["error"]) < 400
@@ -56,7 +56,7 @@ async def test_start_operation_buy_entries_are_typed_with_short_errors():
 async def test_buy_entries_reach_hq_as_a_buy_body_and_slots_as_ships():
     async with running_hq(server=world()) as hq, agent_for(hq) as agent:
         seed(hq.cache)
-        buy = {"buy": {"type": "SHIP_MINING_DRONE", "site": AST, "mode": "MINE", "max_price": 1, "credit_reserve": 5}}
+        buy = {"buy": {"type": "SHIP_MINING_DRONE", "site": AST, "mode": "MINE", "max_price": 1}}
         refused = await agent.refused("start_operation", kind="extraction", ships={"extractor": [buy]})
         assert refused["code"] != "bad_arguments"  # HQ's own answer (nothing known to buy), not a schema error
         started = await agent.call("start_operation", kind="extraction", ships=CREW)

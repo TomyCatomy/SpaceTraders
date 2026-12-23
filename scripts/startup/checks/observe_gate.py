@@ -24,8 +24,8 @@ def observe_gate(obs: Observation, reader: Any) -> GateFact | None:
 
 def _short_of_cash(credits: int | None, build: Any, price: int) -> str | None:
     """Cash holding the buyer back, whatever its note about the price says."""
-    if credits is not None and credits - build.credit_reserve < price:
-        return f"cash {credits} is not a unit's price ({price}) above the gate's reserve {build.credit_reserve}"
+    if credits is not None and credits < price:
+        return f"cash {credits} is below a unit's price ({price})"
     return None
 
 

@@ -8,9 +8,9 @@ from runtime.store import StateStore
 C, S, G, T = ClaimKind.CONTRACT, ClaimKind.SHIP, ClaimKind.GATE, ClaimKind.TRADE
 
 
-def make(working_cash: int = 0) -> tuple[Budget, FakeClock]:
+def make() -> tuple[Budget, FakeClock]:
     clock = FakeClock()
-    return Budget(StateStore.in_memory().engine, clock, working_cash=working_cash), clock
+    return Budget(StateStore.in_memory().engine, clock), clock
 
 
 def test_a_claim_is_granted_what_the_credits_pay():
@@ -61,22 +61,6 @@ def test_gate_ranks_after_ships_and_contracts_first():
     assert [c.key for c in budget.claims()] == ["c", "s", "g"]
 
 
-def test_a_contract_short_of_cash_buys_only_above_the_working_cash():
-    budget, _ = make(working_cash=1_000)
-    grant = budget.ask("c", C, credits=1_500, need=2_400, want=600, minimum=60)
-    assert grant.amount == 500  # 1,500 less the 1,000 trading compounds from
-    budget.release("c")
-    funded = budget.ask("c2", C, credits=3_000, need=2_400)  # the cash pays for all of it: no floor
-    assert funded.amount == 2_400
-
-
-def test_other_spenders_keep_their_own_floor_and_the_working_cash():
-    budget, _ = make(working_cash=1_000)
-    assert not budget.ask("s", S, credits=10_000, need=5_000, keep=6_000).ok  # leaves 5,000 < keep
-    assert budget.ask("s", S, credits=10_000, need=5_000, keep=5_000).ok
-    assert not budget.ask("g", G, credits=1_200, need=500).ok  # would leave 700 < working cash
-
-
 def test_trading_gets_the_cash_a_hopeless_claim_cannot_use_and_leaves_what_a_fundable_one_needs():
     budget, _ = make()
     budget.ask("c", C, credits=1_500, need=100_000, want=0)
@@ -112,12 +96,12 @@ def test_a_claim_keeps_what_it_holds_when_the_cash_shrinks():
 
 
 def test_the_view_lists_claims_in_rank_order_with_reasons():
-    budget, _ = make(working_cash=500)
+    budget, _ = make()
     budget.ask("c", C, credits=1_000, need=5_000, want=300, minimum=300, reason="contract goods")
     budget.ask("t", T, credits=1_000, need=200, minimum=0, reason="trade round")
     view = budget_view(budget, 1_000)
     assert [(c.rank, c.key) for c in view.claims] == [(1, "c"), (None, "t")]
-    assert view.credits == 1_000 and view.reserved == 500 and view.free == 500 and view.working_cash == 500
+    assert view.credits == 1_000 and view.reserved == 500 and view.free == 500
     assert view.claims[0].waiting is None and view.claims[0].reason == "contract goods"
 
 

@@ -34,5 +34,5 @@ class BudgetExtras:
 
     def _available(self, claims: list[Claim], me: Claim, credits: int) -> int:
         if not self.specs:
-            return ranking.available(claims, me, credits, self.working_cash)
-        return available_with(list(self.specs.values()), claims, me, credits, self.working_cash)
+            return ranking.available(claims, me, credits)
+        return available_with(list(self.specs.values()), claims, me, credits)

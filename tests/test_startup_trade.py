@@ -26,17 +26,17 @@ def test_the_first_cargo_ship_is_bought_into_a_new_trade_operation_that_starts_w
     start = action.command
     assert isinstance(start, StartOperation) and start.kind == "trade" and action.milestone == TRADE_POOL
     (entry,) = start.ships["ship"]
-    assert (entry.buy.type, entry.buy.count, entry.buy.credit_reserve) == ("SHIP_LIGHT_SHUTTLE", 1, 40_000)
-    assert start.params == {"credit_reserve": 40_000} and start.labels == ["startup", "startup:TRADE"]
+    assert (entry.buy.type, entry.buy.count) == ("SHIP_LIGHT_SHUTTLE", 1)
+    assert not start.params and start.labels == ["startup", "startup:TRADE"]
     assert entry.buy.shipyard is None  # the cheapest known yard
-    assert trade("FP", credits=99_999).waiting
+    assert trade("FP", credits=59_999).waiting
 
 
 def test_a_cargo_ship_an_older_run_bought_held_starts_the_pool_at_once_and_a_waiting_pool_is_not_started_twice():
     start = trade("FPH")
     assert isinstance(start.command, StartOperation) and start.milestone == TRADE_POOL
     assert [e.ship for e in start.command.ships["ship"]] == ["A-3"]
-    assert start.command.params == {"credit_reserve": 40_000}
+    assert not start.command.params
     waiting = {"id": "p", "kind": "trade", "status": "starting", "labels": [], "started_at": NOW.isoformat()}
     obs = observation("FP", operations={"p": waiting}, running=[BuyShipsState(order={"SHIP_LIGHT_SHUTTLE": 1})])
     assert decide(Phase.TRADE, obs, progress(Phase.TRADE), config())[-1].waiting
@@ -49,9 +49,9 @@ def test_later_cargo_ships_are_bought_one_at_a_time_for_the_pool_whenever_the_cr
     running = pool("A-3")
     order = trade("FPH", running).command
     assert isinstance(order, AddMembers) and order.operation_id == running.actor_id
-    assert [(b.type, b.count, b.credit_reserve) for b in order.buy] == [("SHIP_LIGHT_SHUTTLE", 1, 40_000)]
-    assert trade("FPH", running, credits=99_999).waiting  # 60,000 and the 40,000 reserve
-    assert not trade("FPH", running, credits=100_000).waiting
+    assert [(b.type, b.count) for b in order.buy] == [("SHIP_LIGHT_SHUTTLE", 1)]
+    assert trade("FPH", running, credits=59_999).waiting  # the price is 60,000
+    assert not trade("FPH", running, credits=60_000).waiting
     assert trade("FPH", running, BuyShipsState(order={"SHIP_LIGHT_SHUTTLE": 1})).waiting  # one order at a time
 
 
@@ -111,8 +111,7 @@ def test_the_gate_borrows_its_buyers_from_the_pool_and_buys_none():
     obs = observation("FPHHH", credits=200_000, running=[running], leased={"A-3", "A-4", "A-5"})
     actions = decide(Phase.GATE, obs, progress(Phase.GATE), config(stores=0, transports=0, trade_ships=3))
     state = actions[-1].command.state
-    assert (state["kind"], state["buyers"], state["borrow"], state["credit_reserve"]) == ("build_gate", [], 2,
-                                                                                         100_000)
+    assert (state["kind"], state["buyers"], state["borrow"]) == ("build_gate", [], 2)
 
 
 def test_the_commands_contract_rule_is_left_out_while_it_trades():

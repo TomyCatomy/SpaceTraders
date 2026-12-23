@@ -37,7 +37,7 @@ def probes(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Act
     """
     Probes until one is parked at each yard we buy from plus the scouting probes the system needs
     (`scouting.scouts_for`; none sold here: go on). The parked ones and `scout_probes` come first, in one order; the
-    rest one at a time, only while the credits above `contract_reserve` pay for the next (else TRADE goes on, and
+    rest one at a time, only while the credits pay for the next (else TRADE goes on, and
     `phases/topup.py` buys the rest when the credits allow).
     """
     wanted, base, have = probes_wanted(obs, cfg), probes_base(obs, cfg), owned(obs, PROBE)
@@ -51,7 +51,7 @@ def probes(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Act
 
 def _affordable(obs: Observation, cfg: StartupConfig) -> bool:
     price = obs.prices.get(PROBE) or cfg.price_estimates.get(PROBE, 0)
-    return obs.credits is not None and obs.credits - cfg.contract_reserve >= price
+    return obs.credits is not None and obs.credits >= price
 
 
 def fleet(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Action]:

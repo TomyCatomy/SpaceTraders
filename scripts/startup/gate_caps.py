@@ -92,8 +92,8 @@ def net_per_hour(obs: Observation, progress: Progress) -> float | None:
     return sum(parts) if parts else None
 
 
-def reserve(cfg: StartupConfig, obs: Observation, net: float | None) -> int:
-    """BuildGate's credit reserve for one window of trickle: the credits now less the window's share of the net, never
-    below `gate_reserve`, so it can spend only that much before the next refresh."""
+def spend_cap(cfg: StartupConfig, spent: int, net: float | None) -> int:
+    """BuildGate's `max_spend` for one window of trickle: what it has spent plus the window's share of the net, so it
+    buys only that much more before the next refresh."""
     allowance = max(0.0, net or 0.0) * cfg.gate_trickle_share * cfg.gate_trickle_window / HOUR
-    return max(cfg.gate_reserve, int((obs.credits or 0) - allowance))
+    return spent + int(allowance)

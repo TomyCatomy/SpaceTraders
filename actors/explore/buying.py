@@ -29,8 +29,8 @@ def has_yard(reader: Any, system: str) -> bool:
 
 
 def affordable(s: ExploreState, price: int) -> int:
-    """How many probes at `price` the credit floor lets Explore buy (all of them when the credits are not known)."""
-    return 10 ** 6 if s.credits is None else max(0, (s.credits - s.credit_reserve) // max(1, price))
+    """How many probes at `price` the credits let Explore buy (all of them when the credits are not known)."""
+    return 10 ** 6 if s.credits is None else max(0, s.credits // max(1, price))
 
 
 def supply_prices(s: ExploreState, reader: Any, limit: int) -> dict[str, int]:
@@ -47,11 +47,11 @@ def arrival_count(s: ExploreState, p: ProbeRec) -> int:
 
 
 def order_for(s: ExploreState, reader: Any, p: ProbeRec) -> BuyShipsState | None:
-    """The purchase order `p` makes where it is, or None: no shipyard, an outlier price, or the credit floor."""
+    """The purchase order `p` makes where it is, or None: no shipyard, an outlier price, or too few credits."""
     limit = price_limit(s, reader)
     price = estimate(s, reader, p.system, limit) if has_yard(reader, p.system) else None
     count = 0 if price is None else min(arrival_count(s, p), affordable(s, price))
     if count <= 0:
         return None
-    return BuyShipsState(order={PROBE: count}, ship=p.ship, system=p.system, credit_reserve=s.credit_reserve,
-                         max_unit_price=limit, then=HandHold(hold=True) if s.handover else None)
+    then = HandHold(hold=True) if s.handover else None
+    return BuyShipsState(order={PROBE: count}, ship=p.ship, system=p.system, max_unit_price=limit, then=then)

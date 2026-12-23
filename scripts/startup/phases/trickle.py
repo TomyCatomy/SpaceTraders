@@ -33,18 +33,25 @@ def trickle(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Pha
     if not net or net <= 0 or not any(caps.values()) or (since is not None and since < cfg.gate_retry):
         return [wait("gate", f"trickle waits: net {net}, resting {obs.resting}, started {since} s ago")]
     state = BuildGateState(system=obs.system, gate=obs.gate, borrow=cfg.gate_trickle_borrow, max_unit_price=caps,
-                           credit_reserve=g.reserve(cfg, obs, net))
+                           max_spend=g.spend_cap(cfg, 0, net))
     action = start("gate", f"trickle the gate {obs.gate}: stage 0, caps {caps} ({cfg.gate_trickle_premium} x resting "
-                           f"{obs.resting}), {cfg.gate_trickle_share:.0%} of {net:,.0f}/h net, reserve "
-                           f"{state.credit_reserve}", state)
+                           f"{obs.resting}), {cfg.gate_trickle_share:.0%} of {net:,.0f}/h net, at most "
+                           f"{state.max_spend}", state)
     return [Action(action.key, action.text, action.command, milestone=f"{g.STAGE}0")]
+
+
+def _spend_limit(obs: Observation, progress: Progress, cfg: StartupConfig, gate, full: bool, rich) -> int | None:
+    """With a surplus only what is above `gate_surplus`; else no limit in GATE and the window's allowance before."""
+    if rich:
+        return gate.spent + max(0, (obs.credits or 0) - cfg.gate_surplus)
+    return None if full else g.spend_cap(cfg, gate.spent, g.net_per_hour(obs, progress))
 
 
 def tune(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phase) -> list[Action]:
     """
-    The running BuildGate's live params (`PATCH /operations/{id}`): every `gate_trickle_window` the reserve (the next
+    The running BuildGate's live params (`PATCH /operations/{id}`): every `gate_trickle_window` `max_spend` (the next
     allowance); at once, and as a Decision, when the credits reach the next stage (the cap multiple rises, the
-    milestone `gate_stage:n` records it; stages never go down). The GATE phase: the highest stage, `gate_reserve`
+    milestone `gate_stage:n` records it; stages never go down). The GATE phase: the highest stage, no spending limit
     and `gate_buyers` borrowed ships, i.e. the burst. Nothing when the params already are the wanted ones.
     """
     gate = next(iter(obs.of_kind("build_gate")), None)
@@ -53,9 +60,8 @@ def tune(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phase)
     applied = g.applied_stage(progress)
     stage = g.stage_for(cfg, obs.credits, applied, phase)
     full, pause = phase.at_least(Phase.GATE), g.paused(obs, progress, cfg)
-    rich = g.surplus_multiples(obs, cfg)  # idle credits: all buyers, at the surplus caps, down to `gate_surplus`
-    floor = cfg.gate_surplus if rich else cfg.gate_reserve
-    wanted = {"credit_reserve": floor if full or rich else g.reserve(cfg, obs, g.net_per_hour(obs, progress)),
+    rich = g.surplus_multiples(obs, cfg)  # idle credits: more buyers, dearer caps
+    wanted = {"max_spend": _spend_limit(obs, progress, cfg, gate, full, rich),
               "borrow": cfg.gate_surplus_buyers if rich
               else cfg.gate_buyers if full else cfg.gate_trickle_borrow,
               "max_unit_price": g.full_cap(cfg, obs.resting, obs.gate_goods, pause, rich) if full

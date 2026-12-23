@@ -29,8 +29,8 @@ class StartupConfig(PlanSettings):
 
     - Contracts with the command frigate alone earned about 330-420k credits/h (net +177,875 in the first 37 min);
       they are the income everything else is bought from, so they start at once and are never interrupted.
-    - No cash reserve: what trading and contracts keep is their own budget (trade_budget.py), which ship and gate
-      claims leave alone. `contract_reserve`, `trade_reserve` and `gate_reserve` (all 0) can still add one.
+    - What trading and contracts seed growth with is their own budget (trade_budget.py), which ship and gate claims
+      leave alone. Money to hold back from everything is a budget nothing is routed to.
     - Trading (the TRADE phase): contracts alone paid little some weeks (+10k/h net), while trading earned well while
       its routes were fresh and then wore down (3-4 shuttles made about 20-25k/h together once worn down, so about
       6k/h per shuttle). `trade_ships` (5) cargo ships trade in one pool from early on, and the command ship goes
@@ -40,7 +40,7 @@ class StartupConfig(PlanSettings):
       `scout_refresh` (`scout`; `scouting.py`, from `scout_probes` up to `scout_probes_max`).
     - Extraction fleet (the shape running live): 2 mining drones in one operation, 1 siphon drone, 1 surveyor, a
       store ship per site and transports. Drones net about 5-8k/h each (journal "Decisions"): they never pay for the
-      gate, so they come after the probes and only above the reserve.
+      gate, so they come after the probes.
     - The gate cost 1,171,428 live (FAB_MATS 335 units at 1,270-2,784, ADVANCED_CIRCUITRY 79 at 5,912-8,555) and took
       about 2 h of running with 3 shuttles. A price cap of 2,000 stalled it for 30 min (our own buying lifted FAB_MATS
       from 1,270 to 2,003), so by default no cap: BuildGate pays at most the known price x 1.25 each round.
@@ -49,15 +49,13 @@ class StartupConfig(PlanSettings):
       runs alongside growth, within the `gate_*` fields below.
     """
     target_credits: int = 1_000_000  # spare cash to reach once the gate is complete (the CLI's --target-credits)
-    # The budget (docs/design/budget.md) ranks the spenders. Extra credits to leave untouched, none by default:
-    # `contract_reserve` by ship claims, `trade_reserve` by pool trades and the budget, `gate_reserve` by the gate.
-    contract_reserve: int = 0  # no reserve: trading has a budget of its own (trade_budget.py)
+    # The budgets (docs/design/budget.md) rank the spenders.
     trade_ships: int = 5  # cargo ships bought into the trade pool in the TRADE phase (0: no TRADE phase)
     cargo_type: str | None = None  # the cargo ship type to buy; None: the best credits/h per credit among those sold
     cargo_estimates: dict[str, int] = field(default_factory=lambda: dict(CARGO_ESTIMATES))
     # From FLEET on, a cargo ship that left the trade pool for good (taken into the extraction, lost) is bought again
     # (phases/refill.py); loans do not count as leaving. The phase's own purchases come first: FLEET waits for the
-    # extraction fleet, and in GATE the refill keeps `gate_reserve` untouched (BuildGate buys above it).
+    # extraction fleet.
     pool_refill: bool = True
     # Transports the extraction takes from the trade pool (0: all bought; live, taking pool ships made the refill buy
     # a 328k hauler). Taken ships cut the pool's target (`Progress.pool_target_cut`), so they are not bought back.
@@ -92,7 +90,6 @@ class StartupConfig(PlanSettings):
     extraction_site_params: dict[str, dict[str, Any]] = field(default_factory=dict)  # by mode: crew.SITE_PARAMS
     gate_buyers: int = 2  # buyers of the gate: shuttles bought for it (live 3, about 2 h), or borrowed from the pool
     gate_start_credits: int = 400_000  # start BuildGate at this many credits (it spends only what the budgets leave it)
-    gate_reserve: int = 0  # none: the trading budget (trade_budget.py) is what trading and contracts keep
     gate_max_unit_price: dict[str, int] | int | None = None  # None: known price x 1.25 per round (see above)
     # The trickle. Share 25 %: growth keeps 75 % of the net (the budget ranks ship purchases above the gate anyway),
     # and the market recovers between lots. Premium 1.15: a few lots (about +0.1 %/unit live: 1,391 -> 2,400 over 800
@@ -108,7 +105,6 @@ class StartupConfig(PlanSettings):
     # 2,000 that stalled the last gate), x1.75 = 2,430 (where the burst peaked), x2.2 = 3,060 (above all seen).
     gate_stages: tuple[tuple[int, float], ...] = ((250_000, 1.4), (500_000, 1.75), (1_000_000, 2.2))
     earn_trade: bool = True  # after the gate, the gate's shuttles trade in a pool contracts borrow from
-    trade_reserve: int = 0  # no reserve on the pool's trades or the budget (trade_budget.py instead)
     # compounds from while a contract's goods are not fully funded: as the purchases, little cash sits idle)
     buy_retry: float = 300.0  # seconds before a purchase of the same type is tried again
     gate_retry: float = 600.0  # seconds before BuildGate is started again after it ended with the gate unfinished

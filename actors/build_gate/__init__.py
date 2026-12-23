@@ -2,7 +2,7 @@
 BuildGate: finish a construction site (our system's jump gate) by buying each missing material at the cheapest known
 seller and supplying it, in rounds, within a credit budget, with its own ships and ships borrowed from pools.
 
-`BuildGateState(ship=None, system=None, gate=None, buyers=[], credit_reserve=100_000, max_unit_price=None,
+`BuildGateState(ship=None, system=None, gate=None, buyers=[], max_spend=None, max_unit_price=None,
 price_max_age=1h, borrow=3, burn=True, time_value=CONTRACT_TIME_VALUE)`; started by the `gate` job (with the offered
 ship) or directly (`POST /actors`, no ship: it then works with borrowed ships only). It claims its ships and
 `construction:<gate>`, so one BuildGate runs per site.
@@ -12,7 +12,8 @@ ship) or directly (`POST /actors`, no ship: it then works with borrowed ships on
 2. **Rounds** (the consumer, like FulfillContract): take the running batches' pipelines, read the site fresh
    (`FetchConstruction`; each read and each supply response also goes into the cache for HQ). Per material
    `uncovered = required - fulfilled - pipelines`. Excess is cut off running batches (`cut_supply`; all of it once
-   the site is complete). With some uncovered, read the credits fresh; the budget is credits - `credit_reserve` -
+   the site is complete). With some uncovered, read the credits fresh; the budget is the credits
+   (or `max_spend` less `spent`, if lower) -
    what the running batches may still spend (pipeline x unit price, erring high). Per material, the seller is the
    cheapest price the cache knows within `price_max_age` (rule `fresh`), else the cheapest older one of any age (rule
    `stale`: bought anyway, its stop price from the old price x margin; BuyGood re-reads the market before every lot,
@@ -47,7 +48,6 @@ from actors.build_gate.actor import BuildGate
 from actors.build_gate.job import gate_job
 from actors.build_gate.plan import choose_seller, plan_batches, unit_budget
 from actors.build_gate.state import (
-    DEFAULT_CREDIT_RESERVE,
     PRICE_MARGIN,
     BuildGateError,
     BuildGateState,
@@ -56,6 +56,6 @@ from actors.build_gate.state import (
 )
 
 __all__ = [
-    "BuildGate", "BuildGateError", "BuildGateState", "DEFAULT_CREDIT_RESERVE", "GateBatch", "GatePhase",
+    "BuildGate", "BuildGateError", "BuildGateState", "GateBatch", "GatePhase",
     "PRICE_MARGIN", "choose_seller", "gate_job", "plan_batches", "unit_budget",
 ]

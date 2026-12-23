@@ -28,7 +28,7 @@ trips pass `allow_jump` to TravelTo (actors/jump/, actors/travel/journey.py).
    purchase price (the first trip is sunk by then). If it no longer clears `min_profit` and nothing has been bought, the
    plan is dropped and the actor replans from where it is (the fresh read is part of the next plan's prices); at most
    MAX_REPLANS times per round. Then read the credits (fresh) and buy in transactions of at most `tradeVolume` units
-   until the target is held, the hold is full, the credits above `credit_reserve` run out, or the estimated next price
+   until the target is held, the hold is full, the credits run out, or the estimated next price
    reaches the expected sell price.
 4. Sell: `Call(TravelState(dest=sell market))`, read the market fresh, sell in transactions of at most `tradeVolume`
    until none of the good is left. The goods are sold whatever the price has done meanwhile: holding them helps no one.

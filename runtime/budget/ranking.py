@@ -7,12 +7,11 @@ A claim asks for `want` credits now (at least `minimum`) while it needs `need` i
 - `free` = credits less what the OTHER claims have reserved (a reservation is never counted twice);
 - `ahead` = what the claims ranked before it still need beyond their reservations (strict priority: a ship waits
   for the contract's goods, whether or not the cash pays for them yet);
-- a ranked claim may reserve up to `free - ahead - floor`; the floor is 0 for a CONTRACT whose whole need the cash
-  pays (so a contract is never left half bought), else the larger of the claim's own `keep` and `working_cash`
-  (the cash trading compounds from; a contract short of cash buys only above it);
-- with further budgets defined (specs.py) the rules of waterfall.py apply, these ranking the default one;
+- a ranked claim may reserve up to `free - ahead`;
+- with further budgets defined (specs.py) the rules of waterfall.py apply, these ranking the default one; money to
+  keep back is a budget few or no requests are routed to;
 - a TRADE claim is behind every ranked claim, but only the ones the cash can pay in full: if `free` covers `ahead`
-  it gets the rest, otherwise all of `free` (waiting would not fund them, trading will). No floor.
+  it gets the rest, otherwise all of `free` (waiting would not fund them, trading will).
 A claim never loses what it already reserved.
 """
 from dataclasses import dataclass
@@ -27,7 +26,6 @@ class Claim:
     kind: ClaimKind
     need: int
     reserved: int
-    keep: int
     score: float | None
     created_at: datetime
     owner: str | None = None
@@ -62,7 +60,7 @@ def free_for(claims: list[Claim], me: Claim, credits: int) -> int:
     return credits - sum(c.reserved for c in claims if c.key != me.key)
 
 
-def available(claims: list[Claim], me: Claim, credits: int, working_cash: int) -> int:
+def available(claims: list[Claim], me: Claim, credits: int) -> int:
     """The most `me` may hold reserved now (at least what it holds)."""
     free, ahead = free_for(claims, me, credits), ahead_of(claims, me)
     if me.kind is ClaimKind.FEED:  # its loss cap bounds it: whatever is not reserved
@@ -70,8 +68,7 @@ def available(claims: list[Claim], me: Claim, credits: int, working_cash: int) -
     elif me.kind not in TIERS:
         room = free - ahead if free >= ahead else free
     else:
-        full = me.kind is ClaimKind.CONTRACT and me.need <= free - ahead
-        room = free - ahead - (0 if full else max(me.keep, working_cash))
+        room = free - ahead
     return max(me.reserved, room)
 
 
@@ -88,4 +85,4 @@ def waiting_reason(claims: list[Claim], me: Claim, credits: int, wanted: int) ->
     others = sum(c.reserved for c in claims if c.key != me.key)
     ahead = [f"{c.reason or c.key} ({c.open})" for c in blockers(claims, me)]
     text = f"wants {wanted} of {credits} credits; {others} reserved by others"
-    return text + (f"; behind {', '.join(ahead[:3])}" if ahead else "") + f"; keeps {max(me.keep, 0)} back"
+    return text + (f"; behind {', '.join(ahead[:3])}" if ahead else "")

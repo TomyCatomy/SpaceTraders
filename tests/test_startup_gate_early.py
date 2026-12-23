@@ -29,12 +29,10 @@ def test_the_cap_is_the_stage_multiple_of_the_resting_price_and_zero_without_one
     assert g.full_cap(_cfg(gate_max_unit_price=2_000), {"FAB_MATS": 1_391}, ["FAB_MATS"]) == 2_000
 
 
-def test_the_allowance_is_a_share_of_the_net_per_hour_above_the_reserve():
-    class Obs:
-        credits = 300_000
-    cfg = _cfg(gate_trickle_share=0.25, gate_trickle_window=1800.0, gate_reserve=100_000)
-    assert g.reserve(cfg, Obs(), 80_000.0) == 300_000 - 10_000  # 25 % of 80,000/h for half an hour
-    assert g.reserve(cfg, Obs(), None) == 300_000 and g.reserve(cfg, Obs(), 1e9) == 100_000
+def test_the_allowance_is_a_share_of_the_net_per_hour_on_top_of_what_was_spent():
+    cfg = _cfg(gate_trickle_share=0.25, gate_trickle_window=1800.0)
+    assert g.spend_cap(cfg, 5_000, 80_000.0) == 5_000 + 10_000  # 25 % of 80,000/h for half an hour
+    assert g.spend_cap(cfg, 5_000, None) == 5_000
 
 
 async def test_the_gate_trickles_before_the_gate_phase_with_a_cap_that_rises_and_completes(tmp_path):

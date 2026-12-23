@@ -7,7 +7,7 @@ from scripts.startup.config import StartupConfig
 
 
 def pile_limit(cfg: StartupConfig, th: CheckThresholds) -> int:
-    return max(cfg.gate_surplus, cfg.gate_reserve + th.pile_margin)
+    return max(cfg.gate_surplus, th.pile_margin)
 
 
 def judge_pile(now: datetime, gate: GateFact | None, state: dict, cfg: StartupConfig,

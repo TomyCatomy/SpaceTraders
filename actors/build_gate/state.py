@@ -11,7 +11,6 @@ from actors.contract_plan import CONTRACT_TIME_VALUE
 from runtime.leases import ship_lease
 from runtime.state import BaseState
 
-DEFAULT_CREDIT_RESERVE = 100_000  # credits BuildGate never spends (contracts and the rest keep running)
 DEFAULT_POLL = timedelta(minutes=5)  # plan again this often while waiting (a finishing batch wakes it sooner)
 PRICE_MAX_AGE = timedelta(hours=1)  # cached prices younger than this count as known
 PRICE_MARGIN = 1.25  # without a `max_unit_price`: a batch stops buying above the known price times this
@@ -50,7 +49,7 @@ class BuildGateState(GateLoans, GateMembers, BaseState):
     system: str | None = None  # the gate's system (from `gate` when None)
     gate: str | None = None  # the construction site; None: the system's JUMP_GATE
     buyers: list[str] = []  # more ships of its own
-    credit_reserve: int = DEFAULT_CREDIT_RESERVE
+    max_spend: int | None = None  # buy nothing that would take `spent` above this (None: no limit)
     max_unit_price: dict[str, int] | int | None = None  # per good (or one for all): never pay more per unit
     price_max_age: timedelta = PRICE_MAX_AGE
     borrow: int = 3  # at most this many pool ships to borrow while more holds would help

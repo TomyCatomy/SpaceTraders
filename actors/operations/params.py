@@ -17,7 +17,6 @@ def _live(**kw: Any) -> Any:
 
 class TradeParams(_Params):
     min_profit: int | None = _live(default=None, ge=0, description="least estimated profit per round (kind default)")
-    credit_reserve: int = _live(default=0, ge=0, description="never spend credits below this")
     price_max_age: float | None = _live(default=None, gt=0, description="seconds a cached price may be old")
     burn: bool = _live(default=True, description="price legs in BURN too where it pays")
     cross_system: bool = Field(default=False, description="also trade with the systems our gate links")
@@ -73,8 +72,8 @@ class SupplyMarketParams(_Params):
 
 class GateParams(_Params):
     gate: str | None = Field(default=None, description="the gate waypoint (default: our system's)")
-    credit_reserve: int = _live(default=500_000, ge=0)
     max_unit_price: int | dict[str, int] | None = _live(default=None)
+    max_spend: int | None = _live(default=None, ge=0, description="buy nothing that would take `spent` above this")
     buyers: list[str] = []
     borrow: int = _live(default=3, ge=0)
     burn: bool = True
@@ -84,7 +83,6 @@ class GateParams(_Params):
 
 class ExploreParams(_Params):
     probes: list[str] = []
-    credit_reserve: int = _live(default=500_000, ge=0)
     max_probe_price: int | None = _live(default=None, ge=0)
     probes_per_system: int | None = Field(default=None, ge=1)
     max_probes: int | None = Field(default=None, ge=1)

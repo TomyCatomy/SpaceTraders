@@ -8,7 +8,7 @@ from support.hq import running_hq
 from support.trade import seed
 
 SHAPE = {"ok", "error_kind", "code", "error", "fix", "blocked_by"}
-BUY = {"ship_type": MINER, "shipyard": Y1, "credit_reserve": 1_000}
+BUY = {"ship_type": MINER, "shipyard": Y1}
 
 
 def priced(credits: int = 300_000):
@@ -57,10 +57,9 @@ async def test_every_refusal_has_its_code():
         await target(hq, "nope", {"ships": 2}, 404, "unknown_operation")
         await target(hq, operation, {"ships": -1}, 422, "bad_target")
         await target(hq, operation, {"ships": 2, "extra": 1}, 422, "bad_target")
-        await target(hq, operation, {"ships": 2, "buy": {"ship_type": MINER}}, 422, "bad_target")  # no reserve
         await target(hq, operation, {"buy": {**BUY}}, 422, "bad_target")  # a purchase for what number?
         await target(hq, operation, {"roles": {"captain": 1}}, 422, "bad_target")
-        await target(hq, operation, {"ships": 2, "buy": {"ship_type": MINER, "credit_reserve": 0}}, 409, "no_shipyard")
+        await target(hq, operation, {"ships": 2, "buy": {"ship_type": MINER}}, 409, "no_shipyard")
         response = await hq.http.post("/operations", json={"kind": "station", "ships": {"ship": ["SHIP-3"]},
                                                            "params": {"waypoint": Y1, "stay": True}})
         station = response.json()["id"]
@@ -120,12 +119,12 @@ async def test_a_shortfall_nothing_idle_fits_is_bought_one_purchase_at_a_time():
 
 
 async def test_a_purchase_that_cannot_go_through_blocks_retries_and_shows_in_attention():
-    server = priced(50_000)
+    server = priced(5_000)
     async with running_hq(server) as hq:
         await hold_spare(hq)
         operation = await pool(hq, ["SHIP-1"])
         started = hq.server.clock.now()
-        await target(hq, operation, {"ships": 2, "buy": {**BUY, "credit_reserve": 40_000}})  # 40,000 + 10,000 > 50,000
+        await target(hq, operation, {"ships": 2, "buy": BUY})  # the ship costs more than the credits
         await until(lambda: dispatcher_state(hq.dispatcher).targets[operation].last_error)
         # Simulated time runs fast in the loop: left to run while we read, the clock could pass the retry time and
         # the dispatcher start the next purchase (shown as "buying") before the view is read. Freeze it for the reads.

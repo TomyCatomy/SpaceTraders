@@ -134,8 +134,8 @@ def test_an_old_stored_dispatcher_state_loads_without_operations():
 
 
 def test_the_params_of_a_pool_are_its_templates():
-    pool = pool_of(["S1"], TradeState(ship="", credit_reserve=500))
-    assert params_of(pool)["credit_reserve"] == 500
+    pool = pool_of(["S1"], TradeState(ship="", min_profit=500))
+    assert params_of(pool)["min_profit"] == 500
 
 
 def test_old_finished_records_are_dropped_and_a_copy_of_the_state_shares_them():

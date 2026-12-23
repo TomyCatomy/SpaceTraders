@@ -14,7 +14,7 @@ C, S, G, T, F = ClaimKind.CONTRACT, ClaimKind.SHIP, ClaimKind.GATE, ClaimKind.TR
 
 
 def pooled(target: int, *more: BudgetSpec) -> Budget:
-    budget = Budget(StateStore.in_memory().engine, FakeClock(), working_cash=10)
+    budget = Budget(StateStore.in_memory().engine, FakeClock())
     for spec in [BudgetSpec(name="trading", target=target, routes=ROUTES), *more]:
         budget.define(spec)
     return budget
@@ -88,3 +88,10 @@ def test_a_dear_load_counts_at_most_its_ships_hold():
     spec = BudgetSpec(name="x", target=1, cargo_kinds=["trade"])
     assert cargo_value(reader, spec, FakeClock().now(), ["S"], {}) == 160_000
     assert cargo_value(reader, spec, FakeClock().now(), ["S"], {}, per_unit=1_500) == 60_000
+
+
+def test_a_budget_nothing_is_routed_to_is_money_held_back():
+    budget = Budget(StateStore.in_memory().engine, FakeClock())
+    budget.define(BudgetSpec(name="rainy_day", target=700))
+    assert budget.ask("ship:a", ClaimKind.SHIP, 1_000, 400).waiting is not None
+    assert budget.ask("ship:a", ClaimKind.SHIP, 1_000, 300).ok  # the 300 not held back

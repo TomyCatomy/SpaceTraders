@@ -22,7 +22,7 @@ def test_a_ship_the_extraction_took_out_of_the_pool_is_bought_again_into_it():
     action = refill(Phase.EXTRACTION, "FPHHHHH", running, trade_ships=5)
     order = action.command
     assert isinstance(order, AddMembers) and order.operation_id == running.actor_id and not order.ships
-    assert [(b.type, b.count, b.credit_reserve) for b in order.buy] == [("SHIP_LIGHT_SHUTTLE", 1, 40_000)]
+    assert [(b.type, b.count) for b in order.buy] == [("SHIP_LIGHT_SHUTTLE", 1)]
     assert action.key.startswith("refill:") and "refill the trade pool" in action.text and "4 of 5" in action.text
     for phase in (Phase.GATE, Phase.EARN):
         assert isinstance(refill(phase, "FPHHHHH", running, credits=300_000, trade_ships=5).command, AddMembers)
@@ -52,12 +52,12 @@ def test_a_lost_ship_is_not_a_member():
     assert isinstance(refill(Phase.GATE, "FPHHHH", running, trade_ships=5).command, AddMembers)
 
 
-def test_one_order_at_a_time_and_only_with_the_credits_above_the_reserve():
+def test_one_order_at_a_time_and_only_with_the_credits_for_it():
     running = pool("A-3", "A-4", "A-5", "A-6")
     order = BuyShipsState(order={"SHIP_LIGHT_SHUTTLE": 1})
     assert refill(Phase.EXTRACTION, "FPHHHHH", running, order, trade_ships=5).waiting
-    assert refill(Phase.EXTRACTION, "FPHHHHH", running, credits=99_999, trade_ships=5).waiting  # 60,000 + 40,000
-    assert not refill(Phase.EXTRACTION, "FPHHHHH", running, credits=100_000, trade_ships=5).waiting
+    assert refill(Phase.EXTRACTION, "FPHHHHH", running, credits=59_999, trade_ships=5).waiting  # a shuttle is 60,000
+    assert not refill(Phase.EXTRACTION, "FPHHHHH", running, credits=60_000, trade_ships=5).waiting
 
 
 def test_the_extraction_fleet_comes_before_the_refill():
@@ -67,14 +67,6 @@ def test_the_extraction_fleet_comes_before_the_refill():
     assert not any(isinstance(a.command, AddMembers) for a in actions)  # the fleet's purchase is a BuyShips actor
     assert any(a.key.startswith("buy:") for a in actions) and actions[-1].key == "refill" and actions[-1].waiting
     assert "extraction fleet comes first" in actions[-1].text
-
-
-def test_in_the_gate_phase_the_refill_leaves_the_gates_reserve_untouched():
-    running = pool("A-3", "A-4", "A-5", "A-6")
-    kept = refill(Phase.GATE, "FPHHHHH", running, credits=159_999, trade_ships=5)
-    assert kept.waiting and "reserve 100000" in kept.text  # 60,000 + gate_reserve 100,000
-    bought = refill(Phase.GATE, "FPHHHHH", running, credits=160_000, trade_ships=5)
-    assert bought.command.buy[0].credit_reserve == 100_000 and "the gate's reserve" in bought.text
 
 
 def test_a_cargo_ship_no_actor_holds_joins_the_pool_once_the_extraction_runs_instead_of_a_purchase():

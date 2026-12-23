@@ -53,7 +53,7 @@ the tool takes), not pydantic's dump.
 - Operations: `operations`, `operation` (params include each extraction site's `drift`), `operation_kinds` (with
   `kind`: the full params schema), `start_operation`, `stop_operation`, `pause_operation`, `resume_operation`,
   `patch_operation` (title, labels, live params, `target`). `start_operation` `ships` is role -> entries, each a ship
-  symbol, `{"ship", "site", "mode"}` or `{"buy": {"type", "count", "site", "mode", "max_price", "credit_reserve",
+  symbol, `{"ship", "site", "mode"}` or `{"buy": {"type", "count", "site", "mode", "max_price",
   ...}}`: `site` and `mode` go inside `buy`. A malformed entry is a short `bad_arguments` error naming the field
   (`ships.extractor.0.buy.type: missing`; the error gives an example `ships` shape). `start_operation` also takes
   `title`, `labels` (stored, listed; `patch_operation` replaces them) and `take`: ships working in a pool leave it

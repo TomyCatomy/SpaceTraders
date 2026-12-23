@@ -1,7 +1,7 @@
 """
 Explore: probes expand across systems through jump gates, the work done by hand until now.
 
-`ExploreState(probes=[...], credit_reserve=500_000, max_probe_price=60_000, probes_per_system=None, max_probes=4,
+`ExploreState(probes=[...], max_probe_price=60_000, probes_per_system=None, max_probes=4,
 max_systems=30, max_depth=6, keep_scouting=True, handover=True)` (kind `explore`), a top-level actor started with
 `POST /actors` (no ship of its own beyond the `probes` it starts with) or as the `explore` job (`job.py`). It claims
 its probes and `explore`, so one Explore runs at a time: **claims** (which probe holds which system) live in its
@@ -14,7 +14,7 @@ actors or decides, nothing else):
    is built, behind a built gate, are claimed (`graph.py`: `candidates`, `frontier`; within `max_depth` and
    `max_systems`).
 2. **Arrival** (`moves.arrived`): a probe in a system first buys probes there (once per system): `BuyShips` with the
-   probe as presence ship, `system` = the system, `credit_reserve`, `max_unit_price` = `max_probe_price` and
+   probe as presence ship, `system` = the system, `max_unit_price` = `max_probe_price` and
    under 3x the cheapest known probe price (`buying.price_limit`: an outlier yard is skipped), `then` = hold (the
    dispatcher never grabs the new ships; Explore takes them from `bought`). How many: `probes_per_system`, else one per
    unclaimed neighbour, at most `max_probes`, and no more than the credit floor allows. Nothing is bought where
@@ -43,7 +43,6 @@ from actors.explore.graph import candidates, frontier, reachable
 from actors.explore.job import explore_job
 from actors.explore.leg import ScoutLeg, ScoutLegState
 from actors.explore.state import (
-    DEFAULT_CREDIT_RESERVE,
     EXPLORE_LEASE,
     ExploreError,
     ExplorePhase,
@@ -56,7 +55,7 @@ from actors.explore.state import (
 from actors.explore.view import ExploreView, explore_view
 
 __all__ = [
-    "DEFAULT_CREDIT_RESERVE", "EXPLORE_LEASE", "Explore", "ExploreError", "ExplorePhase", "ExploreState",
+    "EXPLORE_LEASE", "Explore", "ExploreError", "ExplorePhase", "ExploreState",
     "ExploreView", "GateRec", "ProbeRec", "ScoutLeg", "ScoutLegState", "Step", "SystemRec", "candidates",
     "explore_job", "explore_view", "frontier", "reachable",
 ]

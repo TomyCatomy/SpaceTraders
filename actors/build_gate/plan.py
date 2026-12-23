@@ -50,9 +50,11 @@ def unit_budget(s: BuildGateState, good: str, price: int | None) -> int | str:
 
 def plan_batches(s: BuildGateState, ctx: StepContext) -> list[DirectTradeSupplierState]:
     """This round's new batches: per material still uncovered (cheapest against its base price first, order.py), the
-    idle ships each buy up to a hold, within the credits above the reserve. Sets `waiting` (why a material is
+    idle ships each buy up to a hold, within the credits and `max_spend`. Sets `waiting` (why a material is
     not bought) and `borrow_wanted`."""
-    budget = s.credits - s.credit_reserve - s.committed
+    budget = s.credits - s.committed
+    if s.max_spend is not None:
+        budget = min(budget, s.max_spend - s.spent - s.committed)
     busy = {batch.ship for batch in s.batches.values()}
     idle = [ship for ship in s.all_ships() if ship not in busy and ship not in s.given_up and s.holds.get(ship)
             and ship not in s.leaving]
@@ -88,7 +90,7 @@ def _batches_for(s: BuildGateState, ctx: StepContext, good: str, uncovered: int,
     while idle and buyable > 0:
         units = min(buyable, s.holds[idle[0]], max(0, budget) // unit)
         if units <= 0:
-            s.waiting[good] = f"{budget} credits above the reserve and the running batches; {good} needs {unit}/unit"
+            s.waiting[good] = f"{budget} credits left beside the running batches; {good} needs {unit}/unit"
             break
         new.append(_batch(s, GateBatch(ship=idle.pop(0), good=good, market=seller[0], unit_price=unit), units))
         buyable, budget = buyable - units, budget - units * unit
@@ -128,7 +130,7 @@ def _batch(s: BuildGateState, batch: GateBatch, units: int, prepare: Prepare | N
         actor_id=uuid4().hex, good=batch.good, ship=batch.ship, market=batch.market, stop_above=batch.unit_price,
         units=units, pipeline=units, holds={batch.ship: s.holds.get(batch.ship, 0)}, dropoff=dropoff,
         prepare=prepare, init=_first_trip(s, batch), reset=_go(s, batch.market), burn=s.burn, time_value=s.time_value,
-        budget=BudgetTag(kind=ClaimKind.GATE, ref=s.gate or "", keep=s.credit_reserve, reason=f"gate {batch.good}"),
+        budget=BudgetTag(kind=ClaimKind.GATE, ref=s.gate or "", reason=f"gate {batch.good}"),
         terminate=SellCargoState(ship="", burn=s.burn, time_value=s.time_value))
 
 

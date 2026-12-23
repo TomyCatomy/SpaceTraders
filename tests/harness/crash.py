@@ -37,7 +37,7 @@ class ReplayReport:
 async def assert_crash_safe(make_world: Callable[[], FakeServer],
                             make_state: Callable[[], BaseState],
                             cache: Callable[[StateStore], FetchCache] | None = None,
-                            working_cash: int | None = None,
+                            with_budget: bool = False,
                             compare: Callable[[dict], dict] | None = None,
                             extra_actors: int = 0) -> ReplayReport:
     """
@@ -46,7 +46,7 @@ async def assert_crash_safe(make_world: Callable[[], FakeServer],
     require the same outcome as the reference run: the same game state and the same number of stored actors (so a
     resumed parent never spawns duplicates). The stored leases must match the stored states right after the crash,
     and be gone at the end. With `cache`, every run uses a cache on its own store (passed to `run_actor`). With
-    `working_cash` every run has a budget, and no claim may be left at the end. With `compare`, both game states are
+    `with_budget` every run has a budget, and no claim may be left at the end. With `compare`, both game states are
     passed through it before they are compared (to leave out a part that legitimately depends on timing, such as what
     an extractor mined after the work was done), and `extra_actors` lets a resumed run store that many more actors
     than the reference (one more such cycle).
@@ -55,10 +55,10 @@ async def assert_crash_safe(make_world: Callable[[], FakeServer],
     world = make_world()
     reference_store, reference = StateStore.in_memory(), ReferenceTransport(world)
     final, reference_calls = await run_actor(world, reference_store, state=make_state(), cache=cache,
-                                             working_cash=working_cash, transport=reference)
+                                             with_budget=with_budget, transport=reference)
     assert final.status is Status.DONE, f"reference run did not finish: {final.last_error}"
     replay = Replay(make_world, make_state, cache, compare(world.snapshot()), len(reference_store.load()),
-                     working_cash, compare, extra_actors)
+                     with_budget, compare, extra_actors)
     points = scenarios(reference_calls, frozenset(reference.unchanged))
     # Spawned actors run on for a moment after one of them dies, so what a crash leaves then depends on more than the
     # request it hit: only a run of one actor (and its sub-actors) is resumed from snapshots.

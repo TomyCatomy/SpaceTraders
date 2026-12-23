@@ -75,5 +75,5 @@ def _idle_fit(s: DispatcherState, supervisor: Supervisor, state: BaseState, role
 
 def _purchase(target: Target, operation: str, role: str, count: int) -> BuyShipsState:
     buy = target.buy
-    return BuyShipsState(order={buy.ship_type: count}, credit_reserve=buy.credit_reserve, max_unit_price=buy.max_price,
+    return BuyShipsState(order={buy.ship_type: count}, max_unit_price=buy.max_price,
                          shipyard=buy.shipyard, system=buy.system, then=HandActor(actor=operation, role=role))

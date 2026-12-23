@@ -20,7 +20,7 @@ class Replay:
     cache: Callable[[StateStore], FetchCache] | None
     expected: dict  # the game state the uninterrupted run left
     expected_actors: int  # how many actors it stored
-    working_cash: int | None = None  # a budget is wired in: it must hold no claim at the end
+    with_budget: bool = False  # a budget is wired in: it must hold no claim at the end
     compare: Callable[[dict], dict] = lambda snapshot: snapshot  # the part of the game state that must match
     extra_actors: int = 0  # how many more actors than the reference a resumed run may store
 
@@ -38,7 +38,7 @@ class Replay:
     async def record(self, points: list[tuple[Mode, int]]) -> dict[tuple[Mode, int], tuple[Snapshot, str]]:
         world, store, state = self.make_world(), StateStore.in_memory(), self.make_state()
         recording = RecordingTransport(world, store, points)
-        await run_actor(world, store, state=state, cache=self.cache, working_cash=self.working_cash,
+        await run_actor(world, store, state=state, cache=self.cache, with_budget=self.with_budget,
                         transport=recording)
         assert set(recording.taken) == set(points), "the second uninterrupted run made fewer requests than the first"
         return {point: (snapshot, state.actor_id) for point, snapshot in recording.taken.items()}
@@ -47,7 +47,7 @@ class Replay:
         world, store, state = self.make_world(), StateStore.in_memory(), self.make_state()
         try:
             await run_actor(world, store, state=state, crash_at=crash_at, mode=mode, cache=self.cache,
-                            working_cash=self.working_cash)
+                            with_budget=self.with_budget)
         except Crash:
             pass
         else:
@@ -59,7 +59,7 @@ class Replay:
 
     async def verify(self, where: str, world: FakeServer, store: StateStore, actor_id: str) -> None:
         assert store.leases() == stored_claims(store), f"{where}: stored leases disagree with stored states"
-        resumed, _ = await run_actor(world, store, actor_id=actor_id, cache=self.cache, working_cash=self.working_cash)
+        resumed, _ = await run_actor(world, store, actor_id=actor_id, cache=self.cache, with_budget=self.with_budget)
         self.check_outcome(where, world, store, resumed)
 
     def check_outcome(self, where: str, world: FakeServer, store: StateStore, resumed: BaseState) -> None:
@@ -68,5 +68,5 @@ class Replay:
         assert 0 <= len(store.load()) - self.expected_actors <= self.extra_actors, \
             f"{where}: spawned a different number of actors"
         assert store.leases() == {}, f"{where}: leases left behind"
-        if self.working_cash is not None:
+        if self.with_budget:
             assert Budget(store.engine, world.clock).claims() == [], f"{where}: budget claims left behind"

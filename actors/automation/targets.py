@@ -12,10 +12,8 @@ class _Strict(BaseModel):
 
 
 class TargetBuy(_Strict):
-    """Buy what idle ships do not cover. `credit_reserve` is required (the credits a purchase must leave), so a target
-    never spends the agent dry; `max_price` caps one ship's price."""
+    """Buy what idle ships do not cover, as the budget allows; `max_price` caps one ship's price."""
     ship_type: str
-    credit_reserve: int = Field(ge=0)
     max_price: int | None = Field(default=None, ge=0)
     shipyard: str | None = None  # buy there; None: the cheapest known yard (of `system` if given)
     system: str | None = None

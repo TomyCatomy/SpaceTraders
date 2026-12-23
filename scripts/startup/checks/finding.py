@@ -14,7 +14,7 @@ class CheckThresholds:
     feed_buy_seconds: float = 1800.0  # a bought input's feed has delivered nothing for this long
     feed_extract_seconds: float = 3600.0  # ... a mined one's (extraction has to yield it first)
     feed_forget: float = 1800.0  # a label with no operation for this long is no longer fed (feed_retry is 600 s)
-    pile_margin: int = 500_000  # credits above `gate_reserve` that count as piling up (at least `gate_surplus`)
+    pile_margin: int = 500_000  # credits that count as piling up (at least `gate_surplus`)
     gate_stall_seconds: float = 3600.0
     material_idle_seconds: float = 1800.0
     unknown_flight_seconds: float = 3600.0  # an extractor's patience when its flight time is unknown

@@ -3,11 +3,11 @@
 The cash fills each budget's target in `funding` order; the default budget has the rest. A claim draws from the
 budgets of its chain (specs.chain): first from the first one, ranked against the claims at home there; what that does
 not cover it asks of the next, behind (or, `jumps`, ahead of) the claims at home. The default budget keeps its own
-rules (ranking.py): contracts, ships by score, the gate, and each claim's `keep`.
+rank (ranking.py): contracts, ships by score, the gate.
 """
 from dataclasses import dataclass
 
-from runtime.budget.kinds import TIERS, ClaimKind
+from runtime.budget.kinds import TIERS
 from runtime.budget.specs import MAIN, BudgetSpec, chain
 
 
@@ -52,12 +52,11 @@ class _Pots:
 
 
 class _Allocation:
-    def __init__(self, specs, claims, me, credits, working_cash):
+    def __init__(self, specs, claims, me, credits):
         self.pots = _Pots(specs, claims, me, credits)
         self.demands = [_Demand(c, chain(specs, c.kind, c.key), c.need if c.key == me.key else c.open)
                         for c in claims]
         self.me = next(d for d in self.demands if d.claim.key == me.key)
-        self.working_cash = working_cash
 
     def run(self) -> int:
         self._main_home()
@@ -71,18 +70,8 @@ class _Allocation:
         score = d.claim.score
         return (-(score * route.boost) if score is not None else float("inf")), d.claim.created_at, d.claim.key
 
-    def _floor(self, d: _Demand) -> int:
-        """What of the default budget `d` must leave: its `keep` (and the working cash), which the other budgets'
-        money counts towards; nothing for a contract it pays in full."""
-        c = d.claim
-        if c.kind is ClaimKind.CONTRACT and (d.chain[0] != MAIN or c.need <= self.pots.cash[MAIN]):
-            return 0
-        others = sum(max(0, v) for name, v in self.pots.cash.items() if name != MAIN)
-        return max(0, max(c.keep, self.working_cash if c.kind in TIERS else 0) - others)
-
     def _from_main(self, d: _Demand) -> None:
-        floor = self._floor(d) if d is self.me else 0
-        self.pots.draw(d, MAIN, min(d.open, max(0, self.pots.cash[MAIN] - floor)))
+        self.pots.draw(d, MAIN, d.open)
 
     def _main_home(self) -> None:
         for d in sorted((d for d in self.demands if d.chain[0] == MAIN), key=_main_order):
@@ -122,7 +111,7 @@ class _Allocation:
         return (-self.pots.specs[home].priority, home, self._rank(d, home))
 
 
-def available_with(specs: list[BudgetSpec], claims: list, me, credits: int, working_cash: int) -> int:
+def available_with(specs: list[BudgetSpec], claims: list, me, credits: int) -> int:
     """The most `me` may hold reserved now, with `specs` beside the default budget."""
     claims = [c for c in claims if c.key != me.key] + [me]
-    return max(me.reserved, _Allocation(specs, claims, me, credits, working_cash).run())
+    return max(me.reserved, _Allocation(specs, claims, me, credits).run())

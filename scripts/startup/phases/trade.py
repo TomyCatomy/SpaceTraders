@@ -19,7 +19,7 @@ def trade(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Acti
     The pool starts with the first cargo ship: one `StartOperation` of kind `trade` whose ship is a buy entry (the
     operation is a record until the ship arrives, never a held ship in between); a cargo ship no actor holds (an older
     run bought it held) starts the pool at once. Each later one is an `AddMembers` buy entry of one, at the cheapest
-    known shipyard (the order's default). One at a time, whenever the credits above `contract_reserve` cover the
+    known shipyard (the order's default). One at a time, whenever the credits cover the
     price. Ends once `trade_ships` cargo ships exist, the pool runs, and no order is still handing one over. Nothing
     sold that trades: go on without.
     """
@@ -46,10 +46,9 @@ def _sold(obs: Observation, ship_type: str) -> bool:
 
 
 def _start_pool(cfg: StartupConfig, ship: str) -> Action:
-    command = StartOperation(kind="trade", ships={"ship": [SlotEntry(ship=ship)]}, labels=LABELS,
-                             params={"credit_reserve": cfg.trade_reserve})
+    command = StartOperation(kind="trade", ships={"ship": [SlotEntry(ship=ship)]}, labels=LABELS)
     return Action("pool", f"start the trade pool with {ship} (it trades until no route pays; contracts and the gate "
-                          f"borrow its ships), reserve {cfg.trade_reserve}", command, milestone=TRADE_POOL)
+                          f"borrow its ships)", command, milestone=TRADE_POOL)
 
 
 def _pending(obs: Observation, cfg: StartupConfig) -> Action:
@@ -71,10 +70,9 @@ def _buy(obs: Observation, progress: Progress, cfg: StartupConfig, ship_type: st
     waiting = purchase_wait(obs, progress, cfg, key, ship_type, price)
     if waiting is not None:
         return waiting
-    detail = BuyDetail(type=ship_type, count=1, credit_reserve=cfg.contract_reserve)
+    detail = BuyDetail(type=ship_type, count=1)
     if pool is None:
-        order = StartOperation(kind="trade", ships={"ship": [BuyEntry(buy=detail)]}, labels=LABELS,
-                               params={"credit_reserve": cfg.trade_reserve})
+        order = StartOperation(kind="trade", ships={"ship": [BuyEntry(buy=detail)]}, labels=LABELS)
         milestone = TRADE_POOL
     else:
         order, milestone = AddMembers(operation_id=pool.actor_id, buy=[detail]), None
@@ -82,5 +80,5 @@ def _buy(obs: Observation, progress: Progress, cfg: StartupConfig, ship_type: st
         else "no route estimate"
     return Action(key, f"buy cargo ship {have + 1} of {cfg.trade_ships}: {ship_type} for the trade pool "
                        f"({'a new operation, the pool starts with it' if pool is None else pool.actor_id}), price "
-                       f"about {price}, credits {obs.credits}, reserve {cfg.contract_reserve}; {why}", order,
+                       f"about {price}, credits {obs.credits}; {why}", order,
                   milestone=milestone)

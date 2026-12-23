@@ -86,7 +86,6 @@ class BuyShipsState(_Handing, BaseState):
     allow_jump: bool = False  # the presence ship may jump to a shipyard in another system (TravelTo allow_jump)
     max_total_price: int | None = None  # spend at most this much on ships (this run)
     max_unit_price: int | None = None  # pay at most this for one ship
-    credit_reserve: int = 0  # never buy a ship that leaves fewer credits than this
     price_max_age: timedelta = PRICE_MAX_AGE
     # What each ship bought is for (handover.py): one entry for all, or one per ship in purchase order; None: nothing
     # (the dispatcher may give it a job like any new ship).

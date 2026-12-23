@@ -10,7 +10,7 @@ from support.trade import seed
 from actors.operations import Slot, job_params
 from runtime.control import AddMembers, BuyDetail
 
-BUY = BuyDetail(type=HAULER, shipyard=Y2, credit_reserve=1_000)
+BUY = BuyDetail(type=HAULER, shipyard=Y2)
 
 
 def priced():

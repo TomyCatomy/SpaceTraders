@@ -16,7 +16,6 @@ class Buy(BaseModel):
     shipyard: str | None = None
     system: str | None = None
     max_price: int | None = Field(default=None, ge=0)
-    credit_reserve: int = Field(default=0, ge=0)
     delivery: bool = False
     deliver_to: str | None = None
     time_value: float | None = Field(default=None, ge=0)

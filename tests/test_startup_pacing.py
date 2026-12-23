@@ -64,7 +64,7 @@ def test_the_rate_is_what_is_left_over_the_hours_left():
 def test_tune_sets_the_paused_caps_to_zero_on_the_running_gate():
     from actors.build_gate import BuildGateState
     gate = BuildGateState(system="X1-TEST", gate=GATE, borrow=1, max_unit_price={"FAB_MATS": 1150,
-                          "ADVANCED_CIRCUITRY": 5750}, credit_reserve=100_000)
+                          "ADVANCED_CIRCUITRY": 5750})
     obs = _obs("LIMITED")
     obs.running = [gate]
     cfg = StartupConfig(gate_stages=())

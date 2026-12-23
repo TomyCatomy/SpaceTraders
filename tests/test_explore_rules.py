@@ -1,4 +1,4 @@
-"""Explore's rules: wait for the first read, never share a target, keep the credit floor, skip outliers."""
+"""Explore's rules: wait for the first read, never share a target, buy what the credits cover, skip outliers."""
 from support.explore import A, B, C, H, chain, explore, fan, gate, market, world
 from test_explore_basic import jumps_into, new_probes, state
 
@@ -44,18 +44,17 @@ def test_claims_in_one_round_go_to_different_systems():
     assert candidates(s, H) == {}
 
 
-async def test_the_credit_floor_stops_purchases():
-    server = fan(credits=510_000)  # a probe (20,000) would leave 490,000: below the floor
+async def test_too_few_credits_stop_purchases():
+    server = fan(credits=10_000)  # a probe costs 20,000
     final, _ = await explore(server, state())
     assert final.status is Status.DONE and final.bought == 0 and new_probes(server) == []
-    assert server.credits == 510_000 and server.jumps == [] and set(final.systems) == {H}
+    assert server.credits == 10_000 and server.jumps == [] and set(final.systems) == {H}
 
 
-async def test_the_floor_allows_what_fits_above_it():
-    server = fan(credits=535_000)  # one probe (-> 515,000), not a second (-> 495,000)
+async def test_only_what_the_credits_cover_is_bought():
+    server = fan(credits=35_000)  # one probe (-> 15,000), not a second
     final, _ = await explore(server, state())
     assert final.bought == 1 and len(new_probes(server)) == 1
-    assert final.credits is not None and server.credits >= 500_000
 
 
 async def test_a_yard_asking_several_times_the_usual_price_is_skipped():

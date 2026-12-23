@@ -81,16 +81,16 @@ def _buy_hauler(obs: Observation, cfg: StartupConfig, target: Feed) -> BuyEntry 
         why = _unaffordable(obs, cfg)
     if why is not None:
         return wait(target.key, f"feed {target.good} to {target.market}: {why}")
-    return BuyEntry(buy=BuyDetail(type=SHUTTLE, credit_reserve=cfg.contract_reserve))
+    return BuyEntry(buy=BuyDetail(type=SHUTTLE))
 
 
 def _unaffordable(obs: Observation, cfg: StartupConfig) -> str | None:
     """Why a shuttle cannot be paid for: the cash, or what the budget has free of other claims. An order it refused
     would only fail the feed."""
     price = obs.prices.get(SHUTTLE) or cfg.price_estimates.get(SHUTTLE, 0)
-    if (obs.credits or 0) < cfg.contract_reserve + price:
+    if (obs.credits or 0) < price:
         return f"no shuttle for it, credits {obs.credits}"
-    room = None if obs.ship_room is None else obs.ship_room(cfg.contract_reserve)
+    room = None if obs.ship_room is None else obs.ship_room()
     if room is not None and room < price:
         return f"no shuttle for it, the budget holds it back: {room} credits free of other claims, price {price}"
     return None

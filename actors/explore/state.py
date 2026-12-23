@@ -11,7 +11,6 @@ from runtime.state import BaseState
 
 EXPLORE_LEASE = "explore"  # held by every Explore actor: claims of systems live in one actor, so one runs at a time
 PROBE = "SHIP_PROBE"
-DEFAULT_CREDIT_RESERVE = 500_000  # credits Explore never spends on probes
 DEFAULT_MAX_PROBE_PRICE = 60_000  # never pay more than this for a probe (about twice the usual live price)
 OUTLIER_FACTOR = 3.0  # a yard asking more than this times the median known probe price is not "normal"
 DEFAULT_MAX_PROBES = 4  # most probes bought in one order
@@ -79,7 +78,6 @@ class ExploreState(ExploreMembers, BaseState):
     phase: ExplorePhase = ExplorePhase.SHIPS
 
     probes: list[str] = []  # the probes it starts with (any system; the first in each system stays there)
-    credit_reserve: int = DEFAULT_CREDIT_RESERVE
     max_probe_price: int = DEFAULT_MAX_PROBE_PRICE
     probes_per_system: int | None = None  # bought on arrival; None: one per unclaimed neighbour
     max_probes: int = DEFAULT_MAX_PROBES  # cap of one order

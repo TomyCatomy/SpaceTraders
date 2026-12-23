@@ -73,14 +73,14 @@ def planned(**kwargs) -> BuildGateState:
     return state
 
 
-def test_the_budget_keeps_the_credit_reserve():
+def test_the_budget_is_capped_at_max_spend():
     server, store = gate_world(), StateStore.in_memory()
-    state = planned(credit_reserve=10_000, buyers=["SHIP-2"])
+    state = planned(max_spend=2_000, buyers=["SHIP-2"])
     state.credits = 12_000  # 2,000 to spend: FAB_MATS at 125 (100 x the margin) -> 16 units, nothing left after
     [batch] = plan_batches(state, ctx_for(store, server))
     assert (batch.good, batch.units, batch.stop_above, batch.market) == ("FAB_MATS", 16, 125, F53)
     assert "needs 625/unit" in state.waiting["ADVANCED_CIRCUITRY"] and state.borrow_wanted == 0
-    state.credits, state.committed = 30_000, 19_000  # running batches may still spend 19,000
+    state.credits, state.committed, state.max_spend = 30_000, 19_000, 20_000  # running batches may still spend 19,000
     [batch] = plan_batches(state, ctx_for(store, server))
     assert batch.units == 8
 
@@ -131,7 +131,7 @@ async def test_build_gate_is_crash_safe():
 async def test_build_gate_under_a_budget_is_crash_safe():
     """Its buyers ask the budget (GATE claims) per lot; the claims are gone when it ends, crashes included."""
     report = await assert_crash_safe(lambda: gate_world(fab=(60, 40)), lambda: build(), cache=priced_cache,
-                                     working_cash=0)
+                                     with_budget=True)
     assert report.scenarios == report.expected_scenarios
 
 
@@ -144,9 +144,9 @@ async def test_the_gate_job_supplies_until_complete_then_declines():
     server, store = gate_world(), StateStore.in_memory()
     cache = priced_cache(store)
     context = JobContext(now=server.clock.now(), cache=cache)
-    params = {"credit_reserve": 10_000, "max_unit_price": {"FAB_MATS": 200}, "borrow": 0, "time_value": None}
+    params = {"max_spend": 10_000, "max_unit_price": {"FAB_MATS": 200}, "borrow": 0, "time_value": None}
     state = gate_job(ship_info(), params, context)
-    assert (state.ship, state.system, state.credit_reserve, state.limit("FAB_MATS"), state.time_value) == (
+    assert (state.ship, state.system, state.max_spend, state.limit("FAB_MATS"), state.time_value) == (
         "SHIP-1", "X1-TEST", 10_000, 200, None)
     assert gate_job(ship_info(cargo=0), params, context) is None
     assert gate_job(ship_info(), {**params, "buyers": ["SHIP-1"]}, context) is None

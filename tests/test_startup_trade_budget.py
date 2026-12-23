@@ -3,7 +3,6 @@ from types import SimpleNamespace as NS
 
 from support.startup_obs import NOW, observation
 
-from scripts.startup.config import StartupConfig
 from scripts.startup.trade_budget import traders, trading_budget
 
 
@@ -40,8 +39,3 @@ def test_room_times_price_less_the_goods_aboard_and_a_feeder_load_only_at_a_prof
     loaded = {"A-3": [("IRON", 5)]}
     assert _cash(obs, _reader(entries, loaded, sells=150)) == room * 2_000 - 500
     assert _cash(obs, _reader(entries, loaded, sells=90)) == room * 2_000
-
-
-def test_the_startup_run_keeps_no_cash_reserve_beside_the_trading_budget():
-    cfg = StartupConfig()
-    assert (cfg.contract_reserve, cfg.trade_reserve, cfg.gate_reserve) == (0, 0, 0)

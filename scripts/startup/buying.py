@@ -62,14 +62,13 @@ def fleet_missing(obs: Observation, cfg: StartupConfig) -> list[tuple[str, int]]
 
 
 def purchase_wait(obs: Observation, progress: Progress, cfg: StartupConfig, key: str, ship_type: str,
-                  price: int, reserve: int | None = None) -> Action | None:
+                  price: int) -> Action | None:
     """Why a purchase of `ship_type` at about `price` cannot start now (a wait), or None: the credits cover the price
-    above the reserve (`contract_reserve`, unless given), the dispatcher scanned the fleet after the last order of
+    and the budget has it free, the dispatcher scanned the fleet after the last order of
     this type, and `buy_retry` passed."""
-    reserve = cfg.contract_reserve if reserve is None else reserve
-    if obs.credits is None or obs.credits - reserve < price:
-        return wait(key, f"{ship_type}: credits {obs.credits} - reserve {reserve} < price {price}")
-    room = None if obs.ship_room is None else obs.ship_room(reserve)
+    if obs.credits is None or obs.credits < price:
+        return wait(key, f"{ship_type}: credits {obs.credits} < price {price}")
+    room = None if obs.ship_room is None else obs.ship_room()
     if room is not None and room < price:
         return wait(key, f"{ship_type}: the budget holds it back: {room} of {obs.credits} credits are free of other "
                          f"claims, price {price}")
@@ -86,12 +85,11 @@ def purchase(obs: Observation, progress: Progress, cfg: StartupConfig, ship_type
              reserve: int | None = None) -> Action:
     """
     Grow the fleet to `target` ships of `ship_type` with a BuyShips order (fleet_target) at a shipyard where a probe
-    is parked, never below `contract_reserve`. Waits while another order runs, while no probe is parked at a yard
-    selling the type, while the credits do not cover the known (else estimated) price above the reserve, until the
-    fleet was scanned after the last order of this type (the controller asks for a scan when an order ends), and
-    for `buy_retry` after it. `reserve` replaces `contract_reserve`.
+    is parked. Waits while another order runs, while no probe is parked at a yard selling the type, while the
+    credits do not cover the known (else estimated) price or the budget does not have it free, until the fleet was
+    scanned after the last order of this type (the controller asks for a scan when an order ends), and for
+    `buy_retry` after it.
     """
-    reserve = cfg.contract_reserve if reserve is None else reserve
     key = f"buy:{ship_type}"
     if "buy_ships" in obs.running_kinds():
         return wait("buy", "a ship purchase is running")
@@ -101,12 +99,11 @@ def purchase(obs: Observation, progress: Progress, cfg: StartupConfig, ship_type
         selling = [y for y in sorted(obs.yards) if ship_type in obs.yards[y]]
         return wait(key, f"no probe parked yet at a shipyard selling {ship_type} ({selling or 'none known'})")
     price = obs.prices.get(ship_type) or cfg.price_estimates.get(ship_type, 0)
-    waiting = purchase_wait(obs, progress, cfg, key, ship_type, price, reserve)
+    waiting = purchase_wait(obs, progress, cfg, key, ship_type, price)
     if waiting is not None:
         return waiting
     kept = sum(1 for s in obs.classes().get(FEEDERS, []) if obs.ships[s].cargo_capacity > 0) \
         if ship_type == SHUTTLE else 0  # the order counts the whole fleet, feeders included
-    state = BuyShipsState(order={ship_type: target + kept}, fleet_target=True, system=obs.system, shipyard=yards[0],
-                          credit_reserve=reserve)
+    state = BuyShipsState(order={ship_type: target + kept}, fleet_target=True, system=obs.system, shipyard=yards[0])
     return start(key, f"buy {ship_type} up to {target} (have {owned(obs, ship_type)}) at {yards[0]}, price about "
-                      f"{price}, credits {obs.credits}, reserve {reserve}", state)
+                      f"{price}, credits {obs.credits}", state)

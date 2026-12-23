@@ -7,7 +7,7 @@ from actors.trade import TradeState
 from harness.crash import make_api
 from harness.fake_server import FakeServer
 from runtime.actor import StepContext
-from runtime.budget import Budget
+from runtime.budget import Budget, BudgetSpec
 from runtime.cache import SqlFetchCache
 from runtime.store import StateStore
 from runtime.supervisor import Supervisor
@@ -40,19 +40,22 @@ def track_purchases(server: FakeServer) -> list[int]:
     return after
 
 
-def budgeted(server: FakeServer, store: StateStore, working_cash: int = FLOOR) -> StepContext:
-    """A context over `server` with the cache seeded and a budget keeping `working_cash` for trading."""
-    budget = Budget(store.engine, server.clock, working_cash=working_cash)
+def budgeted(server: FakeServer, store: StateStore, held: int = FLOOR) -> StepContext:
+    """A context over `server` with the cache seeded and a budget holding `held` back (a budget nothing is routed
+    to)."""
+    budget = Budget(store.engine, server.clock)
+    if held:
+        budget.define(BudgetSpec(name="held", target=held))
     return StepContext(make_api(server.transport()), server.clock, cache=seed(SqlFetchCache(store.engine), server),
                        budget=budget)
 
 
-async def run_both(server: FakeServer, working_cash: int = FLOOR, lean_margin: int | None = 20_000):
+async def run_both(server: FakeServer, held: int = FLOOR, lean_margin: int | None = 20_000):
     """The plan and a trading pool copy (rounds until no route pays); the trader is cancelled when the plan ends."""
     store = StateStore.in_memory()
     plan = ContractPlanState(ship="HAUL-1", borrow=0)
-    trader = TradeState(ship="SHIP-1", rounds=None, credit_reserve=working_cash, lean_margin=lean_margin)
-    async with Supervisor(budgeted(server, store, working_cash), store) as supervisor:
+    trader = TradeState(ship="SHIP-1", rounds=None, lean_margin=lean_margin)
+    async with Supervisor(budgeted(server, store, held), store) as supervisor:
         supervisor.add(plan)
         supervisor.add(trader)
         final = await supervisor.wait(plan.actor_id)

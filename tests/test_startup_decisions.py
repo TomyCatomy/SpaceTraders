@@ -25,15 +25,14 @@ def test_a_purchase_waits_for_a_parked_probe_the_credits_the_running_order_and_t
     cfg, first = config(), progress(Phase.PROBES)
     assert "no probe parked" in purchase(observation(), first, cfg, "SHIP_PROBE", 3).text
     ready = observation(running=parked(("A-2", Y1)))
-    assert "reserve" in purchase(observation(credits=50_000, running=ready.running), first, cfg, "SHIP_PROBE",
-                                 3).text
+    assert "credits 10000 < price" in purchase(observation(credits=10_000, running=ready.running), first, cfg,
+                                               "SHIP_PROBE", 3).text
     busy = observation(running=ready.running + [BuyShipsState(order={"SHIP_PROBE": 3})])
     assert purchase(busy, first, cfg, "SHIP_PROBE", 3).waiting
     action = purchase(ready, first, cfg, "SHIP_PROBE", 3)
     assert isinstance(action.command, StartActor)
     order = BuyShipsState.model_validate(action.command.state)
-    assert (order.order, order.fleet_target, order.shipyard, order.credit_reserve) == ({"SHIP_PROBE": 3}, True, Y1,
-                                                                                       40_000)
+    assert (order.order, order.fleet_target, order.shipyard) == ({"SHIP_PROBE": 3}, True, Y1)
     first.attempts[action.key] = NOW - timedelta(seconds=10)
     assert purchase(ready, first, cfg, "SHIP_PROBE", 3).waiting
 
@@ -99,6 +98,6 @@ def test_after_the_gate_free_haulers_trade_in_a_pool_contracts_can_borrow_from()
     actions = decide(Phase.EARN, observation("FPHH", credits=200_000), progress(Phase.EARN), config())
     pool = next(a.command for a in actions if isinstance(a.command, StartOperation))
     assert pool.kind == "trade" and [e.ship for e in pool.ships["ship"]] == ["A-3", "A-4"]
-    assert pool.params == {"credit_reserve": 40_000} and pool.labels == ["startup", "startup:EARN"]
+    assert not pool.params and pool.labels == ["startup", "startup:EARN"]
     quiet = decide(Phase.EARN, observation("FPHH"), progress(Phase.EARN), config(earn_trade=False))
     assert not [a for a in quiet if isinstance(a.command, StartOperation)]

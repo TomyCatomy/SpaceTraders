@@ -1,9 +1,9 @@
 """BuyShips and the budget: a purchase is a SHIP claim, ranked by its expected payback per credit.
 
-At the credits read of each yard visit the order asks for the ship's price (`keep`: its `credit_reserve`). A refusal
+At the credits read of each yard visit the order asks for the ship's price. A refusal
 (`budget_note`) skips the type like any unaffordable price, so the order ends and its claim goes with it; whoever
 orders again (a target, the startup script) asks again. A grant is held until the purchase is made (`bought`) or
-the order ends. Without a budget the old check against `credit_reserve` applies.
+the order ends. Without a budget the price only has to be covered by the credits.
 """
 from actors.buy_ships.state import BuyShipsState
 from runtime.actor import StepContext
@@ -28,7 +28,7 @@ def ask_for_price(s: BuyShipsState, ctx: StepContext) -> None:
         return
     reader = getattr(ctx.cache, "reader", None)
     score, why = ship_score(reader, ctx.clock.now(), s.price, _for_kind(s))
-    grant = ctx.budget.ask(claim_key(s), ClaimKind.SHIP, s.credits, s.price, keep=s.credit_reserve, score=score,
+    grant = ctx.budget.ask(claim_key(s), ClaimKind.SHIP, s.credits, s.price, score=score,
                            reason=f"ship {s.target_type} at {s.price} ({why})")
     s.budget_note = grant.waiting
 

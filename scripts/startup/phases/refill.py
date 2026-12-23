@@ -19,8 +19,7 @@ def refill(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phas
     loan never buys anything; a ship that left for good (taken into the extraction, lost) is bought again: one
     `AddMembers` buy entry of one at a time (handed to the pool when bought), at the cheapest known shipyard, as in
     TRADE. Priority: the phase's own purchases come first. FLEET: waits while the extraction fleet is short (the pool
-    is untouched until EXTRACTION anyway). GATE (incomplete): the order keeps `gate_reserve` untouched, so BuildGate's
-    floor stays; otherwise the reserve is `contract_reserve`. Nothing to do without a pool (it ended: nothing to hand
+    is untouched until EXTRACTION anyway). Nothing to do without a pool (it ended: nothing to hand
     a ship to).
     """
     pool = obs.trade_pool()
@@ -39,15 +38,13 @@ def refill(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phas
     ship_type = cargo.choose(obs.cargo, cfg)
     option = obs.cargo.get(ship_type)
     price = option.price if option else obs.prices.get(ship_type) or cfg.price_estimates.get(ship_type, 0)
-    reserve = max(cfg.contract_reserve, cfg.gate_reserve) if _gate_open(obs, phase) else cfg.contract_reserve
-    waiting = purchase_wait(obs, progress, cfg, f"{KEY}:{ship_type}", ship_type, price, reserve)
+    waiting = purchase_wait(obs, progress, cfg, f"{KEY}:{ship_type}", ship_type, price)
     if waiting is not None:
         return [wait(KEY, f"trade pool {len(members)} of {target}: {waiting.text}")]
-    order = AddMembers(operation_id=pool.actor_id, buy=[BuyDetail(type=ship_type, count=1, credit_reserve=reserve)])
+    order = AddMembers(operation_id=pool.actor_id, buy=[BuyDetail(type=ship_type, count=1)])
     return [Action(f"{KEY}:{ship_type}", f"refill the trade pool {pool.actor_id}: {len(members)} of {target} "
                    f"cargo ships (the others left it for good); buy {ship_type} for it, price about {price}, credits "
-                   f"{obs.credits}, reserve {reserve}" + (" (the gate's reserve)" if reserve != cfg.contract_reserve
-                                                          else ""), order)]
+                   f"{obs.credits}", order)]
 
 
 def pool_target(obs: Observation, progress: Progress, cfg: StartupConfig) -> int:
