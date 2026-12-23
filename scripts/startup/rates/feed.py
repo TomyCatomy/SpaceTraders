@@ -7,7 +7,7 @@ the gain only; a material is in the result only when its `cost_per_unit` was mea
 from collections import Counter
 from datetime import datetime, timedelta
 
-from runtime.cache.reader_ledger import LedgerEntry
+from scripts.startup.api import HqClient, LedgerEntry
 from scripts.startup.plan import Feed, GatePlan, feed_targets
 from scripts.startup.rates.model import FeedRate
 
@@ -53,8 +53,8 @@ def _rate(material: str, units: Counter, bought: Counter, paid: Counter, sold: C
     return FeedRate(good=material, recovery_gain=0.0, cost_per_unit=cost / delivered)
 
 
-def feed_rates(reader, plan: GatePlan, now: datetime, window: timedelta = WINDOW) -> dict[str, FeedRate]:
-    """Each fed gate material's rate over the last `window`; `reader` is a CacheReader."""
-    chain = reader.supply_chain()
-    targets = feed_targets(plan, chain.value if chain else None)
-    return estimate_feeding(reader.ledger(now - window, limit=None), targets)
+async def feed_rates(hq: HqClient, plan: GatePlan, now: datetime,
+                     window: timedelta = WINDOW) -> dict[str, FeedRate]:
+    """Each fed gate material's rate over the last `window`."""
+    targets = feed_targets(plan, await hq.supply_chain())
+    return estimate_feeding(await hq.ledger(actor_kind=FEED_KIND, since=now - window), targets)

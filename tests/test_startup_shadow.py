@@ -6,13 +6,13 @@ from scripts.startup.progress import Phase
 from scripts.startup.shadow import describe, shadow
 
 
-def test_a_failing_part_is_passed_over_and_logs_nothing():
+async def test_a_failing_part_is_passed_over_and_logs_nothing():
     class Broken:
         def __getattr__(self, name):
             raise RuntimeError(name)
 
     run = progress(Phase.GATE)
-    assert shadow(observation("FPHH"), run, Broken(), config(), lambda: []) == []
+    assert await shadow(observation("FPHH"), run, Broken(), config(), lambda: [], Broken()) == []
 
 
 def test_the_planner_line_names_both_forecasts():

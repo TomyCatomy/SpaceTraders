@@ -19,12 +19,13 @@ def observe_trade(obs: "Observation", snap: Snapshot, reader: Any, cfg: StartupC
     short = obs.trade_pool() is not None and len(obs.pool_members()) < cfg.trade_ships
     if cfg.trade_ships > 0 and (phase is Phase.TRADE or (short and phase is not Phase.DONE)):
         obs.cargo = cargo.read_options(reader, obs.system, obs.now, cfg, obs.running)
-    entries = reader.ledger(obs.now - timedelta(seconds=cfg.choice_window), limit=None)
     pool = obs.trade_pool()
-    obs.income = income.Income(trade_rate=None if pool is None else income.trade_rate(entries, pool.actor_id, obs.now,
-                                                                                   cfg),
+    since = obs.now - timedelta(seconds=cfg.choice_window)
+    obs.income = income.Income(trade_rate=None if pool is None else income.trade_rate(snap.trades, pool.actor_id,
+                                                                                   obs.now, cfg),
                                trade_quote=_quote(obs, snap, reader), margin=_margin(obs, snap))
-    obs.income.contract_rate, obs.income.contract_at = income.contract_rate(entries, obs.now, cfg)
+    obs.income.contract_rate, obs.income.contract_at = income.contract_rate(
+        [e for e in snap.contract_entries if e.at >= since], obs.now, cfg)
     obs.income.contract_window = contract_window.window_of(snap.outcomes, obs.now, cfg)
 
 

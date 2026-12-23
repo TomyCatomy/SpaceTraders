@@ -1,15 +1,16 @@
-"""`HqClient`: what the script reads (`reads.py`) and each command as its HQ request. A command whose reply is lost is
-never sent again here: the caller records the attempt, and its next look shows whether it ran."""
+"""`HqClient`: what the script reads (`reads.py`, `history.py`) and each command as its HQ request.
+A command whose reply is lost is never sent again here: the caller records the attempt, and its next look shows whether
+it ran."""
 from typing import Any
 
 import httpx
 
-from scripts.startup.api.reads import HqReads
+from scripts.startup.api.history import HistoryReads
 from scripts.startup.api.requests import request_of
 from scripts.startup.api.results import ErrorKind, Result
 
 
-class HqClient(HqReads):
+class HqClient(HistoryReads):
     async def execute(self, command: Any) -> Result:
         method, path, body = request_of(command)
         try:
