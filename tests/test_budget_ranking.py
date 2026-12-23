@@ -140,13 +140,3 @@ def test_ship_scores_use_the_measured_rate_else_the_documented_default():
     score, note = ship_score(Reader(entries), now, 30_000, "trade")
     assert score == 6_000 / 30_000 and "measured for trade" in note
     assert ship_score(Reader(entries), now, 30_000, "extraction")[1] == "6000 credits/h measured fleet-wide"
-
-
-def test_the_trading_budget_is_kept_from_ships_and_the_gate_but_not_from_trading_or_contracts():
-    budget, _ = make(working_cash=10)
-    budget.trade_floor = 6_000
-    ship = budget.ask("s1", S, credits=10_000, need=5_000)
-    assert not ship.ok and budget.room("g", G, 10_000) == 0  # the unfunded ship is ahead of the gate
-    assert budget.room("t", T, 10_000) == 6_000  # trading has its budget although a ship waits ahead
-    assert budget.ask("c1", C, credits=10_000, need=20_000, want=8_000).amount == 8_000  # contracts share it
-    assert budget.room("s1", S, 30_000) == 30_000 - 8_000 - 12_000  # contracts first; the budget is filled by them

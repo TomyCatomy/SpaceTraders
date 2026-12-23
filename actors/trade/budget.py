@@ -26,6 +26,7 @@ def reserve_round(s: TradeState, ctx: StepContext) -> None:
     """Hold the planned purchase's cost (as much of it as the cash allows) until it is bought."""
     if ctx.budget is not None and s.credits is not None and s.plan is not None:
         ctx.budget.ask(claim_key(s), ClaimKind.TRADE, s.credits, need=s.plan.cost, want=s.plan.cost, minimum=0,
+                       score=s.plan.profit / max(1, s.plan.cost),
                        reason=f"trade {s.plan.good} {s.plan.buy_market} -> {s.plan.sell_market}")
 
 

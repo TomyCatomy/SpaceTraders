@@ -105,4 +105,8 @@ Trading and contracts share a budget so growth is always seeded: (cargo room of 
 out, and of the command ship) x (the average price per unit they paid in the last 3 h). Goods bought and not yet
 sold count towards it, and so does a feeder's load if its maker pays more than it cost. The rest is held as cash:
 ships and the gate leave it, contracts and trading may spend it (`Budget.trade_floor`, `scripts/startup/trade_budget.py`).
+Inside that budget trades and contracts are ranked by expected return on the money (a contract's at 1.5 x, counting
+its payment on completion). What it cannot pay may also come from the main budget, behind every ship and gate claim,
+in the same order. A feed takes from the main budget, and from the trading budget ahead of its queue only when the
+main one is short (`runtime/budget/pool.py`).
 With no purchase in 3 h, `working_cash` holds as before.

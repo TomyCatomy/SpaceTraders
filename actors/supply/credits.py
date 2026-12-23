@@ -54,7 +54,7 @@ def register_claim(s: BuyGoodState, ctx: StepContext) -> None:
     if ctx.budget is not None and s.budget is not None and _remaining(s) > 0:
         need = _remaining(s) * _unit_price(s, ctx)
         ctx.budget.ask(claim_key(s), s.budget.kind, s.credits or 0, need, want=0, keep=s.budget.keep,
-                       reason=s.budget.reason or f"{s.good} for {s.budget.ref}")
+                       score=s.budget.score, reason=s.budget.reason or f"{s.good} for {s.budget.ref}")
 
 
 def release_claim(s: BuyGoodState, ctx: StepContext) -> None:
@@ -67,7 +67,7 @@ def affordable_units(s: BuyGoodState, lot: int, ctx: StepContext) -> int:
     if ctx.budget is None or s.budget is None:
         return s.credits // s.price
     grant = ctx.budget.ask(claim_key(s), s.budget.kind, s.credits, _remaining(s) * s.price, want=lot * s.price,
-                           minimum=s.price, keep=s.budget.keep,
+                           minimum=s.price, keep=s.budget.keep, score=s.budget.score,
                            reason=s.budget.reason or f"{s.good} for {s.budget.ref}")
     s.budget_note = grant.waiting
     return grant.amount // s.price

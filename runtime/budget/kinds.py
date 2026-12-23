@@ -8,6 +8,7 @@ class ClaimKind(StrEnum):
     SHIP = "SHIP"  # buying a ship: an investment, ranked by expected payback per credit
     GATE = "GATE"  # jump gate materials: a long-term investment, after the ships
     TRADE = "TRADE"  # a trade round's working cash: it comes back with the sale, never ranked
+    FEED = "FEED"  # the goods of a feed to a gate material's maker
 
 
 # Rank order of the kinds; TRADE is not in the order (it compounds the cash and is never made to wait for a claim

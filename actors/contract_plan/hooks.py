@@ -16,9 +16,10 @@ class PlanHooks:
 
     def budget_tag(self) -> Any:
         """How the buyers ask the budget: a contract's goods are its first claim (runtime/budget/ranking.py)."""
+        from actors.contract_plan.score import contract_score
         from runtime.budget import BudgetTag, ClaimKind
         return BudgetTag(kind=ClaimKind.CONTRACT, ref=self.contract_id or "",
-                         reason=f"contract {self.contract_id} goods")
+                         score=contract_score(self), reason=f"contract {self.contract_id} goods")
 
     def drop_market(self) -> str | None:
         """A market the diverted goods are sold at, instead of delivered to the contract."""

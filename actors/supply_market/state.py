@@ -1,5 +1,5 @@
 """SupplyPlanState: the plan of a `supply_market` operation, a ContractPlanState whose "contract" is its own order."""
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 from pydantic import model_validator
 
@@ -65,8 +65,10 @@ class SupplyPlanState(ContractPlanState):
     def clear_hold_keep(self) -> list[str]:
         return [self.good]  # a ship that comes from a trade pool sells its trade goods first
 
-    def budget_tag(self) -> None:
-        return None  # a trade-like spender: the loss cap bounds it, not a budget claim
+    def budget_tag(self) -> Any:
+        """A feed claims the budget: the main one, else it jumps the trading budget's queue (runtime/budget/pool.py)."""
+        from runtime.budget import BudgetTag, ClaimKind
+        return BudgetTag(kind=ClaimKind.FEED, ref=f"{self.market}:{self.good}", reason=f"feed {self.good}")
 
     def drop_market(self) -> str:
         return self.market
