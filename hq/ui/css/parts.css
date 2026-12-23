@@ -1,0 +1,63 @@
+/* State, figures, buttons, toasts, empty and error states, the pane. */
+.state { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.mark { flex: none; fill: var(--tone); }
+.mark .hollow { fill: none; stroke: var(--tone); stroke-width: 1.5; }
+
+.figure { display: flex; flex-direction: column; text-decoration: none; min-width: 0; }
+a.figure:hover { background: var(--plate-high); }
+.figure-label { color: var(--bone-3); font-size: var(--t-4); line-height: 1.25; white-space: nowrap; }
+.figure-value { font-stretch: var(--wide); font-weight: 600; font-size: var(--t-1); line-height: 1.25; white-space: nowrap; }
+.figure.big .figure-value { font-size: var(--t-hero); line-height: 1.1; }
+.figure-sub { color: var(--bone-2); font-size: var(--t-4); }
+.ticked { animation: tick 900ms var(--ease); }
+@keyframes tick { from { background: var(--rule-strong); } to { background: transparent; } }
+
+.button {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2); min-height: 32px;
+  padding: 2px var(--s-3); border: 1px solid var(--rule-strong); border-radius: 0; background: transparent;
+  color: var(--bone); font: 500 var(--t-4) var(--face); cursor: pointer; text-decoration: none;
+  transition: background var(--quick) var(--ease);
+}
+.button:hover:not(:disabled) { background: var(--plate-high); border-color: var(--bone-3); }
+.button:disabled { color: var(--bone-3); border-style: dashed; cursor: default; }
+.button-primary { background: var(--bone); border-color: var(--bone); color: var(--ink); font-weight: 600; }
+.button-primary:hover:not(:disabled) { background: var(--bone-2); border-color: var(--bone-2); }
+.button-primary:disabled { background: transparent; border-color: var(--rule-strong); }
+.button-quiet { border-color: transparent; }
+.button-small { min-height: 28px; padding: 0 var(--s-2); }
+.confirm.armed .button { border: 2px solid var(--held); background: var(--plate-high); color: var(--bone); }
+.fixes { display: inline-flex; flex-wrap: wrap; gap: var(--s-2); }
+.link { background: none; border: 0; color: var(--bone-2); font: inherit; cursor: pointer; text-decoration: underline; }
+
+.toasts {
+  position: fixed; right: var(--s-4); bottom: var(--s-4); z-index: 30; display: flex; flex-direction: column;
+  gap: var(--s-2); max-width: min(420px, calc(100vw - 2 * var(--s-3)));
+}
+.toast {
+  display: flex; align-items: center; gap: var(--s-3); background: var(--plate-high); padding: var(--s-3);
+  border: 1px solid var(--rule-strong); animation: slide var(--quick) var(--ease);
+}
+.toast .link { margin-left: auto; font-size: var(--t-4); }
+@keyframes slide { from { transform: translateY(8px); opacity: 0; } }
+
+.empty { padding: var(--s-4) 0; color: var(--bone-2); max-width: 60ch; }
+.empty-title { color: var(--bone); font-weight: 600; font-size: var(--t-2); margin-bottom: var(--s-1); }
+.empty-action { margin-top: var(--s-3); display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.error-note { border-top: 2px solid var(--alert); padding: var(--s-2) 0 var(--s-3); }
+.error-note.unread { border-top: 0; color: var(--bone-2); }
+.error-note p { display: flex; align-items: baseline; gap: var(--s-2); overflow-wrap: anywhere; }
+.error-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-2); }
+
+.pane {
+  position: sticky; top: var(--masthead); align-self: start; height: calc(100dvh - var(--masthead));
+  display: flex; flex-direction: column; background: var(--plate); border-left: 1px solid var(--rule-strong);
+  margin-top: calc(-1 * var(--s-1)); min-width: 0;
+}
+.pane-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s-3); padding: var(--s-3) var(--s-4); }
+.pane-sub { color: var(--bone-2); font-size: var(--t-4); }
+.pane-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); padding: 0 var(--s-4) var(--s-3); }
+.pane-body { flex: 1; overflow: auto; padding: 0 var(--s-4) var(--s-5); }
+.pane-body .section:first-child { margin-top: 0; }
+@media (max-width: 900px) {
+  .pane { position: fixed; inset: var(--masthead) 0 0 0; height: auto; align-self: stretch; margin: 0; z-index: 15; border-left: 0; }
+}

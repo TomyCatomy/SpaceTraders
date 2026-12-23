@@ -1,0 +1,14 @@
+/* The ship pane and the buy pane. */
+.fleet-now { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3); font-size: var(--t-2); margin-bottom: var(--s-2); }
+.fleet-outcome { border-left: 3px solid var(--rule-strong); padding-left: var(--s-3); margin-bottom: var(--s-3); overflow-wrap: anywhere; }
+.fleet-actions { margin-top: var(--s-3); }
+.fleet-flight { display: flex; align-items: center; gap: var(--s-3); margin-bottom: var(--s-2); padding-right: 4px; }
+.fleet-end { font: 600 var(--t-2) var(--face); font-stretch: var(--narrow); }
+.fleet-cargo { margin-top: var(--s-2); }
+.fleet-cargo li { display: flex; justify-content: space-between; }
+.fleet-fittings { margin-top: var(--s-2); }
+.fleet-ledger { margin-top: var(--s-3); font-size: var(--t-4); }
+.pane .fleet-ledger td { height: 28px; white-space: normal; padding-left: 0; }
+.fleet-buy-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--s-3); align-items: end; }
+.fleet-cost { border-block: 1px solid var(--rule-strong); padding: var(--s-3) 0; }
+.fleet-cost-figure { font: 600 var(--t-hero) var(--face); font-stretch: var(--wide); line-height: 1.1; }

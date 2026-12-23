@@ -1,0 +1,42 @@
+/* Fields and forms. */
+.schema-form { display: flex; flex-direction: column; gap: var(--s-3); max-width: 34rem; }
+.field { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; max-width: 34rem; }
+.field > label { font-size: var(--t-4); color: var(--bone-2); font-weight: 500; }
+.field input:not([type="checkbox"]), .field select, .field textarea {
+  background: var(--void-deep); color: var(--bone); border: 1px solid var(--rule-strong); border-radius: 0;
+  font: 400 var(--t-3) var(--face); font-variant-numeric: tabular-nums; min-height: 34px; padding: 4px var(--s-2);
+  width: 100%;
+}
+.field textarea { resize: vertical; font-stretch: var(--narrow); }
+.field input::placeholder { color: var(--bone-3); }
+.field input:focus-visible, .field select:focus-visible, .field textarea:focus-visible { outline-offset: 0; }
+.field.check label { display: flex; align-items: center; gap: var(--s-2); cursor: pointer; min-height: 28px; }
+.field.invalid input, .field.invalid select, .field.invalid textarea { border-color: var(--alert); }
+.hint { color: var(--bone-3); font-size: var(--t-4); }
+.field-error { font-size: var(--t-4); border-left: 3px solid var(--alert); padding-left: var(--s-2); }
+.field-group { border: 0; border-left: 1px solid var(--rule-strong); padding-left: var(--s-3); display: flex; flex-direction: column; gap: var(--s-2); }
+.field-group legend { font-weight: 600; font-size: var(--t-4); margin-bottom: var(--s-1); }
+.form-actions { display: flex; gap: var(--s-2); }
+@media (max-width: 640px) {
+  .field input:not([type="checkbox"]), .field select, .field textarea { font-size: 1rem; }
+}
+/* Checkboxes: square, ruled, bone with a petrol tick when checked. */
+input[type="checkbox"] {
+  appearance: none; flex: none; display: inline-grid; place-content: center; width: 16px; height: 16px; margin: 0;
+  border: 1px solid var(--rule-strong); border-radius: 0; background: var(--void-deep); vertical-align: middle;
+  cursor: pointer;
+}
+input[type="checkbox"]:hover:not(:disabled) { border-color: var(--bone-3); }
+input[type="checkbox"]:checked, input[type="checkbox"]:indeterminate { background: var(--bone); border-color: var(--bone); }
+input[type="checkbox"]:checked::before {
+  content: ""; width: 5px; height: 9px; margin-top: -2px; border: solid var(--ink); border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+input[type="checkbox"]:indeterminate::before { content: ""; width: 8px; height: 2px; background: var(--ink); }
+input[type="checkbox"]:disabled { border-style: dashed; cursor: default; }
+input[type="checkbox"]:disabled:checked { background: var(--bone-3); border-color: var(--bone-3); }
+input[type="checkbox"]:focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
+/* On a selected (bone) row the colours turn over. */
+.table tr.selected input[type="checkbox"] { border-color: var(--ink); background: var(--bone); }
+.table tr.selected input[type="checkbox"]:checked { background: var(--ink); }
+.table tr.selected input[type="checkbox"]:checked::before { border-color: var(--bone); }

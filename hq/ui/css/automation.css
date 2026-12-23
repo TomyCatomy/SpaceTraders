@@ -1,0 +1,33 @@
+/* The Automation page. */
+@import "automation/rules.css";
+
+.automation-master {
+  display: grid; grid-template-columns: 13rem minmax(0, 1fr) minmax(0, 18rem); gap: var(--s-4) var(--s-6);
+  align-items: start;
+}
+.automation-word {
+  font-stretch: var(--wide); font-weight: 700; font-size: clamp(3.5rem, 7vw, 5.25rem); line-height: 1;
+  margin-bottom: var(--s-2);
+}
+.automation-master.off .automation-word { color: var(--bone-3); }
+.automation-lead { font-size: var(--t-2); font-weight: 600; margin-bottom: var(--s-2); }
+.automation-meaning { max-width: 60ch; padding-top: var(--s-1); }
+.automation-rescan { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
+.automation-rescan .field { flex-basis: 100%; }
+.automation-rescan .field input { max-width: 9rem; }
+.automation-targets ul { list-style: none; margin-top: var(--s-3); }
+.automation-targets li {
+  display: grid; grid-template-columns: minmax(0, 1fr) 10rem auto; gap: var(--s-4); align-items: center;
+  padding: var(--s-3) 0; border-top: 1px solid var(--rule);
+}
+.automation-count { text-align: right; }
+.automation-meter { height: 6px; background: var(--rule); margin-top: var(--s-1); }
+.automation-meter i { display: block; height: 100%; background: var(--bone); }
+.split.open .automation-master { grid-template-columns: 13rem minmax(0, 1fr); }
+.split.open .automation-rescan { grid-column: 1 / -1; max-width: 22rem; }
+@media (max-width: 900px) {
+  .automation-master, .split.open .automation-master { grid-template-columns: minmax(0, 1fr); }
+  .automation-targets li { grid-template-columns: minmax(0, 1fr) auto; }
+  .automation-targets li > div:first-child { grid-column: 1 / -1; }
+  .automation-count { text-align: left; }
+}

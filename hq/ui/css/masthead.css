@@ -1,0 +1,48 @@
+/* The masthead: a chart plate's title block. */
+.masthead {
+  position: sticky; top: 0; z-index: 20; height: var(--masthead); background: var(--void-deep);
+  border-bottom: 1px solid var(--rule-strong); display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: stretch;
+}
+.callsign {
+  display: flex; flex-direction: column; justify-content: center; padding: 0 var(--s-4); min-width: 0;
+  border-right: 1px solid var(--rule); text-decoration: none;
+}
+.callsign-name { font-stretch: var(--wide); font-weight: 700; font-size: var(--t-2); line-height: 1.2; white-space: nowrap; }
+.callsign-hq { font-stretch: var(--narrow); color: var(--bone-3); font-size: var(--t-4); white-space: nowrap; }
+.tabs { display: flex; align-items: center; overflow-x: auto; scrollbar-width: none; padding: 0 var(--s-2); position: relative; }
+.tabs a {
+  flex: none; height: 34px; display: flex; align-items: center; padding: 0 var(--s-3); text-decoration: none;
+  color: var(--bone-2); white-space: nowrap; font-weight: 500;
+}
+.tabs a:hover { color: var(--bone); background: var(--plate-high); }
+.tabs a[aria-current] { background: var(--bone); color: var(--ink); font-weight: 600; }
+.tabs a:focus-visible { outline-offset: -4px; }
+.tabs a[aria-current]:focus-visible { outline-color: var(--ink); }
+.readouts { display: flex; align-items: stretch; }
+.readouts > * { border-left: 1px solid var(--rule); padding: 0 var(--s-3); justify-content: center; }
+.readouts .figure-value { font-size: var(--t-2); }
+.short { display: none; }
+.attention { display: inline-flex; align-items: center; gap: var(--s-2); vertical-align: top; }
+.readouts .figure-value { line-height: 24px; }
+.connection { display: flex; align-items: center; gap: var(--s-2); font-size: var(--t-4); min-width: 7.75rem; }
+
+@media (max-width: 1359px) {
+  :root { --masthead: 101px; }
+  .masthead { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 56px 44px; }
+  .callsign { border-right: 0; }
+  .tabs { grid-row: 2; grid-column: 1 / -1; border-top: 1px solid var(--rule); }
+}
+@media (max-width: 640px) {
+  .callsign { padding: 0 var(--s-3); }
+  .callsign-name { font-size: var(--t-3); overflow: hidden; text-overflow: ellipsis; }
+  .callsign-hq { overflow: hidden; text-overflow: ellipsis; }
+  .readouts > * { padding: 0 var(--s-2); }
+  .readouts .figure-value { font-size: var(--t-3); }
+  .long { display: none; }
+  .short { display: inline; }
+  .connection { flex-direction: column; justify-content: center; gap: 2px; min-width: 0; }
+}
+@media (max-width: 420px) {
+  .readouts .figure-label { font-stretch: var(--narrow); }
+}

@@ -1,0 +1,23 @@
+/* Attention and operations: ruled lists. */
+.bridge-rail section { padding: var(--s-3) var(--s-4) var(--s-4); }
+.bridge-rail section + section { border-top: 1px solid var(--rule-strong); }
+.bridge-rail h2 { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-3); font-stretch: var(--wide); margin-bottom: var(--s-2); }
+.bridge-rail h2 span { font-stretch: var(--narrow); font-weight: 500; font-size: var(--t-3); color: var(--bone-2); }
+.bridge-rail .error-note { margin: var(--s-3) var(--s-4); }
+.rail-quiet { color: var(--bone-2); }
+.attention-list { list-style: none; }
+.attention-list li { display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: var(--s-2); padding: var(--s-2) 0; border-top: 1px solid var(--rule); font-size: var(--t-4); }
+.attention-list .mark { margin-top: 4px; }
+.attention-list p { overflow-wrap: anywhere; margin-bottom: var(--s-2); }
+.ops { width: 100%; border-collapse: collapse; font-size: var(--t-4); table-layout: fixed; }
+.ops thead th { color: var(--bone-3); font-weight: 400; text-align: right; padding-bottom: 2px; white-space: nowrap; font-stretch: var(--narrow); }
+.ops thead th:first-child { text-align: left; }
+.ops thead th:nth-child(2) { width: 44px; }
+.ops thead th:nth-child(3) { width: 68px; }
+.ops tbody tr { border-top: 1px solid var(--rule); }
+.ops tbody tr:hover { background: var(--plate-high); }
+.ops tbody th { text-align: left; font-weight: 500; }
+.ops tbody a { display: flex; align-items: center; gap: var(--s-2); min-height: 32px; text-decoration: none; min-width: 0; }
+.op-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-3); font-stretch: var(--narrow); }
+.ops td { text-align: right; white-space: nowrap; font-stretch: var(--narrow); font-size: var(--t-3); }
+.ops td.nil { color: var(--bone-3); }

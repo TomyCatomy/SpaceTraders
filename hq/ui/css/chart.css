@@ -1,0 +1,22 @@
+/* LineChart: recessive gridlines, 2px lines, ink text. */
+.chart { position: relative; min-width: 0; }
+.chart-plot { position: relative; touch-action: pan-y; }
+.chart svg { display: block; overflow: visible; }
+.chart .grid { stroke: var(--rule); stroke-width: 1; }
+.chart .baseline { stroke: var(--bone-3); stroke-width: 1; }
+.chart .tick { fill: var(--bone-3); font-size: var(--t-4); font-stretch: var(--narrow); }
+.chart .line { fill: none; stroke: var(--tone); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .dot { fill: var(--tone); stroke: var(--void); stroke-width: 2; }
+.chart .end-label { fill: var(--bone-2); font-size: var(--t-4); font-stretch: var(--narrow); }
+.chart .crosshair { stroke: var(--bone-2); stroke-width: 1; }
+.legend { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); font-size: var(--t-4); color: var(--bone-2); margin-bottom: var(--s-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.chart .key { display: inline-block; width: 12px; height: 2px; background: var(--tone); flex: none; }
+.chart-tip {
+  position: absolute; top: 0; z-index: 3; pointer-events: none; background: var(--plate-high);
+  border: 1px solid var(--rule-strong); padding: var(--s-2); font-size: var(--t-4); white-space: nowrap;
+}
+.chart-tip p { color: var(--bone-3); }
+.chart-tip div { display: flex; align-items: center; gap: var(--s-2); color: var(--bone-2); }
+.chart-tip b { margin-left: auto; padding-left: var(--s-3); color: var(--bone); }
+.chart-empty { color: var(--bone-3); border-block: 1px solid var(--rule); padding: var(--s-4) 0; }

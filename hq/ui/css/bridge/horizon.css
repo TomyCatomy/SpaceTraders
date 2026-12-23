@@ -1,0 +1,21 @@
+/* The horizon: a ruled time axis, marks sliding to now. */
+.bridge-horizon svg { display: block; position: absolute; inset: 0; overflow: hidden; }
+.bridge-horizon text { font-stretch: var(--narrow); font-size: 12px; }
+.hz-axis { stroke: var(--rule-strong); }
+.hz-tick line { stroke: var(--rule); stroke-dasharray: 1 4; }
+.hz-tick text, .hz-now text { fill: var(--bone-3); text-anchor: middle; font-size: 11px; }
+.hz-now line { stroke: var(--bone); stroke-width: 1.5; }
+.bridge-horizon .hz-now text { fill: var(--bone); font-weight: 600; }
+.due, .hz-cool { cursor: pointer; outline: none; transition: transform 1s linear; }
+.due .hit, .hz-cool .hit { fill: transparent; }
+.due text { fill: var(--bone-2); stroke: var(--void-deep); stroke-width: 3; paint-order: stroke; }
+.due.lit text { fill: var(--bone); font-weight: 600; }
+.due.selected .due-back { fill: var(--bone); }
+.due.selected text { fill: var(--ink); stroke: none; }
+.due.selected .chevron { fill: var(--ink); stroke: none; }
+.due:focus-visible .hit { stroke: var(--bone); stroke-width: 1.5; }
+.hz-cool line { stroke: var(--bone-3); stroke-width: 2; }
+.hz-cool.lit line { stroke: var(--bone); stroke-width: 3; }
+.bridge-horizon .hz-later { fill: var(--bone-2); text-anchor: end; }
+.hz-title { position: absolute; left: var(--s-3); top: 2px; font-size: var(--t-4); font-weight: 600; color: var(--bone-2); pointer-events: none; }
+.hz-empty { position: absolute; inset: 0 0 24px; display: grid; place-content: center; color: var(--bone-2); }

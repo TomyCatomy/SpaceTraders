@@ -1,0 +1,71 @@
+/* Ground, type, page layout and the shared utility classes. */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: var(--masthead); }
+body {
+  background: var(--void); color: var(--bone); font: 400 var(--t-3)/1.45 var(--face);
+  font-stretch: var(--normal); font-variant-numeric: tabular-nums; overflow-x: clip;
+}
+h1, h2, h3, h4 { line-height: 1.2; font-weight: 600; }
+h1 { font-size: var(--t-1); font-stretch: var(--wide); }
+h2 { font-size: var(--t-2); }
+h3 { font-size: var(--t-3); }
+h4 { font-size: var(--t-4); color: var(--bone-2); }
+a { color: inherit; text-underline-offset: 3px; text-decoration-color: var(--rule-strong); }
+a:hover { text-decoration-color: currentColor; }
+:focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
+::selection { background: var(--bone); color: var(--ink); }
+[hidden] { display: none !important; }
+main:focus { outline: none; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: var(--s-2); top: var(--s-2); z-index: 40; background: var(--bone); color: var(--ink); padding: var(--s-2); }
+
+/* A page, its heading, and a list with a detail pane. */
+.page { --pad: var(--s-5); padding: var(--s-4) var(--pad) var(--s-5); }
+.page-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-2) var(--s-4); margin-bottom: var(--s-4); }
+.page-sub { color: var(--bone-2); }
+.page-actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: var(--s-2); align-self: center; }
+.split { display: grid; grid-template-columns: minmax(0, 1fr); }
+.split.open { grid-template-columns: minmax(0, 1fr) clamp(360px, 36vw, 560px); margin-right: calc(-1 * var(--pad)); }
+.split.open > .split-list { padding-right: var(--s-4); min-width: 0; }
+
+/* Sections are ruled, not boxed. */
+.section { border-top: 1px solid var(--rule); padding-top: var(--s-3); margin-top: var(--s-5); }
+.section > h2, .section > h3 { margin-bottom: var(--s-3); }
+.section:first-child { margin-top: 0; }
+.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: var(--s-5); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
+.stack { display: flex; flex-direction: column; gap: var(--s-3); }
+.figures { display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-6); }
+dl.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s-1) var(--s-4); }
+.chart + dl.facts, .table-scroll + dl.facts { margin-top: var(--s-3); }
+dl.facts dt { color: var(--bone-3); }
+.list { list-style: none; }
+.list > li { border-bottom: 1px solid var(--rule); padding: var(--s-2) 0; }
+
+/* Text. */
+.muted { color: var(--bone-2); }
+.dim { color: var(--bone-3); font-size: var(--t-4); }
+.narrow { font-stretch: var(--narrow); }
+.wide { font-stretch: var(--wide); }
+.num { text-align: right; white-space: nowrap; }
+.nowrap { white-space: nowrap; }
+
+/* A tone names a signal; what is inside (marks, keys, lines) takes its colour. */
+.tone-bone { --tone: var(--bone); }
+.tone-working { --tone: var(--working); }
+.tone-incoming { --tone: var(--incoming); }
+.tone-held { --tone: var(--held); }
+.tone-alert { --tone: var(--alert); }
+.tone-idle { --tone: var(--idle); }
+.tone-extra { --tone: var(--extra); }
+
+@media (max-width: 640px) {
+  .page { --pad: var(--s-3); padding-top: var(--s-3); }
+}
+@media (max-width: 900px) {
+  .split.open { grid-template-columns: minmax(0, 1fr); margin-right: 0; }
+  .split.open > .split-list { padding-right: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

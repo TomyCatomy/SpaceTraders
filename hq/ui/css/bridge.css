@@ -1,0 +1,22 @@
+/* The Bridge: the chart fills the view, the rail at its right, the horizon below. */
+@import "bridge/chart.css";
+@import "bridge/controls.css";
+@import "bridge/horizon.css";
+@import "bridge/rail.css";
+.page.bridge {
+  --horizon: clamp(132px, 17dvh, 164px); padding: 0; display: grid; height: calc(100dvh - var(--masthead));
+  min-height: 520px; grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-rows: minmax(0, 1fr) var(--horizon); grid-template-areas: "chart rail" "horizon horizon";
+}
+.bridge-title, .bridge .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.bridge-chart { grid-area: chart; position: relative; min-width: 0; min-height: 0; }
+.chart-stage { position: absolute; inset: 0; }
+.bridge-rail { grid-area: rail; overflow: auto; border-left: 1px solid var(--rule-strong); }
+.bridge-horizon { grid-area: horizon; position: relative; border-top: 1px solid var(--rule-strong); background: var(--void-deep); min-width: 0; }
+@media (max-width: 900px) {
+  .page.bridge { display: flex; flex-direction: column; height: auto; }
+  .bridge-chart { flex: none; }
+  .chart-stage { position: relative; height: max(60dvh, 380px); }
+  .bridge-horizon { height: 176px; flex: none; border-bottom: 1px solid var(--rule-strong); }
+  .bridge-rail { overflow: visible; border-left: 0; }
+}

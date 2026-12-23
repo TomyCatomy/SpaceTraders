@@ -1,0 +1,54 @@
+/* The plate, the waypoint symbols, the ships. */
+.chart-surface { position: absolute; inset: 0; overflow: hidden; cursor: grab; touch-action: pan-y; user-select: none; }
+.chart-surface.zoomed { touch-action: none; }
+.chart-surface:active { cursor: grabbing; }
+.chart-surface:focus-visible { outline-offset: -3px; }
+.starchart { display: block; position: absolute; inset: 0; }
+.starchart text { font-stretch: var(--narrow); font-size: 12px; }
+.starchart [data-pick] { cursor: pointer; outline: none; }
+.starchart .hit { fill: transparent; stroke: none; }
+.starchart [data-pick]:focus-visible .hit { stroke: var(--bone); stroke-width: 1.5; }
+.chart-note { position: absolute; inset: 0; display: grid; place-content: center; padding: var(--s-5); color: var(--bone-2); text-align: center; max-width: 48ch; margin: auto; }
+
+.plate .ring, .plate .rim, .plate .axis, .plate .bearing { fill: none; stroke: var(--rule); stroke-width: 1; }
+.plate .axis { stroke-dasharray: 1 5; }
+.plate .rim { stroke: var(--rule-strong); }
+.plate .bearing { stroke: var(--rule-strong); }
+.plate .ring-label { fill: var(--bone-3); stroke: var(--void); stroke-width: 6; paint-order: stroke; text-anchor: middle; font-size: 11px; }
+.plate .star { fill: var(--bone); }
+.plate .star-ring, .plate .star-rays { fill: none; stroke: var(--bone-2); stroke-width: 1; }
+
+.orbit { fill: none; stroke: var(--rule-strong); stroke-width: 1; stroke-dasharray: 2 3; pointer-events: none; }
+.g-body { fill: var(--void); stroke: var(--bone-2); stroke-width: 1.2; }
+.g-hair { fill: none; stroke: var(--bone-3); stroke-width: 0.8; }
+.g-line { fill: none; stroke: var(--bone-2); stroke-width: 1; }
+.g-solid { fill: var(--bone-2); }
+.g-rock { fill: var(--bone-3); opacity: 0.7; }
+.g-clear { fill: var(--void); }
+.g-gate { fill: none; stroke: var(--bone); stroke-width: 1.6; }
+.g-gate.building { stroke-dasharray: 2.4 2.2; }
+.market { fill: none; stroke: var(--bone); stroke-width: 1.4; }
+.body:hover .g-body, .body.selected .g-body { fill: var(--plate-high); stroke: var(--bone); }
+.body:hover .g-rock, .body.selected .g-rock { fill: var(--bone); }
+.body.selected .hit { stroke: var(--bone); stroke-width: 1; }
+.label text { fill: var(--bone-2); stroke: var(--void); stroke-width: 4; stroke-linejoin: round; paint-order: stroke; font-weight: 500; cursor: pointer; }
+.label.minor text { fill: var(--bone-3); font-weight: 400; }
+.label.selected rect { fill: var(--bone); }
+.label.selected text { fill: var(--ink); stroke: none; font-weight: 600; }
+
+.chevron { fill: var(--tone); stroke: var(--void); stroke-width: 2; paint-order: stroke; }
+.tone-idle .chevron, .chevron.tone-idle { fill: var(--void); stroke: var(--bone-2); stroke-width: 1.4; }
+.track { fill: none; stroke: var(--tone); stroke-width: 1; pointer-events: none; }
+.track.done { opacity: 0.6; }
+.track.todo { opacity: 0.45; stroke-dasharray: 2 4; }
+.tracks.focusing .leg:not(.lit, .selected), .fleet.focusing .ship:not(.lit, .selected) { opacity: 0.3; }
+.leg.lit .track, .leg.selected .track { opacity: 1; stroke-width: 1.8; }
+.leg.selected .track.done { stroke-width: 2.4; }
+.ship.selected .chevron, .ship.lit .chevron { stroke: var(--bone); stroke-width: 2.4; }
+.berth .leader { fill: none; stroke: var(--bone-3); stroke-width: 1; }
+.berth .halo { fill: none; stroke: var(--bone); stroke-width: 1; }
+.berth .count { fill: var(--bone); stroke: var(--void); stroke-width: 3; paint-order: stroke; font-weight: 600; }
+.ship-name { pointer-events: none; }
+.ship-name text { fill: var(--bone); stroke: var(--void); stroke-width: 3; paint-order: stroke; font-weight: 600; }
+.ship-name.inverted rect { fill: var(--bone); }
+.ship-name.inverted text { fill: var(--ink); stroke: none; }

@@ -15,13 +15,15 @@ state or policy does not validate), unavailable 503, unsupported 501. Every erro
 404s and FastAPI's 422) has `ok`, `error_kind`, `code`, `error`, `fix`, `blocked_by` (hq/errors.py).
 
 Events: `GET /events` streams actor changes as Server-Sent Events (hq/sse.py, runtime/events.py).
+
+The web UI (hq/ui, docs/design/ui.md) is served at /ui/; `/` redirects there (hq/ui_files.py).
 """
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from hq import errors
+from hq import errors, ui_files
 from hq.routes import ROUTERS
 from hq.services import ServicesFactory, live_services
 from hq.settings import HQSettings
@@ -44,6 +46,7 @@ def create_app(services: ServicesFactory | None = None, settings: HQSettings | N
     errors.install(app)
     for router in ROUTERS:
         app.include_router(router)
+    ui_files.install(app)
     return app
 
 

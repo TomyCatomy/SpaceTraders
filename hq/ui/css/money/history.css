@@ -1,0 +1,23 @@
+/* Money: the columns, their figures table, the ledger's filters. */
+.money-col { fill: var(--bone); }
+.money-col.loss { fill: var(--bone-3); }
+.money-col.at { fill: var(--bone-2); }
+.money-col.now { fill: var(--void); stroke: var(--bone); stroke-width: 1.5; }
+.money-hit { fill: transparent; }
+.money-history .hint { margin-top: var(--s-1); }
+.money-figures { margin-top: var(--s-2); }
+.money-figures summary { cursor: pointer; color: var(--bone-2); font-size: var(--t-4); }
+.money-figures .table-scroll { max-height: 20rem; max-width: 40rem; }
+.money-filters { display: flex; flex-wrap: wrap; gap: var(--s-3); }
+.money-filters .field { flex-direction: row; align-items: center; gap: var(--s-2); }
+.money-filters .field select { width: 12rem; }
+.money-cut {
+  margin-top: var(--s-3); color: var(--bone-2); display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center;
+}
+.money-recent .table tbody td a { text-decoration: none; }
+.money-recent .table tbody td a:hover { text-decoration: underline; }
+@media (max-width: 640px) {
+  .money-filters { width: 100%; flex-direction: column; gap: var(--s-2); }
+  .money-filters .field { justify-content: space-between; }
+  .money-filters .field select { width: 14rem; }
+}

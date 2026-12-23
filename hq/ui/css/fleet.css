@@ -1,0 +1,3 @@
+/* The Fleet page: the state bar, the toolbar, the table's gauges, the ship and buy panes. */
+@import "fleet/list.css";
+@import "fleet/pane.css";

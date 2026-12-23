@@ -1,0 +1,22 @@
+/* On a phone the matrix gives way to a list. */
+.markets-list { display: none; list-style: none; }
+@media (max-width: 700px) {
+  .markets-wide, .markets-order { display: none !important; }
+  .markets-list { display: block; border-top: 2px solid var(--bone-3); }
+  .markets-list li { border-bottom: 1px solid var(--rule); }
+  .markets-list:not(.yards) li > a, .markets-list.yards li {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 var(--s-3); padding: var(--s-2) 0;
+    text-decoration: none; font-stretch: var(--narrow);
+  }
+  .markets-list-name { font-weight: 600; font-stretch: var(--normal); }
+  .markets-list-spread { text-align: right; font-weight: 800; font-size: var(--t-2); }
+  .markets-list.yards .markets-buy { justify-self: end; align-self: center; }
+  .markets-offers { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); }
+  .markets-offers a { text-decoration: none; color: var(--bone-2); line-height: 28px; }
+  .markets-offers b { font-weight: 400; color: var(--bone); }
+  .markets-offers b.best { font-weight: 800; }
+  .markets-tools input[type="search"] { width: 100%; font-size: 1rem; }
+  .markets-system { margin-left: 0; }
+  .markets-head { gap: var(--s-2) var(--s-3); }
+}
+.markets-list b.stale { color: var(--bone-3); }

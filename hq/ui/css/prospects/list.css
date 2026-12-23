@@ -1,0 +1,52 @@
+/* The ranked list: figure, sentence over its bar, then the facts in aligned columns. The first is set large. */
+.prospects-list { list-style: none; }
+.prospects-item { display: flex; align-items: center; gap: var(--s-3); border-bottom: 1px solid var(--rule); }
+.prospects-item > .prospects-open, .prospects-cols { flex: 1; min-width: 0; display: grid; grid-template-columns: 11.5rem minmax(0, 1fr) 24rem; align-items: center; gap: var(--s-4); padding: 0 var(--s-2); text-decoration: none; }
+.prospects-item > .prospects-open { min-height: 56px; }
+.prospects-item > .prospects-open:hover { background: var(--plate); }
+.prospects-cols { color: var(--bone-3); font-size: var(--t-4); padding-bottom: var(--s-1); border-bottom: 2px solid var(--bone-3); }
+.prospects-cols > span:first-child { text-align: right; }
+.prospects-cells { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: var(--s-3); text-align: right; white-space: nowrap; font-stretch: var(--narrow); }
+.prospects-rate { display: flex; flex-direction: column; text-align: right; }
+.prospects-rate b { font-stretch: var(--wide); font-size: 1.375rem; font-weight: 600; line-height: 1.15; white-space: nowrap; }
+.prospects-rate small { color: var(--bone-3); font-size: var(--t-4); line-height: 1.2; }
+.prospects-what { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.prospects-title { font-weight: 500; line-height: 1.25; }
+.prospects-title small { margin-left: var(--s-3); color: var(--bone-3); font-size: var(--t-4); font-weight: 400; white-space: nowrap; }
+.prospects-bar { height: 3px; background: var(--rule); }
+.prospects-bar i { display: block; height: 100%; background: var(--bone); }
+.prospects-item.top > .prospects-open { min-height: 100px; }
+.prospects-item.top .prospects-rate b { font-size: var(--t-hero); line-height: 1.05; }
+.prospects-item.top .prospects-title { font-size: var(--t-1); font-weight: 600; }
+.prospects-item.top .prospects-bar { height: 5px; }
+.prospects-item.top .prospects-cells { font-size: var(--t-2); }
+.prospects-item.selected > .prospects-open { background: var(--bone); color: var(--ink); }
+.prospects-item.selected small { color: var(--ink); }
+.prospects-item.selected .prospects-bar { background: var(--ink-2); }
+.prospects-item.selected .prospects-bar i { background: var(--ink); }
+.prospects-item.selected :focus-visible { outline-color: var(--ink); }
+.prospects-facts { display: flex; flex-wrap: wrap; gap: 0 var(--s-4); color: var(--bone-3); font-size: var(--t-4); }
+.prospects-facts b { color: var(--bone); }
+.prospects-item.ship > .prospects-open { grid-template-columns: 11.5rem minmax(0, 1fr); }
+.prospects-item.ship .prospects-what { gap: 0; }
+.split.open .prospects-item:not(.ship) > .prospects-open, .split.open .prospects-cols { grid-template-columns: 6rem minmax(0, 1fr) 15rem; gap: var(--s-3); }
+.split.open .prospects-item.top .prospects-rate b { font-size: var(--t-1); }
+.split.open .prospects-item.top .prospects-title { font-size: var(--t-2); }
+.split.open .prospects-item.top .prospects-cells { font-size: var(--t-3); }
+ul.prospects-list { border-top: 2px solid var(--bone-3); }
+@media (max-width: 1150px) {
+  .split.open .prospects-item:not(.ship) > .prospects-open, .split.open .prospects-cols { grid-template-columns: 6rem minmax(0, 1fr); }
+  .split.open .prospects-cells { display: none; }
+}
+@media (max-width: 640px) {
+  .prospects-cols { display: none !important; }
+  .prospects-list { border-top: 2px solid var(--bone-3); }
+  .prospects-item > .prospects-open, .split.open .prospects-item:not(.ship) > .prospects-open, .prospects-item.ship > .prospects-open { grid-template-columns: minmax(0, 1fr); gap: var(--s-1); padding: var(--s-2) 0; }
+  .prospects-item .prospects-rate { flex-direction: row; align-items: baseline; gap: var(--s-2); text-align: left; }
+  .prospects-item.top .prospects-title { font-size: var(--t-2); }
+  .prospects-title small { display: block; margin-left: 0; }
+  .prospects-item .prospects-cells { display: flex; gap: var(--s-4); text-align: left; color: var(--bone-3); font-size: var(--t-4); }
+  .prospects-item.top .prospects-cells { font-size: var(--t-4); }
+  .prospects-cells span:last-child::before { content: "read "; }
+  .prospects-item.selected .prospects-cells { color: var(--ink); }
+}

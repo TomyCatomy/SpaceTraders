@@ -1,0 +1,43 @@
+/* The chart's corners: system tabs, scale and zoom, key, readout. */
+.chart-systems, .chart-zoom, .chart-key { position: absolute; display: flex; }
+.chart-systems { top: var(--s-3); left: var(--s-3); border-bottom: 1px solid var(--rule); }
+.bridge-chart button { font: 500 var(--t-4) var(--face); color: var(--bone-2); background: var(--void); border: 0; cursor: pointer; min-height: 30px; min-width: 30px; padding: 0 var(--s-2); }
+.bridge-chart button:hover { color: var(--bone); background: var(--plate-high); }
+.bridge-chart button[aria-pressed="true"] { background: var(--bone); color: var(--ink); font-weight: 600; }
+.bridge-chart button:focus-visible { outline-offset: -3px; }
+.bridge-chart button[aria-pressed="true"]:focus-visible { outline-color: var(--ink); }
+.chart-systems button { display: flex; flex-direction: column; align-items: flex-start; padding: 2px var(--s-3) 4px; line-height: 1.25; }
+.sys-name { font-stretch: var(--wide); font-weight: 600; }
+.sys-count { font-stretch: var(--narrow); }
+.chart-zoom { top: var(--s-3); right: var(--s-3); gap: var(--s-3); }
+.chart-zoom > div { display: flex; border: 1px solid var(--rule); }
+.chart-zoom > div > button + button { border-left: 1px solid var(--rule); }
+.chart-key { bottom: var(--s-3); left: var(--s-3); flex-direction: column; align-items: flex-start; }
+.chart-key > button { display: flex; align-items: center; gap: 6px; border: 1px solid var(--rule); }
+.key-panel { background: var(--void-deep); border: 1px solid var(--rule-strong); padding: var(--s-3); margin-bottom: var(--s-2); display: grid; grid-template-columns: auto auto; gap: var(--s-2) var(--s-5); font-size: var(--t-4); color: var(--bone-2); max-width: min(360px, calc(100vw - 24px)); }
+.key-panel ul { list-style: none; }
+.key-panel li { display: flex; align-items: center; gap: var(--s-2); min-height: 22px; }
+.key-panel svg { width: 18px; height: 18px; flex: none; overflow: visible; }
+.key-cool { fill: none; stroke: var(--bone-3); stroke-width: 2; }
+.key-panel p { grid-column: 1 / -1; border-top: 1px solid var(--rule); padding-top: var(--s-2); color: var(--bone-3); max-width: 34ch; }
+
+.readout { position: absolute; right: var(--s-3); bottom: var(--s-3); width: 272px; max-height: calc(100% - 76px); overflow: auto; background: var(--void-deep); border-top: 2px solid var(--bone); padding: var(--s-3); font-size: var(--t-4); display: flex; flex-direction: column; gap: var(--s-2); }
+.bridge-chart .readout-close { position: absolute; top: 2px; right: 2px; background: transparent; font-size: var(--t-2); }
+.readout-title { font-size: var(--t-2); font-weight: 600; font-stretch: var(--wide); display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding-right: var(--s-5); }
+.readout-type { font-size: var(--t-4); font-stretch: var(--narrow); font-weight: 400; color: var(--bone-2); }
+.readout-leg { display: grid; grid-template-columns: auto 1fr auto; gap: var(--s-2); align-items: center; font-stretch: var(--narrow); }
+.leg-bar { height: 1px; background: var(--rule-strong); position: relative; }
+.leg-bar span { position: absolute; left: 0; top: -1px; height: 3px; background: var(--bone); }
+.readout-count { font-size: var(--t-1); font-stretch: var(--wide); font-weight: 600; line-height: 1.1; }
+.readout-count span { font-size: var(--t-4); font-stretch: var(--normal); font-weight: 400; color: var(--bone-3); }
+.readout dl.facts { gap: 2px var(--s-3); }
+.readout-ships { display: flex; flex-wrap: wrap; border-top: 1px solid var(--rule); padding-top: var(--s-2); }
+.bridge-chart .readout-ships button { display: flex; align-items: center; gap: 5px; background: transparent; color: var(--bone); }
+.bridge-chart .readout-ships button:hover { background: var(--plate-high); }
+.readout-ships span { color: var(--bone-3); }
+@media (max-width: 640px) {
+  .chart-systems { top: var(--s-2); left: var(--s-2); }
+  .chart-zoom { top: auto; bottom: var(--s-2); right: var(--s-2); gap: var(--s-2); }
+  .chart-key { bottom: var(--s-2); left: var(--s-2); z-index: 2; }
+  .readout { position: relative; inset: auto; width: auto; max-height: none; }
+}

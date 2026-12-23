@@ -1,0 +1,4 @@
+/* The Operations page: the list, one operation, and starting one. */
+@import "operations/list.css";
+@import "operations/detail.css";
+@import "operations/start.css";

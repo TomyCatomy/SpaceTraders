@@ -1,0 +1,39 @@
+/* Health: the stuck list, the event log and the request tables. */
+.health-clear { display: flex; align-items: center; gap: var(--s-2); margin-block: var(--s-2); }
+.health-list, .health-events { list-style: none; }
+.health-list li {
+  display: grid; grid-template-columns: 1rem 16rem minmax(0, 1fr) max-content; gap: var(--s-3); align-items: baseline;
+  padding: var(--s-2) 0; border-bottom: 1px solid var(--rule);
+}
+.health-since { color: var(--bone-3); font-size: var(--t-4); }
+.health-why { overflow-wrap: anywhere; min-width: 0; }
+.health-parked { margin-top: var(--s-2); }
+.health-parked summary { cursor: pointer; color: var(--bone-2); font-size: var(--t-4); }
+.health-parked .health-list { color: var(--bone-2); }
+.health-filters {
+  display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); align-items: center; margin-bottom: var(--s-3);
+}
+.health-filters .field:not(.check) { flex-direction: row; align-items: center; gap: var(--s-2); }
+.health-filters .field select { width: 12rem; }
+.health-events {
+  font-stretch: var(--narrow); max-height: 36rem; overflow: auto; border-top: 1px solid var(--rule-strong);
+}
+.health-events li {
+  display: grid; grid-template-columns: 4.5rem 0.75rem minmax(0, 18rem) minmax(0, 1fr); gap: var(--s-2);
+  align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--rule);
+}
+.health-events time { color: var(--bone-3); }
+.health-events .health-who { font-weight: 600; }
+.health-events .routine { color: var(--bone-2); }
+.health-events .routine .health-who { font-weight: 400; }
+.health-counts thead th { position: static; }
+.health-counts tbody th { font-weight: 500; white-space: nowrap; }
+.health-share { width: 30%; }
+.health-share i { display: block; height: 8px; background: var(--bone-3); border-radius: 0 3px 3px 0; }
+@media (max-width: 640px) {
+  .health-list li { grid-template-columns: 1rem minmax(0, 1fr); gap: 0 var(--s-2); }
+  .health-list .health-why, .health-list .health-since { grid-column: 2; }
+  .health-events li { grid-template-columns: 4.5rem 0.75rem minmax(0, 1fr); }
+  .health-events .health-why { grid-column: 3; }
+  .health-filters .field select { width: 9rem; }
+}

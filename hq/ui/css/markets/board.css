@@ -1,0 +1,50 @@
+/* The board: a printed exchange table. Sticky header, first and last column; crosshair on hover. */
+.markets-scroll {
+  overflow: auto; max-height: calc(100dvh - var(--masthead) - 140px); min-height: 14rem;
+  border-top: 2px solid var(--bone-3); width: fit-content; max-width: 100%;
+}
+.markets-matrix { border-collapse: separate; border-spacing: 0; font-stretch: var(--narrow); font-size: var(--t-4); }
+.markets-matrix th, .markets-matrix td { height: 30px; padding: 0 6px; border-bottom: 1px solid var(--rule); white-space: nowrap; text-align: right; font-weight: 400; }
+.markets-matrix thead th { position: sticky; top: 0; z-index: 2; background: var(--void); border-bottom-color: var(--rule-strong); height: 42px; vertical-align: bottom; padding-bottom: 3px; min-width: 58px; }
+.markets-matrix thead a { font-size: var(--t-3); font-weight: 700; text-decoration: none; display: block; line-height: 1.2; padding: 0 2px; }
+.markets-matrix thead a:hover { text-decoration: underline; }
+.markets-matrix thead th.on a { background: var(--bone); color: var(--ink); }
+.markets-matrix thead small { display: block; font-size: 0.75rem; color: var(--bone-3); line-height: 1.2; }
+.markets-matrix tbody th { position: sticky; left: 0; z-index: 1; background: var(--void); text-align: left; border-right: 1px solid var(--rule-strong); }
+.markets-matrix thead .markets-corner { left: 0; z-index: 3; text-align: left; color: var(--bone-3); border-right: 1px solid var(--rule-strong); }
+.markets-matrix tbody th > * { font-size: var(--t-3); font-weight: 600; text-decoration: none; display: block; line-height: 28px; }
+.markets-matrix tbody th > a:hover { text-decoration: underline; }
+.markets-matrix td { color: var(--bone-2); cursor: pointer; }
+.markets-matrix td .best { font-weight: 800; color: var(--bone); font-size: var(--t-3); }
+.markets-matrix td.stale { color: var(--bone-3); font-style: italic; }
+.markets-matrix th.stale a { color: var(--bone-3); }
+.markets-cell { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.markets-cell i { font-style: normal; color: var(--bone-3); padding: 0 1px; }
+.markets-matrix .markets-last { position: sticky; right: 0; z-index: 1; background: var(--plate); border-left: 1px solid var(--rule-strong); text-align: left; padding: 0 var(--s-3); cursor: default; }
+.markets-matrix thead .markets-last { z-index: 3; color: var(--bone-3); }
+.markets-matrix .markets-last b { display: inline-block; min-width: 4.6em; text-align: right; font-size: var(--t-3); font-weight: 800; color: var(--bone); }
+.markets-route { display: inline-block; min-width: 7.5em; margin-left: var(--s-3); color: var(--bone-2); }
+.markets-route a { text-decoration: none; }
+.markets-route a:hover { text-decoration: underline; }
+.markets-matrix .markets-buy { margin-left: var(--s-2); }
+.markets-matrix col.hot { background: var(--plate); }
+.markets-matrix tbody tr:hover > * { background: var(--plate); }
+.markets-matrix tbody tr:hover > td:hover { background: var(--plate-high); }
+.markets-matrix tbody tr:hover > .markets-last { background: var(--plate-high); }
+.markets-matrix tbody tr.on > th { background: var(--bone); color: var(--ink); }
+/* Few yards: the shipyard board has room, so it is set larger. */
+.markets-matrix.yards th, .markets-matrix.yards td { height: 46px; font-size: var(--t-3); }
+.markets-matrix.yards thead th { min-width: 132px; height: 48px; }
+.markets-matrix.yards thead .markets-corner { min-width: 190px; }
+.markets-matrix.yards td .best, .markets-matrix.yards .markets-last b { font-size: var(--t-2); }
+.markets-matrix.yards .markets-route { min-width: 6em; }
+.markets-matrix.yards td { cursor: default; }
+.markets-matrix.roomy thead th { min-width: 140px; }
+.markets-matrix.roomy thead .markets-corner { min-width: 190px; }
+/* A column covered in part is blank, with a chevron towards the rest of it. */
+.markets-matrix .cut > * { visibility: hidden; }
+.markets-matrix thead th.cut { position: sticky; }
+.markets-matrix thead th.cut::after { content: "›"; position: absolute; left: 4px; bottom: 6px; font-size: var(--t-2); color: var(--bone); }
+.markets-matrix thead th.cut-before::after { content: "‹"; left: auto; right: 4px; }
+.markets-matrix .markets-last { border-left: 2px solid var(--bone-3); }
+.markets-matrix td.stale .best, .markets-matrix .markets-last b.stale { color: var(--bone-3); }

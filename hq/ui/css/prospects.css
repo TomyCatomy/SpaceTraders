@@ -1,0 +1,23 @@
+/* Prospects: heading here; the list, pane and past estimates are in prospects/. */
+@import "prospects/list.css";
+@import "prospects/detail.css";
+@import "prospects/outcomes.css";
+
+.prospects-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-5); margin-bottom: var(--s-4); }
+.prospects-head nav { position: relative; display: flex; flex-wrap: wrap; }
+.prospects-head nav a { padding: 4px var(--s-3); text-decoration: none; font-weight: 600; white-space: nowrap; }
+.prospects-head nav a:hover { background: var(--plate-high); }
+.prospects-head nav a[aria-current] { background: var(--bone); color: var(--ink); }
+.prospects-filters { margin-left: auto; display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); }
+.prospects-filters label { display: flex; align-items: center; gap: var(--s-2); color: var(--bone-3); font-size: var(--t-4); }
+.prospects-filters select {
+  background: var(--void-deep); color: var(--bone); border: 1px solid var(--rule-strong); border-radius: 0;
+  font: 400 var(--t-4) var(--face); min-height: 30px; padding: 2px var(--s-2);
+}
+.prospects-foot { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); margin-top: var(--s-3); }
+@media (max-width: 640px) {
+  .prospects-head { gap: var(--s-2); }
+  .prospects-filters { margin-left: 0; }
+  .prospects-head nav { flex-wrap: nowrap; width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .prospects-head nav a { padding: 6px var(--s-2); font-size: var(--t-4); }
+}

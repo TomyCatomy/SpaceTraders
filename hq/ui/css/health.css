@@ -1,0 +1,32 @@
+/* The Health page. */
+@import "health/lists.css";
+
+.health-head {
+  display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: var(--s-4) var(--s-6);
+  align-items: start; margin-bottom: var(--s-4);
+}
+.health-hero b { font-size: clamp(3.5rem, 7vw, 5.25rem); font-stretch: var(--wide); font-weight: 700; line-height: 1; }
+.health-hero span { font-size: var(--t-1); font-stretch: var(--wide); color: var(--bone-3); white-space: nowrap; }
+.health-words { max-width: 62ch; color: var(--bone-2); }
+.health-lead { color: var(--bone); font-size: var(--t-2); font-weight: 600; margin-bottom: var(--s-1); }
+.health-band-0 { fill: var(--bone); background: var(--bone); }
+.health-band-1 { fill: var(--bone-2); background: var(--bone-2); }
+.health-band-2 { fill: var(--bone-3); background: var(--bone-3); }
+.health-band-3 { fill: var(--rule-strong); background: var(--rule-strong); }
+.health-refused { fill: var(--alert); background: var(--alert); }
+.health-key { display: inline-block; width: 10px; height: 10px; }
+.health-key.health-refused { height: 4px; }
+.health-at { opacity: 0.7; }
+.health-limit { stroke: var(--held); stroke-width: 1.5; }
+.health-limit-label { fill: var(--bone-2); font-size: var(--t-4); font-stretch: var(--narrow); }
+.health-load .hint { margin-top: var(--s-1); }
+.health-usage {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: var(--s-4) var(--s-6);
+  align-items: start;
+}
+.health-usage h2 { margin-bottom: var(--s-3); }
+.health-usage > div { min-width: 0; }
+@media (max-width: 760px) {
+  .health-head { grid-template-columns: minmax(0, 1fr); }
+  .health-head .money-switch { justify-self: start; }
+}

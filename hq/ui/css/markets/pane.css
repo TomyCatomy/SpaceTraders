@@ -1,0 +1,26 @@
+/* The good and waypoint panes. */
+.markets-places { list-style: none; }
+.markets-places li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s-3); padding: 5px 0; border-bottom: 1px solid var(--rule); }
+.markets-places li > a { display: flex; align-items: center; gap: 6px; font-weight: 600; text-decoration: none; }
+.markets-places li > b { text-align: right; font-stretch: var(--wide); }
+.markets-places li > .dim:last-child { text-align: right; }
+.markets-places li:first-child > b { font-size: var(--t-1); line-height: 1.1; }
+.markets-places li.stale > b { color: var(--bone-3); }
+.markets-chips { display: flex; flex-wrap: wrap; gap: var(--s-1); margin: var(--s-3) 0 var(--s-1); }
+.markets-chips button { background: none; border: 1px solid var(--rule-strong); color: var(--bone); font: 500 var(--t-4) var(--face); font-stretch: var(--narrow); min-width: 40px; min-height: 28px; padding: 0 var(--s-2); cursor: pointer; }
+.markets-chips button[aria-pressed="true"] { background: var(--bone); border-color: var(--bone); color: var(--ink); font-weight: 700; }
+.markets-chips button:disabled { color: var(--bone-3); border-style: dashed; cursor: default; }
+.markets-goods { width: 100%; border-collapse: collapse; font-stretch: var(--narrow); }
+.markets-goods :is(th, td) { text-align: right; padding: 3px 0 3px var(--s-2); border-bottom: 1px solid var(--rule); font-weight: 400; vertical-align: top; }
+.markets-goods :is(th:first-child) { text-align: left; padding-left: 0; }
+.markets-goods thead th { color: var(--bone-3); font-size: var(--t-4); white-space: nowrap; }
+.markets-goods tbody th[scope="row"] a { font-weight: 600; text-decoration: none; }
+.markets-goods tbody th small, .markets-ships small { display: block; color: var(--bone-3); font-size: var(--t-4); }
+.markets-goods .side th { padding-top: var(--s-3); font-weight: 600; color: var(--bone-2); border-bottom-color: var(--rule-strong); }
+.markets-ships { list-style: none; }
+.markets-ships li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--s-3); padding: 6px 0; border-bottom: 1px solid var(--rule); }
+.markets-here { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); font-stretch: var(--narrow); }
+.markets-here a { text-decoration: none; }
+.markets .pane-body .section { margin-top: var(--s-3); }
+.markets .pane-body .section:first-child { margin-top: 0; }
+.markets .pane-body .link { padding-top: var(--s-1); font-size: var(--t-4); }

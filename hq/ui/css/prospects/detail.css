@@ -1,0 +1,16 @@
+/* The pane: the figure and the action, then the legs of the estimate. */
+.prospects-start { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s-2) var(--s-3); }
+.prospects-start .prospects-rate { text-align: left; }
+.prospects-start .prospects-rate b { font-size: var(--t-hero); }
+.prospects-start .hint { grid-column: 1 / -1; }
+.prospects-legs { width: 100%; border-collapse: collapse; font-stretch: var(--narrow); }
+.prospects-legs :is(th, td) { text-align: right; padding: 4px 0 4px var(--s-3); border-bottom: 1px solid var(--rule); font-weight: 400; vertical-align: top; }
+.prospects-legs th:first-child { text-align: left; padding-left: 0; }
+.prospects-legs thead th { color: var(--bone-3); font-size: var(--t-4); }
+.prospects-legs tbody th { font-weight: 600; }
+.prospects-legs th small { display: block; font-weight: 400; color: var(--bone-3); font-size: var(--t-4); }
+.prospects-legs tfoot :is(th, td) { border-top: 2px solid var(--bone-3); border-bottom: 0; font-weight: 700; }
+.prospects-legs + p { margin-top: var(--s-3); }
+.prospects-assumes { list-style: none; color: var(--bone-2); }
+.prospects-assumes li { padding: 3px 0; }
+.pane .prospects-rate b { white-space: nowrap; }

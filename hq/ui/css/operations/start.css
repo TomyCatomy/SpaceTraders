@@ -1,0 +1,38 @@
+/* Starting an operation: the kinds at the left, the form beside them. */
+.ops-start { display: grid; grid-template-columns: minmax(16rem, 24rem) minmax(0, 1fr); gap: var(--s-6); align-items: start; }
+.ops-kinds { list-style: none; border-top: 1px solid var(--rule-strong); }
+.ops-kinds li { border-bottom: 1px solid var(--rule); }
+.ops-kinds a { display: flex; flex-direction: column; padding: var(--s-2) var(--s-2); text-decoration: none; }
+.ops-kinds a b { font-size: var(--t-2); font-weight: 600; }
+.ops-kinds a span { color: var(--bone-2); font-size: var(--t-4); }
+.ops-kinds a:hover { background: var(--plate-high); }
+.ops-kinds li.on a { background: var(--bone); color: var(--ink); }
+.ops-kinds li.on a span { color: var(--ink-2); }
+.ops-kinds li.on a:focus-visible { outline-offset: -4px; outline-color: var(--ink); }
+.ops-need { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-2); padding: var(--s-2); font-size: var(--t-4); }
+.ops-other { display: none; }
+.ops-other a { font-size: var(--t-4); color: var(--bone-2); }
+.ops-pickkind { padding-top: var(--s-2); }
+.ops-form { min-width: 0; max-width: 52rem; }
+.ops-form > .section:first-child { margin-top: 0; }
+.ops-form .section .row h2 { margin: 0 0 var(--s-3); }
+.ops-picker { border: 0; min-width: 0; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.ops-picker-list { max-height: 17.5rem; overflow: auto; margin-bottom: var(--s-2); font-stretch: var(--narrow); }
+.ops-pick {
+  display: grid; grid-template-columns: 18px 2.5rem minmax(0, 1fr) auto; gap: var(--s-2); align-items: center;
+  min-height: 34px; border-bottom: 1px solid var(--rule); padding: 0 var(--s-2); cursor: pointer;
+}
+.ops-pick:hover { background: var(--plate-high); }
+.ops-pick.no { cursor: default; color: var(--bone-3); }
+.ops-pick.on { background: var(--plate-high); }
+.ops-site-pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--s-3); }
+.ops-params .schema-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); max-width: none; align-items: start; }
+.ops-params .field-group { grid-column: 1 / -1; }
+.ops-submit { margin-top: var(--s-5); border-top: 1px solid var(--rule-strong); padding-top: var(--s-3); display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-3); }
+
+@media (max-width: 900px) {
+  .ops-start { grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
+  .ops-start:has(.ops-form) .ops-kinds li:not(.on):not(.ops-other) { display: none; }
+  .ops-kinds li.ops-other { display: list-item; }
+}

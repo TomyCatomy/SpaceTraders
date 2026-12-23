@@ -1,0 +1,58 @@
+/* The design's tokens: docs/design/ui.md explains them. Nothing outside this file names a raw colour. */
+@font-face {
+  font-family: "Saira";
+  src: url("../fonts/saira.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 50% 125%;
+  font-display: block;
+}
+
+:root {
+  color-scheme: dark;
+
+  /* The void: a petrol ground, never black. Depth is a lighter ground, not a shadow. */
+  --void: #0a1b21;
+  --void-deep: #071419;
+  --plate: #0f252c;
+  --plate-high: #16323a;
+  --rule: #24434b;
+  --rule-strong: #3d626b;
+
+  /* The ink: warm bone on petrol. Selection inverts: bone ground, petrol ink. */
+  --bone: #ece4d2;
+  --bone-2: #b3b8ae;
+  --bone-3: #869994;
+  --ink: #0a1b21;
+  --ink-2: #4b5a5a;
+
+  /* Signals: they mean a state and are never decoration. Validated for colour blindness on --void. */
+  --working: #2fa583;
+  --incoming: #3a9fd0;
+  --held: #cf8f1f;
+  --alert: #e0634a;
+  --idle: #869994;
+  --extra: #8f86e0; /* a fifth chart series only */
+
+  /* One family; its width says what a text is. */
+  --face: "Saira", "Eurostile", "Bahnschrift", sans-serif;
+  --wide: 125%;
+  --normal: 100%;
+  --narrow: 78%;
+
+  --t-hero: 3.25rem;
+  --t-1: 1.75rem;
+  --t-2: 1.1875rem;
+  --t-3: 0.9375rem;
+  --t-4: 0.8125rem;
+
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 20px;
+  --s-5: 32px;
+  --s-6: 52px;
+
+  --masthead: 64px;
+  --quick: 140ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}

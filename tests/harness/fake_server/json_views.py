@@ -26,9 +26,11 @@ class _Json(_World):
 
     def _nav_json(self, ship: FakeShip) -> dict:
         now = self.clock.now().isoformat()
+        # In transit the real API names the destination, not where the ship left from.
+        waypoint = ship.destination if ship.status == "IN_TRANSIT" else ship.location
         return {
-            "systemSymbol": _system_of(ship.location),
-            "waypointSymbol": ship.location,
+            "systemSymbol": _system_of(waypoint),
+            "waypointSymbol": waypoint,
             "route": {"origin": self._route_waypoint(ship.origin),
                       "destination": self._route_waypoint(ship.destination),
                       "departureTime": (ship.departure.isoformat() if ship.departure else now),

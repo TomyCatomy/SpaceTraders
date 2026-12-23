@@ -1,0 +1,36 @@
+/* The Money page. */
+@import "money/history.css";
+@import "money/breakdown.css";
+
+.money-head {
+  display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s-3) var(--s-6); align-items: end;
+}
+.money-hero .figure-value { font-size: clamp(3rem, 7vw, 5.25rem); font-stretch: var(--wide); line-height: 1; }
+.money-head .figures { justify-content: flex-end; gap: var(--s-3) var(--s-5); }
+.money-head .money-split { grid-column: 1 / -1; height: 4px; background: var(--rule); }
+.money-split i { display: block; height: 100%; background: var(--bone); min-width: 0; }
+.money-head .hint { grid-column: 1 / -1; margin-top: calc(-1 * var(--s-2)); }
+.money-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); margin-bottom: var(--s-3);
+}
+.money-bar h2 { margin-right: auto; }
+.money-total {
+  margin-left: var(--s-2); font-weight: 400; font-size: var(--t-4); color: var(--bone-2); white-space: nowrap;
+}
+.money-switch { display: inline-flex; border: 1px solid var(--rule-strong); }
+.money-switch button {
+  background: none; border: 0; color: var(--bone-2); font: 500 var(--t-4) var(--face); padding: 0 var(--s-3);
+  min-height: 28px; cursor: pointer;
+}
+.money-switch button:hover { color: var(--bone); background: var(--plate-high); }
+.money-switch button[aria-pressed="true"] { background: var(--bone); color: var(--ink); }
+
+@media (max-width: 1000px) {
+  .money-head { grid-template-columns: minmax(0, 1fr); }
+  .money-head .figures { justify-content: flex-start; }
+}
+@media (max-width: 640px) {
+  .money-head .figures { display: grid; grid-template-columns: 1fr 1fr; }
+  .money-head .figure-value { font-size: var(--t-2); }
+  .money-hero .figure-value { font-size: 3rem; }
+}

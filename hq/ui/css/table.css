@@ -1,0 +1,31 @@
+/* Tables: narrow type, 32px rows, a sticky header, their own scroll region. */
+.table-scroll { overflow: auto; max-height: calc(100dvh - var(--masthead) - 96px); min-height: 8rem; }
+.table { width: 100%; border-collapse: separate; border-spacing: 0; font-stretch: var(--narrow); font-size: var(--t-3); }
+.table th, .table td { text-align: left; padding: 0 var(--s-3) 0 var(--s-2); height: 32px; border-bottom: 1px solid var(--rule); }
+.table td { white-space: nowrap; }
+.table thead th {
+  position: sticky; top: 0; z-index: 2; background: var(--void); border-bottom-color: var(--rule-strong);
+  color: var(--bone-3); font-weight: 500; font-size: var(--t-4); white-space: nowrap;
+}
+.table .right { text-align: right; }
+.table th button { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; height: 30px; }
+.table th button:hover, .table th[aria-sort] button { color: var(--bone); }
+.table .sort { display: inline-block; width: 1.1em; font-size: 0.6rem; }
+.table th.right .sort { text-align: left; }
+.table tr.linked { cursor: pointer; }
+.table tbody tr:not(.group):hover td { background: var(--plate-high); }
+.table .row-link { text-decoration: none; font-weight: 600; }
+.table tbody tr.selected td { background: var(--bone); color: var(--ink); border-bottom-color: var(--bone); }
+.table tr.selected :is(.dim, .muted, a) { color: var(--ink); }
+.table tr.selected .mark { --tone: var(--ink); }
+.table tr.selected :focus-visible { outline-color: var(--ink); }
+.table tr.group th {
+  font-stretch: var(--normal); font-weight: 600; height: 40px; vertical-align: bottom; padding-bottom: var(--s-1);
+  border-bottom-color: var(--rule-strong);
+}
+.pane .table thead th { background: var(--plate); }
+.pane .table-scroll { max-height: none; min-height: 0; }
+@media (max-width: 640px) {
+  .table .hide-phone { display: none; }
+  .table th, .table td { padding: 0 var(--s-2) 0 var(--s-1); }
+}

@@ -1,0 +1,29 @@
+/* The headline figure, the table's net bars and states, the history. */
+.ops-headline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-4); margin-bottom: var(--s-3); }
+.ops-headline-figure { font: 600 var(--t-hero) var(--face); font-stretch: var(--wide); line-height: 1.1; }
+.operations .table td { height: 40px; }
+.operations .table .row-link { display: block; }
+.ops-title { display: block; max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ops-state { display: inline-flex; align-items: center; gap: var(--s-3); max-width: 30rem; }
+.ops-reason { color: var(--bone-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: var(--t-4); }
+.ops-net { display: inline-flex; align-items: center; gap: var(--s-3); justify-content: flex-end; }
+.ops-net-track { width: 180px; height: 8px; position: relative; }
+.ops-net-track::before { content: ""; position: absolute; left: 50%; top: -4px; bottom: -4px; width: 1px; background: var(--rule-strong); }
+.ops-net-track i { position: absolute; top: 0; height: 100%; min-width: 2px; }
+.ops-net-track i.gain { left: 50%; background: var(--bone-2); }
+.ops-net-track i.loss { right: 50%; border: 1px solid var(--bone-2); }
+.ops-net-value { min-width: 6.5rem; }
+.table tr.selected .ops-net-track i.gain { background: var(--ink); }
+.operations .table-scroll { max-height: none; min-height: 0; }
+.ops-history { display: flex; flex-direction: column; gap: var(--s-3); }
+.ops-history .row h2 { margin: 0; }
+.ops-history > .row { margin-bottom: 0; }
+.ops-back { display: inline-block; margin-bottom: var(--s-3); color: var(--bone-2); text-decoration: none; font-size: var(--t-4); }
+
+@media (max-width: 640px) {
+  .ops-headline-figure { font-size: var(--t-1); }
+  .ops-net-track { display: none; }
+  .ops-net-value { min-width: 0; }
+  .ops-reason { display: none; }
+  .ops-title { max-width: 10.5rem; }
+}
