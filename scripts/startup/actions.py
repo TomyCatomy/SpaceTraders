@@ -15,6 +15,8 @@ class Action:
     milestone: str | None = None  # record this milestone (after the command, if it succeeded)
     mode: str | None = None  # the command ship's new mode (choice.py), recorded after the command, if it succeeded
     plan: Any = None  # the GatePlan to store in Progress (after the command, if it succeeded)
+    borrow: str | None = None  # a pool ship that now feeds (feeders.py), recorded once the command succeeded
+    returned: str | None = None  # ... and one that goes back to the pool
     quiet: bool = False  # routine (e.g. re-reading the credits): not a Decision in the report unless it fails
 
     @property
