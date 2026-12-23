@@ -48,9 +48,9 @@ def trade_prospects(reader: Any, now: datetime, ship: ShipSpec, system: str | No
         return []
     flows = ledger_flows(reader, min(q.at for q in quotes)) + pending_flows(running, "")
     quotes = adjusted(quotes, flows, PRICE_STEP)
-    plans = plan_routes(quotes, trade_coords(reader, systems, {}), ship, links or None)
+    plans = plan_routes(quotes, trade_coords(reader, systems, {}), ship, links)
     coords = trade_coords(reader, systems, {})
-    cycles = [(p, route_cycle(p, coords, ship.speed, ship.fuel_capacity, links or None)) for p in plans]
+    cycles = [(p, route_cycle(p, coords, ship.speed, ship.fuel_capacity, links)) for p in plans]
     found = [_prospect(p, c, _ages(quotes), links, now) for p, c in cycles if c is not None]
     if reach is not None:
         found = with_reach(reader, reach, found, systems, links)

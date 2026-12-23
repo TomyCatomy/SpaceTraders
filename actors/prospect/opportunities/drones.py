@@ -60,3 +60,10 @@ def measured_credits(states: Iterable[Any], reader: Any, now: datetime) -> dict[
                 net[e] * 3600 / (now - first[e]).total_seconds() for e in site.extractors
                 if e in first and e in net and (now - first[e]).total_seconds() >= MIN_MEASURED_SECONDS)
     return {site: round(sum(v) / len(v), 1) for site, v in found.items() if v}
+
+
+def payback_hours(drone: DroneOffer | None, best: float | None) -> float | None:
+    """Hours for one drone to earn its price; None without a price or where it earns nothing."""
+    if drone is None or drone.price is None or best is None or best <= 0:
+        return None
+    return round(drone.price / best, 1)

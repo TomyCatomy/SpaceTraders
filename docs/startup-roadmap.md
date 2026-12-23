@@ -124,3 +124,12 @@ Open items, not built yet.
    holds 50,000 back from growth: with little income the trade pool's first ship can wait for it.
 9. **Jumps bypass the budget.** `actors/jump` buys ANTIMATTER (about 5,000) without a funding request, so it can spend
    money held by any budget, the fuel budget included. It is the only non-fuel purchase that does so.
+
+Reported by another session, **not investigated**:
+
+10. A quickly refused ship order was recorded with origin `adopted` and `started_at` null.
+11. The attention text of a failed operation contains the whole `HTTPStatusError` string, MDN link included.
+12. A refused ship order ends DONE with 0 bought; the reason is only in `skipped`.
+13. HQ cannot be told to make a trade run a particular route.
+14. `FleetShip` lacks the route and departure time.
+15. A web UI exists, unmerged, on branch `claude/zealous-brahmagupta-fujotb` (not tried with `--serve-hq`).

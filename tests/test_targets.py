@@ -89,6 +89,16 @@ async def hold_spare(hq) -> None:
     assert (await hq.http.post("/fleet/ships/hold", json={"ships": ["SHIP-3"]})).status_code == 200
 
 
+async def test_a_ship_held_only_by_a_rule_is_not_taken_to_fill_a_target():
+    async with running_hq(priced()) as hq:
+        rule = {"match": {"ships": ["SHIP-3"]}, "do": {"hold": True}}
+        assert (await hq.http.post("/automation/rules", json=rule)).status_code == 201
+        operation = await pool(hq, ["SHIP-1"])
+        await target(hq, operation, {"ships": 2})
+        await turns(hq)
+        assert members(hq, operation) == ["SHIP-1"]
+
+
 async def test_without_a_fitting_ship_the_operation_says_so_and_attention_has_a_fix():
     async with running_hq(priced()) as hq:
         await hold_spare(hq)
