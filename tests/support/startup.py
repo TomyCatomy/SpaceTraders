@@ -69,7 +69,8 @@ def config(**kwargs) -> StartupConfig:
               "SHIP_SIPHON_DRONE": 30_000, "SHIP_LIGHT_SHUTTLE": 60_000}
     # (gate_trickle, gate_stages: off here; tests/test_startup_gate_early.py turns them on)
     defaults = dict(target_credits=300_000, gate_start_credits=150_000, price_estimates=prices,
-                    gate_trickle=False, gate_stages=(), surveyors=1, miners=2)
+                    gate_trickle=False, gate_stages=(), surveyors=1, miners=2,
+                    contract_reserve=40_000, trade_reserve=40_000, gate_reserve=100_000)  # (the defaults are 0)
     return StartupConfig(**{**defaults, **kwargs})
 
 

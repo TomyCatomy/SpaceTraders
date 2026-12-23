@@ -2,6 +2,7 @@
 import math
 from uuid import uuid4
 
+from actors.build_gate.order import by_price_ratio
 from actors.build_gate.state import PRICE_MARGIN, BuildGateState, GateBatch
 from actors.construction import SupplyConstructionState
 from actors.cyclical import Prepare
@@ -48,14 +49,15 @@ def unit_budget(s: BuildGateState, good: str, price: int | None) -> int | str:
 
 
 def plan_batches(s: BuildGateState, ctx: StepContext) -> list[DirectTradeSupplierState]:
-    """This round's new batches: per material still uncovered, the idle ships each buy up to a hold, within the
-    credits above the reserve. Sets `waiting` (why a material is not bought) and `borrow_wanted`."""
+    """This round's new batches: per material still uncovered (cheapest against its base price first, order.py), the
+    idle ships each buy up to a hold, within the credits above the reserve. Sets `waiting` (why a material is
+    not bought) and `borrow_wanted`."""
     budget = s.credits - s.credit_reserve - s.committed
     busy = {batch.ship for batch in s.batches.values()}
     idle = [ship for ship in s.all_ships() if ship not in busy and ship not in s.given_up and s.holds.get(ship)
             and ship not in s.leaving]
     new, wanted, s.waiting, s.price_rules = [], 0, {}, {}
-    for good, remaining in s.remaining.items():
+    for good, remaining in by_price_ratio(s, ctx, choose_seller):
         uncovered = remaining - s.sampled.get(good, 0)
         if uncovered <= 0:
             continue

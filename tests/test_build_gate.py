@@ -209,3 +209,21 @@ async def test_a_buyer_sells_the_foreign_cargo_aboard_before_its_first_lot():
     assert final.status is Status.DONE, final.last_error
     assert "IRON_ORE" not in str(server.snapshot()["cargo"]["SHIP-1"]) and final.complete
     assert any(call.endswith("/sell") for call in server.calls)
+
+
+def test_the_free_buyer_goes_to_the_material_that_has_risen_least_since_its_first_price():
+    server, store = gate_world(), StateStore.in_memory()
+    state = planned(credits=100_000)
+    state.base_prices = {"FAB_MATS": 50, "ADVANCED_CIRCUITRY": 500}  # FAB_MATS now costs twice its base
+    [batch] = plan_batches(state, ctx_for(store, server))
+    assert batch.good == "ADVANCED_CIRCUITRY"
+    state.base_prices = {"FAB_MATS": 100, "ADVANCED_CIRCUITRY": 250}
+    [batch] = plan_batches(state, ctx_for(store, server))
+    assert batch.good == "FAB_MATS"
+
+
+def test_the_base_price_is_the_first_one_read_and_is_kept():
+    server, store = gate_world(), StateStore.in_memory()
+    state = planned(credits=100_000)
+    plan_batches(state, ctx_for(store, server))
+    assert state.base_prices == {"FAB_MATS": 100, "ADVANCED_CIRCUITRY": 500}

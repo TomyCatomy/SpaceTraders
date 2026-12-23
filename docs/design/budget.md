@@ -114,7 +114,8 @@ more: contract goods are the first claim. Config fields keep their meaning.
 
 The startup run defines one, `trading` (`scripts/startup/trade_budget.py`): (cargo room of the pool's ships that are
 not lent out, and of the command ship) x (the average price per unit they paid in the last 3 h), for trades and
-contracts (boost 1.5), feeds asking the default budget first; with no purchase in 3 h it is removed. Budgets live in
+contracts (boost 1.5), feeds asking the default budget first; with no purchase in 3 h it prices the room at the system's average
+listed price. The run keeps no other reserve: this budget is what trading and contracts have. Budgets live in
 memory: whoever defines them does so again after a restart. HQ has no routes for them yet.
 
 ## Cancelling a funding request

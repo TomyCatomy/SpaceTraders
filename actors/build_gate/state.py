@@ -86,6 +86,7 @@ class BuildGateState(GateLoans, GateMembers, BaseState):
     given_up: list[str] = []
     leaving: list[str] = []  # ships taken out of the gate build while a batch of theirs runs: no new batch; then gone
     waiting: dict[str, str] = {}  # good -> why none of it is bought now
+    base_prices: dict[str, int] = {}  # good -> its first read price at its seller (order.py)
     price_rules: dict[str, str] = {}  # good -> how its seller was chosen: fresh / stale / nearest (plan.choose_seller)
     problems: list[str] = []
     terminated: list[str] = []

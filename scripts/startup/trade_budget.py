@@ -23,13 +23,13 @@ def ship_room(rt: Any, obs: Any, cfg: Any) -> Any:
 
 
 def trading_budget(obs: Any, reader: Any) -> BudgetSpec | None:
-    """(Cargo room of the trading ships) x (the average price per unit they paid in the last 3 h). None while they
-    bought nothing: the budget's `working_cash` holds."""
+    """(Cargo room of the trading ships) x (the average price per unit they paid in the last 3 h; while they bought
+    nothing, the average price of the goods sold in the system). None while no price is known at all."""
     traded = [e for e in reader.ledger(obs.now - WINDOW, limit=None)
               if e.kind == "PURCHASE" and e.units and e.good != "FUEL" and e.actor_kind in TRADERS]
-    if not traded:
+    price = -sum(e.amount for e in traded) / sum(e.units for e in traded) if traded else _listed_price(obs, reader)
+    if price is None:
         return None
-    price = -sum(e.amount for e in traded) / sum(e.units for e in traded)
     room = sum(obs.ships[s].cargo_capacity for s in traders(obs))
     spec = BudgetSpec(name=NAME, target=round(room * price), routes=ROUTES, cargo_kinds=TRADERS,
                       profit_cargo_kinds=["supply_plan"])
@@ -43,3 +43,8 @@ def traders(obs: Any) -> list[str]:
     pool = obs.trade_pool()
     ships = [*(pool.ships if pool is not None else []), obs.command_ship()]
     return [s for s in dict.fromkeys(ships) if s in obs.ships]
+
+
+def _listed_price(obs: Any, reader: Any) -> float | None:
+    prices = [p.purchase_price for p in reader.system_prices(obs.system) if p.good != "FUEL"]
+    return sum(prices) / len(prices) if prices else None
