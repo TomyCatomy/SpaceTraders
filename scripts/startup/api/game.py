@@ -78,6 +78,9 @@ class Price(BaseModel):
     good: str
     listing: str = ""
     purchase_price: int
+    sell_price: int | None = None
+    supply: str | None = None
+    listing: str | None = None
 
 
 class Delivery(BaseModel):

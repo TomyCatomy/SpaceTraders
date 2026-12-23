@@ -49,12 +49,14 @@ class RunningActor(BaseModel):
     balanced: bool = False  # scout_probe
     ships: list[str] = []  # multi_ship
     lent: list[str] = []
+    idle: list[str] = []  # ... whose copy has ended or waits for work
     template: Template | None = None
     market: str | None = None  # supply_plan
     good: str | None = None
     source: str | None = None
     reason: str | None = None
     sold: int = 0
+    max_loss_per_unit: int | None = None
     expected_margin: int | None = None  # contract_plan
     borrowed: list[str] = []  # build_gate
     batches: dict[str, Batch] = {}

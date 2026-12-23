@@ -93,11 +93,12 @@ from actors.extraction.nearby import SELL_HERE_DISTANCE, market_here, nearby_mar
 from actors.extraction.rank import HAUL_TIME_VALUE, SIPHON_GOODS, Hauler, SiteRank, good_values, rank_sites
 from actors.extraction.rates import DEFAULT_RATE, rate_of
 from actors.extraction.reach import SiteUnreachable
+from actors.extraction.relocation import approach_station, station_seconds
 from actors.extraction.sell_here import NoSaleMarket, resolve_sell_at, sale_values, site_goods
 from actors.extraction.site import SiteSpec
 from actors.extraction.stand import SiteRole, SiteStand, SiteStandState
 from actors.extraction.state import DEFAULT_MIN_VALUE_SHARE, ExtractionError, ExtractionState, stop_extraction
-from actors.extraction.survey_job import survey_sites_job
+from actors.extraction.survey_job import survey_blocker, survey_sites_job
 from actors.extraction.view import extraction_view
 
 __all__ = [
@@ -108,5 +109,6 @@ __all__ = [
     "SiteRole", "SiteSpec", "SiteStand", "SiteStandState", "craft_of", "extraction_job", "extraction_view",
     "flight_seconds",
     "fuel_stations", "good_values", "nearby_markets", "rank_sites", "resolve_sell_at", "site_access",
-    "SiteUnreachable", "stop_extraction", "survey_candidates", "survey_sites_job", "within_reach",
+    "SiteUnreachable", "approach_station", "station_seconds", "stop_extraction", "survey_blocker", "survey_candidates",
+    "survey_sites_job", "within_reach",
 ]

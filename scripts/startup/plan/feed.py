@@ -4,9 +4,10 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from scripts.startup.api import SupplyChain
-from scripts.startup.plan.build import source_of
-from scripts.startup.plan.model import AUTO, BUY, EXTRACT, GatePlan
+from scripts.startup.plan.build import pick_maker
+from scripts.startup.plan.model import AUTO, BUY, EXTRACT, GatePlan, Maker
 from scripts.startup.plan.schedule import low, rate
+from scripts.startup.plan.tree import Walk
 
 
 @dataclass(frozen=True)
@@ -15,25 +16,27 @@ class Feed:
     good: str  # the input
     source: str  # EXTRACT (divert our mining) or BUY (capped loss)
     material: str  # the gate material it is for
+    depth: int = 1  # steps down the chain from that material
 
     @property
     def key(self) -> str:
         return f"feed:{self.market}:{self.good}"
 
 
-def feed_targets(plan: GatePlan, chain: SupplyChain | None) -> list[Feed]:
-    """Every input of every material at its maker; a bought input's own raw inputs go to that input's maker (IRON_ORE
-    to where IRON is made, which keeps it cheap). Materials or inputs without a known maker are left out."""
-    out: list[Feed] = []
+def feed_targets(plan: GatePlan, chain: SupplyChain | None, makers: dict[str, list[Maker]] | None = None,
+                 needs: dict[str, int] | None = None) -> list[Feed]:
+    """Every input of every material at its maker, and so on down the whole chain (`tree.Walk`): the makers are the
+    markets' current ones (`makers`), else the plan's. Materials without a known maker, or with nothing left in
+    `needs`, are left out."""
+    if chain is None:
+        return [Feed(m.maker.market, i.good, i.source, m.good) for m in plan.materials
+                if m.maker and (needs is None or needs.get(m.good, 0) > 0) for i in m.inputs]
+    walk = Walk(plan, chain, makers or {})
     for material in plan.materials:
-        if material.maker is None:
-            continue
-        for item in material.inputs:
-            out.append(Feed(material.maker.market, item.good, item.source, material.good))
-            if item.source == BUY and item.maker is not None and chain is not None:
-                out += [Feed(item.maker.market, raw, EXTRACT, material.good) for raw in chain.inputs(item.good)
-                        if source_of(raw, chain) == EXTRACT]
-    return list(dict.fromkeys(out))
+        maker = pick_maker(walk.makers.get(material.good, [])) or material.maker
+        if maker is not None and (needs is None or needs.get(material.good, 0) > 0):
+            walk.down(material.good, maker.market, material.good, 1)
+    return [Feed(market, good, *rest) for (market, good), rest in walk.found.items()]
 
 
 def feed_units(feed: Feed, remaining: int, plan: GatePlan, now: datetime, hours: float, window: float,

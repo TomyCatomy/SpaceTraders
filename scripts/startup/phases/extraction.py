@@ -37,7 +37,8 @@ def extraction(obs: Observation, progress: Progress, cfg: StartupConfig, phase: 
         return []  # it was stopped from outside: not started again
     crew = extraction_crew(obs, cfg, mine=obs.surveys >= cfg.min_surveys, refused=progress.refused_sites,
                            inputs=plan_inputs(obs, progress))
-    reasons = _out_of_reach(obs, progress.refused_sites, cfg)
+    blocked = [f"no survey possible: {ship}: {why}" for ship, why in sorted(obs.survey_blocked.items())]
+    reasons = _out_of_reach(obs, progress.refused_sites, cfg) + blocked
     if crew is None:
         why = "; ".join(reasons) or f"no site to run yet ({obs.surveys} of {cfg.min_surveys} surveys cached)"
         return [wait("extraction", f"waiting: {why}")]
@@ -86,10 +87,15 @@ def _out_of_reach(obs: Observation, refused: dict[str, int], cfg: StartupConfig)
         if not view.reachable:
             out.append(f"no reachable {label} site: {', '.join(view.known)} out of reach of its ships")
         elif not any(view.within(w) for w in view.reachable):
-            out.append(f"no {label} site within a {cfg.site_flight_max} s flight: {', '.join(view.reachable)}")
+            out.append(f"no {label} site {_range_text(cfg)}: {', '.join(view.reachable)}")
         elif view.choices and not any(view.within(c.waypoint) for c in view.choices):
             far = ", ".join(c.waypoint for c in view.choices)
-            out.append(f"no surveyed {label} site within a {cfg.site_flight_max} s flight: {far}")
+            out.append(f"no surveyed {label} site {_range_text(cfg)}: {far}")
         elif view.choices and usable_choice(view, refused) is None:
             out.append(f"no {label} site left to try: {', '.join(c.waypoint for c in view.choices)} refused")
     return out
+
+
+def _range_text(cfg: StartupConfig) -> str:
+    return (f"within a {cfg.site_flight_max} s flight of a fuel station and a relocation of "
+            f"{cfg.site_relocation_max} s")

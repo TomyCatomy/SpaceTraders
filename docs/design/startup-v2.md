@@ -236,7 +236,9 @@ Steps 1-9 and 10, 12, 13 are built; 11 only in part. Where the code deviates fro
 - **Several mining sites** (user, 2026-12-22): the extraction runs up to `mine_sites` (2) mining sites so every raw
   good the plan wants is mined (`phases/mining.py` `further_site`); 4 miners, shared between the sites.
 - **Flight cap** (user, 2026-12-22): a mining, siphon or survey site is used only if each ship that would work it
-  flies there (all hops, DRIFT included) within `site_flight_max` (1 h); else it is skipped. Set-up sites stay. A
+  flies there from the site's nearest fuel station (DRIFT included) within `site_flight_max` (1 h), and can get
+  there from where it is within `site_relocation_max` (8100 s, one relocation; user, 2026-12-23); else it is
+  skipped. Set-up sites stay. A
   surveyor that strayed out of range still surveys within the miners' range.
 - **Surplus buying** (user, 2026-12-22: idle credits go into the gate): from `gate_surplus` credits the supply brake
   is off and the cap is `gate_surplus_multiple` x resting for the material with the most left (`gate_surplus_ahead` for

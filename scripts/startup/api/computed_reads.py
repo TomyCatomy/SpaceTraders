@@ -19,9 +19,9 @@ class HqComputedReads(HistoryReads):
         return await self._get(f"/systems/{system}/flight-times", list[computed.FlightTime], ship=ships, site=sites,
                                drift=drift)
 
-    async def survey_tour(self, ship: str, **params: Any) -> bool:
-        """Whether the `survey_sites` job would take `ship` (params `drift`, `within`, `near`)."""
-        return (await self._get(f"/fleet/ships/{ship}/survey-tour", computed.SurveyTour, **params)).takes
+    async def survey_tour(self, ship: str, **params: Any) -> computed.SurveyTour:
+        """Whether the `survey_sites` job would take `ship` (params `drift`, `within`, `near`, `relocation`)."""
+        return await self._get(f"/fleet/ships/{ship}/survey-tour", computed.SurveyTour, **params)
 
     async def ship_specs(self) -> dict[str, computed.ShipSpec]:
         return await self._get("/ship-types/specs", dict[str, computed.ShipSpec])

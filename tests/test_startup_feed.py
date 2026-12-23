@@ -102,6 +102,12 @@ def test_the_feed_that_has_waited_longest_goes_first():
     from actors.extraction import ExtractionState
     obs.running, obs.mined = views(ExtractionState(sites=[])), {"IRON_ORE", "QUARTZ_SAND"}
     [action] = [a for a in _orders(obs, run) if isinstance(a.command, StartOperation)]
+    assert action.key == "feed:F52:QUARTZ_SAND"  # never tried, and nearer the gate than the never tried IRON_ORE
+    run.attempts[action.key] = NOW
+    [action] = [a for a in _orders(obs, run) if isinstance(a.command, StartOperation)]
+    assert action.key == "feed:F52:IRON"  # equal supply: the nearer of the two waiting goes first
+    run.attempts[action.key] = NOW
+    [action] = [a for a in _orders(obs, run) if isinstance(a.command, StartOperation)]
     assert action.key == "feed:H60:IRON_ORE"
 
 

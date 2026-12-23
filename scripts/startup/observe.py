@@ -33,6 +33,7 @@ class Observation:
     feeders: set[str] = field(default_factory=set)  # cargo ships kept for feeding the gate's makers
     mined: set[str] = field(default_factory=set)  # goods running extraction sites yield
     traders: dict[str, dict] = field(default_factory=dict)  # raw input -> market -> (sells it, its supply)
+    quotes: dict = field(default_factory=dict)  # (market, good) -> its last known price row (PLAN on)
     incoming: int = 0  # ships being handed over (bought, not yet delivered)
     gate: str | None = None  # the home system's JUMP_GATE
     gate_complete: bool | None = None  # None: not known yet
@@ -40,6 +41,7 @@ class Observation:
     command_targets: bool = False  # the command ship has sites it could survey (observe_survey.py, FLEET on)
     command_surveyed: bool = False  # its survey tour has been started (ever)
     refused_surveys: list[str] = field(default_factory=list)  # survey targets refused for good (dispatcher)
+    survey_blocked: dict[str, str] = field(default_factory=dict)  # idle surveyor -> why it gets no tour (no surveys)
     cargo: dict[str, CargoOption] = field(default_factory=dict)  # cargo ship types sold, with their credits/h (TRADE)
     income: Income = field(default_factory=Income)  # measured contract and trade rates (from TRADE on)
     gate_goods: list[str] | None = None  # the gate's materials still missing (None: the site was never read)
@@ -49,6 +51,7 @@ class Observation:
     makers: dict[str, list[Maker]] = field(default_factory=dict)  # gate good -> markets exporting it (PLAN only)
     connections: list[str] | None = None  # the complete gate's connected gates (cfg.next_hooks, EARN)
     beyond: dict[str, list[str]] = field(default_factory=dict)  # their systems -> shipyards cached there
+    chain_makers: dict[str, list[Maker]] = field(default_factory=dict)  # ... for every good down the chain (PLAN)
     watch: list[str] = field(default_factory=list)  # the gate materials' makers (PLAN on)
     feed_sales: dict = field(default_factory=dict)  # (operation, good) -> units it sold lately (the checks)
     bought_at: dict[str, datetime] = field(default_factory=dict)  # good -> our latest purchase (the checks)
