@@ -6,10 +6,13 @@ from hq.routes import (
     budgets,
     cache,
     construction,
+    dispatcher,
+    estimates,
     events,
     explore,
     extraction,
     fleet,
+    game,
     health,
     ledger,
     operation_lifecycle,
@@ -35,4 +38,5 @@ ROUTERS = [health.router, stalled.router, actors.router, events.router, automati
            orders.router, cache.router, ledger.router, shipyards.router,
            prospects.router, opportunities.router, outcomes.router,
            scouting.router, explore.router, requests.router, construction.router,
-           extraction.router, supply_chain.router]
+           extraction.router, supply_chain.router,
+           game.router, estimates.router, dispatcher.router]

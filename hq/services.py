@@ -17,7 +17,7 @@ import actors
 from actors.dispatcher import Dispatcher, DispatcherPolicy
 from actors.fetch import FetchAgentState
 from client.agent import Agent
-from client.client import API_BASE_URL, Client
+from client.client import Client
 from client.contracts import Contracts
 from client.fleet import Fleet
 from client.httpx_wrapping.internal_client import InternalClient
@@ -72,7 +72,7 @@ async def live_services(settings: HQSettings) -> AsyncIterator[HQServices]:
     import_actor_modules()
     clock, store = RealClock(), StateStore.sqlite(settings.db_path)
     recorder = ApiUsageRecorder(store.engine)  # flushed every minute, and once more after the scheduler closed
-    async with recorder.running(), ApiScheduler() as scheduler, _api(settings.agent_token, scheduler) as api:
+    async with recorder.running(), ApiScheduler() as scheduler, _api(settings, scheduler) as api:
         scheduler.add_observer(recorder)
         agent = await _checked_agent(api)
         cache = SqlFetchCache(store.engine, agent_symbol=agent.symbol)
@@ -86,10 +86,10 @@ async def live_services(settings: HQSettings) -> AsyncIterator[HQServices]:
 
 
 @asynccontextmanager
-async def _api(token: str, scheduler: ApiScheduler) -> AsyncIterator[Client]:
-    async with httpx.AsyncClient(base_url=API_BASE_URL, limits=httpx.Limits(max_connections=10)) as http:
+async def _api(settings: HQSettings, scheduler: ApiScheduler) -> AsyncIterator[Client]:
+    async with httpx.AsyncClient(base_url=settings.game_url, limits=httpx.Limits(max_connections=10)) as http:
         internal = InternalClient(http, scheduler)
-        internal.set_auth_token(token)
+        internal.set_auth_token(settings.agent_token)
         yield Client(internal, Agent(internal), Contracts(internal), Fleet(internal), Systems(internal))
 
 

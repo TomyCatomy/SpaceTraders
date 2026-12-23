@@ -18,6 +18,10 @@ class _FleetViews:
     _supervisor: Supervisor
     _dispatcher_state: Callable[[], DispatcherState]
 
+    def scan_state(self) -> DispatcherState:
+        """The dispatcher's state as of its last step: the last scan's ships, refused targets, policy. Read only."""
+        return self._dispatcher_state()
+
     def fleet_ships(self, state: str | None = None, operation: str | None = None,
                     system: str | None = None) -> list[dict[str, Any]]:
         """Every ship of the last scan by symbol; filters: `state`, `operation` (also a lent ship's home), `system`."""

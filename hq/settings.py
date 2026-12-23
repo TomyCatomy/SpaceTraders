@@ -5,6 +5,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from client.client import API_BASE_URL
+
 TOKEN_VARIABLE = "SPACETRADERS_AGENT_TOKEN"
 
 
@@ -29,6 +31,7 @@ class HQSettings:
 
     - HQ_HOST (127.0.0.1): bind address. There is no authentication yet: keep it on localhost.
     - HQ_PORT (8000)
+    - HQ_GAME_URL (the official API): base URL of the game server, e.g. a test server.
     - HQ_DB (state.db): the actor database; the cache goes to state.cache.db next to it. HQ resumes every unfinished
       actor stored there, so give each running process its own database.
     - HQ_CORS_ORIGINS (none): comma-separated origins a browser front end may call the API from.
@@ -46,6 +49,7 @@ class HQSettings:
     agent_token: str | None = field(default=None, repr=False)
     events_heartbeat_seconds: float = 15.0
     events_queue_size: int = 1000
+    game_url: str = API_BASE_URL
 
     @classmethod
     def from_env(cls, environ: dict[str, str] | None = None) -> "HQSettings":
@@ -59,4 +63,5 @@ class HQSettings:
                    initial_policy=json.loads(policy) if policy else None,
                    agent_token=token or None,
                    events_heartbeat_seconds=float(env.get("HQ_EVENTS_HEARTBEAT", "15")),
-                   events_queue_size=int(env.get("HQ_EVENTS_QUEUE", "1000")))
+                   events_queue_size=int(env.get("HQ_EVENTS_QUEUE", "1000")),
+                   game_url=env.get("HQ_GAME_URL") or API_BASE_URL)
