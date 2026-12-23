@@ -1,10 +1,12 @@
 """Where probes park and when a ship purchase starts: pure decisions over an Observation."""
 import math
+from dataclasses import replace
 
 from scripts.startup.actions import Action, start, wait
 from scripts.startup.config import PROBE, SHUTTLE, StartupConfig
 from scripts.startup.fleet import FEEDERS, TYPE_CLASS
 from scripts.startup.observe import Observation
+from scripts.startup.payback import horizon, pays_back
 from scripts.startup.progress import Progress
 from scripts.startup.scouting import scout_count
 
@@ -62,9 +64,19 @@ def fleet_missing(obs: Observation, cfg: StartupConfig) -> list[tuple[str, int]]
 
 def purchase_wait(obs: Observation, progress: Progress, cfg: StartupConfig, key: str, ship_type: str,
                   price: int) -> Action | None:
-    """Why a purchase of `ship_type` at about `price` cannot start now (a wait), or None: the credits cover the price
-    and the budget has it free, the dispatcher scanned the fleet after the last order of
-    this type, and `buy_retry` passed."""
+    """Why a purchase of `ship_type` at about `price` cannot start now (a wait), or None: it pays back in time
+    (payback.py), the credits cover the price and the budget has it free, the dispatcher scanned the fleet after the
+    last order of this type, and `buy_retry` passed. A wait for a ship that pays back keeps it wanted (the ship fund
+    saves for it)."""
+    if not pays_back(price, ship_type, obs, progress, cfg):
+        return wait(key, f"{ship_type}: at {price} it would not pay back in the {horizon(obs, progress, cfg):.1f} h "
+                         "left (before the gate, after it before the server reset)")
+    waiting = _short(obs, progress, cfg, key, ship_type, price)
+    return None if waiting is None else replace(waiting, wants=price)
+
+
+def _short(obs: Observation, progress: Progress, cfg: StartupConfig, key: str, ship_type: str,
+           price: int) -> Action | None:
     if obs.credits is None or obs.credits < price:
         return wait(key, f"{ship_type}: credits {obs.credits} < price {price}")
     room = None if obs.ship_room is None else obs.ship_room()
@@ -105,5 +117,6 @@ def purchase(obs: Observation, progress: Progress, cfg: StartupConfig, ship_type
         if ship_type == SHUTTLE else 0  # the order counts the whole fleet, feeders included
     state = {"kind": "buy_ships", "order": {ship_type: target + kept}, "fleet_target": True, "system": obs.system,
              "shipyard": yards[0]}
-    return start(key, f"buy {ship_type} up to {target} (have {owned(obs, ship_type)}) at {yards[0]}, price about "
-                      f"{price}, credits {obs.credits}", state)
+    action = start(key, f"buy {ship_type} up to {target} (have {owned(obs, ship_type)}) at {yards[0]}, price about "
+                        f"{price}, credits {obs.credits}", state)
+    return replace(action, wants=price)

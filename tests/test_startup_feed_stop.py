@@ -78,3 +78,14 @@ def test_spare_feeders_go_to_the_trade_pool_once_their_chain_is_done():
     assert [a.returned for a in released] == ships[:3]  # three feeds are left of FAB's chain
     done = look({}, feeds=[], spec="FP" + "H" * 7, complete=True, running=[pool("A-9")])
     assert [a.returned for a in decided(done, feeders=ships)] == ships
+
+
+def test_a_material_nearly_done_is_fed_no_more_while_a_dear_rest_is():
+    priced = plan()
+    for material in priced.materials:
+        material.resting = 3_000
+    feeds = [f for f in EXCLUSIVE + SHARED]
+    obs = look({"FAB": 500, "ADV": 24}, feeds=feeds)  # 1.5M of FAB, 72,000 of ADV
+    orders = [a.command for a in decided(obs, plan=priced) if isinstance(a.command, UpdateOperation)]
+    by_id = {r.actor_id: (r.market, r.good) for r in obs.of_kind("supply_plan")}
+    assert {by_id[o.operation_id] for o in orders} == set(EXCLUSIVE)

@@ -36,7 +36,7 @@ def extraction(obs: Observation, progress: Progress, cfg: StartupConfig, phase: 
     if EXTRACTION_STARTED in progress.milestones:
         return []  # it was stopped from outside: not started again
     crew = extraction_crew(obs, cfg, mine=obs.surveys >= cfg.min_surveys, refused=progress.refused_sites,
-                           inputs=plan_inputs(obs, progress))
+                           inputs=plan_inputs(obs, progress, cfg))
     blocked = [f"no survey possible: {ship}: {why}" for ship, why in sorted(obs.survey_blocked.items())]
     reasons = _out_of_reach(obs, progress.refused_sites, cfg) + blocked
     if crew is None:

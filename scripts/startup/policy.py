@@ -27,9 +27,10 @@ def scout_rule() -> Rule:
 
 
 def contract_rule(cfg: StartupConfig) -> Rule:
-    """The command ship's contract rule. Only `route_trade`: the contract's goods are the budget's first claim, and
-    the trading budget (trade_budget.py) holds what trading and contracts seed growth with."""
-    params = {"route_trade": True} if cfg.route_trade else None
+    """The command ship's contract rule. No reserve: the contract's goods are the budget's first claim, and the
+    trading budget (trade_budget.py) holds what trading and contracts seed growth with. It borrows `contract_borrow`
+    pool ships (0: they earn more trading)."""
+    params = {"borrow": cfg.contract_borrow, **({"route_trade": True} if cfg.route_trade else {})}
     return _rule("startup-contract", "contract", Match(roles=["COMMAND"]), params)
 
 

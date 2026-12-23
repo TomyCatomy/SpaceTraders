@@ -1,4 +1,5 @@
-"""REFILL, every phase from FLEET on: keep the trade pool at `trade_ships` cargo ships, buying what left it for good."""
+"""REFILL, every phase from FLEET on: keep the trade pool at `trade_ships` cargo ships, take in idle ones, and buy
+more while every ship trades and trading pays."""
 from scripts.startup import cargo
 from scripts.startup.actions import Action, wait
 from scripts.startup.api import AddMembers, BuyDetail
@@ -7,6 +8,7 @@ from scripts.startup.config import StartupConfig
 from scripts.startup.fleet import HAULERS, MINERS
 from scripts.startup.observe import Observation
 from scripts.startup.phases.common import extracting
+from scripts.startup.phases.traders import trades_waiting
 from scripts.startup.policy import EXTRACTION_STARTED, MINING_STARTED
 from scripts.startup.progress import Phase, Progress
 
@@ -15,36 +17,39 @@ KEY = "refill"
 
 def refill(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phase) -> list[Action]:
     """
-    The pool counts its running ships and the ones lent out of it (contracts and the gate borrow, and give back), so a
-    loan never buys anything; a ship that left for good (taken into the extraction, lost) is bought again: one
-    `AddMembers` buy entry of one at a time (handed to the pool when bought), at the cheapest known shipyard, as in
-    TRADE. Priority: the phase's own purchases come first. FLEET: waits while the extraction fleet is short (the pool
-    is untouched until EXTRACTION anyway). Nothing to do without a pool (it ended: nothing to hand
-    a ship to).
+    Cargo ships no actor holds (returned, or left held) join the pool at once. The pool counts its running ships and
+    the ones lent out of it (contracts and the gate borrow, and give back), so a loan alone never buys anything; a ship
+    that left for good is bought again, one `AddMembers` buy entry at a time. While trades wait, more are bought up to
+    `trade_ships_max` ships trading, if one pays back by the measured rate. Priority: the phase's own purchases come
+    first (FLEET: the extraction fleet). Nothing to do without a pool (it ended: nothing to hand a ship to).
     """
     pool = obs.trade_pool()
     if not cfg.pool_refill or cfg.trade_ships <= 0 or pool is None or phase in (Phase.DONE, Phase.TRADE):
         return []
-    members = obs.pool_members()
-    target = pool_target(obs, progress, cfg)
-    if len(members) >= target:
+    if strays := _strays(obs, progress):
+        return [_adopt(pool, strays)]
+    members, target = obs.pool_members(), pool_target(obs, progress, cfg)
+    short = len(members) < target
+    if not short and not (trades_waiting(obs) and len(pool.ships) < cfg.trade_ships_max):
         return []
+    what = f"trade pool {len(members)} of {target}" if short else f"{len(pool.ships)} ships trade and more would pay"
     if "buy_ships" in obs.running_kinds():
-        return [wait(KEY, f"trade pool {len(members)} of {target}: a ship purchase is running")]
-    if strays := _strays(obs, progress):  # a handover a restart cut short: bought for the pool, held by no actor
-        return [_adopt(pool, strays[:target - len(members)])]
-    if phase is Phase.FLEET and (short := fleet_missing(obs, cfg)):
-        return [wait(KEY, f"trade pool {len(members)} of {target}: the extraction fleet comes first {short}")]
+        return [wait(KEY, f"{what}: a ship purchase is running")]
+    if phase is Phase.FLEET and (missing := fleet_missing(obs, cfg)):
+        return [wait(KEY, f"{what}: the extraction fleet comes first {missing}")]
+    return _buy(obs, progress, cfg, pool, what, short)
+
+
+def _buy(obs: Observation, progress: Progress, cfg: StartupConfig, pool, what: str, short: bool) -> list[Action]:
     ship_type = cargo.choose(obs.cargo, cfg)
     option = obs.cargo.get(ship_type)
     price = option.price if option else obs.prices.get(ship_type) or cfg.price_estimates.get(ship_type, 0)
     waiting = purchase_wait(obs, progress, cfg, f"{KEY}:{ship_type}", ship_type, price)
     if waiting is not None:
-        return [wait(KEY, f"trade pool {len(members)} of {target}: {waiting.text}")]
+        return [Action(KEY, f"{what}: {waiting.text}", wants=waiting.wants)]
     order = AddMembers(operation_id=pool.actor_id, buy=[BuyDetail(type=ship_type, count=1)])
-    return [Action(f"{KEY}:{ship_type}", f"refill the trade pool {pool.actor_id}: {len(members)} of {target} "
-                   f"cargo ships (the others left it for good); buy {ship_type} for it, price about {price}, credits "
-                   f"{obs.credits}", order)]
+    return [Action(f"{KEY}:{ship_type}", f"refill the trade pool {pool.actor_id}: {what}; buy {ship_type} for it, "
+                   f"price about {price}, credits {obs.credits}", order, wants=price)]
 
 
 def pool_target(obs: Observation, progress: Progress, cfg: StartupConfig) -> int:
@@ -61,10 +66,13 @@ def _gate_open(obs: Observation, phase: Phase) -> bool:
 
 
 def _strays(obs: Observation, progress: Progress) -> list[str]:
-    """Cargo ships no actor holds, once the extraction runs (before, they are its transports to be)."""
-    if EXTRACTION_STARTED not in progress.milestones:
+    """Cargo ships no actor holds and the pool has not lent, once the extraction runs (before, they are its
+    transports to be). None while a purchase is handed over: its ship is about to be held by its receiver."""
+    handing = obs.incoming or "buy_ships" in obs.running_kinds()
+    if EXTRACTION_STARTED not in progress.milestones or handing:
         return []
-    held = extracting(obs)
+    pool = obs.trade_pool()
+    held = extracting(obs) | set(pool.ships) | set(pool.lent)
     free = [s for s in obs.free(HAULERS) if s not in held]
     if MINING_STARTED not in progress.milestones and obs.classes().get(MINERS):
         return free[1:]  # one stays free: the mining site's store
@@ -72,6 +80,6 @@ def _strays(obs: Observation, progress: Progress) -> list[str]:
 
 
 def _adopt(pool, strays: list[str]) -> Action:
-    """Cargo ships no actor holds join the pool (a fallback: a handover cut short by a restart)."""
+    """Cargo ships no actor holds join the pool (that also lifts a hold on them)."""
     return Action("pool:adopt", f"{strays} are held by no actor: add them to the trade pool {pool.actor_id}",
                   AddMembers(operation_id=pool.actor_id, ships=strays))

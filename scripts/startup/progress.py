@@ -69,6 +69,8 @@ class Progress(BaseModel):
     refused_sites: dict[str, int] = {}  # site -> starts that named it and were refused
     frozen: bool | None = None  # the world's market simulation looks frozen (freeze_note.py); None: not judged yet
     freeze_since: datetime | None = None  # since when it looks frozen
+    ship_fund: int = 0  # the ship fund's target (ship_fund.py)
+    reset_at: datetime | None = None  # the server's next reset (reset.py)
     pool_target_cut: list[str] = []  # pool ships the script deliberately took out for good: each cuts the pool's target
     plan: GatePlan | None = None  # the gate plan (phases/plan.py); kept across restarts
     checks: dict[str, Any] = {}  # the effect checks' clocks (checks/)

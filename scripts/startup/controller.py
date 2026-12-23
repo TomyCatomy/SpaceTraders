@@ -17,7 +17,9 @@ from scripts.startup.policy import desired_policy
 from scripts.startup.progress import Decision, Phase, Progress, save_progress
 from scripts.startup.rules import rule_actions
 from scripts.startup.runtime import StartupRuntime
+from scripts.startup.samples import sample_credits
 from scripts.startup.shadow import shadow
+from scripts.startup.ship_fund import keep_ship_fund
 from scripts.startup.stop_threshold import threshold_actions
 from scripts.startup.summary import write_summary
 from scripts.startup.waker import NextEvent, Waker, next_event_within
@@ -26,8 +28,7 @@ log = logging.getLogger("startup")
 
 
 class StartupController:
-    """
-    A front end of HQ over its HTTP API only: it sends rules, StartOperation, AddMembers / RemoveMembers,
+    """A front end of HQ over its HTTP API only: it sends rules, StartOperation, AddMembers / RemoveMembers,
     StopOperation and StartActor (reads, ship purchases, the borrowing gate). Every action is logged as a `Decision`
     (waiting reasons only when they change). `report` (JSON, plus markdown) is rewritten each tick and resumes a run.
     """
@@ -43,7 +44,7 @@ class StartupController:
         self.progress.runs += 1
         self.progress.command_mode_at = self.progress.command_mode_at or now
         self.progress.reach(self.progress.phase, now)
-        self._save()  # this run counts even if it is killed before its first look ends
+        self._save()  # this run counts even if killed before its first look ends
         async with Waker(self.rt, self.cfg.tick_seconds, next_event) as waker:
             while not await self.tick():
                 await waker.wait()
@@ -55,22 +56,28 @@ class StartupController:
             return False
         note_feeders(obs, self.progress)
         await self._rescan_after_orders(obs)
-        self._sample(obs)
+        sample_credits(self.progress, obs, self.cfg)
         self._note_contract_rate(obs)
         self._note_freeze(obs)
         keep_rows(self.progress, data_rows(obs, self.progress, self.cfg))
         lines = await shadow(obs, self.progress, self.cfg, lambda: obs.history, self.rt.hq)
         for key, text in lines + await feed_test(obs, self.progress, self.rt.hq, self.cfg):  # before decide
             self._log(obs.now, key, text)
-        for action in decide(self.progress.phase, obs, self.progress, self.cfg):
-            await self.apply(action, obs.now)
+        await self._act(obs)
         await self._policy(obs)  # after the decisions: a change of phase or of the command ship's mode counts now
         self.progress.fleet = obs.classes()
         if self.progress.phase is Phase.DONE and self.progress.finished_at is None:
             self.progress.finished_at = obs.now
-            self._sample(obs, force=True)
+            sample_credits(self.progress, obs, self.cfg, force=True)
         self._save()
         return self.progress.phase is Phase.DONE
+
+    async def _act(self, obs: Observation) -> None:
+        """Decide, save for the ship wanted, then apply."""
+        actions = decide(self.progress.phase, obs, self.progress, self.cfg)
+        await keep_ship_fund(self.rt.hq, obs, self.progress, actions)
+        for action in actions:
+            await self.apply(action, obs.now)
 
     async def apply(self, action: Action, now: datetime) -> None:
         if action.waiting:
@@ -126,13 +133,6 @@ class StartupController:
         if self._orders - orders:
             await self.rt.hq.rescan()
         self._orders = orders
-
-    def _sample(self, obs: Observation, force: bool = False) -> None:
-        samples = self.progress.credits
-        if obs.credits is None or (samples and samples[-1][0] == obs.now):
-            return
-        if force or not samples or (obs.now - samples[-1][0]).total_seconds() >= self.cfg.sample_every:
-            samples.append((obs.now, obs.credits))
 
     def _log(self, now: datetime, key: str, text: str, ok: bool | None = None, error: str | None = None) -> None:
         self.progress.decisions.append(Decision(at=now, phase=self.progress.phase, key=key, text=text, ok=ok,

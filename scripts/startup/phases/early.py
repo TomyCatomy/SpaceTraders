@@ -11,6 +11,7 @@ from scripts.startup.buying import (
 )
 from scripts.startup.config import PROBE, StartupConfig
 from scripts.startup.observe import Observation
+from scripts.startup.payback import pays_back
 from scripts.startup.phases.common import fetch
 from scripts.startup.progress import Phase, Progress
 from scripts.startup.scouting import scouting_note
@@ -48,8 +49,12 @@ def probes(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Act
     return [purchase(obs, progress, cfg, PROBE, max(base, have + 1) if wanted > base else wanted)]
 
 
+def _price(obs: Observation, cfg: StartupConfig, ship_type: str) -> int:
+    return obs.prices.get(ship_type) or cfg.price_estimates.get(ship_type, 0)
+
+
 def _affordable(obs: Observation, cfg: StartupConfig) -> bool:
-    price = obs.prices.get(PROBE) or cfg.price_estimates.get(PROBE, 0)
+    price = _price(obs, cfg, PROBE)
     return obs.credits is not None and obs.credits >= price
 
 
@@ -61,8 +66,10 @@ def fleet(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Acti
     """
     sold = {t for types in obs.yards.values() for t in types}
     wanted = cfg.extraction_fleet(pooled=obs.trade_pool() is not None)
-    for ship_type, missing in fleet_missing(obs, cfg)[:1]:
+    short = fleet_missing(obs, cfg)
+    late = [t for t, _ in short if not pays_back(_price(obs, cfg, t), t, obs, progress, cfg)]  # not waited for
+    for ship_type, missing in [s for s in short if s[0] not in late][:1]:
         return [purchase(obs, progress, cfg, ship_type, owned(obs, ship_type) + missing)]
     have = {t: owned_outside_pool(obs, t) for t, _ in wanted}
     return [advance(Phase.EXTRACTION, f"extraction fleet bought: {have} (types not sold here: "
-                                      f"{sorted({t for t, _ in wanted} - sold)})")]
+                                      f"{sorted({t for t, _ in wanted} - sold)}, too late to pay back: {late})")]

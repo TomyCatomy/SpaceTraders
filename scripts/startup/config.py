@@ -2,7 +2,7 @@
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
-from scripts.startup.plan_config import PlanSettings
+from scripts.startup.fleet_config import FleetSettings
 
 PROBE, MINER, SURVEYOR = "SHIP_PROBE", "SHIP_MINING_DRONE", "SHIP_SURVEYOR"
 SIPHON, SHUTTLE = "SHIP_SIPHON_DRONE", "SHIP_LIGHT_SHUTTLE"
@@ -23,7 +23,7 @@ CARGO_ESTIMATES = {SHUTTLE: 40, HAULER: 80}
 
 
 @dataclass(frozen=True)
-class StartupConfig(PlanSettings):
+class StartupConfig(FleetSettings):
     """
     Every threshold the controller decides with. The live numbers behind the defaults (agent CLBR234646):
 

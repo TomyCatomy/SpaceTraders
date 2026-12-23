@@ -131,6 +131,12 @@ It also defines `fuel` (`scripts/startup/fuel_budget.py`, `StartupConfig.fuel_bu
 routes and `funding` 10, so it is filled first and no request draws from it. Refuels and FUEL bought into the hold never
 ask the budget, so they can spend it.
 
+Third, `ships` (`scripts/startup/ship_fund.py`): the price of the ship the script wants next, routes SHIP only, filled
+after `trading` (funding: fuel 10, trading 2, ships 1), so it is saved for and nothing else takes it; removed while no
+ship is wanted. A ship is wanted only if it earns its price back before the gate is expected to be finished (the
+delivery pace of the last hours, `gate_eta.py`), after the gate before the server reset (`reset.py`), and within
+`ship_payback_hours` (`payback.py`).
+
 ## Cancelling a funding request
 
 `DELETE /budget/claims/{key}` (the keys of `GET /budget`) drops the request and refuses it until a restart. A ship

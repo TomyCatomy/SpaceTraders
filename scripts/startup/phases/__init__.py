@@ -18,6 +18,7 @@ from scripts.startup.phases.common import GATE_COMPLETE, TARGET_REACHED, refresh
 from scripts.startup.phases.early import boot, fleet, probes
 from scripts.startup.phases.extraction import extraction, extraction_phase
 from scripts.startup.phases.feed import feed
+from scripts.startup.phases.feed_crew import once_per_ship
 from scripts.startup.phases.feed_stop import wind_down
 from scripts.startup.phases.labels import label_operations
 from scripts.startup.phases.late import earn, gate
@@ -64,6 +65,7 @@ def decide(phase: Phase, obs: Observation, progress: Progress, cfg: StartupConfi
     later = PHASES[phase](obs, progress, cfg) + refilling + _gate_early(obs, progress, cfg, phase) + (
         extraction(obs, progress, cfg, phase) + siphons(obs, progress, cfg, phase) + feed(obs, progress, cfg, phase)
         + wind_down(obs, progress, cfg, phase))
+    later = once_per_ship(later)
     probes = [] if not phase.at_least(Phase.TRADE) or any(a.command is not None for a in later) else (
         topup(obs, progress, cfg, phase))
     scouts = consolidate_scouts(obs) if phase.at_least(Phase.PROBES) else []

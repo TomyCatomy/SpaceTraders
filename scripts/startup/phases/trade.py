@@ -81,4 +81,4 @@ def _buy(obs: Observation, progress: Progress, cfg: StartupConfig, ship_type: st
     return Action(key, f"buy cargo ship {have + 1} of {cfg.trade_ships}: {ship_type} for the trade pool "
                        f"({'a new operation, the pool starts with it' if pool is None else pool.actor_id}), price "
                        f"about {price}, credits {obs.credits}; {why}", order,
-                  milestone=milestone)
+                  milestone=milestone, wants=price)

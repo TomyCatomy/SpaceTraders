@@ -11,6 +11,7 @@ from scripts.startup.controller import StartupController
 from scripts.startup.policy import contract_rule
 from scripts.startup.progress import Progress, load_progress
 from scripts.startup.register import API_BASE_URL, RegistrationError, ensure_agent_token
+from scripts.startup.reset import next_reset
 from scripts.startup.runtime import Clock, StartupRuntime, SystemClock
 from scripts.startup.serve import LOOPBACK, Launch, running_hq
 from scripts.startup.waker import NextEvent, next_event_within
@@ -63,6 +64,7 @@ async def run_startup(options: StartupOptions, hooks: RunHooks | None = None) ->
     progress = load_progress(options.report) or new_progress(options)
     progress.target_credits = options.config.target_credits
     progress.config = options.config.as_dict()
+    progress.reset_at = await next_reset(hooks.base_url, hooks.transport) or progress.reset_at
     async with running_hq(_launch(options, hooks, token)) as hq:
         agent = await hq.agent()
         if agent is None or agent.agent.symbol != options.symbol.upper():

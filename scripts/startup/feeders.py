@@ -11,7 +11,8 @@ def note_feeders(obs: Observation, progress: Progress) -> None:
     """Remember the ship of every running feed operation (a bought one is only known once it runs)."""
     feeding = {i for i, op in obs.operations.items() if any(x.startswith(FEED_LABEL) for x in op.get("labels") or [])}
     ships = {s.ship for s in obs.of_kind("supply_plan") if s.actor_id in feeding}
-    back = set(progress.borrowed_feeders) & set(obs.pool_members())  # in the pool again: no feeder any more
+    pool = obs.trade_pool()  # a ship in the pool again is no feeder any more
+    back = set(progress.feeders) & set(pool.ships if pool is not None else [])
     progress.borrowed_feeders = [s for s in progress.borrowed_feeders if s not in back]
     progress.feeders = sorted((set(progress.feeders) - back) | ships | set(progress.borrowed_feeders))
     obs.feeders = set(progress.feeders)

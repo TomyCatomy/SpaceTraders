@@ -17,6 +17,7 @@ class Action:
     plan: Any = None  # the GatePlan to store in Progress (after the command, if it succeeded)
     borrow: str | None = None  # a pool ship that now feeds (feeders.py), recorded once the command succeeded
     returned: str | None = None  # ... and one that goes back to the pool
+    wants: int = 0  # the price of a ship it needs: saved for (ship_fund.py)
     quiet: bool = False  # routine (e.g. re-reading the credits): not a Decision in the report unless it fails
 
     @property

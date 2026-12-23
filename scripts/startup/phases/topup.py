@@ -28,4 +28,4 @@ def topup(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phase
     if action.waiting:
         return [action]
     return [Action(action.key, f"probes {have} of {wanted} wanted ({scouting_note(obs, cfg)}): {action.text}",
-                   action.command)]
+                   action.command, wants=action.wants)]

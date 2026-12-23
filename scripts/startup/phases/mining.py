@@ -3,6 +3,7 @@ from scripts.startup.actions import Action, wait
 from scripts.startup.api import AddMembers, RemoveMembers, RunningActor, SetExtractionSale, Site, StopOperation, given
 from scripts.startup.config import StartupConfig
 from scripts.startup.crew import Crew, named_site, share, site_miners
+from scripts.startup.feed_needs import feed_needs
 from scripts.startup.fleet import MINERS, SURVEYORS
 from scripts.startup.observe import Observation
 from scripts.startup.plan import wanted_goods
@@ -13,8 +14,8 @@ from scripts.startup.sites import SiteView, hits, usable_choice
 SETTINGS = ("prefer_goods", "goods", "keep", "jettison", "backup")
 
 
-def plan_inputs(obs: Observation, progress: Progress) -> list[str]:
-    needs = {} if obs.gate_complete else obs.gate_needs
+def plan_inputs(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[str]:
+    needs = {} if obs.gate_complete else feed_needs(obs, progress, cfg)
     return list(wanted_goods(progress.plan, obs.chain, needs)) if progress.plan else []
 
 
@@ -42,7 +43,7 @@ def _first_site(obs: Observation, progress: Progress, cfg: StartupConfig, op: Ru
                 miners: list[str]) -> list[Action]:
     if obs.surveys < cfg.min_surveys or obs.sites is None:
         return [wait("extraction", f"mining follows: {obs.surveys} of {cfg.min_surveys} surveys cached")]
-    inputs = plan_inputs(obs, progress)
+    inputs = plan_inputs(obs, progress, cfg)
     crew = site_miners(obs, cfg, miners, progress.refused_sites, inputs)
     spec = named_site({"mode": "MINE", "extractors": crew}, obs, cfg, progress.refused_sites, inputs)
     if spec is None:
@@ -66,7 +67,7 @@ def _complete(obs: Observation, progress: Progress, cfg: StartupConfig, op: Runn
 def _settings(obs: Observation, progress: Progress, cfg: StartupConfig, waypoint: str) -> dict:
     """What a mining site the operation starts with would have (crew.named_site): keep and survey for the plan's
     goods it yields, overridden by the configured site params."""
-    prefer = [g for g in plan_inputs(obs, progress) if g in _yields(obs, waypoint)]
+    prefer = [g for g in plan_inputs(obs, progress, cfg) if g in _yields(obs, waypoint)]
     planned = {"prefer_goods": prefer, "goods": {g: "keep" for g in prefer}} if prefer else {}
     extra = cfg.extraction_site_params.get("MINE") or {}
     return {**planned, **{k: v for k, v in extra.items() if k in SETTINGS}}
@@ -86,7 +87,7 @@ def further_site(obs: Observation, progress: Progress, cfg: StartupConfig, op: R
     at no site, else one moved off a site that has two or more. While no surveyed asteroid yields them, wait (the
     surveyors go on). With everything yielded, miners still at no site join the first one.
     """
-    inputs = plan_inputs(obs, progress)
+    inputs = plan_inputs(obs, progress, cfg)
     covered = {g for s in sites for g in [*s.prefer_goods, *s.goods, *_yields(obs, s.waypoint)]}
     missing = [g for g in inputs if g not in covered]
     free = [m for m in miners if not any(m in s.extractors for s in sites)]

@@ -3,11 +3,13 @@ from scripts.startup.actions import Action, wait
 from scripts.startup.api import SlotEntry, StartOperation
 from scripts.startup.config import StartupConfig
 from scripts.startup.experiment import held_market
+from scripts.startup.feed_needs import feed_needs
 from scripts.startup.feeders import FEED_LABEL
 from scripts.startup.fleet import FEEDERS
 from scripts.startup.observe import Observation
-from scripts.startup.phases.feed_crew import give_back, more
+from scripts.startup.phases.feed_crew import give_back, more, price_of
 from scripts.startup.phases.feed_pause import glutted, paused, stop_losses, supply_of
+from scripts.startup.phases.traders import trades_waiting
 from scripts.startup.plan import EXTRACT, SUPPLY_ORDER, Feed, feed_source, feed_targets, feed_units
 from scripts.startup.progress import Phase, Progress
 
@@ -29,11 +31,12 @@ def feed(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phase)
         return []
     running = {(s.market, s.good) for s in obs.of_kind("supply_plan")}
     held = held_market(progress, cfg)  # the feeding test (experiment.py)
-    wanted = [t for t in feed_targets(progress.plan, obs.chain, obs.chain_makers, obs.gate_needs) if t.market != held]
+    needs = feed_needs(obs, progress, cfg)
+    wanted = [t for t in feed_targets(progress.plan, obs.chain, obs.chain_makers, needs) if t.market != held]
     targets = sorted(wanted, key=lambda t: (_level(obs, t), t.depth, t.key in progress.attempts,
                                             progress.attempts.get(t.key, obs.now)))
-    scarce = any(_scarce(obs, t) and (t.market, t.good) not in running and _startable(obs, cfg, t) for t in targets)
-    back = [] if scarce else give_back(obs, progress)
+    waiting = [t for t in targets if (t.market, t.good) not in running and _startable(obs, cfg, t)]
+    back = give_back(obs, progress, cfg, any(_scarce(obs, t) for t in waiting), len(waiting))
     returning = {a.returned for a in back}
     started = []
     for target in targets:
@@ -83,9 +86,9 @@ def _start(obs: Observation, progress: Progress, cfg: StartupConfig, target: Fee
     if source != EXTRACT:
         loss = 0 if glutted(obs, target.market, target.good) else cfg.feed_loss_per_unit
         params |= {"max_loss_per_unit": loss, "max_total_loss": cfg.feed_total_loss,
-                   "borrow": cfg.feed_borrow}
+                   "borrow": 0 if trades_waiting(obs) else cfg.feed_borrow}
     order = StartOperation(kind="supply_market", ships={"command": [command]}, params=params,
                            labels=["startup", f"{FEED_LABEL}{target.good}"])
     text = (f"feed {units} {target.good} ({source}) to {target.market}, down the chain of {target.material} "
             f"({remaining} still needed); command ship {ship or 'a new shuttle'}")
-    return Action(target.key, text, order)
+    return Action(target.key, text, order, wants=price_of(obs, cfg) if ship is None else 0)

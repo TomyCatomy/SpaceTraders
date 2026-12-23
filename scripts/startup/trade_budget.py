@@ -5,6 +5,7 @@ from typing import Any
 from scripts.startup.api import HqClient
 
 NAME = "trading"
+FUNDING = PRIORITY = 2  # after the fuel budget (10), before the ship fund (1)
 TRADERS = ["multi_ship", "contract_plan"]  # the ledger's actor kinds of the pool and the contracts
 ROUTES = [{"kind": "CONTRACT", "boost": 1.5}, {"kind": "TRADE", "compounds": True},
           {"kind": "FEED", "main_first": True, "jumps": True}]
@@ -26,7 +27,8 @@ def trading_budget(obs: Any, price: float | None) -> dict | None:
         return None
     room = sum(obs.ships[s].cargo_capacity for s in traders(obs))
     feeding = {s.ship: s.market for s in obs.of_kind("supply_plan") if s.ship in obs.ships}
-    return {"target": round(room * price), "routes": ROUTES, "cargo_kinds": TRADERS,
+    return {"target": round(room * price), "routes": ROUTES, "cargo_kinds": TRADERS, "priority": PRIORITY,
+            "funding": FUNDING,
             "profit_cargo_kinds": ["supply_plan"],
             "cargo": {"ships": traders(obs), "destinations": feeding, "per_unit": price}}
 
