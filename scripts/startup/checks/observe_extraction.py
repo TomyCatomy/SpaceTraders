@@ -1,7 +1,6 @@
 """The extraction's reads: what each miner, siphon and surveyor has produced, and how far its site is."""
 from typing import Any
 
-from actors.extract import MINE
 from actors.extraction import craft_of, flight_seconds, fuel_stations
 from actors.trade import cached_coords
 from scripts.startup.checks.facts import ExtractorFact
@@ -17,7 +16,7 @@ def observe_extractors(obs: Observation, reader: Any) -> dict[str, ExtractorFact
     for state in runs:
         for site in state.sites:
             for ship in site.extractors:
-                role = "miner" if site.mode == MINE else "siphon"
+                role = "miner" if site.mode == "MINE" else "siphon"
                 out[ship] = ExtractorFact(role, site.waypoint, _marks(state, reader, ship),
                                           flight=_flight(reader, coords, stations, ship, site),
                                           why=_why(state, reader, ship))

@@ -59,9 +59,9 @@ class StartupController:
         self._note_contract_rate(obs)
         self._note_freeze(obs)
         keep_rows(self.progress, data_rows(obs, self.progress, self.cfg))
-        reader = self.rt.cache.reader
-        for key, text in (shadow(obs, self.progress, reader, self.cfg, lambda: obs.history)
-                          + feed_test(obs, self.progress, reader, self.cfg)):  # before decide: it holds feeds
+        lines = await shadow(obs, self.progress, self.rt.cache.reader, self.cfg, lambda: obs.history, self.rt.hq)
+        lines += await feed_test(obs, self.progress, self.rt.hq, self.cfg)  # before decide: it holds feeds
+        for key, text in lines:
             self._log(obs.now, key, text)
         for action in decide(self.progress.phase, obs, self.progress, self.cfg):
             await self.apply(action, obs.now)

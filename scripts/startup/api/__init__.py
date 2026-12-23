@@ -1,5 +1,6 @@
 """The script's side of HQ's HTTP API: its own types for what it sends, and the client that sends them. Nothing here
 imports the runtime; the types serialize to what HQ's routes read."""
+from scripts.startup.api.actors import Batch, RunningActor, Site, Template, given
 from scripts.startup.api.automation import (
     AddRule,
     DeleteRule,
@@ -29,15 +30,16 @@ from scripts.startup.api.commands import (
 )
 from scripts.startup.api.computed import SiteRank
 from scripts.startup.api.game import Construction, Contract, Market, Outcome, Price, SupplyChain, Survey, Waypoint
+from scripts.startup.api.history import LedgerEntry, LedgerGroup, MarketReads, PricePoint
 from scripts.startup.api.reads import HqUnavailable
 from scripts.startup.api.results import ErrorKind, Result
 from scripts.startup.api.views import AgentRead, DispatcherView, ShipInfo
 
 __all__ = [
-    "AddMembers", "AddRule", "AgentRead", "BuyDetail", "BuyEntry", "Construction", "Contract", "DeleteRule",
-    "DispatcherView", "Do", "ErrorKind", "HqClient", "HqUnavailable", "Join", "Market", "Match", "MoveMembers",
+    "AddMembers", "AddRule", "AgentRead", "Batch", "BuyDetail", "BuyEntry", "Construction", "Contract", "DeleteRule",
+    "DispatcherView", "Do", "ErrorKind", "HqClient", "HqUnavailable", "Join", "LedgerEntry",
+    "LedgerGroup", "Market", "MarketReads", "PricePoint", "Match", "MoveMembers",
     "OrderRules", "Outcome", "Policy", "Price", "RemoveMembers", "Result", "Rule", "SetAutomation", "SetExtractionSale",
-    "ShipInfo",
-    "SiteRank", "SlotEntry", "Start", "StartActor", "StartOperation", "StopOperation", "SupplyChain", "Survey",
-    "UpdateOperation", "UpdateRule", "Waypoint",
+    "RunningActor", "ShipInfo", "Site", "SiteRank", "SlotEntry", "Start", "StartActor", "StartOperation",
+    "StopOperation", "SupplyChain", "Survey", "Template", "UpdateOperation", "UpdateRule", "Waypoint", "given",
 ]

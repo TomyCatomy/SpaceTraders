@@ -2,7 +2,7 @@
 from datetime import timedelta
 
 from support.startup import GATE, config
-from support.startup_obs import NOW, observation, progress
+from support.startup_obs import NOW, observation, progress, views
 
 from actors.jobs import ShipInfo
 from actors.supply_market import SupplyPlanState, supply_market_job
@@ -64,7 +64,7 @@ def _shuttle(entry) -> bool:
 def test_shuttles_are_bought_up_to_the_limit_one_a_tick_and_then_the_free_ones_are_used():
     from actors.extraction import ExtractionState
     obs, run = _feeding("FMMVSHHH", credits=300_000)
-    obs.running, obs.mined = [ExtractionState(sites=[])], {"IRON_ORE", "QUARTZ_SAND"}
+    obs.running, obs.mined = views(ExtractionState(sites=[])), {"IRON_ORE", "QUARTZ_SAND"}
     two = config(feed_haulers=2)
     [first] = [a for a in _orders(obs, run, two) if isinstance(a.command, StartOperation)]
     assert first.key == "feed:F52:IRON" and _shuttle(first.command.ships["command"][0])
@@ -100,7 +100,7 @@ def test_the_feed_that_has_waited_longest_goes_first():
     obs, run = _feeding(credits=300_000)
     run.attempts["feed:F52:IRON"] = NOW - timedelta(seconds=config().feed_retry + 1)
     from actors.extraction import ExtractionState
-    obs.running, obs.mined = [ExtractionState(sites=[])], {"IRON_ORE", "QUARTZ_SAND"}
+    obs.running, obs.mined = views(ExtractionState(sites=[])), {"IRON_ORE", "QUARTZ_SAND"}
     [action] = [a for a in _orders(obs, run) if isinstance(a.command, StartOperation)]
     assert action.key == "feed:H60:IRON_ORE"
 
@@ -124,7 +124,7 @@ def test_a_feeder_is_no_hauler_until_the_gate_is_complete():
 
 def test_a_feed_is_not_restarted_while_it_runs_or_within_the_retry_and_not_before_the_extraction_phase():
     obs, run = _feeding()
-    obs.running = [SupplyPlanState(ship="A-2", market="F52", good="IRON", units=5)]
+    obs.running = views(SupplyPlanState(ship="A-2", market="F52", good="IRON", units=5))
     assert not [a for a in _orders(obs, run) if a.key == "feed:F52:IRON"]
     obs, run = _feeding()
     run.attempts["feed:F52:IRON"] = NOW - timedelta(seconds=60)

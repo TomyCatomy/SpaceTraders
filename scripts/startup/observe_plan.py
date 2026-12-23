@@ -3,7 +3,6 @@ from typing import TYPE_CHECKING
 
 from scripts.startup.api import Market
 from scripts.startup.plan import Maker, pick_maker
-from scripts.startup.sites import SIPHON
 from scripts.startup.snapshot import Snapshot
 
 if TYPE_CHECKING:
@@ -31,12 +30,9 @@ def _mined(obs: "Observation", snap: Snapshot) -> set[str]:
     goods: set[str] = set()
     for op in obs.of_kind("extraction"):
         for site in (s for s in op.sites if s.extractors):
-            if site.mode == SIPHON:
-                goods.update(snap.siphon_goods)
-                continue
-            for survey in (s for s in snap.surveys if s.waypoint == site.waypoint):
+            for survey in (s for s in snap.surveys if s.waypoint == site.waypoint and site.mode != "SIPHON"):
                 goods.update(survey.deposits)
-            goods.update(op.site_goods.get(site.waypoint, []))
+            goods.update(op.site_yields.get(site.waypoint, []))
     return goods
 
 

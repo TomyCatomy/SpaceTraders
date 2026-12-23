@@ -1,10 +1,15 @@
 """Shared helpers of the startup decision tests: a pure Observation and Progress, no server."""
+from pydantic_core import to_jsonable_python
+
 from actors.jobs import ShipInfo
 from actors.multi_ship import MultiShipState
+from actors.operations import actor_view
 from actors.stay import StayState
 from actors.trade import TradeState
 from models.systems.waypoint import Waypoint
 from runtime.clock import FakeClock
+from runtime.state import BaseState
+from scripts.startup.api import RunningActor
 from scripts.startup.observe import Observation
 from scripts.startup.progress import Phase, Progress
 from support.startup import A1, GATE, Y1, Y2
@@ -26,6 +31,12 @@ def ships(spec: str) -> dict[str, ShipInfo]:
             for n, c in enumerate(spec, start=1)}
 
 
+def views(*states) -> list:
+    """Actor states as the script sees them: through HQ's view and JSON. Anything else (a fake) is kept as is."""
+    return [RunningActor.model_validate(to_jsonable_python(actor_view(s))) if isinstance(s, BaseState) else s
+            for s in states]
+
+
 def observation(spec: str = "FP", credits: int = 200_000, **kwargs) -> Observation:
     waypoints = [Waypoint(symbol=s, type=t, x=x, y=y, traits=[]) for s, t, x, y in
                  [(A1, "PLANET", 0, 0), (Y1, "PLANET", 10, 0), (Y2, "PLANET", 0, 10), (Y3, "PLANET", 50, 50),
@@ -34,6 +45,7 @@ def observation(spec: str = "FP", credits: int = 200_000, **kwargs) -> Observati
              Y3: ["SHIP_EXPLORER"]}
     defaults = dict(now=NOW, credits=credits, system="X1-TEST", hq=A1, waypoints=waypoints, yards=yards,
                     ships=ships(spec), gate=GATE, gate_complete=False)
+    kwargs["running"] = views(*kwargs.get("running", ()))
     return Observation(**{**defaults, **kwargs})
 
 

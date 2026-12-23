@@ -3,6 +3,7 @@ import json
 from datetime import timedelta
 
 from support.cache import new_cache
+from support.history import hq_over
 from support.startup import A1, GATE, config
 from support.startup_obs import NOW, observation, progress
 
@@ -15,7 +16,9 @@ from scripts.startup.checks.extraction import judge_extractors
 from scripts.startup.checks.facts import ExtractorFact, FeedFact, GateFact, MaterialFact
 from scripts.startup.checks.feeds import judge_feeds
 from scripts.startup.checks.gate import judge_materials, judge_pile
+from scripts.startup.past import take_checked
 from scripts.startup.progress import Phase
+from scripts.startup.snapshot import Snapshot
 
 TH = CheckThresholds()
 WATCHED = CheckThresholds(gap_seconds=1e9)  # tests that jump ahead between two looks
@@ -127,7 +130,7 @@ def test_a_material_under_its_ceiling_is_read_from_the_cache():
     assert keys(found) == ["gate:material:FAB_MATS"]
 
 
-def test_units_sold_by_the_ledger_count_for_a_feed():
+async def test_units_sold_by_the_ledger_count_for_a_feed():
     cache = new_cache()
     op = {"id": "f1", "labels": [FEED], "status": "running", "started_at": NOW.isoformat()}
     obs = observation(operations={"f1": op})
@@ -137,6 +140,10 @@ def test_units_sold_by_the_ledger_count_for_a_feed():
                         "units": 3, "waypoint": A1, "actor_id": None, "actor_kind": None, "operation_id": "f1"}],
                       later(40))
     obs.now = later(41)
+    snap = Snapshot(view=None)
+    await take_checked(hq_over(cache), snap, obs.now)
+    obs.feed_sales = snap.feed_sales
+    assert obs.feed_sales == {("f1", "IRON"): 3}
     assert check(obs, progress(), cache.reader, config(), state) == []
 
 

@@ -17,7 +17,7 @@ def observe_gate(obs: Observation, reader: Any) -> GateFact | None:
     elif builds[0].paused:
         why = "BuildGate is paused"
     else:
-        why = builds[0].parked() or builds[0].last_error or "BuildGate runs; see its batches"
+        why = builds[0].parked or builds[0].last_error or "BuildGate runs; see its batches"
     fulfilled = {m.tradeSymbol: m.fulfilled for m in site.value.materials}
     return GateFact(obs.credits, fulfilled, why)
 
@@ -35,8 +35,7 @@ def observe_materials(obs: Observation, reader: Any, th: CheckThresholds) -> dic
     if build is None or not obs.gate_needs:
         return {}
     since = obs.now - timedelta(seconds=th.material_idle_seconds)
-    entries = reader.ledger(since=since, limit=None)  # newest first, so reversed: the latest wins
-    bought = {e.good: e.at for e in reversed(entries) if e.kind == "PURCHASE"}
+    bought = {good: at for good, at in obs.bought_at.items() if at >= since}
     out = {}
     for good, remaining in obs.gate_needs.items():
         ceiling = build.limit(good)

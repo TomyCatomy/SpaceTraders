@@ -2,10 +2,10 @@
 from typing import Any
 
 from scripts.startup.api import computed, envelopes
-from scripts.startup.api.reads import HqReads
+from scripts.startup.api.history import HistoryReads
 
 
-class HqComputedReads(HqReads):
+class HqComputedReads(HistoryReads):
     async def extraction_sites(self, system: str, mode: str, ships: list[str] | None = None,
                                drift: bool = False) -> list[computed.SiteRank]:
         """The sites of `mode`, best value first, as cached `ships` (with `drift`: DRIFTing out) reach them."""

@@ -4,6 +4,7 @@ import logging
 from datetime import timedelta
 from typing import Any
 
+from scripts.startup.api import HqClient
 from scripts.startup.checks import check
 from scripts.startup.config import StartupConfig
 from scripts.startup.observe import Observation
@@ -18,15 +19,18 @@ from scripts.startup.rates.trade import trade_rate
 log = logging.getLogger("startup")
 
 
-def shadow(obs: Observation, progress: Progress, reader: Any, cfg: StartupConfig,
-           operations: Any) -> list[tuple[str, str]]:
+async def shadow(obs: Observation, progress: Progress, reader: Any, cfg: StartupConfig,
+                 operations: Any, hq: HqClient) -> list[tuple[str, str]]:
     """The (key, text) lines to log now: each finding when it first holds, the planner's view every `data_every`."""
     lines: list[tuple[str, str]] = []
-    for part in (_findings, _planned):
-        try:
-            lines += part(obs, progress, reader, cfg, operations)
-        except Exception:  # report only: never the reason a run stops
-            log.exception("shadow: %s failed", part.__name__)
+    try:
+        lines += _findings(obs, progress, reader, cfg, operations)
+    except Exception:  # report only: never the reason a run stops
+        log.exception("shadow: _findings failed")
+    try:
+        lines += await _planned(obs, progress, cfg, hq)
+    except Exception:
+        log.exception("shadow: _planned failed")
     return lines
 
 
@@ -37,26 +41,26 @@ def _findings(obs, progress, reader, cfg, operations) -> list[tuple[str, str]]:
     return new
 
 
-def _planned(obs, progress, reader, cfg, operations) -> list[tuple[str, str]]:
+async def _planned(obs, progress, cfg, hq) -> list[tuple[str, str]]:
     last = progress.planned_at
     if progress.plan is None or not obs.gate_needs or obs.credits is None:
         return []
     if last is not None and obs.now - last < timedelta(seconds=cfg.data_every):
         return []
     progress.planned_at = obs.now
-    return [("planner", describe(choose(situation(obs, progress, reader, cfg))))]
+    return [("planner", describe(choose(await situation(obs, progress, hq, cfg))))]
 
 
-def situation(obs: Observation, progress: Progress, reader: Any, cfg: StartupConfig) -> Situation:
+async def situation(obs: Observation, progress: Progress, hq: HqClient, cfg: StartupConfig) -> Situation:
     pool = len(obs.pool_members())
     markets = {}
     for good in obs.gate_needs:
         maker = pick_maker(obs.makers.get(good, []))
         if maker is not None and good in obs.resting:
-            rate = market_rate(reader, good, maker.market, obs.resting[good], obs.now)
+            rate = await market_rate(hq, good, maker.market, obs.resting[good], obs.now)
             markets |= {} if rate is None else {good: rate}
-    rates = Rates(markets, trade_rate(reader, pool, obs.now, members=obs.pool_members()),
-                  feed_rates(reader, progress.plan, obs.now))
+    rates = Rates(markets, await trade_rate(hq, pool, obs.now, members=obs.pool_members()),
+                  await feed_rates(hq, progress.plan, obs.now))
     rule = Settings(LeaderRule(cfg.gate_surplus_multiple, cfg.gate_surplus_ahead), cfg.gate_surplus_buyers,
                     max(0, cfg.trade_ships + cfg.surplus_traders - pool), max(0, cfg.feed_haulers - len(obs.feeders)))
     return Situation(obs.gate_needs, obs.credits, cfg.gate_surplus, rates, pool, max(0, pool - cfg.trade_ships),

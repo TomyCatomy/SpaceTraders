@@ -1,6 +1,5 @@
-"""`observe`: fill an `Observation` from HQ's answers (`snapshot.py`), plus, until they move there too, the running
-actors' states and what is still computed on the cache
-here (ledger and price history)."""
+"""`observe`: fill an `Observation` from HQ's answers (`snapshot.py`), the computed views among them; only the check
+that they match the running actors still reads the supervisor."""
 import logging
 
 from scripts.startup import trade_budget
@@ -29,9 +28,9 @@ async def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: P
     """What the controller sees; with `cfg` and a `phase` from TRADE on also the income and cargo views.
     None: HQ did not answer."""
     try:
-        for _ in range(SNAPSHOT_TRIES):  # an actor started or ended meanwhile: the answers may disagree with `running`
-            snap = await take_snapshot(rt.hq, cfg, phase)
-            if snap.view.running == [s.actor_id for s in _running(rt)]:
+        for _ in range(SNAPSHOT_TRIES):  # an actor started or ended meanwhile: the answers may disagree
+            snap = await take_snapshot(rt.hq, cfg, phase, rt.clock.now())
+            if [a.actor_id for a in snap.view.actors] == [s.actor_id for s in _running(rt)]:
                 break
         return await _build(rt, snap, cfg, phase, feeders)
     except HqUnavailable as error:
@@ -45,9 +44,9 @@ def _running(rt: StartupRuntime) -> list:
 
 
 async def _build(rt: StartupRuntime, snap: Snapshot, cfg: StartupConfig | None, phase: Phase | None,
-           feeders) -> Observation:
-    reader, now, view = rt.cache.reader, rt.clock.now(), snap.view
-    obs = Observation(now=now, feeders=set(feeders), ships={s.symbol: s for s in view.ships}, running=_running(rt),
+                 feeders) -> Observation:
+    now, view = rt.clock.now(), snap.view
+    obs = Observation(now=now, feeders=set(feeders), ships={s.symbol: s for s in view.ships}, running=view.actors,
                       policy=view.policy, operations={op["id"]: op for op in view.operations}, history=view.history,
                       incoming=view.incoming, leased=set(view.leased), scanned_at=view.scanned_at,
                       refused_surveys=list(view.refused.get("survey_sites", [])))
@@ -57,16 +56,17 @@ async def _build(rt: StartupRuntime, snap: Snapshot, cfg: StartupConfig | None, 
     obs.credits, obs.agent_at, obs.hq = agent.agent.credits, agent.fetched_at, agent.agent.headquarters
     obs.system = obs.hq.rsplit("-", 1)[0]
     obs.waypoints = snap.waypoints
+    obs.feed_sales, obs.bought_at = snap.feed_sales, snap.bought_at
     observe_yards(obs, snap)
     observe_site(obs, snap)
     obs.surveys = len(snap.surveys)
-    obs.freeze = observe_freeze(obs, reader, cfg) if cfg is not None else None
+    obs.freeze = observe_freeze(snap, cfg) if cfg is not None else None
     if cfg is not None and phase is not None and phase.at_least(Phase.TRADE):
-        await observe_trade(obs, snap, rt.hq, reader, cfg, phase)
+        await observe_trade(obs, snap, rt.hq, cfg, phase)
     if cfg is not None and phase is not None and phase.at_least(Phase.FLEET):
         await observe_survey(obs, rt.hq, cfg)
     if cfg is not None and phase is not None and phase.at_least(Phase.PLAN) and obs.gate_complete is not True:
-        observe_gate(obs, snap, reader, cfg)
+        observe_gate(obs, snap)
         observe_plan(obs, snap)
     if cfg is not None and cfg.next_hooks and phase is Phase.EARN:
         observe_next(obs, snap)

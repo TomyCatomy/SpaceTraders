@@ -2,22 +2,19 @@
 moved into the oldest, and the emptied ones stopped, so the probes split the markets instead of overlapping. Bare
 single-probe scout jobs are stopped and released: the `scout` rule joins them to the pool (or starts it), and a
 restart between the stop and the join only leaves idle probes for that rule."""
-from actors.multi_ship import MultiShipState
-from actors.scout import ScoutProbeState
 from scripts.startup.actions import Action
-from scripts.startup.api import MoveMembers, StopOperation
+from scripts.startup.api import MoveMembers, RunningActor, StopOperation
 from scripts.startup.observe import Observation
 
 
-def scout_pools(obs: Observation) -> list[MultiShipState]:
+def scout_pools(obs: Observation) -> list[RunningActor]:
     """The running scout operations (pools of scout probes), oldest first."""
-    found = [s for s in obs.of_kind("multi_ship") if getattr(s.template, "kind", None) == "scout_probe"
-             and not s.finished]
+    found = [s for s in obs.of_kind("multi_ship") if s.template.kind == "scout_probe" and not s.finished]
     started = {i: op.get("started_at") or "" for i, op in obs.operations.items()}
     return sorted(found, key=lambda s: (started.get(s.actor_id, ""), s.actor_id))
 
 
-def bare_scouts(obs: Observation) -> list[ScoutProbeState]:
+def bare_scouts(obs: Observation) -> list[RunningActor]:
     """Balanced scout jobs running on their own (rule-started before scouts were pools); a stopped one is gone."""
     return [s for s in obs.of_kind("scout_probe") if s.balanced and not s.finished]
 
@@ -25,7 +22,7 @@ def bare_scouts(obs: Observation) -> list[ScoutProbeState]:
 def consolidate_scouts(obs: Observation) -> list[Action]:
     """For each system with several scout operations: one move of a younger one's probes into the oldest (one
     operation per tick), and the stop of a younger one that has none left."""
-    by_system: dict[str, list[MultiShipState]] = {}
+    by_system: dict[str, list[RunningActor]] = {}
     for pool in scout_pools(obs):
         by_system.setdefault(pool.template.system, []).append(pool)
     actions: list[Action] = [
@@ -38,7 +35,7 @@ def consolidate_scouts(obs: Observation) -> list[Action]:
     return actions
 
 
-def _fold(main: MultiShipState, other: MultiShipState) -> Action:
+def _fold(main: RunningActor, other: RunningActor) -> Action:
     if other.ships:
         return Action(f"scouts:move:{other.actor_id}",
                       f"scout operation {other.actor_id} moves its probes {other.ships} into {main.actor_id}: "

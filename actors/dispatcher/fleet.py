@@ -5,7 +5,7 @@ from typing import Any
 from actors.dispatcher.policy import DispatcherState
 from actors.dispatcher.ship_states import Holder, ship_state
 from actors.jobs import ShipInfo
-from actors.operations import members_of, operation_kind
+from actors.operations import actor_view, members_of, operation_kind
 from runtime.leases import ship_lease
 from runtime.state import BaseState
 from runtime.supervisor import Supervisor
@@ -29,7 +29,7 @@ class _FleetViews:
         return {"scanned_at": d.scanned_at, "ships": list(d.ships.values()), "policy": d.policy.model_dump(mode="json"),
                 "refused": d.refused, "leased": [s for s in d.ships if leases.get(ship_lease(s))],
                 "incoming": len(self.fleet_ships(state="incoming")),
-                "running": [s.actor_id for s in self._supervisor.running() if s.parent_id is None],
+                "actors": [actor_view(s) for s in self._supervisor.running() if s.parent_id is None],
                 "operations": self.operations(), "history": self.operations(finished=True)}
 
     def running_states(self) -> list[Any]:

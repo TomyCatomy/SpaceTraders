@@ -30,4 +30,4 @@ def refresh_agent(obs: Observation, progress: Progress, cfg: StartupConfig) -> l
 
 def extracting(obs: Observation) -> set[str]:
     """Every ship a running extraction operation holds."""
-    return {ship for state in obs.of_kind("extraction") for ship in state.all_ships()}
+    return {ship for state in obs.of_kind("extraction") for ship in state.all_ships}

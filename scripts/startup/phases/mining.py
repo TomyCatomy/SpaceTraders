@@ -1,8 +1,6 @@
 """The mining site added to a running extraction that started without it, one member command a tick."""
-from actors.extraction import ExtractionState, SiteSpec
-from actors.extraction.setsite import given
 from scripts.startup.actions import Action, wait
-from scripts.startup.api import AddMembers, RemoveMembers, SetExtractionSale, StopOperation
+from scripts.startup.api import AddMembers, RemoveMembers, RunningActor, SetExtractionSale, Site, StopOperation, given
 from scripts.startup.config import StartupConfig
 from scripts.startup.crew import Crew, named_site, share, site_miners
 from scripts.startup.fleet import HAULERS, MINERS, SURVEYORS
@@ -19,7 +17,7 @@ def plan_inputs(obs: Observation, progress: Progress) -> list[str]:
     return list(wanted_goods(progress.plan, obs.chain)) if progress.plan else []
 
 
-def add_mining(obs: Observation, progress: Progress, cfg: StartupConfig, op: ExtractionState) -> list[Action]:
+def add_mining(obs: Observation, progress: Progress, cfg: StartupConfig, op: RunningActor) -> list[Action]:
     """
     What the running operation still lacks, one step a tick. A first mining site (once surveys are cached), then for
     each site its surveyor, a store (a free hauler, if any) and the goods to keep and survey for; then a further
@@ -39,7 +37,7 @@ def add_mining(obs: Observation, progress: Progress, cfg: StartupConfig, op: Ext
     return [Action("extraction", f"mining runs at {', '.join(s.waypoint for s in sites)}", milestone=MINING_STARTED)]
 
 
-def _first_site(obs: Observation, progress: Progress, cfg: StartupConfig, op: ExtractionState,
+def _first_site(obs: Observation, progress: Progress, cfg: StartupConfig, op: RunningActor,
                 miners: list[str]) -> list[Action]:
     if obs.surveys < cfg.min_surveys or obs.sites is None:
         return [wait("extraction", f"mining follows: {obs.surveys} of {cfg.min_surveys} surveys cached")]
@@ -51,7 +49,7 @@ def _first_site(obs: Observation, progress: Progress, cfg: StartupConfig, op: Ex
     return _join(obs, progress, cfg, op, "extractor", crew, spec["waypoint"], mode="MINE", drift=spec["drift"])
 
 
-def _complete(obs: Observation, progress: Progress, cfg: StartupConfig, op: ExtractionState, site: SiteSpec,
+def _complete(obs: Observation, progress: Progress, cfg: StartupConfig, op: RunningActor, site: Site,
               index: int) -> list[Action]:
     """The next thing the mining `site` (the `index`th) lacks: its surveyor, a store, its goods."""
     surveyors = obs.classes().get(SURVEYORS, [])
@@ -76,15 +74,15 @@ def _settings(obs: Observation, progress: Progress, cfg: StartupConfig, waypoint
     return {**planned, **{k: v for k, v in extra.items() if k in SETTINGS}}
 
 
-def _applied(site: SiteSpec, settings: dict) -> bool:
+def _applied(site: Site, settings: dict) -> bool:
     goods = {g.upper(): mode for mode in ("keep", "jettison") for g in settings.get(mode) or []}
     goods |= given(settings.get("goods"))
     return (bool(site.prefer_goods) or not settings.get("prefer_goods")) \
         and goods.items() <= site.goods.items() and given(settings.get("backup")).items() <= site.backup.items()
 
 
-def further_site(obs: Observation, progress: Progress, cfg: StartupConfig, op: ExtractionState,
-                 sites: list[SiteSpec], miners: list[str]) -> list[Action]:
+def further_site(obs: Observation, progress: Progress, cfg: StartupConfig, op: RunningActor,
+                 sites: list[Site], miners: list[str]) -> list[Action]:
     """
     For the wanted goods no mining site yields: another site that yields some (up to `mine_sites`), with the miners
     at no site, else one moved off a site that has two or more. While no surveyed asteroid yields them, wait (the
@@ -122,7 +120,7 @@ def _yields(obs: Observation, waypoint: str) -> set[str]:
     return {g for c in (view.choices if view else []) if c.waypoint == waypoint for g in c.goods}
 
 
-def _join(obs: Observation, progress: Progress, cfg: StartupConfig, op: ExtractionState, role: str,
+def _join(obs: Observation, progress: Progress, cfg: StartupConfig, op: RunningActor, role: str,
           ships: list[str], waypoint: str, **new_site) -> list[Action]:
     busy = [s for s in ships if s in obs.leased]
     if busy:

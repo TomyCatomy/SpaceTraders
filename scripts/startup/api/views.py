@@ -4,6 +4,8 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from scripts.startup.api.actors import RunningActor
+
 
 class ShipInfo(BaseModel):
     """A ship as the dispatcher last scanned it."""
@@ -33,7 +35,7 @@ class DispatcherView(BaseModel):
     refused: dict[str, list[str]]
     leased: list[str]
     incoming: int
-    running: list[str]
+    actors: list[RunningActor]
     operations: list[dict[str, Any]]
     history: list[dict[str, Any]]
 

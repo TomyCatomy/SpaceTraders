@@ -1,6 +1,6 @@
 """The reads behind TRADE and the command ship's choice: cargo ship options, measured rates, contract margin."""
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from scripts.startup import cargo, contract_window, income
 from scripts.startup.api import HqClient
@@ -12,19 +12,20 @@ if TYPE_CHECKING:
     from scripts.startup.observe import Observation
 
 
-async def observe_trade(obs: "Observation", snap: Snapshot, hq: HqClient, reader: Any,
-                        cfg: StartupConfig, phase: Phase) -> None:
+async def observe_trade(obs: "Observation", snap: Snapshot, hq: HqClient, cfg: StartupConfig,
+                        phase: Phase) -> None:
     """Fill `obs.cargo` (in TRADE, and later while the trade pool is short: the refill's type and price) and
     `obs.income` (the measured rates, the planner's quote, a margin)."""
     short = obs.trade_pool() is not None and len(obs.pool_members()) < cfg.trade_ships
     if cfg.trade_ships > 0 and (phase is Phase.TRADE or (short and phase is not Phase.DONE)):
         obs.cargo = await cargo.read_options(hq, obs.system, cfg)
-    entries = reader.ledger(obs.now - timedelta(seconds=cfg.choice_window), limit=None)
     pool = obs.trade_pool()
-    obs.income = income.Income(trade_rate=None if pool is None else income.trade_rate(entries, pool.actor_id, obs.now,
-                                                                                   cfg),
+    since = obs.now - timedelta(seconds=cfg.choice_window)
+    obs.income = income.Income(trade_rate=None if pool is None else income.trade_rate(snap.trades, pool.actor_id,
+                                                                                   obs.now, cfg),
                                trade_quote=await _quote(obs, snap, hq), margin=_margin(obs, snap))
-    obs.income.contract_rate, obs.income.contract_at = income.contract_rate(entries, obs.now, cfg)
+    obs.income.contract_rate, obs.income.contract_at = income.contract_rate(
+        [e for e in snap.contract_entries if e.at >= since], obs.now, cfg)
     obs.income.contract_window = contract_window.window_of(snap.outcomes, obs.now, cfg)
 
 

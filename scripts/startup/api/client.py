@@ -1,5 +1,6 @@
-"""`HqClient`: what the script reads (`reads.py`) and each command as its HQ request. A command whose reply is lost is
-never sent again here: the caller records the attempt, and its next look shows whether it ran."""
+"""`HqClient`: what the script reads (`reads.py`, `history.py`, `computed_reads.py`) and each command as its HQ request.
+A command whose reply is lost is never sent again here: the caller records the attempt, and its next look shows whether
+it ran."""
 from typing import Any
 
 import httpx
