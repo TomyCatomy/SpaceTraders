@@ -14,6 +14,7 @@ def note_feeders(obs: Observation, progress: Progress) -> None:
     pool = obs.trade_pool()  # a ship in the pool again is no feeder any more
     back = set(progress.feeders) & set(pool.ships if pool is not None else [])
     progress.borrowed_feeders = [s for s in progress.borrowed_feeders if s not in back]
+    progress.lasting_loans = [s for s in progress.lasting_loans if s not in back]
     progress.feeders = sorted((set(progress.feeders) - back) | ships | set(progress.borrowed_feeders))
     obs.feeders = set(progress.feeders)
 
@@ -23,6 +24,9 @@ def note_loan(progress: Progress, action: Action) -> None:
     if action.borrow is not None:
         progress.borrowed_feeders = sorted({*progress.borrowed_feeders, action.borrow})
         progress.feeders = sorted({*progress.feeders, action.borrow})
+        progress.lasting_loans = sorted({*progress.lasting_loans, action.borrow} if action.lasting else
+                                        set(progress.lasting_loans) - {action.borrow})
     if action.returned is not None:
         progress.borrowed_feeders = [s for s in progress.borrowed_feeders if s != action.returned]
         progress.feeders = [s for s in progress.feeders if s != action.returned]
+        progress.lasting_loans = [s for s in progress.lasting_loans if s != action.returned]

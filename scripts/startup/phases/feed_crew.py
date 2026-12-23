@@ -22,7 +22,7 @@ def more(obs: Observation, progress: Progress, cfg: StartupConfig, target: Feed,
     """With no feeder free: the loan or the order for one more, or why the feed waits."""
     have = len(obs.classes().get(FEEDERS, []))
     may = scarce or have < cfg.feed_haulers
-    if may and (loan := _borrow(obs, progress, cfg, target)) is not None:
+    if may and (loan := _borrow(obs, progress, cfg, target, scarce)) is not None:
         return loan
     why, wants = None, 0
     if not may or have >= cfg.feed_haulers_max:
@@ -40,14 +40,15 @@ def more(obs: Observation, progress: Progress, cfg: StartupConfig, target: Feed,
 
 def give_back(obs: Observation, progress: Progress, cfg: StartupConfig, scarce: bool, waiting: int) -> list[Action]:
     """
-    The free feeders that go back to the trade pool: the borrowed ones once no scarce input waits, the others beyond
-    the `waiting` feeds, and as many more as trading is short of (their feeds then wait or buy).
+    The free feeders that go back to the trade pool: those borrowed for a scarce input once none waits, the others
+    (bought, or borrowed to make up `feed_haulers`) beyond the `waiting` feeds, and as many more as trading is short of
+    (their feeds then wait or buy).
     """
     pool = obs.trade_pool()
     if pool is None:
         return []
     free = [s for s in progress.feeders if s in set(obs.free(FEEDERS))]
-    lent = [s for s in free if not scarce and s in progress.borrowed_feeders]
+    lent = [s for s in free if not scarce and s in progress.borrowed_feeders and s not in progress.lasting_loans]
     others = [s for s in free if s not in lent]
     keep = max(0, min(waiting, len(others)) - max(0, short_of_traders(obs, cfg) - len(lent)))
     return [_back(pool.actor_id, ship, progress) for ship in lent + others[keep:]]
@@ -76,7 +77,7 @@ def _ships(action: Action) -> set[str]:
     return {action.returned} if action.returned else set()
 
 
-def _borrow(obs: Observation, progress: Progress, cfg: StartupConfig, target: Feed) -> Action | None:
+def _borrow(obs: Observation, progress: Progress, cfg: StartupConfig, target: Feed, scarce: bool) -> Action | None:
     """An empty cargo ship of the trade pool that has no work (never the pool's last ship). It is released, not held:
     a feed that never starts must not leave it out of work."""
     pool = obs.trade_pool()
@@ -89,7 +90,7 @@ def _borrow(obs: Observation, progress: Progress, cfg: StartupConfig, target: Fe
         if ship in haulers and obs.ships[ship].cargo_units == 0 and (since is None or since >= cfg.feed_retry):
             text = f"borrow the idle {ship} from the trade pool to feed {target.good} to {target.market}"
             command = RemoveMembers(operation_id=pool.actor_id, ships=[ship], release=True)
-            return Action(key, text, command, borrow=ship)
+            return Action(key, text, command, borrow=ship, lasting=not scarce)
     return None
 
 

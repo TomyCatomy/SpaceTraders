@@ -16,6 +16,7 @@ class Action:
     mode: str | None = None  # the command ship's new mode (choice.py), recorded after the command, if it succeeded
     plan: Any = None  # the GatePlan to store in Progress (after the command, if it succeeded)
     borrow: str | None = None  # a pool ship that now feeds (feeders.py), recorded once the command succeeded
+    lasting: bool = False  # the loan is not for a scarce input: it stays while a feed waits for the ship
     returned: str | None = None  # ... and one that goes back to the pool
     wants: int = 0  # the price of a ship it needs: saved for (ship_fund.py)
     quiet: bool = False  # routine (e.g. re-reading the credits): not a Decision in the report unless it fails

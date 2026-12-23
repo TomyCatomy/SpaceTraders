@@ -64,3 +64,13 @@ def test_a_borrowed_ship_feeds_the_scarce_input_and_goes_back_once_none_is_scarc
     assert all(isinstance(a.command.ships["command"][0], BuyEntry) for a in rest)
     note_loan(run, back)
     assert run.borrowed_feeders == [] == run.feeders
+
+
+def test_a_ship_borrowed_to_make_up_the_feeders_is_not_sent_back_before_it_feeds():
+    run = _run()
+    free = dict(running=[pool("A-3")], leased={"A-3"}, feeders={"A-4"})
+    [loan] = _acts(_obs("MODERATE"), run)
+    assert loan.borrow == "A-4" and loan.lasting
+    note_loan(run, loan)
+    [order] = _acts(_obs("MODERATE", **free), run)
+    assert order.command.ships["command"] == [SlotEntry(ship="A-4")]
