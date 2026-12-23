@@ -48,6 +48,7 @@ the tool takes), not pydantic's dump.
 
 - Status: `overview` (start here; `attention` items carry `fix` requests; identical items are listed once with a
   `count`, and fix bodies over 120 characters are cut: `detail=true` has them whole), `budget`, `stalled`.
+- Budgets: `budgets`, `set_budget` (no `routes`: money held back), `delete_budget`, `cancel_funding`.
 - Fleet: `ships` (filters `state`, `operation_id`, `system`), `ship` (with `mounts`: mining laser vs gas siphon),
   `hold_ships`, `release_ships`, `buy_ships`, `ship_orders`.
 - Operations: `operations`, `operation` (params include each extraction site's `drift`), `operation_kinds` (with

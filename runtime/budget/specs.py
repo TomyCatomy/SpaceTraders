@@ -1,5 +1,5 @@
 """Additional budgets beside the default one: a target, routing rules, ranks, and whether goods aboard count."""
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from runtime.budget.kinds import ClaimKind
 
@@ -10,7 +10,7 @@ class Route(BaseModel):
     """Which funding requests go to a budget, and how they are treated there."""
     kind: ClaimKind
     key_prefix: str = ""  # only claims whose key starts with it
-    boost: float = 1.0  # the claim's score (expected return) counts this many times in the budget's queue
+    boost: float = Field(default=1.0, gt=0)  # the claim's score counts this many times in the budget's queue
     main_first: bool = False  # ask the default budget first, this one only for what that does not cover
     jumps: bool = False  # when coming from another budget, go ahead of this budget's queue instead of behind it
     compounds: bool = False  # a claim ahead that cannot be paid in full does not hold this one back
@@ -18,7 +18,7 @@ class Route(BaseModel):
 
 class BudgetSpec(BaseModel):
     name: str
-    target: int  # credits this budget should hold
+    target: int = Field(ge=0)  # credits this budget should hold
     routes: list[Route] = []
     priority: int = 1  # higher beats lower when a request fits several; the default budget is 0
     funding: int = 1  # higher is filled first when the cash does not fill every target

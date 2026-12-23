@@ -21,7 +21,8 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
 ## `runtime/budget/`
 
 - `runtime/budget/` – the budget, the one owner of the agent's credits (design: `docs/design/budget.md`): `Budget`
-  (`StepContext.budget`, None = off; persistent `budget_claims` table; `ask` / `spent` / `release` / `release_owner` /
+  (`StepContext.budget`, None = off; persistent `budget_requests` table, and `budget_specs` for the budgets beside the
+  default one, HQ `/budget/budgets`; `ask` / `spent` / `release` / `release_owner` /
   `sweep` / `room`), the pure ranking (`ranking.py`: contract goods, then ship purchases by expected payback per credit
   (`scoring.py`), then the gate; trade working cash unranked), `BudgetTag` (how BuyGood is told to ask),
   `budget_view` (HQ `GET /budget`, `waiting_on_cash` attention items). Spenders: BuyGood with a tag (contract goods,

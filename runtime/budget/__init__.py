@@ -5,7 +5,7 @@ The budget: one owner of the agent's credits (design: `docs/design/budget.md`).
 - `ranking.py`: the pure rules (rank, what a claim may reserve, why it waits).
 - `specs.py` + `waterfall.py` + `cargo.py`: budgets beside the default one (`Budget.define`): target, routing rules,
   priority, funding order, goods aboard counting towards the target.
-- `extras.py`: those budgets on the book, and cancelling a funding request.
+- `extras.py` + `stored.py`: those budgets on the book (persisted), and cancelling a funding request.
 - `table.py` + `book.py`: `Budget` (persistent claims, `ask` / `spent` / `release` / `sweep`), `Grant`.
 - `scoring.py`: a ship purchase's score (expected net per hour per credit, measured where possible).
 - `view.py`: `budget_view`, for HQ `GET /budget` and the attention items.

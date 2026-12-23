@@ -80,7 +80,18 @@ crash between asking and spending is conservative (credits counted twice less, n
 `GET /budget`: `credits`, `reserved`, `free` and `claims` in rank order (`rank`, `key`, `kind`,
 `owner`, `need`, `reserved`, `score`, `reason`, `waiting`); 503 `budget_unavailable` when no budget is
 wired. `GET /overview` `attention` gets `waiting_on_cash` items (with a fix request to `GET /budget`) for claims
-held back for cash.
+held back for cash. `DELETE /budget/claims/{key}` cancels one (below).
+
+Budgets beside the default one (`hq/routes/budgets.py`; MCP `budgets`, `set_budget`, `delete_budget`,
+`cancel_funding`):
+
+- `GET /budget/budgets`: their definitions, `held` included.
+- `PUT /budget/budgets/{name}`: create or replace one whole (`target`, `routes`, `priority`, `funding`,
+  `cargo_kinds`, `profit_cargo_kinds`, and `held` or `cargo`). With `cargo` = `{ships, destinations, per_unit}` HQ
+  values the goods aboard itself (its ledger and cached ships) and stores that as `held`; it is valued at each PUT,
+  so a caller that wants it current puts again. 422 `reserved_name` for `main`.
+- `DELETE /budget/budgets/{name}`: 404 `no_budget`.
+- `GET /budget/room?kind=&key=`: what that request (made or not) could hold now (`{"room": null}`: credits unknown).
 
 ## Startup script
 
@@ -112,8 +123,9 @@ bounded by `BuildGate.max_spend` (buy nothing that would take `spent` above it).
 The startup run defines one, `trading` (`scripts/startup/trade_budget.py`): (cargo room of the pool's ships that are
 not lent out, and of the command ship) x (the average price per unit they paid in the last 3 h), for trades and
 contracts (boost 1.5), feeds asking the default budget first; with no purchase in 3 h it prices the room at the system's average
-listed price. This budget is what trading and contracts have set aside for them. Budgets live in
-memory: whoever defines them does so again after a restart. HQ has no routes for them yet.
+listed price. This budget is what trading and contracts have set aside for them. Definitions are stored (table
+`budget_specs`, `runtime/budget/stored.py`) and restored on a restart, so money held back does not become spendable
+again; they stay until removed, also when whoever defined them is gone.
 
 ## Cancelling a funding request
 
