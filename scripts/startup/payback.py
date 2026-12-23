@@ -21,18 +21,20 @@ def horizon(obs: Observation, progress: Progress, cfg: StartupConfig) -> float:
     return min(cfg.ship_payback_hours, hours_left(progress, obs.now), until_gate)
 
 
-def earning_rate(ship_type: str, obs: Observation, cfg: StartupConfig) -> float | None:
+def earning_rate(ship_type: str, obs: Observation, cfg: StartupConfig, measured: bool = False) -> float | None:
     """
-    Net credits/h a new ship of the type is taken to make; None: it is not bought to earn (probes, surveyors). A cargo
-    ship beyond the pool's `trade_ships`: what its ships were measured to make lately, times `rate_caution` (one more
-    trader earns less than the average), per 40 units of hold. The first `trade_ships`, and while nothing positive is
-    measured: `ship_rate_default` (a young pool's ledger shows its cargo bought and not yet sold).
+    Net credits/h a new ship of the type is taken to make; None: it is not bought to earn (probes, surveyors).
+    `measured`: for a ship bought on top of the configured fleet (one more trader, a feeder), a cargo ship makes what
+    the pool's ships were measured to make lately, times `rate_caution` (one more earns less than the average), per 40
+    units of hold. Else, and while nothing positive is measured: `ship_rate_default` (the configured fleet is needed
+    as a whole, and a young pool's ledger shows its cargo bought and not yet sold).
     """
-    measured = (obs.income.trade_rate or 0) if len(obs.pool_members()) >= cfg.trade_ships else 0
-    trader = measured * cfg.rate_caution if measured > 0 else cfg.ship_rate_default
+    seen = (obs.income.trade_rate or 0) if measured else 0
+    trader = seen * cfg.rate_caution if seen > 0 else cfg.ship_rate_default
     return {SHUTTLE: trader, HAULER: 2 * trader, MINER: cfg.drone_rate, SIPHON: cfg.drone_rate}.get(ship_type)
 
 
-def pays_back(price: int, ship_type: str, obs: Observation, progress: Progress, cfg: StartupConfig) -> bool:
-    rate = earning_rate(ship_type, obs, cfg)
+def pays_back(price: int, ship_type: str, obs: Observation, progress: Progress, cfg: StartupConfig,
+              measured: bool = False) -> bool:
+    rate = earning_rate(ship_type, obs, cfg, measured)
     return rate is None or price <= rate * horizon(obs, progress, cfg)

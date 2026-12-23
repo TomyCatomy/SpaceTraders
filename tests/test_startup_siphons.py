@@ -57,3 +57,15 @@ def test_an_idle_hauler_is_added_only_when_the_sizing_asks_and_none_is_bought():
 def test_nothing_without_a_running_gas_site_or_before_the_extraction():
     assert siphons(observation("FPS"), progress(Phase.GATE), config(siphons=3), Phase.GATE) == []
     assert decided(look("FPS", ["A-3"]), phase=Phase.FLEET) == []
+
+
+def test_no_idle_ship_becomes_a_transport_while_trades_wait():
+    from support.startup_obs import pool
+
+    from scripts.startup.income import Income
+    free = look("FPSSSHHH", ["A-3", "A-4", "A-5"], transports=("A-6",), needed=2)
+    [lent] = decided(free)
+    assert isinstance(lent.command, AddMembers) and lent.command.role == "transport"
+    busy = look("FPSSSHHH", ["A-3", "A-4", "A-5"], transports=("A-6",), needed=2, income=Income(trade_rate=1.0))
+    busy.running = [*busy.running, *observation(running=[pool("A-8")]).running]
+    assert decided(busy) == []

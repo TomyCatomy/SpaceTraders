@@ -7,6 +7,7 @@ from scripts.startup.buying import fleet_missing, purchase_wait
 from scripts.startup.config import StartupConfig
 from scripts.startup.fleet import HAULERS
 from scripts.startup.observe import Observation
+from scripts.startup.payback import horizon, pays_back
 from scripts.startup.phases.common import extracting
 from scripts.startup.phases.traders import trades_waiting
 from scripts.startup.policy import EXTRACTION_STARTED
@@ -44,6 +45,9 @@ def _buy(obs: Observation, progress: Progress, cfg: StartupConfig, pool, what: s
     ship_type = cargo.choose(obs.cargo, cfg)
     option = obs.cargo.get(ship_type)
     price = option.price if option else obs.prices.get(ship_type) or cfg.price_estimates.get(ship_type, 0)
+    if not short and not pays_back(price, ship_type, obs, progress, cfg, measured=True):
+        return [wait(KEY, f"{what}: {ship_type} at {price} would not pay back in the "
+                          f"{horizon(obs, progress, cfg):.1f} h left (before the gate, then the server reset)")]
     waiting = purchase_wait(obs, progress, cfg, f"{KEY}:{ship_type}", ship_type, price)
     if waiting is not None:
         return [Action(KEY, f"{what}: {waiting.text}", wants=waiting.wants)]

@@ -29,7 +29,7 @@ def more(obs: Observation, progress: Progress, cfg: StartupConfig, target: Feed,
         why = "the feed shuttles are busy"
     elif obs.of_kind("buy_ships") or obs.pending("supply_market"):
         why = "a ship is being bought"
-    elif not pays_back(price_of(obs, cfg), SHUTTLE, obs, progress, cfg):
+    elif not pays_back(price_of(obs, cfg), SHUTTLE, obs, progress, cfg, measured=True):
         why = "a shuttle would not pay back before the gate is finished"
     elif (why := _unaffordable(obs, cfg)) is not None:
         wants = price_of(obs, cfg)

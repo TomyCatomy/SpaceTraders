@@ -39,9 +39,9 @@ def test_the_gate_estimate_follows_the_recent_deliveries():
 
 def test_a_ship_that_cannot_pay_back_before_the_gate_is_not_bought():
     cfg, obs = config(), _obs()  # 40,000 measured, 30,000 taken: a 60,000 shuttle needs 2 h
-    assert pays_back(60_000, SHUTTLE, obs, _run(100), cfg)  # 6 h left
-    assert not pays_back(60_000, SHUTTLE, obs, _run(600), cfg)  # 1 h left
-    assert not pays_back(300_000, SHUTTLE, obs, _run(100), cfg)
+    assert pays_back(60_000, SHUTTLE, obs, _run(100), cfg, measured=True)  # 6 h left
+    assert not pays_back(60_000, SHUTTLE, obs, _run(600), cfg, measured=True)  # 1 h left
+    assert not pays_back(300_000, SHUTTLE, obs, _run(100), cfg, measured=True)
 
 
 def test_after_the_gate_the_server_reset_is_the_limit():
@@ -49,7 +49,7 @@ def test_after_the_gate_the_server_reset_is_the_limit():
     assert horizon(obs, run, cfg) == cfg.ship_payback_hours
     run.reset_at = NOW + timedelta(hours=1)
     assert horizon(obs, run, cfg) == 1
-    assert not pays_back(60_000, SHUTTLE, obs, run, cfg)
+    assert not pays_back(60_000, SHUTTLE, obs, run, cfg, measured=True)
 
 
 def test_no_ship_passing_wants_none_so_the_fund_is_dropped():
@@ -58,3 +58,4 @@ def test_no_ship_passing_wants_none_so_the_fund_is_dropped():
     assert wanted.wants == 60_000
     [refused] = refill(obs, _run(600), config(), Phase.GATE)
     assert refused.waiting and not refused.wants and "pay back" in refused.text
+    assert pays_back(60_000, SHUTTLE, obs, _run(100), config())  # the configured fleet: the default rate
