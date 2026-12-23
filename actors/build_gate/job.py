@@ -28,7 +28,8 @@ def gate_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> Bui
     return BuildGateState(ship=ship.symbol, system=ship.system, gate=gate, buyers=buyers,
                           max_spend=params.get("max_spend"),
                           max_unit_price=params.get("max_unit_price"), borrow=int(params.get("borrow", 3)),
-                          burn=bool(params.get("burn", True)), time_value=None if value is None else float(value),
+                          route_trade=bool(params.get("route_trade", False)), burn=bool(params.get("burn", True)),
+                          time_value=None if value is None else float(value),
                           price_max_age=PRICE_MAX_AGE if age is None else timedelta(seconds=float(age)))
 
 

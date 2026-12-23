@@ -36,9 +36,11 @@ def ledger_flows(reader: Any, since: datetime) -> list[Flow]:
 
 
 def pending_flows(states: Iterable[Any], own_id: str) -> list[Flow]:
-    """What the other running trade actors' current plans will still buy and sell."""
+    """What the other running trade actors' and route traders' plans will still buy and sell."""
     flows = []
     for state in states:
+        if hasattr(state, "route_flows") and state.actor_id != own_id and not state.finished:
+            flows += state.route_flows()  # trading along a trip (actors/along)
         plan = getattr(state, "plan", None)
         if getattr(state, "kind", None) != "trade" or state.actor_id == own_id or plan is None or state.finished:
             continue

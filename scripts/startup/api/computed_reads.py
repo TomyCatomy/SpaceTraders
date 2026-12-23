@@ -42,3 +42,10 @@ class HqComputedReads(HistoryReads):
     async def budget_room(self, key: str, kind: str) -> int | None:
         """What funding request `key` of `kind` could hold reserved now."""
         return (await self._get("/budget/room", computed.Room, key=key, kind=kind)).room
+
+    async def min_stop_profit(self) -> int:
+        return (await self._get("/settings/trading", computed.TradingSettings)).min_stop_profit
+
+    async def request_share(self, minutes: int) -> float:
+        """The share of the request limit used in the last `minutes`."""
+        return (await self._get("/requests/summary", computed.RequestUse, minutes=minutes)).limit_share_avg

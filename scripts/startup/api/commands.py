@@ -75,3 +75,7 @@ class SetExtractionSale(BaseModel):
 
 class StartActor(BaseModel):
     state: dict[str, Any]  # an actor state as JSON, with its `kind`
+
+
+class SetTradingSettings(BaseModel):
+    min_stop_profit: int

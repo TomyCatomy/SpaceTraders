@@ -64,3 +64,11 @@ class UnitPrice(BaseModel):
 
 class Room(BaseModel):
     room: int | None
+
+
+class TradingSettings(BaseModel):
+    min_stop_profit: int
+
+
+class RequestUse(BaseModel):
+    limit_share_avg: float

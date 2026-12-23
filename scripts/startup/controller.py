@@ -18,6 +18,7 @@ from scripts.startup.progress import Decision, Phase, Progress, save_progress
 from scripts.startup.rules import rule_actions
 from scripts.startup.runtime import StartupRuntime
 from scripts.startup.shadow import shadow
+from scripts.startup.stop_threshold import threshold_actions
 from scripts.startup.summary import write_summary
 from scripts.startup.waker import NextEvent, Waker, next_event_within
 
@@ -106,7 +107,8 @@ class StartupController:
 
     async def _policy(self, obs: Observation) -> None:
         """The rules the phase wants, as the commands that change the stored ones (none when they already are)."""
-        for action in rule_actions(desired_policy(self.progress.phase, obs, self.progress, self.cfg), obs.policy):
+        rules = rule_actions(desired_policy(self.progress.phase, obs, self.progress, self.cfg), obs.policy)
+        for action in rules + await threshold_actions(self.rt.hq, self.progress, obs.now, self.cfg):
             await self.apply(action, obs.now)
 
     def _note_contract_rate(self, obs: Observation) -> None:

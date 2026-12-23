@@ -69,3 +69,18 @@ def order(**kwargs) -> TradeState:
 def seen_quotes(server: FakeServer, at=T0) -> dict:
     """Every market's quotes of `server`, as a TradeState's own `quotes` (market -> good -> Quote) seen at `at`."""
     return {m.symbol: {q.good: q for q in market_quotes(m, at)} for m in markets_as_seen(server)}
+
+
+def trip_world(cargo: dict[str, int] | None = None) -> FakeServer:
+    """`world()` with IRON: A1 (the start) exports it at 10, S1 buys it at 100, B1 (20, 30: off the route) at 500."""
+    server = world(cargo=cargo)
+    server.add_good(A1, "IRON", "EXPORT", price=10, volume=10, sell=8)
+    server.add_good(S1, "IRON", "IMPORT", price=110, volume=10, sell=100)
+    server.add_waypoint(B1, 20, 30)
+    server.add_good(B1, "IRON", "IMPORT", price=510, volume=10, sell=500)
+    return server
+
+
+def seeded_quotes_cache(make_world):
+    """A crash-replay `cache` factory: every market of `make_world()` already read."""
+    return lambda store: seed(SqlFetchCache(store.engine), make_world())

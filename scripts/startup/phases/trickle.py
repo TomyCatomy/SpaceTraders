@@ -31,7 +31,7 @@ def trickle(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Pha
     if not net or net <= 0 or not any(caps.values()) or (since is not None and since < cfg.gate_retry):
         return [wait("gate", f"trickle waits: net {net}, resting {obs.resting}, started {since} s ago")]
     state = {"kind": "build_gate", "system": obs.system, "gate": obs.gate, "borrow": cfg.gate_trickle_borrow,
-             "max_unit_price": caps, "max_spend": g.spend_cap(cfg, 0, net)}
+             "route_trade": cfg.route_trade, "max_unit_price": caps, "max_spend": g.spend_cap(cfg, 0, net)}
     action = start("gate", f"trickle the gate {obs.gate}: stage 0, caps {caps} ({cfg.gate_trickle_premium} x resting "
                            f"{obs.resting}), {cfg.gate_trickle_share:.0%} of {net:,.0f}/h net, at most "
                            f"{state['max_spend']}", state)

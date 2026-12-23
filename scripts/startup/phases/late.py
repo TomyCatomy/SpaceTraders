@@ -38,7 +38,7 @@ def gate(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Actio
         return [wait("gate", f"BuildGate ended {since:.0f} s ago with the gate unfinished; retry later")]
     borrow = cfg.gate_buyers if pool is not None else 0
     state = {"kind": "build_gate", "system": obs.system, "gate": obs.gate, "buyers": buyers, "borrow": borrow,
-             "max_unit_price": full_cap(cfg, obs.resting, obs.gate_goods)}
+             "route_trade": cfg.route_trade, "max_unit_price": full_cap(cfg, obs.resting, obs.gate_goods)}
     return [start("gate", f"build the gate {obs.gate} with {buyers or 'ships borrowed from the pool'} (borrowing "
                           f"{borrow}), credits {obs.credits}, max unit price "
                           f"{state['max_unit_price']}", state)]

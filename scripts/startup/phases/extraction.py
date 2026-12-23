@@ -56,12 +56,12 @@ def _start(obs: Observation, progress: Progress, cfg: StartupConfig, crew: Crew)
     if since is not None and since < cfg.fetch_retry:
         return [wait("extraction", f"the extraction start was refused {since:.0f} s ago; trying again")]
     progress.extraction_sites = [site["waypoint"] for site in crew.params["sites"]]
-    return [_assign(crew, mining)]
+    return [_assign(crew, mining, cfg)]
 
 
-def _assign(crew: Crew, mining: bool) -> Action:
+def _assign(crew: Crew, mining: bool, cfg: StartupConfig) -> Action:
     text = f"start the extraction{'' if mining else ', the mining site to follow'}: {crew.params}"
-    return Action("extraction", text, start_command(crew, ["startup", "startup:EXTRACTION"]),
+    return Action("extraction", text, start_command(crew, ["startup", "startup:EXTRACTION"], cfg.route_trade),
                   milestone=EXTRACTION_STARTED)
 
 

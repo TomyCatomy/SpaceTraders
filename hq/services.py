@@ -32,6 +32,7 @@ from runtime.clock import Clock, RealClock
 from runtime.events import EventBus
 from runtime.store import StateStore
 from runtime.supervisor import Supervisor
+from runtime.trade_settings import TradeSettings
 
 
 @dataclass
@@ -44,6 +45,7 @@ class HQServices:
     events: EventBus | None = None  # for GET /events; default: the dispatcher's (its supervisor's) bus
     api_usage: ApiUsageReader | None = None  # for /requests*; None: those endpoints answer 404
     budget: Budget | None = None  # for GET /budget and the attention items; None: no budget is wired (503)
+    trade_settings: TradeSettings | None = None  # for /settings/trading
 
     def __post_init__(self) -> None:
         if self.events is None:
@@ -88,13 +90,15 @@ async def live_services(settings: HQSettings, wiring: Wiring | None = None) -> A
         agent = await _checked_agent(api)
         cache = SqlFetchCache(store.engine, agent_symbol=agent.symbol)
         cache.store(FetchAgentState(result=agent, fetched_at=clock.now()))  # the token check's answer
-        budget = Budget(store.engine, clock)
-        async with Supervisor(StepContext(api, clock, cache=cache, budget=budget), store) as supervisor:
+        budget, trading = Budget(store.engine, clock), TradeSettings(store.engine)
+        context = StepContext(api, clock, cache=cache, budget=budget, trade_settings=trading)
+        async with Supervisor(context, store) as supervisor:
             try:
                 dispatcher = await _started_dispatcher(supervisor, settings)
                 yield HQServices(dispatcher=dispatcher, cache=cache.reader, scheduler=scheduler,
                                  agent_symbol=agent.symbol, clock=clock,
-                                 api_usage=ApiUsageReader(store.engine, recorder), budget=budget)
+                                 api_usage=ApiUsageReader(store.engine, recorder), budget=budget,
+                                 trade_settings=trading)
             finally:
                 supervisor.events.close()  # ends the dispatcher's lending task (and any other subscriber)
 

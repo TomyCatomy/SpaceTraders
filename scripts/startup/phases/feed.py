@@ -78,7 +78,8 @@ def _start(obs: Observation, progress: Progress, cfg: StartupConfig, target: Fee
     command = SlotEntry(ship=ship) if ship is not None else more(obs, progress, cfg, target, _scarce(obs, target))
     if isinstance(command, Action):
         return command
-    params = {"market": target.market, "good": target.good, "units": units, "source": source}
+    params = {"market": target.market, "good": target.good, "units": units, "source": source,
+              "route_trade": cfg.route_trade}
     if source != EXTRACT:
         loss = 0 if glutted(obs, target.market, target.good) else cfg.feed_loss_per_unit
         params |= {"max_loss_per_unit": loss, "max_total_loss": cfg.feed_total_loss,

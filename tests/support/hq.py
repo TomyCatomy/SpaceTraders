@@ -23,6 +23,7 @@ from runtime.clock import FakeClock
 from runtime.events import EventBus
 from runtime.store import StateStore
 from runtime.supervisor import Supervisor
+from runtime.trade_settings import TradeSettings
 from scripts.startup.api import HqClient
 from support.dispatcher import settle, world
 
@@ -101,12 +102,13 @@ class _TestServices:
     async def run(self):
         async with self._scheduler() as scheduler:
             ctx = StepContext(make_api(self.server.transport(), scheduler), self.server.clock, cache=self.cache,
-                              budget=self.budget)
+                              budget=self.budget, trade_settings=TradeSettings(self.store.engine))
             async with Supervisor(ctx, self.store) as self.supervisor:
                 self.dispatcher = Dispatcher(self.supervisor, self.policy)
                 await self.dispatcher.start()
                 yield HQServices(dispatcher=self.dispatcher, cache=self.cache.reader, scheduler=scheduler,
                                  clock=self.server.clock, budget=self.budget,
+                                 trade_settings=ctx.trade_settings,
                                  api_usage=ApiUsageReader(self.store.engine, self.usage) if self.usage else None)
 
     @asynccontextmanager

@@ -24,7 +24,7 @@ class Crew:
         return self.ships[0]
 
 
-def start_command(crew: Crew, labels: list[str]) -> StartOperation:
+def start_command(crew: Crew, labels: list[str], route_trade: bool = False) -> StartOperation:
     """The crew as a `StartOperation` of kind `extraction`: each site's ships by role, the site named `auto` (the job
     ranks the sites) and told apart by its mode, the transports shared."""
     ships: dict[str, list[SlotEntry | str]] = {}
@@ -37,7 +37,8 @@ def start_command(crew: Crew, labels: list[str]) -> StartOperation:
     ships["transport"] = list(crew.params["transports"])
     sites = [{"waypoint": s["waypoint"], "mode": s["mode"], "drift": s["drift"],
               **{k: s[k] for k in SITE_PARAMS if s.get(k)}} for s in crew.params["sites"]]
-    return StartOperation(kind="extraction", ships=ships, params={"sites": sites}, labels=labels)
+    params = {"sites": sites, **({"route_trade": True} if route_trade else {})}
+    return StartOperation(kind="extraction", ships=ships, params=params, labels=labels)
 
 
 def extraction_crew(obs: Observation, cfg: StartupConfig, mine: bool = True, refused: dict[str, int] | None = None,

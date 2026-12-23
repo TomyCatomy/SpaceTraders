@@ -48,6 +48,7 @@ from actors.trade.impact import Flow, adjusted, ledger_flows, pending_flows
 from actors.trade.plan import TradePlan, plan_trades, trade_units
 from actors.trade.quotes import (
     DEFAULT_FUEL_PRICE,
+    MAX_BATCHES,
     NO_TRADE_COOLDOWN,
     PRICE_STEP,
     Quote,
@@ -55,12 +56,14 @@ from actors.trade.quotes import (
     cached_quotes,
     fuel_price_of,
     market_quotes,
+    merge_quotes,
 )
 from actors.trade.state import TradeState, recently_idle
 from actors.trade.systems import trade_coords
 
 __all__ = [
-    "adjusted", "cached_coords", "cached_quotes", "DEFAULT_FUEL_PRICE", "Flow", "fuel_price_of", "ledger_flows",
-    "market_quotes", "NO_TRADE_COOLDOWN", "pending_flows", "plan_trades", "PRICE_STEP", "Quote", "recently_idle",
-    "trade_coords", "trade_job", "trade_units", "TradePlan", "TradeRoute", "TradeState",
+    "adjusted", "cached_coords", "cached_quotes", "DEFAULT_FUEL_PRICE", "Flow", "fuel_price_of",
+    "ledger_flows", "market_quotes", "MAX_BATCHES", "merge_quotes", "NO_TRADE_COOLDOWN", "pending_flows",
+    "plan_trades", "PRICE_STEP", "Quote", "recently_idle", "trade_coords", "trade_job", "trade_units",
+    "TradePlan", "TradeRoute", "TradeState",
 ]

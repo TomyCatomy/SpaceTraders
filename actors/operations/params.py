@@ -29,6 +29,7 @@ class ScoutParams(_Params):
 
 
 class ExtractionParams(_Params):
+    route_trade: bool = Field(default=False, description="trade along trips: buy and sell at the markets flown past")
     sites: list[dict[str, Any]] = Field(default=[], description="sites: {waypoint|auto, mode, sale, drift, ...}; "
                                         "their ships come from the roles' entries (`site`)")
     transports: list[str] = []
@@ -42,6 +43,7 @@ class ExtractionParams(_Params):
 
 
 class ContractParams(_Params):
+    route_trade: bool = Field(default=False, description="trade along trips: buy and sell at the markets flown past")
     contract_id: str | None = None
     negotiate: bool = True
     max_unit_price: int | None = None
@@ -54,6 +56,7 @@ class ContractParams(_Params):
 
 
 class SupplyMarketParams(_Params):
+    route_trade: bool = Field(default=False, description="trade along trips: buy and sell at the markets flown past")
     market: str = Field(description="the marketplace waypoint to supply (in the command ship's system)")
     good: str
     units: int = Field(gt=0, description="the total to sell at the market")
@@ -71,6 +74,7 @@ class SupplyMarketParams(_Params):
 
 
 class GateParams(_Params):
+    route_trade: bool = Field(default=False, description="trade along trips: buy and sell at the markets flown past")
     gate: str | None = Field(default=None, description="the gate waypoint (default: our system's)")
     max_unit_price: int | dict[str, int] | None = _live(default=None)
     max_spend: int | None = _live(default=None, ge=0, description="buy nothing that would take `spent` above this")

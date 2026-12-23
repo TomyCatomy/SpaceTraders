@@ -5,8 +5,8 @@ from typing import ClassVar, Literal
 
 from actors.navigate import NavigateState
 from actors.routing import Hop
-from actors.sequence import SequenceBase
 from actors.travel.broke import mode_within_fuel
+from actors.travel.trading import TradingTrip
 from client.errors import INSUFFICIENT_FUEL
 from runtime.actor import Outcome, StepContext
 from runtime.leases import ship_lease
@@ -34,9 +34,11 @@ class TravelPhase(StrEnum):
     REPLAN = "REPLAN"  # fetch the ship again
     REPLANNED = "REPLANNED"  # read it, plan again
     JOURNEYED = "JOURNEYED"  # a Journey to another system (allow_jump) is done
+    STOPPED = "STOPPED"  # trading at a stop (`trade`) is done
+    UNLOADED = "UNLOADED"  # what the destination did not take is sold
 
 
-class TravelState(SequenceBase):
+class TravelState(TradingTrip):
     NEXT_PHASE: ClassVar[str] = TravelPhase.HOP
     DONE_PHASE: ClassVar[str] = TravelPhase.NEXT
     KEEP_RESULTS: ClassVar[bool] = False
@@ -100,7 +102,7 @@ class TravelState(SequenceBase):
             self.busy_until, self.arrival = self.arrival, None  # wait for the current flight to land, then fly on
             return TravelPhase.HOP
         self.arrival = None
-        return None
+        return self.stop_call()
 
     def build_step(self, index: int) -> BaseState:
         step = self.hops[index]

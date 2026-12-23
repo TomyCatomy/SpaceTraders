@@ -49,6 +49,7 @@ def extraction_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) 
     state = ExtractionState(sites=sites, transports=list(params.get("transports") or []), system=ship.system,
                             transports_wanted=int(params.get("transports_wanted", 0)),
                             burn=bool(params.get("burn", True)), time_value=time_value,
+                            route_trade=bool(params.get("route_trade", False)),
                             max_trips=params.get("max_trips"),
                             min_value_share=float(params.get("min_value_share", DEFAULT_MIN_VALUE_SHARE)))
     named = state.all_ships()

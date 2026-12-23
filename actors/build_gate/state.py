@@ -53,6 +53,7 @@ class BuildGateState(GateLoans, GateMembers, BaseState):
     max_unit_price: dict[str, int] | int | None = None  # per good (or one for all): never pay more per unit
     price_max_age: timedelta = PRICE_MAX_AGE
     borrow: int = 3  # at most this many pool ships to borrow while more holds would help
+    route_trade: bool = False  # its ships trade at the markets their trips visit (actors/along)
     burn: bool = True
     time_value: float | None = CONTRACT_TIME_VALUE
     poll: timedelta = DEFAULT_POLL

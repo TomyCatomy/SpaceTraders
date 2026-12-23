@@ -39,6 +39,7 @@ class ExtractionState(ExtractionMembers, ExtractionDiversions, BaseState):
     sites: list[SiteSpec]
     transports: list[str] = []
     transports_wanted: int = 0  # borrow pool ships until this many transports (0: only `transports`)
+    route_trade: bool = False  # its transports trade at the markets their trips visit (actors/along)
     burn: bool = True
     time_value: float = HAUL_TIME_VALUE  # credits/s: the transports' trips and the sale routes value time at this
     max_trips: int | None = None  # stop after this many sale trips (None: run until cancelled or stopped)
@@ -94,6 +95,9 @@ class ExtractionState(ExtractionMembers, ExtractionDiversions, BaseState):
 
     def site_of(self, waypoint: str) -> SiteSpec | None:
         return next((site for site in self.sites if site.waypoint == waypoint), None)
+
+    def route_traders(self) -> list[str]:
+        return list(self.transports)
 
     def extractors(self) -> list[str]:
         return [ship for site in self.sites for ship in site.extractors]

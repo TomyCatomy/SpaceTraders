@@ -66,7 +66,8 @@ def supply_market_job(ship: ShipInfo, params: dict[str, Any]) -> SupplyPlanState
                            source=params.get("source", "auto"), max_unit_price=params.get("max_unit_price"),
                            max_loss_per_unit=int(params.get("max_loss_per_unit", 0)),
                            max_total_loss=params.get("max_total_loss"), buyers=buyers,
-                           borrow=int(params.get("borrow", DEFAULT_BORROW)), burn=bool(params.get("burn", True)),
+                           borrow=int(params.get("borrow", DEFAULT_BORROW)),
+                           route_trade=bool(params.get("route_trade", False)), burn=bool(params.get("burn", True)),
                            time_value=None if value is None else float(value))
 
 

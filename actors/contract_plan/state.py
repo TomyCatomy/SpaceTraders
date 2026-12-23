@@ -44,6 +44,7 @@ class ContractPlanState(PlanHooks, ContractDiversions, ContractMembers, Contract
     price_max_age: timedelta = PRICE_MAX_AGE  # cached prices this young decide the seller
     buyers: list[str] = []  # more ships that buy at the sellers (the ship itself always does)
     extraction: str = "auto"  # `auto`: running extractions may supply goods (sourcing.py); `never`: buy only
+    route_trade: bool = False  # its ships trade at the markets their trips visit (actors/along)
     burn: bool = True  # every trip of the contract's ships may fly BURN hops (the one switch; see build_suppliers)
     time_value: float | None = CONTRACT_TIME_VALUE  # those trips' value of time, credits/s; None: the fastest route
     borrow: int = 0  # at most this many more ships to borrow as buyers when the goods need more than one hold

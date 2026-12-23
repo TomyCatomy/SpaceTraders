@@ -81,3 +81,8 @@ def _(command: a.OrderRules) -> Request:
 @request_of.register
 def _(command: a.SetAutomation) -> Request:
     return "PATCH", "/automation", {"json": command.changes}
+
+
+@request_of.register
+def _(command: c.SetTradingSettings) -> Request:
+    return "PUT", "/settings/trading", _json(command)
