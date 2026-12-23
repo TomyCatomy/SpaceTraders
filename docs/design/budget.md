@@ -123,3 +123,6 @@ memory: whoever defines them does so again after a restart. HQ has no routes for
 `DELETE /budget/claims/{key}` (the keys of `GET /budget`) drops the request and refuses it until a restart. A ship
 order then ends; a buyer of goods waits until its operation is stopped. Whoever still wants the thing (the startup
 script) may order anew, under a new key.
+
+Goods aboard count at most their ship's hold at the average price: without that cap two dear loads filled the whole
+trading budget on paper, no cash was held for the empty ships, and their rounds found 0 credits to spend (live).

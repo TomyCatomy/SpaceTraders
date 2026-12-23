@@ -7,9 +7,11 @@ from runtime.budget.specs import BudgetSpec
 WINDOW = timedelta(hours=3)
 
 
-def cargo_value(reader: Any, spec: BudgetSpec, now: datetime, ships: list[str], destinations: dict[str, str]) -> int:
+def cargo_value(reader: Any, spec: BudgetSpec, now: datetime, ships: list[str], destinations: dict[str, str],
+                per_unit: float | None = None) -> int:
     """The cost of the goods aboard `ships` that `spec.cargo_kinds` bought, and of those `profit_cargo_kinds`
-    bought whose destination (`destinations`: ship -> market) pays more than they cost, load by load."""
+    bought whose destination (`destinations`: ship -> market) pays more than they cost, load by load. With
+    `per_unit`, a ship counts at most its hold at that price: a dear load never stands in for another ship's cash."""
     kinds = {*spec.cargo_kinds, *spec.profit_cargo_kinds}
     bought = [e for e in reader.ledger(now - WINDOW, limit=None)
               if e.kind == "PURCHASE" and e.units and e.good != "FUEL" and e.actor_kind in kinds]
@@ -20,7 +22,7 @@ def cargo_value(reader: Any, spec: BudgetSpec, now: datetime, ships: list[str], 
         total[1] += e.units
     value = 0.0
     for ship in ships:
-        seen = reader.ship(ship)
+        seen, aboard = reader.ship(ship), 0.0
         for item in [] if seen is None else seen.value.cargo.inventory:
             paid, units, kind = totals.get((ship, item.symbol), (0, 0, None))
             if not units:
@@ -28,7 +30,10 @@ def cargo_value(reader: Any, spec: BudgetSpec, now: datetime, ships: list[str], 
             cost = paid / units
             if kind in spec.profit_cargo_kinds and _sells_at(reader, destinations.get(ship), item.symbol) <= cost:
                 continue
-            value += item.units * cost
+            aboard += item.units * cost
+        if seen is not None and per_unit is not None:
+            aboard = min(aboard, seen.value.cargo.capacity * per_unit)
+        value += aboard
     return round(value)
 
 

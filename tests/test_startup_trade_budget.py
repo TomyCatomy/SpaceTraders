@@ -12,7 +12,7 @@ def _buy(ship, good, units, price, kind="multi_ship"):
 
 
 def _reader(entries, aboard, sells=0, listed=()):
-    cargo = {s: NS(value=NS(cargo=NS(inventory=[NS(symbol=g, units=n) for g, n in load])))
+    cargo = {s: NS(value=NS(cargo=NS(capacity=40, inventory=[NS(symbol=g, units=n) for g, n in load])))
              for s, load in aboard.items()}
     market = NS(market=NS(tradeGoods=[NS(symbol="IRON", sellPrice=sells)]))
     return NS(ledger=lambda since, limit=None: entries, ship=cargo.get, market=lambda _: market,

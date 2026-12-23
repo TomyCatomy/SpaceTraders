@@ -34,7 +34,7 @@ def trading_budget(obs: Any, reader: Any) -> BudgetSpec | None:
     spec = BudgetSpec(name=NAME, target=round(room * price), routes=ROUTES, cargo_kinds=TRADERS,
                       profit_cargo_kinds=["supply_plan"])
     feeding = {s.ship: s.market for s in obs.of_kind("supply_plan") if s.ship in obs.ships}
-    spec.held = cargo_value(reader, spec, obs.now, [*traders(obs), *feeding], feeding)
+    spec.held = cargo_value(reader, spec, obs.now, [*traders(obs), *feeding], feeding, per_unit=price)
     return spec
 
 

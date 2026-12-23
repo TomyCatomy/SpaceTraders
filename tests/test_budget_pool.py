@@ -5,6 +5,7 @@ import pytest
 
 from actors.contract_plan.score import contract_score
 from runtime.budget import Budget, BudgetSpec, ClaimKind, Route
+from runtime.budget.cargo import cargo_value
 from runtime.clock import FakeClock
 from runtime.store import StateStore
 from scripts.startup.trade_budget import ROUTES
@@ -77,3 +78,13 @@ def test_a_cancelled_request_gives_its_credits_back_and_gets_no_more():
     again = budget.ask("s", S, credits=20_000, need=5_000)
     assert not again.ok and again.waiting == "cancelled" and budget.room("s", S, 20_000) == 0
     assert not budget.cancel("nothing")
+
+
+def test_a_dear_load_counts_at_most_its_ships_hold():
+    item = NS(symbol="DRUGS", units=40)
+    ship = NS(value=NS(cargo=NS(capacity=40, inventory=[item])))
+    buy = NS(kind="PURCHASE", units=40, good="DRUGS", actor_kind="trade", ship="S", amount=-160_000)
+    reader = NS(ledger=lambda since, limit: [buy], ship=lambda symbol: ship if symbol == "S" else None)
+    spec = BudgetSpec(name="x", target=1, cargo_kinds=["trade"])
+    assert cargo_value(reader, spec, FakeClock().now(), ["S"], {}) == 160_000
+    assert cargo_value(reader, spec, FakeClock().now(), ["S"], {}, per_unit=1_500) == 60_000
