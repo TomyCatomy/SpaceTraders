@@ -25,6 +25,7 @@ def target(trade: SystemTrade, record: SystemMarket) -> int:
 
 def _size(trade: SystemTrade, record: SystemMarket, markets: Markets, cfg: ExpandConfig) -> None:
     now, ships = markets.look.now, len(trade.members)
+    record.measured = record.measured or trade.sizing is not None
     record.dry_since = None if trade.quote > 0 or trade.sizing else record.dry_since or now
     if trade.pool is None:
         record.size = None

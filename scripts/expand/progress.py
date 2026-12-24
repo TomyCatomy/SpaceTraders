@@ -31,6 +31,7 @@ class SystemMarket(BaseModel):
     sized_at: datetime | None = None
     dry_since: datetime | None = None  # since when no route pays there and nothing is measured
     quote: int = 0  # the best route's credits/h for one trader, as last read
+    measured: bool = False  # its rounds have been judged once: the estimate no longer adds ships
 
 
 class ExpandProgress(Record):

@@ -3,9 +3,10 @@ Trading inside every system that has markets, the home one and the discovered on
 
 Each tick: `look` reads the pools, the spare haulers and each system's best route (`trade-rate`, from the prices the
 exploration's probes keep fresh); `pools` sizes each pool from its completed rounds and moves ships into and out of
-it; `acquire` gets one more ship for the most profitable system that wants one (a spare hauler jumped in, else one
-bought where price plus the way there is lowest); `takeover` keeps the budgets and ends what the startup run left.
-Submodules: `look`, `paths`, `pools`, `acquire`, `takeover`, `transports` (the running extraction's).
+it; `acquire` gets one more ship for a system that wants one (an idle hauler jumped in, several to a system whose
+independent routes pay before it is measured, else one bought where price plus the way there is lowest); `takeover`
+keeps the budgets and ends what the startup run left.
+Submodules: `look`, `paths`, `pools`, `acquire`, `idle`, `depth`, `takeover`, `transports` (the running extraction's).
 """
 from scripts.common.actions import Action
 from scripts.expand.config import ExpandConfig

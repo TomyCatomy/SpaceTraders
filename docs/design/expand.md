@@ -41,10 +41,13 @@ Once the gate is complete, each tick, for the home system and every claimed one:
   per `size_interval` by what its completed rounds pay (`common/earning/sizing.py`, as startup did); a new pool starts
   with one ship; a system with no paying route for an hour empties its pool (never home's);
 - spare haulers in the system join a pool that is short; surplus ones leave after their round;
-- one new ship at a time, untapped systems first, best route first: a spare hauler elsewhere jumps in (`station`),
-  else `buy_ships` with delivery picks the yard where price plus the way there is lowest. Only if the expected rate
-  (measured, else half the best route) over the hours left before the reset exceeds the cost, and unreserved credits
-  cover it.
+- one new ship at a time, untapped systems first, best route first. An idle hauler (not held, not leased, hold empty;
+  `markets/idle.py`) comes before any purchase: one already there, else one from where the fewest gates lead
+  (`station`). Away from home, until a pool is measured, it also gets one for each further route that pays and shares
+  no purchase or sale with a better one (`markets/depth.py`: our own price impact); ships are only bought for what
+  the pool's size asks (`buy_ships` with delivery picks the yard where price plus the way there is lowest). Only if
+  the expected rate (measured, else half the route) over the hours left before the reset exceeds the cost, and
+  unreserved credits cover it.
 
 The running extraction's transports (mining and siphon sites; `markets/transports.py`, rule in
 `common/earning/transports.py`): a spare hauler of its system joins while the dumped units it would carry are worth more

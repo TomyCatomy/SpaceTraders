@@ -57,6 +57,21 @@ class Routes(BaseModel):
     routes: list[Route]
 
 
+class Leg(BaseModel):
+    good: str
+    buy_market: str
+    sell_market: str
+
+
+class IntraRoute(BaseModel):
+    credits_per_hour: float
+    plan: Leg
+
+
+class IntraRoutes(BaseModel):
+    routes: list[IntraRoute]
+
+
 class Reserved(BaseModel):
     reserved: int
 
@@ -92,6 +107,12 @@ class ExpandHq(HqClient):
     async def inter_routes(self, limit: int) -> list[Route]:
         """The best trade routes between known systems, from cached prices."""
         return (await self._get("/prospects/trade", Routes, kind="inter", limit=limit)).routes
+
+    async def intra_routes(self, system: str, speed: int, cargo: int, fuel_capacity: int,
+                           max_age: float) -> list[IntraRoute]:
+        """`system`'s routes for a ship of this spec, best first, from cached prices."""
+        return (await self._get("/prospects/trade", IntraRoutes, system=system, kind="intra", limit=50, speed=speed,
+                                cargo=cargo, fuel_capacity=fuel_capacity, max_age=max_age)).routes
 
     async def ledger_net(self, since: datetime | None = None,
                          without: tuple[str, ...] = ()) -> dict[str, tuple[int, int]]:
