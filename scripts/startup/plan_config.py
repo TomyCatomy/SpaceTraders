@@ -15,13 +15,10 @@ class PlanSettings(FreezeThresholds):
     site_flight_max: int = 3600  # s
     site_relocation_max: int = 8100  # s (about 2 h)
     gate_hours: float = 24.0  # the gate is to be complete this long after the plan (user decision: under 24 h)
-    gate_pause_supply: str = "LIMITED"  # buying a material waits while its maker's supply is at or below this ...
-    # ... unless the gate is behind the x^1.7 schedule to `gate_hours`: the brake is for price, never for the deadline
-    gate_behind_slack: float = 0.1  # ... by more than this share of a material's units (guess)
-    # Surplus: with this many credits the brake is off and the gate is bought whenever a unit costs at most a multiple
-    # of its resting price, never taking the credits below `gate_surplus` (0: never). The material with the most units
-    # left is the bottleneck and gets the higher multiple. From one test-server run: a lot of 20 raises the price
-    # about 9 % and it recovers about a third of the way back per hour, so the multiple sets the buying speed.
+    gate_pause_supply: str = "LIMITED"  # feeding: at or below this a maker's supply counts as low
+    # Surplus: with this many credits the gate borrows more buyers and spends without the trickle's allowance, never
+    # taking the credits below `gate_surplus` (0: never). The two multiples are only the logged planner's comparison
+    # rule (shadow.py): what a unit may cost is `gate_cap_start`/`gate_cap_rise` (config.py).
     gate_surplus: int = 1_000_000
     gate_surplus_multiple: float = 3.0
     gate_surplus_ahead: float = 1.75

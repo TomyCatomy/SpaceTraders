@@ -19,7 +19,6 @@ CHAIN = SupplyChain(exportToImportMap={"FAB_MATS": ["IRON"], "IRON": ["IRON_ORE"
 MAKERS = {"FAB_MATS": [Maker(market="F52", supply="HIGH")], "IRON": [Maker(market="H60", supply="HIGH")]}
 RICH = 2_000_000
 H = timedelta(hours=1)
-STAGES = ((250_000, 1.4),)  # surplus() is on only with price stages
 
 
 def _hq(sales, points=()):
@@ -58,11 +57,11 @@ def _points(start, hours, rate):
 
 
 async def test_it_starts_only_with_a_surplus_and_feeding_long_enough():
-    cfg, hq, run = config(gate_stages=STAGES), _hq([_sale(NOW - 3 * H)]), _run()
+    cfg, hq, run = config(), _hq([_sale(NOW - 3 * H)]), _run()
     assert await feed_test(_obs(credits=200_000), run, hq, cfg) == []
     assert await feed_test(_obs(feeding=False), run, hq, cfg) == []
     assert await feed_test(_obs(), run, _hq([_sale(NOW - H)]), cfg) == []
-    off = config(gate_stages=STAGES, feed_test_seconds=0)
+    off = config(feed_test_seconds=0)
     assert await feed_test(_obs(), run, hq, off) == [] and run.feed_test is None
     [(key, text)] = await feed_test(_obs(), run, hq, cfg)
     assert key == "feed_test" and "F52" in text and held_market(run, cfg) == "F52"
@@ -70,7 +69,7 @@ async def test_it_starts_only_with_a_surplus_and_feeding_long_enough():
 
 
 async def test_the_pause_counts_from_the_last_feed_survives_a_restart_and_happens_once():
-    cfg, hq, run = config(gate_stages=STAGES), _hq([_sale(NOW - 3 * H)]), _run()
+    cfg, hq, run = config(), _hq([_sale(NOW - 3 * H)]), _run()
     await feed_test(_obs(), run, hq, cfg)
     assert await feed_test(_obs(NOW + H), run, hq, cfg) == [] and run.feed_test.quiet is None  # still running
     await feed_test(_obs(NOW + H, feeding=False), run, hq, cfg)
@@ -84,7 +83,7 @@ async def test_the_pause_counts_from_the_last_feed_survives_a_restart_and_happen
 
 
 async def test_it_says_when_there_is_too_little_data():
-    cfg, hq, run = config(gate_stages=STAGES), _hq([_sale(NOW - 3 * H)]), _run()
+    cfg, hq, run = config(), _hq([_sale(NOW - 3 * H)]), _run()
     await feed_test(_obs(), run, hq, cfg)
     [(_, text)] = await feed_test(_obs(NOW + 4 * H), run, hq, cfg)  # the feeds never ended
     assert "too little data" in text and held_market(run, cfg) is None

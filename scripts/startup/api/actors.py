@@ -64,6 +64,7 @@ class RunningActor(BaseModel):
     spent: int = 0
     max_spend: int | None = None
     borrow: int = 0
+    base_prices: dict[str, int] = {}
     max_unit_price: dict[str, int] | int | None = None
     sites: list[Site] = []  # extraction
     all_ships: list[str] = []

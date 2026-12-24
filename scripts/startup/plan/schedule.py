@@ -1,4 +1,4 @@
-"""The gate's deadline schedule and the maker-supply brake (pure): what is due, what is behind, what to pause."""
+"""The gate's deadline schedule (pure): what is due, what is behind, and when a maker's supply counts as low."""
 from datetime import datetime
 
 from scripts.startup.plan.build import SUPPLY_ORDER
@@ -27,18 +27,5 @@ def rate(remaining: int, plan: GatePlan, now: datetime, hours: float) -> float:
 
 
 def low(supply: str | None, pause_at: str) -> bool:
-    """The maker's supply is known and at or below the level where buying pauses."""
+    """The maker's supply is known and at or below `pause_at`."""
     return supply in SUPPLY_ORDER and SUPPLY_ORDER.index(supply) <= SUPPLY_ORDER.index(pause_at)
-
-
-def paused(plan: GatePlan, needs: dict[str, int], supply: dict[str, str | None], now: datetime, hours: float,
-           pause_at: str, slack: float = 0.0) -> dict[str, str]:
-    """Good -> why buying it waits: its maker's supply is low and the gate is not behind its deadline (behind: the
-    brake is off, the price caps alone hold)."""
-    out = {}
-    for material in plan.materials:
-        remaining = needs.get(material.good)
-        if remaining is not None and low(supply.get(material.good), pause_at) and not behind(
-                material, remaining, plan, now, hours, slack):
-            out[material.good] = f"{material.good}: maker supply {supply[material.good]}"
-    return out

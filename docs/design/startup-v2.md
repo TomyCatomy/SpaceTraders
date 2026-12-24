@@ -220,10 +220,12 @@ Steps 1-9 and 10, 12, 13 are built; 11 only in part. Where the code deviates fro
 - **6 (PLAN)**: the reads are in PLAN, not BOOT, so BOOT's exit is unchanged. `plan/` (`model`, `build`, `schedule`, `feed`),
   `phases/plan.py`, `observe_plan.py`. Replanned once on entering FLEET and once on entering EXTRACTION (`replan`; `merge_plans`
   keeps `built_at`, each material's starting units and any known maker).
-- **7 (pacing)**: a material whose maker supply is at or below `gate_pause_supply` (LIMITED) gets price cap 0 (`gate_caps.paused`)
-  unless it is behind the schedule. The schedule is **x^1.7 of the time share** (user, 2026-12-22; it was x^3) over `gate_hours` (24): the units that may still be
-  missing are `units * (1 - t^3)`; behind = more than that plus `gate_behind_slack` (10 % of the units). Applies in the trickle and
-  in GATE. Not built: a units-per-hour limit on the allowance (the `rate` function exists, unused).
+- **7 (pacing)**: the price cap per unit of a gate material is one formula (user, 2026-12-24; it replaced the stage
+  multiples of the resting price, the maker-supply pause and the surplus multiples): `(1.5 + 3 x^3) x base price`
+  (`gate_cap_start`, `gate_cap_rise`), x the units of all the gate's materials delivered / required, the base price the
+  first one read at its seller (BuildGate's `base_prices`, kept in `Progress.gate_base_prices`; the resting price until
+  one is read). `gate_caps.caps`; `phases/trickle.py` applies a changed cap to the running gate at once.
+  `gate_max_unit_price` still overrides it. The schedule (`plan/schedule.py`) no longer brakes buying.
 - **8 (sites)**: site choice only: `SiteRank.found`, `usable_choice(..., inputs)`, `plan.wanted_goods` (the plan's `extract`
   inputs plus the raw goods of bought inputs, e.g. IRON_ORE); the chosen mining site's `prefer_goods` are those it yields and its
   `goods` mode for them is KEEP. The survey rule is unchanged (it already tours every candidate, drifting).
@@ -240,9 +242,8 @@ Steps 1-9 and 10, 12, 13 are built; 11 only in part. Where the code deviates fro
   there from where it is within `site_relocation_max` (8100 s, one relocation; user, 2026-12-23); else it is
   skipped. Set-up sites stay. A
   surveyor that strayed out of range still surveys within the miners' range.
-- **Surplus buying** (user, 2026-12-22: idle credits go into the gate): from `gate_surplus` credits the supply brake
-  is off and the cap is `gate_surplus_multiple` x resting for the material with the most left (`gate_surplus_ahead` for
-  the other), down to that floor. Feeding runs 4 shuttles, scarcest input first, none for a well supplied one. The trade
+- **Surplus buying** (user, 2026-12-22: idle credits go into the gate): from `gate_surplus` credits
+  the gate spends without the trickle's allowance, down to that floor (the cap is the formula above). Feeding runs 4 shuttles, scarcest input first, none for a well supplied one. The trade
   pool gets `surplus_traders` (2) more ships, and the gate may borrow `gate_surplus_buyers` (4) of them.
 - **Measured planner, log only** (user, 2026-12-22): `checks/` flags what is not doing its job, `rates/` measures price
   steps, recovery, trader income and feeding cost, `planner/` simulates settings; `shadow.py` logs both as `check:*` and

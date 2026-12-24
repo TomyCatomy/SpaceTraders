@@ -22,6 +22,10 @@ PRICE_ESTIMATES = {
 CARGO_ESTIMATES = {SHUTTLE: 40, HAULER: 80}
 
 
+# Keys a stored report's config may still hold: sites have no store ship, and the gate has one price formula.
+_DROPPED = ("stores", "gate_stages", "gate_trickle_premium", "gate_behind_slack")
+
+
 @dataclass(frozen=True)
 class StartupConfig(FleetSettings):
     """
@@ -96,18 +100,17 @@ class StartupConfig(FleetSettings):
     gate_start_credits: int = 400_000  # start BuildGate at this many credits (it spends only what the budgets leave it)
     gate_max_unit_price: dict[str, int] | int | None = None  # None: known price x 1.25 per round (see above)
     # The trickle. Share 25 %: growth keeps 75 % of the net (the budget ranks ship purchases above the gate anyway),
-    # and the market recovers between lots. Premium 1.15: a few lots (about +0.1 %/unit live: 1,391 -> 2,400 over 800
-    # units) stay under 1,600. Window = `scout_refresh`: one price read steers one allowance. Resting window 12 h: the
-    # market recovers over hours, so its lowest price in half a day is where it rests. Borrow 1: one pool ship.
+    # and the market recovers between lots. Window = `scout_refresh`: one price read steers one allowance. Resting
+    # window 12 h: the market recovers over hours, so its lowest price in half a day is where it rests. Borrow 1.
     gate_trickle: bool = True  # run BuildGate alongside growth from FLEET on (False: only in the GATE phase)
     gate_trickle_share: float = 0.25  # of the measured net credits per hour (contracts + the pool's trading)
-    gate_trickle_premium: float = 1.15  # the first stage's cap, x the resting price
     gate_trickle_borrow: int = 1  # pool ships the trickle may borrow
     gate_trickle_window: float = 1800.0  # seconds between allowance refreshes (a stage change: at once)
     gate_resting_window: float = 7 * 86400.0  # the resting price: the lowest priced read this many seconds back
-    # (credits, cap x resting price); GATE takes the highest. Resting 1,391, seen up to 2,784: x1.4 = 1,950 (under the
-    # 2,000 that stalled the last gate), x1.75 = 2,430 (where the burst peaked), x2.2 = 3,060 (above all seen).
-    gate_stages: tuple[tuple[int, float], ...] = ((250_000, 1.4), (500_000, 1.75), (1_000_000, 2.2))
+    # A unit of gate material may cost (start + rise * x^3) x its base price, x the share of the gate delivered
+    # (user, 2026-12-24): cheap early, dear for the last units.
+    gate_cap_start: float = 1.5
+    gate_cap_rise: float = 3.0
     earn_trade: bool = True  # after the gate, the gate's shuttles trade in a pool contracts borrow from
     # compounds from while a contract's goods are not fully funded: as the purchases, little cash sits idle)
     buy_retry: float = 300.0  # seconds before a purchase of the same type is tried again
@@ -138,7 +141,7 @@ class StartupConfig(FleetSettings):
 
     @classmethod
     def from_dict(cls, values: dict[str, Any]) -> "StartupConfig":
-        values = {k: v for k, v in values.items() if k != "stores"}  # sites have no store ship any more
+        values = {k: v for k, v in values.items() if k not in _DROPPED}
         known = {f.name for f in fields(cls)}
         unknown = sorted(set(values) - known)
         if unknown:

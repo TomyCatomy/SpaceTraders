@@ -46,6 +46,7 @@ class Observation:
     income: Income = field(default_factory=Income)  # measured contract and trade rates (from TRADE on)
     gate_goods: list[str] | None = None  # the gate's materials still missing (None: the site was never read)
     resting: dict[str, int] = field(default_factory=dict)  # gate good -> its lowest recent price (observe_gate.py)
+    gate_progress: float | None = None  # share of all the gate's units delivered
     gate_needs: dict[str, int] | None = None  # gate good -> units still missing (None: the site was never read)
     chain: SupplyChain | None = None  # the game's supply chain, if cached (PLAN only)
     makers: dict[str, list[Maker]] = field(default_factory=dict)  # gate good -> markets exporting it (PLAN only)
