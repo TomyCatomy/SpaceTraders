@@ -136,3 +136,6 @@ Reported by another session, **not investigated**:
 16. **Operation budgets and sub budgets.** Operation budgets: a budget belonging to one operation (job), its claims
     routed to it, living as long as the operation does. Sub budgets: budgets nested inside another budget, sharing its
     target and money.
+17. **Feeds should keep pace with buying.** Inputs delivered to a maker are not weighed against what we buy out of it
+    (H49, 23 December 17:00-23:00: about 210 IRON an hour bought, 105 IRON_ORE delivered; IRON went from 167 to 398 and
+    the IRON feed to F46 then lost too much to run). **Run the design by the user before implementing.**
