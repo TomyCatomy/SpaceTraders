@@ -106,10 +106,10 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   computed alike by every probe and by the job for newcomers, so shares follow probes as they come and go, with no
   handoff; `CacheReader.first_read(system)` and HQ `/systems/{s}/scouting` show first-read progress and shares),
   `explore/` (`Explore`, kind `explore`, one at a time (lease `explore`): probes expand through the jump gates; claims
-  (one probe per system) live in its state; per probe it spawns `TravelTo` (`allow_jump`, `via`), `BuyShips` (on
-  arrival at a system, at a normal probe price, `then` hold) and a `ScoutLeg` (balanced
-  `ScoutProbe` rounds until `first_read` is complete: onward probes leave only then); systems without a probe yard are
-  supplied from the nearest one that has it; params `max_probe_price`, `probes_per_system`,
+  (one probe per system) live in its state; per probe it spawns `TravelTo` (`allow_jump`, `via`), `BuyShips` (small
+  orders from the cheapest priced yard per destination, `purchases.py` and `source.py`, `then` hold) and a `ScoutLeg` (balanced
+  `ScoutProbe` rounds until `first_read` is complete: onward probes leave only then); a new system's probe reads its
+  shipyard price first (`yards.py`); params `max_probe_price`, `probes_per_system`,
   `max_probes`, `max_systems`, `max_depth`, `keep_scouting`; the `explore` job; HQ `GET /explore`),
   `buy_ships/` (`BuyShips`: buys an order of
   ship types with a "presence" ship at the shipyard (by default the cheapest known yard per type in ANY known system

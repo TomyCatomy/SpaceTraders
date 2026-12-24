@@ -1,7 +1,7 @@
 """
 Explore: probes expand across systems through jump gates, the work done by hand until now.
 
-`ExploreState(probes=[...], max_probe_price=60_000, probes_per_system=None, max_probes=None,
+`ExploreState(probes=[...], max_probe_price=60_000, probes_per_system=None, max_probes=5,
 max_systems=30, max_depth=6, keep_scouting=True, handover=True)` (kind `explore`), a top-level actor started with
 `POST /actors` (no ship of its own beyond the `probes` it starts with) or as the `explore` job (`job.py`). It claims
 its probes and `explore`, so one Explore runs at a time: **claims** (which probe holds which system) live in its
@@ -13,12 +13,10 @@ actors or decides, nothing else):
    (FetchJumpGate) and each neighbour's waypoints (is its gate built?), with STATIC_MAX_AGE. Only systems whose gate
    is built, behind a built gate, are claimed (`graph.py`: `candidates`, `frontier`; within `max_depth` and
    `max_systems`).
-2. **Arrival** (`moves.arrived`): a probe in a system first buys probes there (once per system): `BuyShips` with the
-   probe as presence ship, `system` = the system, `max_unit_price` = `max_probe_price` and under 3x the cheapest
-   known probe price (`buying.price_limit`: an outlier yard is skipped), `then` = hold (the dispatcher never grabs the
-   new ships; Explore takes them from `bought`). How many: all that are wanted now and no free probe serves
-   (`buying.wanted_now`; `probes_per_system` if set), under `max_probes` if set, and no more than the credits allow.
-   One order per system at a time; orders in other systems run beside it (`local` BuyShips).
+2. **Arrival** (`moves.arrived`): a probe in a system places the order it was given (below). Else, the probe that
+   stays there first beelines to its shipyards while no probe price is known there (`yards.beeline`, a `ScoutLeg`
+   with `yards`), so the yard is a source at once and what the system needs is bought before the probe goes on;
+   meanwhile no other yard is asked for it. Else it scouts.
 3. **Scout** (`leg.py`, `ScoutLeg`): each probe scouts its system with the other probes there (balanced shares of
    actors/scout/, the probe's `ScoutProbe` for one round at a time) until `CacheReader.first_read(system)` is
    complete, then the leg ends (a market nobody can read for MAX_STALLS rounds is given up on).
@@ -27,13 +25,18 @@ actors or decides, nothing else):
    the way goes through claimed systems). The probe that claims a system stays there (`role` "stay"): it settles
    after its first read and, with `keep_scouting`, scouts for good (a `forever` leg). Systems nobody could claim
    again (a failed trip releases its claim) stay open, at most MAX_FAILURES tries per probe.
-5. **Supply** (`decide._supply`): unclaimed or short systems no free probe can serve are each served from the yard
-   they are cheapest to import from (`source.py`: the price there, the jumps, and `probe_time_value` credits a second
-   of the way), at any price: a settled probe there has its leg cancelled, buys (`supply`, paying up to where the
-   next source would be cheaper), and scouts again; the new probes fly to where they were chosen for (`dest`).
-   Arrival orders go first. A yard over `price_limit` still sells to its arrival order where it is the cheapest
-   source. A short purchase blocks that system alone for SUPPLY_RETRY (not one whose price rose over the cap: the
-   next round picks again). With no yard at all, the first settled probe with a way on walks.
+5. **Buying** (`purchases.assign`): the unclaimed or short systems no free probe can serve are each given to the
+   yard they are cheapest to import from (`source.py`: the price there, `price_step` higher for each probe it is
+   already asked for, the jumps, and `probe_time_value` credits a second of the way). A yard with no known probe
+   price is never a source (`yards.py`). Each yard's order holds at most `max_probes` (`probes_per_system` for the
+   first one of a system), its own system's first, and what the credits cover: a probe there has its leg cancelled,
+   buys (paying up to where the next source would be cheaper; with no other, `buying.price_limit`:
+   `max_probe_price` and under 3x the cheapest known price, any price where the yard is known to ask more), `then`
+   = hold (the dispatcher never grabs the new ships), and scouts again; the new probes fly to where they were chosen
+   for (`dest`). One order per system at a time; orders in other systems run beside it (`local` BuyShips). A short
+   purchase blocks that system alone for SUPPLY_RETRY (not one whose price rose over the cap: the next round picks
+   again). With no yard at all, the first settled probe with a way on walks. It decides again when a child ends,
+   and every `poll` without that.
 
 6. **Balance** (`needs.py`, `balance.py`): a read system needs `actors.scout.probe_need` probes (the fewest that
    re-read its markets worth it within `probe_refresh`; one where nothing can be traded inside it; none where only

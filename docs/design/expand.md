@@ -21,7 +21,7 @@ One `explore` operation. Its first probe is an earlier run's, else an idle one a
 scouting while another stays, else bought (once the expansion budget covers it).
 
 **There is no cap.** `max_systems` is set to a number nothing reaches (1,000,000; an exploration with another limit is
-lifted), `max_depth` and `max_probes` to 1,000. No money formula or payback rule limits the claims: probes and jumps
+lifted), `max_depth` to 1,000. One probe order holds at most `max_probes` (5). No money formula or payback rule limits the claims: probes and jumps
 ask the budget, and get what the budgets ahead of the expansion budget leave. What still limits it is explore's own:
 built gates only, probe prices (at most 60,000, or `max_probe_price`, and under 3 times the cheapest known) and the
 probes it wants per system. An old `--config` with `max_systems` loads and is ignored. It is done when nothing has
@@ -70,8 +70,8 @@ A read system gets the fewest probes that re-read its markets worth it within `p
 trade only fuel goods (FUEL, ANTIMATTER, HYDROCARBON) are read once and then left out, so a system trading nothing
 else gets none; one where nothing can be traded inside it gets one. The explore actor moves spare probes to systems
 short of them or on to unclaimed ones (when the jumps cost no more than a new probe), parks the rest, and buys only
-what none can serve: one order per system at a time, orders in different systems beside each other, each for all the
-probes wanted then. At home (`scripts/expand/probes.py`) the watches of the finished gate's makers end and the probes
+what none can serve: one order per system at a time, orders in different systems beside each other, each at most
+`max_probes`. At home (`scripts/expand/probes.py`) the watches of the finished gate's makers end and the probes
 home scouting does not need join the exploration.
 
 - A system is sized from its waypoints, also while its first read runs. The probes it needs map it first; a probe
@@ -119,4 +119,8 @@ Every tick after the gate sets both; a finished run removes them.
 - Systems with many markets are claimed first: a free probe takes the most markets per jump (only the
   neighbours of mapped systems can be compared).
 - Probes come from the cheapest source for where they are wanted: price there, jumps, and `probe_time_value` (30) credits a second of
-  the way, at any price. A yard that sells short blocks only itself, for an hour.
+  the way, at any price; each probe a yard is already asked for raises its price by `price_step` (2.5%). A yard with no
+  known probe price is no source: the first probe in a system reads its shipyard before anything else. A yard that
+  sells short blocks only itself, for an hour.
+- Trading along trips (`route_trade`) is off: it spends requests. The script turns it off in stored rules and running
+  operations too (`route_trade.py`).

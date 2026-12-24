@@ -130,7 +130,10 @@ def _outpriced(ctx: StepContext, probe: ProbeRec) -> bool:
 
 
 def _scouted(s: ExploreState, ctx: StepContext, probe: ProbeRec, leg: ScoutLegState) -> None:
-    if leg.status is Status.DONE and not leg.forever:
+    probe.pricing = False
+    if leg.status is Status.DONE and leg.yards is not None:
+        probe.step = Step.ARRIVED  # the price is read: buy if wanted, then scout
+    elif leg.status is Status.DONE and not leg.forever:
         probe.step = Step.READY
     elif leg.status is Status.DONE:
         probe.step = Step.SETTLED

@@ -50,7 +50,7 @@ async def test_an_older_store_loses_the_cap_of_four_and_keeps_its_running_order(
     old |= {"max_probes": 4, "buying": "P1", "fleet": {"P1": {"ship": "P1", "system": H, "role": "stay",
                                                             "supply": 3}}}
     state = ExploreState.model_validate(old)
-    assert state.max_probes is None and state.fleet["P1"].ordering == 3
+    assert state.max_probes == 5 and state.fleet["P1"].ordering == 3
 
 
 async def test_more_than_four_probes_are_bought_in_one_order():

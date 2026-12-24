@@ -60,11 +60,12 @@ async def saw_credits(s: ExploreState, ctx: StepContext) -> Outcome:
     count_markets(s, ctx.cache.reader)
     new = await decide(s, ctx, ctx.cache.reader)
     if new:
-        return _spawn(s, new)
+        return _spawn(s, ctx, new)
     return _wait(s, ctx)
 
 
-def _spawn(s: ExploreState, new: list[BaseState]) -> Outcome:
+def _spawn(s: ExploreState, ctx: StepContext, new: list[BaseState]) -> Outcome:
+    s.busy_until = ctx.clock.now() + s.poll  # decide again then, though no child (a leg for good) has finished
     return Spawn(new, then=ExplorePhase.PLAN, wait="any")
 
 
@@ -80,7 +81,7 @@ def _wait(s: ExploreState, ctx: StepContext) -> Outcome:
 
 
 class Explore(Actor[ExploreState]):
-    """Steps only read (through fetch sub-actors) and spawn legs, trips and orders; nothing to reconcile."""
+    """Steps only read (through fetch sub-actors) and spawn legs, trips and orders."""
     State = ExploreState
     steps = {
         ExplorePhase.SHIPS: fetch_ships,
@@ -92,6 +93,12 @@ class Explore(Actor[ExploreState]):
         ExplorePhase.SAW_CREDITS: saw_credits,
     }
     priority = Priority.BACKGROUND
+
+    @staticmethod
+    async def reconcile(s: ExploreState, ctx: StepContext) -> None:
+        """Nothing to read back. After a load or a failed step no timer is left: plan again at once, rather than
+        only when a child finishes."""
+        s.busy_until = ctx.clock.now()
 
     @staticmethod
     def is_permanent(error: Exception) -> bool:

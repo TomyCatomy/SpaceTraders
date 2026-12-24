@@ -14,6 +14,8 @@ PROBE = "SHIP_PROBE"
 DEFAULT_MAX_PROBE_PRICE = 60_000  # never pay more than this for a probe (about twice the usual live price)
 OUTLIER_FACTOR = 3.0  # a yard asking more than this times the median known probe price is not "normal"
 DEFAULT_MAX_SYSTEMS = 30
+DEFAULT_ORDER_SIZE = 5  # probes of one order: small, so other yards buy in parallel
+PRICE_STEP = 0.025  # what each purchase adds to a yard's price (live: 2-3% a probe)
 DEFAULT_MAX_DEPTH = 6  # jumps from where the first probe started
 POLL = timedelta(minutes=5)  # plan again this often when nothing else wakes it (a finishing leg or trip does)
 POLL_LEG = timedelta(minutes=1)  # a leg looks again this often while the system's other probes read
@@ -58,6 +60,7 @@ class ProbeRec(BaseModel):
     ordering: int = 0  # probes its running order asks for (one order per system)
     supply_for: list[str] = []  # where the probes it orders were chosen for (`source.py`)
     dest: str | None = None  # where this new probe was bought for
+    pricing: bool = False  # its leg reads the shipyard's price before anything else
     failures: int = 0
     note: str | None = None
     removed: bool = False  # taken out by hand: LOST once its running child ends
@@ -68,6 +71,7 @@ class SystemRec(BaseModel):
     claimed_by: str  # the probe sent there, or that started there
     depth: int  # jumps from the start
     reached: bool = False  # the claimant has arrived
+    yards_read: bool = False  # the claimant was sent to read its yards' prices first (once)
     bought: bool = False  # the arrival purchase was decided (made, or not wanted)
     mapped: bool = False  # its gate and connections are in `gates`
 
@@ -85,8 +89,9 @@ class ExploreState(ExploreMembers, BaseState):
 
     probes: list[str] = []  # the probes it starts with (any system; the first in each system stays there)
     max_probe_price: int = DEFAULT_MAX_PROBE_PRICE
-    probes_per_system: int | None = None  # bought on arrival; None: one per unclaimed neighbour
-    max_probes: int | None = None  # cap of one order; None: all that are wanted
+    probes_per_system: int | None = None  # most the first order in a system asks for; None: `max_probes`
+    max_probes: int = DEFAULT_ORDER_SIZE  # cap of one order
+    price_step: float = PRICE_STEP  # `source.py`
     max_systems: int = DEFAULT_MAX_SYSTEMS  # claimed systems, the first ones included
     max_depth: int = DEFAULT_MAX_DEPTH
     keep_scouting: bool = True  # probes that stay keep scouting (until cancelled); False: end when nothing is left
@@ -114,7 +119,10 @@ class ExploreState(ExploreMembers, BaseState):
     @model_validator(mode="before")
     @classmethod
     def _from_older_store(cls, data):
-        """A state stored before `probe_refresh`: its cap of 4 an order goes, its one running order is marked."""
+        """A stored or given `max_probes` of None (no cap, once) takes the default. A state stored before
+        `probe_refresh`: its cap of 4 an order goes, its one running order is marked."""
+        if isinstance(data, dict) and data.get("max_probes", 0) is None:
+            data = {key: value for key, value in data.items() if key != "max_probes"}
         if not isinstance(data, dict) or "status" not in data or "probe_refresh" in data:
             return data
         fleet = dict(data.get("fleet") or {})
@@ -122,8 +130,9 @@ class ExploreState(ExploreMembers, BaseState):
             rec = fleet[ship]
             rec = rec if isinstance(rec, dict) else rec.model_dump()
             fleet[ship] = {**rec, "ordering": rec.get("supply") or 1}
-        cap = data.get("max_probes")
-        return {**data, "fleet": fleet, "max_probes": None if cap == 4 else cap}
+        if data.get("max_probes") == 4:
+            data = {key: value for key, value in data.items() if key != "max_probes"}
+        return {**data, "fleet": fleet}
 
     def claims(self) -> set[str]:
         ships = {p.ship for p in self.fleet.values() if p.step is not Step.LOST}

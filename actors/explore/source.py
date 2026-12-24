@@ -50,23 +50,41 @@ def destinations(s: ExploreState, need: dict[str, int]) -> list[str]:
     return wanted
 
 
-def _cap(offers: list[Offer], price: int) -> int | None:
-    """The most to pay at the cheapest yard before the next one is cheaper; None where there is no other."""
-    return None if len(offers) < 2 else price + int(offers[1].cost - offers[0].cost)
+def escalated(s: ExploreState, price: int, k: int) -> int:
+    """The price of a yard's probe after `k` more were bought there (each purchase raises it by `price_step`)."""
+    return round(price * (1 + s.price_step) ** k)
+
+
+def _pending(s: ExploreState, yards: dict[str, int]) -> dict[str, int]:
+    """Probes each yard is already asked for."""
+    return {yard: sum(p.ordering or p.supply for p in s.fleet.values() if p.system == yard) for yard in yards}
+
+
+def _offers(s: ExploreState, reader: Any, dest: str, asking: dict[str, int]) -> list[Offer]:
+    costs = [(import_cost(s, reader, yard, price, dest), yard) for yard, price in asking.items()]
+    return sorted(Offer(cost, yard) for cost, yard in costs if cost is not None)
+
+
+def _order(yard: str, found: list[tuple[str, int | None]], size: int) -> tuple[list[str], int | None]:
+    """A yard's next order, its own system's probes first, and the most to pay for one: where the last (dearest)
+    purchase of it would tie with the next source; None where that one has no other."""
+    dests = sorted((dest for dest, _ in found), key=lambda dest: dest != yard)[:size]
+    return dests, found[len(dests) - 1][1]
 
 
 def plan(s: ExploreState, reader: Any, dests: list[str],
          yards: dict[str, int]) -> dict[str, tuple[list[str], int | None]]:
-    """Yard system -> (where the probes to buy there go, the most to pay for one), each destination from its
-    cheapest yard."""
-    found: dict[str, tuple[list[str], int | None]] = {}
+    """Yard system -> (where the probes of its next order go, the most to pay for one). Each destination in turn
+    goes to the yard it is cheapest from at that yard's price by then; orders hold at most `max_probes`."""
+    taken = _pending(s, yards)
+    found: dict[str, list[tuple[str, int | None]]] = {}
     for dest in dests:
-        costs = [(import_cost(s, reader, yard, price, dest), yard) for yard, price in yards.items()]
-        offers = sorted(Offer(cost, yard) for cost, yard in costs if cost is not None)
+        asking = {yard: escalated(s, price, taken[yard]) for yard, price in yards.items()}
+        offers = _offers(s, reader, dest, asking)
         if not offers:
             continue
         yard = offers[0].system
-        served, cap = found.get(yard, ([], None))
-        caps = [c for c in (cap, _cap(offers, yards[yard])) if c is not None]
-        found[yard] = [*served, dest], min(caps, default=None)
-    return found
+        cap = None if len(offers) < 2 else asking[yard] + int(offers[1].cost - offers[0].cost)
+        found.setdefault(yard, []).append((dest, cap))
+        taken[yard] += 1
+    return {yard: _order(yard, wanted, s.max_probes) for yard, wanted in found.items()}

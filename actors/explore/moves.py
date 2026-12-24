@@ -6,13 +6,14 @@ from actors.explore.buying import order_for
 from actors.explore.graph import best, candidates, depth_of, gates_of
 from actors.explore.leg import ScoutLegState
 from actors.explore.state import ExploreState, ProbeRec, Step, SystemRec
+from actors.explore.yards import beeline
 from actors.travel import TravelState
 from runtime.actor import StepContext
 from runtime.state import BaseState
 
 
-def leg_for(s: ExploreState, p: ProbeRec, forever: bool) -> ScoutLegState:
-    leg = ScoutLegState(ship=p.ship, system=p.system, forever=forever)
+def leg_for(s: ExploreState, p: ProbeRec, forever: bool, yards: list[str] | None = None) -> ScoutLegState:
+    leg = ScoutLegState(ship=p.ship, system=p.system, forever=forever, yards=yards)
     p.child, p.step = leg.actor_id, Step.SETTLED if forever else Step.SCOUTING
     return leg
 
@@ -25,21 +26,22 @@ def buy_turn(s: ExploreState, ctx: StepContext, system: str) -> bool:
     return leases is None or not leases.conflicts(s.actor_id, s.parent_id, {local_lease(system)})
 
 
-def arrived(s: ExploreState, ctx: StepContext, reader: Any, p: ProbeRec, need: dict[str, int]) -> list[BaseState]:
-    """In a system: buy first (once per system, or when `supply` is set), then scout it until its first read is
-    complete. A purchase waits for its turn (one order per system at a time)."""
+def arrived(s: ExploreState, ctx: StepContext, reader: Any, p: ProbeRec) -> list[BaseState]:
+    """In a system: place the order it was given (`supply`); else first read its shipyard's price (`beeline`); else
+    scout it until its first read is complete. A purchase waits for its turn (one order per system at a time)."""
     rec = s.systems[p.system]
-    if p.supply or not rec.bought:
-        if not buy_turn(s, ctx, p.system):
-            s.waiting = f"{p.ship} waits for its purchase turn"
-            return []
-        order = order_for(s, reader, p, need)
-        rec.bought = True
-        if order is not None:
-            p.ordering, p.child = sum(order.order.values()), order.actor_id
-            return [order]
-        p.supply, p.supply_for = 0, []
-    return [leg_for(s, p, forever=False)]
+    if p.supply and not buy_turn(s, ctx, p.system):
+        s.waiting = f"{p.ship} waits for its purchase turn"
+        return []
+    if not p.supply and (yards := beeline(s, reader, p)):
+        rec.yards_read, p.pricing = True, True
+        return [leg_for(s, p, forever=False, yards=yards)]
+    rec.bought = True
+    order = order_for(s, p)
+    if order is None:
+        return [leg_for(s, p, forever=False)]
+    p.ordering, p.child = p.supply, order.actor_id
+    return [order]
 
 
 def settle(s: ExploreState, p: ProbeRec) -> None:
