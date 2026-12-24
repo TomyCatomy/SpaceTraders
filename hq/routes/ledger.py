@@ -22,7 +22,7 @@ def get_ledger(hq: Services, cache: Cache, response: Response, hours: Hours = No
                group: Annotated[list[str] | None, Query(description=f"sum per these keys: {', '.join(GROUP_KEYS)}")]
                = None, operation_id: Annotated[str | None, Query(description="the operation it was made for")]
                = None, ship: str | None = None, good: str | None = None,
-               kind: Annotated[str | None, Query(description="PURCHASE, SELL, SHIP_PURCHASE, CONTRACT, JUMP")]
+               kind: Annotated[str | None, Query(description="PURCHASE, SELL, SHIP_PURCHASE, CONTRACT, JUMP, SCRAP")]
                = None, waypoint: str | None = None,
                actor_kind: Annotated[str | None, Query(description="the kind of actor that made it")] = None,
                offset: Annotated[int, Query(ge=0, description="skip this many of the newest rows (paging)")] = 0

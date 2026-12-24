@@ -48,6 +48,12 @@ Once the gate is complete, each tick, for the home system and every claimed one:
   lowest) only for a system with none, or one its completed rounds ask more for, only if it repays in time (the rule
   under "The budgets") and the piggy bank and the expansion budget cover it. Price estimates alone buy nothing.
 
+**Extraction ends after the gate** (`scrap_extractors`, default true; `scrap.py`): the home extraction is stopped, its
+transports are left to trading (each first sells what it holds, `sell_cargo`), and the mining and siphon drones and
+surveyor ships (never the command ship, shuttles or probes; held ships are left) are scrapped through HQ's
+`POST /fleet/ships/{ship}/scrap` (`actors/scrap/`: sell the hold, fly to the nearest shipyard, scrap). The script buys
+no extraction ships. The transport rule below applies only with `scrap_extractors` false.
+
 The running extraction's transports (mining and siphon sites; `markets/transports.py`, rule in
 `common/earning/transports.py`): a spare hauler of its system joins while the dumped units it would carry are worth more
 than it would make trading, one leaves (released to the pool) while the pool is short and pays more; before that is
@@ -55,8 +61,8 @@ measured, an idle one is lent if the extraction's own sizing asks. None is bough
 
 Taking over from the startup run: its ship fund budget becomes the piggy bank
 (below), the trading budget is kept at a load
-of every pool's ships, its feeds of the gate's makers are wound down (their haulers then trade), its rules and
-extraction run on.
+of every pool's ships, its feeds of the gate's makers are wound down (their haulers then trade), its rules run
+on (its extraction too, with `scrap_extractors` false).
 
 ## Probes per system
 

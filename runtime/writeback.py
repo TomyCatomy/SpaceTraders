@@ -93,6 +93,12 @@ def note_ship(ctx: StepContext, ship: Any) -> None:
         note(ship, ctx.clock.now())
 
 
+def note_scrapped(ctx: StepContext, ship: str) -> None:
+    """A ship that no longer exists: forgotten, and the fleet list with it."""
+    if (forget := _method(ctx, "forget_ship")) is not None:
+        forget(ship)
+
+
 def note_contract(ctx: StepContext, contract: Any) -> None:
     """A whole contract returned on its own (negotiate)."""
     if (note := _method(ctx, "note_contract")) is not None:

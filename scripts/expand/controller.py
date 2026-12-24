@@ -15,6 +15,7 @@ from scripts.expand.money import measure
 from scripts.expand.probes import home_probes
 from scripts.expand.progress import ExpandPhase, ExpandProgress
 from scripts.expand.report import summary
+from scripts.expand.scrap import scrap_extractors
 from scripts.expand.survey import note_systems, survey
 
 
@@ -45,6 +46,8 @@ class ExpandController(ScriptController):
         for action in await home_probes(self.rt.hq, look):
             await self.apply(action, look.now)
         await survey(self.rt.hq, look, self.progress, self.cfg)
+        for action in await scrap_extractors(self.rt.hq, look, self.progress, self.cfg):
+            await self.apply(action, look.now)  # before trading: it must find the extraction ended
         actions = []
         if self.cfg.trade and look.gate_complete:
             actions = await trade(self.rt.hq, look, self.progress, self.cfg)

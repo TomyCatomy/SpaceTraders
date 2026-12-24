@@ -194,6 +194,13 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   by the haul each round. Design notes in the packages' `__init__` docstrings; tests `test_supply_market*.py`,
   `test_market_drop.py`, `test_operations_supply_market.py`, `test_mcp_supply_market.py`.
 
+## `actors/scrap/`
+
+- `actors/scrap/` – `ScrapShip` (`scrap_ship`): sell the hold (where possible), travel to a shipyard, `POST
+  /my/ships/{ship}/scrap`, record the income (ledger kind SCRAP), drop the ship from the cache and the dispatcher's
+  scan and holds; HQ `POST /fleet/ships/{ship}/scrap` (`hq/routes/scrap.py`). A lost response is recognised by the
+  ship being gone (404). Tests `test_scrap_ship.py`, `test_expand_scrap.py`.
+
 ## `actors/operations/`
 
 - `actors/operations/` – the operation read model (design: `docs/design/operations.md`, step 1): `Operation` records in `DispatcherState.operations` (id = top-level actor id; kind, title, members by role, params, origin, one status enum, lifecycle history; kept by the dispatcher's PLAN step, which also backfills from the stored actors; immutable, pruned), `kinds.py` (operation kinds, roles, limits), `describe.py` (status, params per state kind; members come from `BaseState.members()`), `sync.py` (`note`, `adopt`, `refresh`), `views.py`; HQ `GET /operations`, `/operations/{id}`, `/operations/kinds`. Step 6 adds the start door: `OPERATION_KINDS` (`kinds.py`: roles, params models in `params.py` with `x-live`, `needs.py`,

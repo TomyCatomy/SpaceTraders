@@ -27,6 +27,7 @@ from hq.routes import (
     prospects,
     requests,
     scouting,
+    scrap,
     shipyards,
     stalled,
     supply_chain,
@@ -41,5 +42,5 @@ ROUTERS = [health.router, stalled.router, actors.router, events.router, automati
            orders.router, cache.router, ledger.router, trades.router, shipyards.router,
            prospects.router, opportunities.router, outcomes.router,
            scouting.router, explore.router, requests.router, construction.router,
-           extraction.router, supply_chain.router,
+           extraction.router, supply_chain.router, scrap.router,
            game.router, estimates.router, observation.router, dispatcher.router, trading.router]

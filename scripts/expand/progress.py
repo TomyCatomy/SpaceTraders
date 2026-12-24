@@ -51,4 +51,5 @@ class ExpandProgress(Record):
     sent: dict[str, tuple[str, datetime]] = {}  # ship -> the system it was sent to, and when
     moved: dict[str, datetime] = {}  # ship -> when it was last sent to another system
     reset_at: datetime | None = None  # the next server reset: ships must pay back before it
+    freed: list[str] = []  # the ended extraction's transports that have not sold their hold yet (scrap.py)
     ship_fund: int = 0  # what is saved for the next trader (budget.py)

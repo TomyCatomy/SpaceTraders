@@ -84,5 +84,10 @@ def _(command: a.SetAutomation) -> Request:
 
 
 @request_of.register
+def _(command: c.ScrapShip) -> Request:
+    return "POST", f"/fleet/ships/{command.ship}/scrap", {}
+
+
+@request_of.register
 def _(command: c.SetTradingSettings) -> Request:
     return "PUT", "/settings/trading", _json(command)

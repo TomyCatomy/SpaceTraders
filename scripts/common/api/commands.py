@@ -81,5 +81,10 @@ class StartActor(BaseModel):
     state: dict[str, Any]  # an actor state as JSON, with its `kind`
 
 
+class ScrapShip(BaseModel):
+    """Sell a ship for good: it goes to a shipyard and is scrapped."""
+    ship: str
+
+
 class SetTradingSettings(BaseModel):
     min_stop_profit: int

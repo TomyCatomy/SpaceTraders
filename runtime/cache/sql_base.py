@@ -17,6 +17,7 @@ from runtime.cache.store_systems import _store_construction, _store_jump_gate, _
 from runtime.cache_tables import (
     ListSnapshotRow,
     MarketRow,
+    ShipRow,
     ShipyardRow,
 )
 
@@ -62,6 +63,12 @@ class _SqlCacheBase:
         with Session(self.engine) as session, session.begin():
             session.execute(delete(ListSnapshotRow).where(or_(ListSnapshotRow.key == key,
                                                               ListSnapshotRow.base == key)))
+
+    def forget_ship(self, symbol: str) -> None:
+        """Drop a ship that is gone (scrapped) and the fleet list snapshots."""
+        with Session(self.engine) as session, session.begin():
+            session.execute(delete(ShipRow).where(ShipRow.symbol == symbol))
+        self.invalidate_list(SHIPS_LIST_KEY)
 
     def _lookup_market(self, waypoint: str) -> tuple[Market, datetime] | None:
         """The latest read as it was (price-less if it was): a cached answer never mixes reads of different ages."""

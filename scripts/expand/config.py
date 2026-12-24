@@ -40,6 +40,7 @@ class ExpandConfig(CommandSettings, UsageSettings):
     move_margin: float = 3.0  # ... this many times what its jumps cost
     min_dwell: float = 3600.0  # seconds a jumped ship stays before it is jumped again
 
+    scrap_extractors: bool = True  # after the gate: end extraction and scrap the mining drones and surveyors
     command_choice: bool = True  # pick contracts or trading for the command ship (command.py)
 
     def as_dict(self) -> dict[str, Any]:

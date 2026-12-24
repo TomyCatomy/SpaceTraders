@@ -6,6 +6,7 @@ The ledger entries an action response carries (pure): what was earned or spent, 
 - a market `Transaction` (purchase, sale, refuel): `totalPrice`, spent on PURCHASE and earned on SELL; a jump's
   ANTIMATTER (`JumpResponse`) is kind JUMP, so trade impact (actors/trade/impact.py) never counts it as a trade;
 - a `ShipyardTransaction` (buying a ship): `price`, spent;
+- a `ScrapTransaction` (scrapping one): `totalPrice`, earned (kind SCRAP);
 - a contract with the agent beside it (accept and fulfill responses; a delivery has no agent): the payment the
   contract's state says was just made, `onFulfilled` once fulfilled, else `onAccepted`.
 
@@ -15,6 +16,7 @@ from typing import Any
 
 from models.contracts.contract import Contract
 from models.fleet.actions import JumpResponse
+from models.fleet.scrap import ScrapTransaction
 from models.systems.market import Transaction
 from models.systems.shipyard import ShipyardTransaction
 
@@ -26,7 +28,8 @@ def ledger_entries(ship: str | None, response: Any, holder: tuple[str, str] | No
     the movement was made for; `source`: the kind of the actor that made the request (all from runtime/writeback.py)."""
     actor = {"actor_id": holder[0] if holder else None, "actor_kind": holder[1] if holder else None,
              "operation_id": operation_id, "source": source}
-    entries = [_market(response, _credits(response)), _shipyard(response), _contract(response)]
+    entries = [_market(response, _credits(response)), _shipyard(response), _scrap(response),
+               _contract(response)]
     return [{**entry, "ship": entry.get("ship", ship), **actor} for entry in entries if entry is not None]
 
 
@@ -51,6 +54,14 @@ def _shipyard(response: Any) -> dict[str, Any] | None:
         return None
     return {"key": f"shipyard:{t.timestamp.isoformat()}:{t.waypointSymbol}:{t.shipType}", "at": t.timestamp,
             "kind": "SHIP_PURCHASE", "amount": -t.price, "good": t.shipType, "units": 1, "waypoint": t.waypointSymbol}
+
+
+def _scrap(response: Any) -> dict[str, Any] | None:
+    t = getattr(response, "transaction", None)
+    if not isinstance(t, ScrapTransaction):
+        return None
+    return {"key": f"scrap:{t.shipSymbol}", "at": t.timestamp, "kind": "SCRAP", "amount": t.totalPrice,
+            "ship": t.shipSymbol, "good": None, "units": 1, "waypoint": t.waypointSymbol}
 
 
 def _contract(response: Any) -> dict[str, Any] | None:
