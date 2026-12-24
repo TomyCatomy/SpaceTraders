@@ -34,7 +34,7 @@ async def test_the_run_stops_when_the_gate_is_complete_and_expand_takes_its_data
 
     token = run.token_file
     follow = ExpandOptions(report=tmp_path / "expand.json", db=run.db, token_file=token,
-                           config=ExpandConfig(require_earning=False))
+                           config=ExpandConfig())
     explored = await run_expand(follow, expand_hooks(server, store))
     assert explored.agent == AGENT and explored.phase == ExpandPhase.DONE
 

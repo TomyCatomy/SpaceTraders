@@ -1,4 +1,4 @@
-"""What the startup run leaves behind: its trading budget (taken over; the ship fund: `ship_fund.py`) and its feeds
+"""What the startup run leaves behind: its trading budget (taken over; the ship fund: `../budget.py`) and its feeds
 of the finished gate (wound down)."""
 from scripts.common.actions import Action
 from scripts.common.api import UpdateOperation

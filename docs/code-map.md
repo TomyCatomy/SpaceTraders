@@ -26,7 +26,7 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   `sweep` / `room`), the pure ranking (`ranking.py`: contract goods, then ship purchases by expected payback per credit
   (`scoring.py`), then the gate; trade working cash unranked), `BudgetTag` (how BuyGood is told to ask),
   `budget_view` (HQ `GET /budget`, `waiting_on_cash` attention items). Spenders: BuyGood with a tag (contract goods,
-  gate), BuyShips (`actors/buy_ships/budget.py`), TradeState (`actors/trade/budget.py`); never keep a reserve of your own (money held back is a budget no request is routed to).
+  gate), BuyShips (`actors/buy_ships/budget.py`), TradeState (`actors/trade/budget.py`), JumpTo (`actors/jump/funding.py`); never keep a reserve of your own (money held back is a budget no request is routed to).
   Claims are released at the end of their owner's runner, swept by the dispatcher's PLAN, and lapse after 30 min.
 
 ## `actors/`
@@ -56,7 +56,7 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   DIVERT: `diversion_request()`, served by the dispatcher through `claim_diversion` like loans, the operation does
   every delivery itself: `actors/extraction/diversion.py`, a claim on its state that puts a DeliverContract before its
   sale, lapses with its window or when the plan ends; FulfillContract counts what the operations still owe as
-  pipeline, `ContractState.diverted`), then `Call`s FulfillContract; operations of other systems count too when cached built gate links join them to the plan's system (`xsys.py`: route there and back, 2-way ANTIMATTER in `jump_cost`, cooldowns in the lead; the transport's DeliverContract jumps with `allow_jump` + `via`, delivers and returns to where it started; buyers and sellers stay in the plan's system; ANTIMATTER is not a budget spender); the `contract` job (there is no `mine_contract`
+  pipeline, `ContractState.diverted`), then `Call`s FulfillContract; operations of other systems count too when cached built gate links join them to the plan's system (`xsys.py`: route there and back, 2-way ANTIMATTER in `jump_cost`, cooldowns in the lead; the transport's DeliverContract jumps with `allow_jump` + `via`, delivers and returns to where it started; buyers and sellers stay in the plan's system; each jump's ANTIMATTER is a JUMP budget claim, `actors/jump/funding.py`); the `contract` job (there is no `mine_contract`
   and no miner/hauler role: mining a contract's good is the extraction operations' work); buyers may leave a
   running haul after their batch (`ContractState.leaving` / `gone`); its `burn` (job param, default true) and `time_value` (default `CONTRACT_TIME_VALUE`, 20
   credits/s, a documented constant) are passed into every supplier part and drop-off, so all of the contract's trips

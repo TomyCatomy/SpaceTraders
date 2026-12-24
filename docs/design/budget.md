@@ -36,6 +36,8 @@ before it asks:
 3. GATE: jump gate materials (a long-term investment), after the ships.
 4. TRADE: a trade round's working cash is not ranked; see below.
 
+JUMP (a jump's ANTIMATTER) ranks ahead of all of these: it is small and frees a ship already bound somewhere.
+
 A claim may reserve `free - ahead` where `free` = credits less what the OTHER claims reserved and `ahead` =
 what the claims ranked before it still need beyond their reservations (strict priority: a ship waits for a
 contract's goods even if the cash does not pay for them yet). There is no reserve: money to keep back is a budget
@@ -74,6 +76,7 @@ crash between asking and spending is conservative (credits counted twice less, n
 | BuyGood with a `BudgetTag` (contract goods, gate materials) | `contract:<id>:<buyer>`, `gate:<site>:<buyer>` | registers its claim (need = units still to buy x price) when it reads its ship, asks per lot, waits CREDITS_WAIT when short, releases at its end. Replaces the old `credit_floor` / `completes` |
 | BuyShips (targets, explore, startup orders, `POST /ships/buy`) | `ship:<actor>` | asks at the credits read of each yard visit; a refusal skips the type with the budget's reason; the credits are re-read after each purchase |
 | TradeState | `trade:<actor>` | cash and reservation as above |
+| JumpTo | `jump:<actor>` | the origin gate's ANTIMATTER price + 5%; short, the ship waits at the gate and asks every 60 s; released once jumped |
 
 ## HQ
 

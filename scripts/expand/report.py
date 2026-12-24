@@ -11,7 +11,6 @@ USABLE = """## What earns in the systems, and what does not yet
 Not done by this script:
 
 - Trade across a jump, contracts, extraction, surveys and market supply in another system.
-- Jumps do not ask the budget for money; the script only checks that unreserved credits cover them.
 - Probes the exploration bought stay held after it is stopped (`POST /fleet/ships/release`)."""
 
 

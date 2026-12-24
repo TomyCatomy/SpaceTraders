@@ -14,8 +14,7 @@ CFG = ExpandConfig()
 
 def look(**kwargs) -> Look:
     defaults = dict(credits=200_000, gate="X1-H-G", gate_complete=True, probe_price=25_000,
-                    window={"SELL": (90_000, 90), "PURCHASE": (-30_000, 90), "SHIP_PURCHASE": (-500_000, 9)},
-                    recent={"PURCHASE": (-40_000, 90)})
+                    window={"SELL": (90_000, 90), "PURCHASE": (-30_000, 90), "SHIP_PURCHASE": (-500_000, 9)})
     return Look(NOW, "X1-H", **{**defaults, **kwargs})
 
 
@@ -41,17 +40,25 @@ def the(actions, key):
     return next((a for a in actions if a.key == key), None)
 
 
-def test_money_keeps_the_working_cash_and_the_claims_reservations():
-    money = measure(look(), CFG)
-    assert money.rate == 60_000 and money.reserve == 40_000  # ship purchases are not earning's
-    assert money.cost == 30_000 and money.affordable == (200_000 - 40_000) // 30_000
-    assert measure(look(reserved=150_000), CFG).affordable == 1
+def test_money_is_what_the_expansion_budget_holds():
+    money = measure(look(room=160_000), CFG)
+    assert money.rate == 60_000 and money.budget == 160_000  # ship purchases are not earning's
+    assert money.cost == 30_000 and money.affordable == 160_000 // 30_000
+    assert measure(look(room=30_000), CFG).affordable == 1
+    assert measure(look(reserved=150_000), CFG).affordable == 1  # no budget read: what no claim holds
 
 
-def test_no_system_is_added_while_earning_is_not_positive():
-    losing = look(window={"PURCHASE": (-5_000, 5)})
-    assert measure(losing, CFG).affordable == 0
-    assert measure(losing, ExpandConfig(require_earning=False)).affordable > 0
+def test_a_loss_lately_does_not_pause_the_expansion():
+    assert measure(look(window={"PURCHASE": (-5_000, 5)}, room=90_000), CFG).affordable == 3
+
+
+def test_no_system_is_added_that_would_not_pay_back_before_the_reset():
+    money = measure(look(reset_at=NOW + timedelta(hours=1)), CFG)
+    assert not money.pays and money.affordable == 0
+
+
+def test_an_old_config_with_the_retired_pause_rules_still_loads():
+    assert ExpandConfig.from_dict({"require_earning": True, "reserve_seconds": 60.0}) == CFG
 
 
 def test_the_cost_of_a_system_follows_the_measured_jumps():
@@ -72,15 +79,15 @@ def test_the_first_probe_is_an_idle_one_else_a_spare_scout_else_bought():
 
 
 def test_without_the_money_nothing_starts_and_the_reason_is_given():
-    action = the(decide(look(credits=40_000), ExpandProgress(agent="A"), CFG), "start")
-    assert action.command is None and "do not cover" in action.text
+    action = the(decide(look(room=20_000), ExpandProgress(agent="A"), CFG), "start")
+    assert action.command is None and "does not cover" in action.text
 
 
 def test_the_claim_limit_grows_with_the_credits_and_falls_to_what_is_under_way():
     progress = ExpandProgress(agent="A", phase=ExpandPhase.EXPLORE)
     grow = the(decide(running(2), progress, CFG), "cap").command
-    assert isinstance(grow, UpdateOperation) and grow.params == {"max_systems": 6}
-    assert the(decide(running(6), progress, CFG), "cap") is None
+    assert isinstance(grow, UpdateOperation) and grow.params == {"max_systems": 7}
+    assert the(decide(running(7), progress, CFG), "cap") is None
     fall = the(decide(running(6, credits=10_000), progress, CFG), "cap").command
     assert fall.params == {"max_systems": 1}
 

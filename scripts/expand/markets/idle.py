@@ -2,8 +2,9 @@
 jumped in from where the fewest gates lead. Only jumps to pay, so it goes before buying."""
 from dataclasses import dataclass
 
-from scripts.common.actions import Action
+from scripts.common.actions import Action, wait
 from scripts.common.api import AddMembers, StartOperation
+from scripts.common.earning.ship_fund import saving_for
 from scripts.expand.config import ExpandConfig
 from scripts.expand.hq import ExpandHq
 from scripts.expand.markets.depth import discounted, estimate, pays
@@ -42,12 +43,14 @@ async def send_idle(hq: ExpandHq, markets: Markets, want: Want, market: str, pro
     trade = want.trade
     for path, ship in await _sources(hq, markets, trade, progress):
         fare = (markets.look.jump_price or cfg.antimatter_estimate) * len(path)
-        if path and not (pays(want.rate, fare, len(path), progress, markets, cfg)
-                         and markets.look.credits - markets.look.reserved >= fare):
+        if path and not pays(want.rate, fare, len(path), progress, markets, cfg):
             continue
         if not path:
             return Action(KEY, f"{ship} joins the trade pool of {trade.system}",
                           AddMembers(operation_id=trade.pool.id, ships=[ship]))
+        progress.ship_fund = saving_for(fare)  # the expansion budget holds the jumps' price
+        if (await hq.budget_room("expand:jump", "JUMP") or 0) < fare:
+            return wait(KEY, f"{trade.system}: saving for the jumps of {ship}")
         progress.sent[ship] = (trade.system, markets.look.now)
         return _send(ship, trade, market, path)
     return None

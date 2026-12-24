@@ -21,7 +21,7 @@ def world(**kwargs) -> FakeServer:
 def options(tmp: Path, **kwargs) -> ExpandOptions:
     token = tmp / "agent.token"
     token.write_text(TOKEN + "\n")
-    config = ExpandConfig(**{"require_earning": False, "settle_seconds": 900.0, **kwargs})
+    config = ExpandConfig(**{"settle_seconds": 900.0, **kwargs})
     return ExpandOptions(report=tmp / "expand.json", db=tmp / "unused.db", token_file=token, config=config)
 
 

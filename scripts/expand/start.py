@@ -50,7 +50,7 @@ def params(money: Money, cfg: ExpandConfig) -> dict:
 
 
 def numbers(money: Money, look: Look) -> str:
-    return (f"credits {look.credits:,}, earning {money.rate:,.0f}/h, reserve {money.reserve:,}, "
+    return (f"credits {look.credits:,}, earning {money.rate:,.0f}/h, expansion budget {money.budget:,}, "
             f"a system costs {money.cost:,}")
 
 
@@ -58,6 +58,6 @@ def short(money: Money) -> str:
     """Why no further system can be claimed (no volatile numbers: the reason is logged when it changes)."""
     if money.affordable:
         return "nothing to change"
-    if money.rate <= 0:
-        return "no further system: nothing was earned lately (is a trade pool or a contract rule running?)"
-    return "no further system: the credits beside the earning reserve do not cover one"
+    if not money.pays:
+        return "no further system: it would not pay back before the reset"
+    return "no further system: the expansion budget does not cover one"

@@ -122,8 +122,7 @@ Open items, not built yet.
    idle for an hour should raise a check finding (7 idle ships went unnoticed for over 7 h).
 8. **Cash** can run near zero between loads: confirm the fuel budget is enough. The budget also
    holds 50,000 back from growth: with little income the trade pool's first ship can wait for it.
-9. **Jumps bypass the budget.** `actors/jump` buys ANTIMATTER (about 5,000) without a funding request, so it can spend
-   money held by any budget, the fuel budget included. It is the only non-fuel purchase that does so.
+9. (done) Jumps ask the budget (`actors/jump/funding.py`).
 
 Reported by another session, **not investigated**:
 

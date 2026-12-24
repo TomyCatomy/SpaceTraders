@@ -20,16 +20,16 @@ Like it, it is a pure client of HQ's HTTP API; what both need is in `scripts/com
 One `explore` operation. Its first probe is an earlier run's, else an idle one at home, else one taken from home
 scouting while another stays, else bought. Then, each tick, its `max_systems` (live) is set from measured values:
 
-- **reserve** = what earning paid for goods and fuel in the last 30 min, or what the budget's claims hold, if more;
+- **expansion budget** = what HQ says a ship purchase could hold now (`/budget/room`; below);
 - **cost of a system** = the cheapest cached probe price + jumps per system (from the ledger and the claimed systems,
   at least 1) x the average ANTIMATTER price paid (5,000 before the first jump);
-- **affordable** = (credits - reserve - what is committed to claims under way) / cost;
-- no further system while the ledger of the last hour shows no positive earning (`require_earning`);
+- **affordable** = (budget - what is committed to claims under way - saved for a trader) / cost;
+- no further system that would not pay back (a probe, the jumps and a trader) before the server reset, at the best
+  known route's rate. There is no pause on earning and no working-cash reserve: the other budgets hold that money;
 - `max_systems` = what is under way + affordable.
 
 There is no fixed cap on systems or depth, unless `--config '{"max_systems": N}'` sets one on systems: the limit is
-then never above N (a higher one in HQ is lowered; claimed systems are kept). Probe purchases still pass the budget (they rank behind contract goods);
-jumps do not, which is why their price is in the cost. It is done when there is room for more claims and nothing has
+then never above N (a higher one in HQ is lowered; claimed systems are kept). Probe purchases and jumps ask the budget. It is done when there is room for more claims and nothing has
 been left to claim for 15 min. An exploration stopped by hand is not started again.
 
 ## Trading in every system (`markets/`)
@@ -46,15 +46,16 @@ Once the gate is complete, each tick, for the home system and every claimed one:
   (`station`). Away from home, until a pool is measured, it also gets one for each further route that pays and shares
   no purchase or sale with a better one (`markets/depth.py`: our own price impact); ships are only bought for what
   the pool's size asks (`buy_ships` with delivery picks the yard where price plus the way there is lowest). Only if
-  the expected rate (measured, else half the route) over the hours left before the reset exceeds the cost, and
-  unreserved credits cover it.
+  the expected rate (measured, else half the route) over the hours left before the reset exceeds the cost, and the
+  expansion budget covers it.
 
 The running extraction's transports (mining and siphon sites; `markets/transports.py`, rule in
 `common/earning/transports.py`): a spare hauler of its system joins while the dumped units it would carry are worth more
 than it would make trading, one leaves (released to the pool) while the pool is short and pays more; before that is
 measured, an idle one is lent if the extraction's own sizing asks. None is bought, held ships are never touched.
 
-Taking over from the startup run: its ship fund budget is taken over (below), the trading budget is kept at a load
+Taking over from the startup run: its ship fund budget is replaced by the expansion budget
+(below), the trading budget is kept at a load
 of every pool's ships, its feeds of the gate's makers are wound down (their haulers then trade), its rules and
 extraction run on.
 
@@ -72,16 +73,17 @@ Contracts keep one contract rule on (`expand-contract` if none) and take the shi
 deletes the rule and joins the system's pool once the contract ended. The pool's sizing does not count the ship.
 A held ship or a disabled rule is left alone; `--config` `command_choice: false` turns it off.
 
-## The ship fund
+## The expansion budget (`budget.py`)
 
-The "ships" budget (`common/earning/ship_fund.py`), filled right after the trading budget, holds one ship's price:
-a first probe the exploration needs, else the next trader that would pay back before the reset. Only ship purchases
-draw from it, a trader is ordered once `/budget/room` covers it, and the exploration's claim limit leaves it alone.
-Every tick after the gate sets or removes it (what the startup run left included); a finished run removes it.
+The "expansion" budget, filled after the fuel and trading budgets, pays ship purchases and jumps (routes SHIP and
+JUMP; what it does not cover is asked of the default budget's unheld money). Its target: the claims under way, a probe
+and its jumps for each further system in reach that would pay back (at least one until explored, never past
+`max_systems`), a first probe a start would buy, and the trader `markets/acquire.py` saves for. A jump short of money
+waits at its gate and asks again (`actors/jump/funding.py`). Every tick after the gate sets or removes the budget and
+removes the `ships` fund it replaces (the startup run's included); a finished run removes it.
 
 ## Not built
 
 - Trade across jumps (`cross_system` is not switched on), contracts and extraction in other systems.
 - At home: buying siphon drones is not carried over from the startup script.
-- Jumps do not ask the budget (`docs/startup-roadmap.md` item 9).
 - Exploring is still paced by money, not by what a system is expected to earn.

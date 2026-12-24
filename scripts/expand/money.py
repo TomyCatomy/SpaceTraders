@@ -1,6 +1,7 @@
-"""How many systems the exploration may claim, from measured values (pure)."""
+"""How many systems the exploration may claim: what the expansion budget holds, over what one more costs (pure)."""
 from dataclasses import asdict, dataclass
 
+from scripts.common.earning.reset import hours_left
 from scripts.expand.config import ExpandConfig
 from scripts.expand.look import Look
 
@@ -10,12 +11,13 @@ _GOING = ("ARRIVED", "SCOUTING", "READY")  # an onward probe in one of these sti
 
 @dataclass(frozen=True)
 class Money:
-    rate: float  # net credits per hour earned lately
-    reserve: int  # held for earning
+    rate: float  # net credits per hour earned lately (reported only: the budget decides)
+    budget: int  # what the expansion budget lets be spent now
     committed: int  # still to pay for claims and probes already decided
     cost: int  # one more system: a probe and the jumps to get it there
-    affordable: int  # further systems the rest covers (0 while nothing is earned)
+    affordable: int  # further systems the rest covers
     held: int  # systems the exploration has, or has probes for
+    pays: bool = True  # a further system would pay back before the reset
 
     @property
     def cap(self) -> int:
@@ -40,8 +42,6 @@ def _rate(look: Look, cfg: ExpandConfig) -> float:
 
 def measure(look: Look, cfg: ExpandConfig, seed_price: int = 0) -> Money:
     """`seed_price`: what starting still costs (a first probe to buy). The home system is the seed's."""
-    rate = _rate(look, cfg)
-    reserve = max(look.reserved, -look.recent.get("PURCHASE", (0, 0))[0])
     probe = look.probe_price or cfg.probe_estimate
     jump = _jump_price(look, cfg)
     claims = [] if look.view is None else look.view.systems
@@ -52,11 +52,19 @@ def measure(look: Look, cfg: ExpandConfig, seed_price: int = 0) -> Money:
     onward = sum(1 for p in probes if p.role == "onward" and p.step in _GOING)
     supply = sum(p.supply for p in probes)
     committed = (sum(1 for s in claims if not s.reached) + onward) * way + supply * (probe + way)
-    spare = look.credits - reserve - committed - seed_price - look.saving
-    earning = rate > 0 or not cfg.require_earning
-    affordable = max(0, spare // (probe + way)) if earning else 0
+    budget = look.credits - look.reserved if look.room is None else look.room
+    pays = _pays(look, cfg, probe + way)
+    affordable = max(0, (budget - committed - seed_price - look.saving) // (probe + way)) if pays else 0
     held = len(claims) + onward + supply if look.view is not None else 1
-    return Money(rate, reserve, committed, probe + way, affordable, held)
+    return Money(_rate(look, cfg), budget, committed, probe + way, affordable, held, pays)
+
+
+def _pays(look: Look, cfg: ExpandConfig, system_cost: int) -> bool:
+    """Whether a new system, with a trader in it, earns its cost back in the time left before the reset."""
+    quoted = look.quote * cfg.trade_quote_factor if look.quote else cfg.trade_quote_cap
+    hours = min(cfg.ship_payback_hours, hours_left(look.reset_at, look.now)) - cfg.jump_hours
+    cost = system_cost + (look.trader_price or cfg.trader_estimate)
+    return min(quoted, cfg.trade_quote_cap) * max(0.0, hours) > cost
 
 
 def _jump_price(look: Look, cfg: ExpandConfig) -> int:

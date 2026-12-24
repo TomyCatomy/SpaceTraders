@@ -1,5 +1,5 @@
-"""The exploration is paid for while the agent keeps earning: a trade pool runs beside it, and the measured rate and
-reserve decide how far it goes."""
+"""The exploration is paid for while the agent keeps earning: a trade pool runs beside it, and the expansion budget
+decides how far it goes."""
 import httpx
 from support.expand import hooks, options, world
 from support.explore import A, B, C, H, market
@@ -38,7 +38,7 @@ async def test_it_explores_on_measured_earnings_while_a_pool_trades(tmp_path):
         server.add_ship(f"TESTER-W{symbol[-3:]}", symbol, status="DOCKED", fuel=0, fuel_capacity=0,
                         cargo_capacity=0, frame="FRAME_PROBE", role="SATELLITE")
     with on_loop():
-        progress = await run_expand(options(tmp_path, require_earning=True), hook)
+        progress = await run_expand(options(tmp_path), hook)
 
     assert progress.phase == ExpandPhase.DONE and set(progress.systems) == {H, A, B, C}
-    assert progress.money["rate"] > 0 and progress.money["reserve"] > 0
+    assert progress.money["rate"] > 0 and progress.money["budget"] > 0

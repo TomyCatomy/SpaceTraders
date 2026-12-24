@@ -3,9 +3,9 @@ import logging
 from pathlib import Path
 
 from scripts.common.controller import ScriptController
-from scripts.common.earning.ship_fund import keep_fund
 from scripts.common.runtime import HqRuntime
 from scripts.common.stop_threshold import threshold_actions
+from scripts.expand.budget import keep_expansion_budget, set_expansion
 from scripts.expand.command import command_ship
 from scripts.expand.config import ExpandConfig
 from scripts.expand.decide import decide, idle_since
@@ -14,7 +14,6 @@ from scripts.expand.markets import trade
 from scripts.expand.money import measure
 from scripts.expand.progress import ExpandPhase, ExpandProgress
 from scripts.expand.report import summary
-from scripts.expand.ship_fund import keep_ship_fund
 from scripts.expand.survey import note_systems, survey
 
 
@@ -32,7 +31,8 @@ class ExpandController(ScriptController):
         if look is None:
             return False
         self._sample(look)
-        look.saving = self.progress.ship_fund
+        look.saving, look.reset_at = self.progress.ship_fund, self.progress.reset_at
+        look.quote = max((m.quote for m in self.progress.markets.values()), default=0)
         for news in note_systems(look, self.progress):
             self.note(look.now, "system", news)
             self.progress.reach(news.split(" ")[0], look.now)
@@ -47,7 +47,7 @@ class ExpandController(ScriptController):
         actions = []
         if self.cfg.trade and look.gate_complete:
             actions = await trade(self.rt.hq, look, self.progress, self.cfg)
-        await keep_ship_fund(self.rt.hq, look, self.progress, self.cfg)
+        await keep_expansion_budget(self.rt.hq, look, self.progress, self.cfg)
         for action in actions:
             await self.apply(action, look.now)
         if look.gate_complete:  # after the pools' changes: it sees the ones just made
@@ -55,7 +55,7 @@ class ExpandController(ScriptController):
                 await self.apply(action, look.now)
         done = self.progress.phase == ExpandPhase.DONE
         if done and not self.stay:
-            await keep_fund(self.rt.hq, 0)  # nobody is left to spend it
+            await set_expansion(self.rt.hq, 0)  # nobody is left to spend it
         self.progress.finished_at = (self.progress.finished_at or look.now) if done else None
         self.save()
         return done and not self.stay

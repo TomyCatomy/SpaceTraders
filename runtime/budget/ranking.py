@@ -1,6 +1,7 @@
 """Ranking and granting, pure (no database, no clock): who comes first and what a claim may reserve.
 
-Rank: JUMP (a few thousand that free a waiting ship), then CONTRACT, SHIP and GATE (`TIERS`); within a kind the higher `score` (expected net per hour per credit)
+Rank: JUMP (a few thousand that free a waiting ship), then CONTRACT, SHIP and
+GATE (`TIERS`); within a kind the higher `score` (expected net per hour per credit)
 first, then the older claim. TRADE is outside the order.
 
 A claim asks for `want` credits now (at least `minimum`) while it needs `need` in all. With `credits` the agent has:

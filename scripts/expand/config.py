@@ -5,15 +5,14 @@ from typing import Any
 from scripts.common.command import CommandSettings
 from scripts.common.stop_threshold import UsageSettings
 
+# Keys of the pause rules the expansion budget replaced: a run's old --config still loads.
+RETIRED = ("reserve_seconds", "require_earning")
+
 
 @dataclass(frozen=True)
 class ExpandConfig(CommandSettings, UsageSettings):
     long_window: float = 21600.0  # ... and over this long, if that shows more (contracts pay late)
     rate_window: float = 3600.0  # seconds of ledger the earning rate is measured over
-    # The reserve is what earning spent on goods and fuel in this long (its working cash), or what the budget's claims
-    # hold, if more. About one trade round.
-    reserve_seconds: float = 1800.0
-    require_earning: bool = True  # claim no further system while the measured earning is not positive
     max_systems: int | None = None  # never claim beyond this many systems, whatever the money allows
     probe_estimate: int = 25_000  # only while no probe price is cached (live: 23,000-27,000)
     antimatter_estimate: int = 5_000  # only while the ledger holds no jump (live: about 5,057)
@@ -28,6 +27,7 @@ class ExpandConfig(CommandSettings, UsageSettings):
     rescan_seconds: float = 600.0  # the dispatcher's rescan period, if the database has no dispatcher yet
     trade: bool = True  # trade inside every system with markets (markets/)
     trader_type: str = "SHIP_LIGHT_SHUTTLE"  # what is bought to trade: the best cargo per credit seen live
+    trader_estimate: int = 110_000  # its price while no shipyard price is cached (a light shuttle, live)
     trader_cargo: int = 40  # the route quote's ship while we own no hauler to copy it from
     trader_fuel: int = 300
     trader_speed: int = 9
@@ -41,6 +41,7 @@ class ExpandConfig(CommandSettings, UsageSettings):
 
     @classmethod
     def from_dict(cls, values: dict[str, Any]) -> "ExpandConfig":
+        values = {k: v for k, v in values.items() if k not in RETIRED}
         unknown = sorted(set(values) - {f.name for f in fields(cls)})
         if unknown:
             raise ValueError(f"unknown config keys {unknown}")

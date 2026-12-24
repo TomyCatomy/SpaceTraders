@@ -1,5 +1,5 @@
-"""The expand run's ship fund: it saves for a trader that pays back before the reset (or a needed first probe), keeps
-that money from the exploration, and takes over the fund it finds in HQ."""
+"""The expansion budget: it holds what the next steps cost (a needed first probe, further systems, a trader that
+pays back before the reset), pays ships and jumps, and takes over the ship fund it finds in HQ."""
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -10,13 +10,14 @@ from support.startup_kill import killed_when
 
 from runtime.budget.stored import load_specs
 from runtime.store import StateStore
-from scripts.expand import ExpandConfig, ExpandProgress, run_expand
+from scripts.expand import ExpandConfig, ExpandPhase, ExpandProgress, run_expand
+from scripts.expand.budget import keep_expansion_budget, target
+from scripts.expand.hq import ExploreView, Operation
 from scripts.expand.look import Look
 from scripts.expand.markets.acquire import acquire
 from scripts.expand.markets.look import Markets, SystemTrade
 from scripts.expand.money import measure
 from scripts.expand.progress import SystemMarket
-from scripts.expand.ship_fund import keep_ship_fund, probe_saving
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 CFG = ExpandConfig()
@@ -67,14 +68,25 @@ async def test_the_saving_stays_while_the_order_runs_and_ends_once_the_ship_is_p
     assert (await _acquire(0, busy="order", saved=105_000, incoming=1))[1].ship_fund == 0
 
 
-async def test_a_first_probe_is_saved_for_and_nothing_is_touched_before_the_gate():
-    look = Look(NOW, "X1-H", 10_000, gate_complete=True, probe_price=20_000, window={"SELL": (1_000, 1)})
+async def test_a_first_probe_is_held_for_and_nothing_is_touched_before_the_gate():
+    look = Look(NOW, "X1-H", 10_000, gate_complete=True, probe_price=20_000)
     progress, hq = ExpandProgress(agent="A"), Hq(0)
-    assert probe_saving(look, progress, CFG) == 21_000
-    await keep_ship_fund(hq, look, progress, CFG)
+    assert target(look, progress, CFG) == 47_250  # the probe, and one system: a probe and a jump, plus 5%
+    await keep_expansion_budget(hq, look, progress, CFG)
     look.gate_complete = False
-    await keep_ship_fund(hq, look, progress, CFG)
-    assert hq.written == [("ships", 21_000)]
+    await keep_expansion_budget(hq, look, progress, CFG)
+    assert hq.written == [("expansion", 47_250), ("ships", 0)]
+
+
+def test_it_holds_the_next_systems_in_reach_up_to_max_systems_and_the_saved_trader():
+    view = ExploreView(actor_id="e1", systems=[], probes=[], frontier=["A", "B", "C"])
+    op = Operation(id="e1", kind="explore", status="running")
+    look = Look(NOW, "X1-H", 1_000_000, probe_price=20_000, running=op, view=view)
+    progress = ExpandProgress(agent="A", phase=ExpandPhase.EXPLORE, ship_fund=105_000)
+    assert target(look, progress, CFG) == 3 * 26_250 + 105_000
+    assert target(look, progress, ExpandConfig(max_systems=1)) == 26_250 + 105_000
+    look.reset_at = NOW + timedelta(hours=1)  # no further system would pay back
+    assert target(look, progress, CFG) == 105_000
 
 
 def test_the_exploration_does_not_spend_what_is_saved():
@@ -90,14 +102,15 @@ async def test_it_takes_over_hqs_fund_saves_in_it_and_buys_the_trader(tmp_path):
     run = options(tmp_path, settle_seconds=10_000_000.0)
 
     def saving() -> bool:
-        fund = load_specs(store.engine).get("ships")
-        return fund is not None and fund.target == 120_750  # (110,000 + one jump) + 5%
+        fund = load_specs(store.engine).get("expansion")
+        return fund is not None and fund.target >= 120_750  # holds (110,000 + one jump) + 5% for the trader
 
     with on_loop():
         hook = hooks(server, store)
-        hook.hq_serving = serving(store)  # a startup run's fund is there already
+        hook.hq_serving = serving(store)  # a startup run's ship fund is there already
         await killed_when(saving, run_expand, run, hook, server)
         assert not server.ships_of_frame("FRAME_SHUTTLE")
+        assert "ships" not in load_specs(store.engine)
         server.credits += 500_000
         await killed_when(lambda: server.ships_of_frame("FRAME_SHUTTLE"), run_expand, run, hooks(server, store),
                           server)
