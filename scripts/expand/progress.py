@@ -47,3 +47,4 @@ class ExpandProgress(Record):
     command_mode_at: datetime | None = None  # its last change (None: none to hold)
     sent: dict[str, tuple[str, datetime]] = {}  # ship -> the system it was sent to, and when
     reset_at: datetime | None = None  # the next server reset: ships must pay back before it
+    ship_fund: int = 0  # what is saved for the next trader (ship_fund.py)

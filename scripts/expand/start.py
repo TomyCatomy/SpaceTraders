@@ -1,4 +1,6 @@
 """Starting the exploration: which probe goes first (pure)."""
+from dataclasses import replace
+
 from scripts.common.actions import Action, wait
 from scripts.common.api import BuyDetail, BuyEntry, StartOperation
 from scripts.expand.config import ExpandConfig
@@ -26,7 +28,7 @@ def start(look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> Action:
     """Start the exploration, if the money covers one system beyond home (and the probe, if one must be bought)."""
     ship, take = seed(look, progress)
     price = 0 if ship is not None else look.probe_price or cfg.probe_estimate
-    money = measure(look, cfg, seed_price=price)
+    money = measure(replace(look, saving=0), cfg, seed_price=price)  # the exploration comes before a trader
     if money.affordable < 1:
         return wait("start", short(money))
     since = progress.since("start", look.now)

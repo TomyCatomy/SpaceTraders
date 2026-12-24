@@ -1,24 +1,16 @@
 """Whether a ship earns its price back in time: before the gate is finished (the price is money the gate waits for),
 and once it is, before the server resets; never later than `ship_payback_hours`."""
-from datetime import datetime
-
+from scripts.common.earning.reset import hours_left
 from scripts.startup.config import HAULER, MINER, SHUTTLE, SIPHON, StartupConfig
 from scripts.startup.gate_eta import gate_hours_left
 from scripts.startup.observe import Observation
 from scripts.startup.progress import Progress
 
 
-def hours_left(progress: Progress, now: datetime) -> float:
-    """Hours until the server reset (infinite while it is not known)."""
-    if progress.reset_at is None:
-        return float("inf")
-    return max(0.0, (progress.reset_at - now).total_seconds() / 3600)
-
-
 def horizon(obs: Observation, progress: Progress, cfg: StartupConfig) -> float:
     """Hours a new ship has to earn its price back."""
     until_gate = float("inf") if obs.gate is None or obs.gate_complete else gate_hours_left(obs, progress, cfg)
-    return min(cfg.ship_payback_hours, hours_left(progress, obs.now), until_gate)
+    return min(cfg.ship_payback_hours, hours_left(progress.reset_at, obs.now), until_gate)
 
 
 def earning_rate(ship_type: str, obs: Observation, cfg: StartupConfig, measured: bool = False) -> float | None:

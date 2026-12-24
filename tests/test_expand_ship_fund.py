@@ -1,0 +1,103 @@
+"""The expand run's ship fund: it saves for a trader that pays back before the reset (or a needed first probe), keeps
+that money from the exploration, and takes over the fund it finds in HQ."""
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+
+from support.expand import hooks, options
+from support.expand_markets import rich_neighbour, serving
+from support.hq import on_loop
+from support.startup_kill import killed_when
+
+from runtime.budget.stored import load_specs
+from runtime.store import StateStore
+from scripts.expand import ExpandConfig, ExpandProgress, run_expand
+from scripts.expand.look import Look
+from scripts.expand.markets.acquire import acquire
+from scripts.expand.markets.look import Markets, SystemTrade
+from scripts.expand.money import measure
+from scripts.expand.progress import SystemMarket
+from scripts.expand.ship_fund import keep_ship_fund, probe_saving
+
+NOW = datetime(2026, 1, 1, tzinfo=UTC)
+CFG = ExpandConfig()
+
+
+class Hq:
+    def __init__(self, room: int):
+        self.room, self.written = room, []
+
+    async def markets(self, system):
+        return [SimpleNamespace(symbol=f"{system}-M")]
+
+    async def ship_type_prices(self, ship_type):
+        return [SimpleNamespace(purchase_price=100_000)]
+
+    async def budget_room(self, key, kind):
+        return self.room
+
+    async def set_budget(self, name, body):
+        self.written.append((name, body["target"]))
+
+    async def remove_budget(self, name):
+        self.written.append((name, 0))
+
+
+async def _acquire(room: int, hours: float = 100, busy: str | None = None, saved: int = 0, incoming: int = 0):
+    look = Look(NOW, "X1-H", 500_000, gate_complete=True, incoming=incoming)
+    progress = ExpandProgress(agent="A", reset_at=NOW + timedelta(hours=hours), ship_fund=saved,
+                              markets={"X1-H": SystemMarket()})
+    markets = Markets(look, {"X1-H": SystemTrade("X1-H", quote=100_000)}, busy)
+    return await acquire(Hq(room), markets, progress, CFG), progress
+
+
+async def test_it_saves_for_a_trader_it_cannot_pay_yet_and_buys_it_once_it_can():
+    actions, progress = await _acquire(room=50_000)
+    assert actions[0].command is None and progress.ship_fund == 105_000
+    actions, progress = await _acquire(room=105_000)
+    assert actions[0].command is not None and progress.ship_fund == 105_000
+
+
+async def test_nothing_is_saved_for_a_ship_that_would_not_pay_back_before_the_reset():
+    actions, progress = await _acquire(room=500_000, hours=1, saved=105_000)
+    assert actions[0].command is None and progress.ship_fund == 0
+
+
+async def test_the_saving_stays_while_the_order_runs_and_ends_once_the_ship_is_paid():
+    assert (await _acquire(0, busy="order", saved=105_000))[1].ship_fund == 105_000
+    assert (await _acquire(0, busy="order", saved=105_000, incoming=1))[1].ship_fund == 0
+
+
+async def test_a_first_probe_is_saved_for_and_nothing_is_touched_before_the_gate():
+    look = Look(NOW, "X1-H", 10_000, gate_complete=True, probe_price=20_000, window={"SELL": (1_000, 1)})
+    progress, hq = ExpandProgress(agent="A"), Hq(0)
+    assert probe_saving(look, progress, CFG) == 21_000
+    await keep_ship_fund(hq, look, progress, CFG)
+    look.gate_complete = False
+    await keep_ship_fund(hq, look, progress, CFG)
+    assert hq.written == [("ships", 21_000)]
+
+
+def test_the_exploration_does_not_spend_what_is_saved():
+    look = Look(NOW, "X1-H", 200_000, window={"SELL": (1_000, 1)})
+    free = measure(look, CFG).affordable
+    look.saving = 105_000
+    assert measure(look, CFG).affordable < free
+
+
+async def test_it_takes_over_hqs_fund_saves_in_it_and_buys_the_trader(tmp_path):
+    server, store = rich_neighbour(), StateStore.in_memory()
+    server.credits = 100_000
+    run = options(tmp_path, settle_seconds=10_000_000.0)
+
+    def saving() -> bool:
+        fund = load_specs(store.engine).get("ships")
+        return fund is not None and fund.target == 120_750  # (110,000 + one jump) + 5%
+
+    with on_loop():
+        hook = hooks(server, store)
+        hook.hq_serving = serving(store)  # a startup run's fund is there already
+        await killed_when(saving, run_expand, run, hook, server)
+        assert not server.ships_of_frame("FRAME_SHUTTLE")
+        server.credits += 500_000
+        await killed_when(lambda: server.ships_of_frame("FRAME_SHUTTLE"), run_expand, run, hooks(server, store),
+                          server)

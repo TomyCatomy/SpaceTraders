@@ -50,8 +50,9 @@ The running extraction's transports (mining and siphon sites; `markets/transport
 than it would make trading, one leaves (released to the pool) while the pool is short and pays more; before that is
 measured, an idle one is lent if the extraction's own sizing asks. None is bought, held ships are never touched.
 
-Taking over from the startup run: its ship fund budget is removed, the trading budget is kept at a load of every pool's
-ships, its feeds of the gate's makers are wound down (their haulers then trade), its rules and extraction run on.
+Taking over from the startup run: its ship fund budget is taken over (below), the trading budget is kept at a load
+of every pool's ships, its feeds of the gate's makers are wound down (their haulers then trade), its rules and
+extraction run on.
 
 ## Request use
 
@@ -67,10 +68,16 @@ Contracts keep one contract rule on (`expand-contract` if none) and take the shi
 deletes the rule and joins the system's pool once the contract ended. The pool's sizing does not count the ship.
 A held ship or a disabled rule is left alone; `--config` `command_choice: false` turns it off.
 
+## The ship fund
+
+The "ships" budget (`common/earning/ship_fund.py`), filled right after the trading budget, holds one ship's price:
+a first probe the exploration needs, else the next trader that would pay back before the reset. Only ship purchases
+draw from it, a trader is ordered once `/budget/room` covers it, and the exploration's claim limit leaves it alone.
+Every tick after the gate sets or removes it (what the startup run left included); a finished run removes it.
+
 ## Not built
 
 - Trade across jumps (`cross_system` is not switched on), contracts and extraction in other systems.
-- At home: buying siphon drones and
-  the ship fund (saving for a ship) are not carried over from the startup script.
+- At home: buying siphon drones is not carried over from the startup script.
 - Jumps do not ask the budget (`docs/startup-roadmap.md` item 9).
 - Exploring is still paced by money, not by what a system is expected to earn.

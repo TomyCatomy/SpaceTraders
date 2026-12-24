@@ -47,7 +47,7 @@ def measure(look: Look, cfg: ExpandConfig, seed_price: int = 0) -> Money:
     onward = sum(1 for p in probes if p.role == "onward" and p.step in _GOING)
     supply = sum(p.supply for p in probes)
     committed = (sum(1 for s in claims if not s.reached) + onward) * way + supply * (probe + way)
-    spare = look.credits - reserve - committed - seed_price
+    spare = look.credits - reserve - committed - seed_price - look.saving
     earning = rate > 0 or not cfg.require_earning
     affordable = max(0, spare // (probe + way)) if earning else 0
     held = len(claims) + onward + supply if look.view is not None else 1

@@ -37,6 +37,7 @@ class Look:
     incoming: int = 0  # ships bought and not yet handed over
     running_kinds: set[str] = field(default_factory=set)
     jump_price: int | None = None  # what a jump cost so far, on average
+    saving: int = 0  # the ship fund's target: not the exploration's to spend
 
 
 async def observe(rt: HqRuntime, cfg: ExpandConfig) -> Look | None:

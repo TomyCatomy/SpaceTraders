@@ -1,21 +1,16 @@
-"""What the startup run leaves behind: its budgets (taken over) and its feeds of the finished gate (wound down)."""
+"""What the startup run leaves behind: its trading budget (taken over; the ship fund: `ship_fund.py`) and its feeds
+of the finished gate (wound down)."""
 from scripts.common.actions import Action
 from scripts.common.api import UpdateOperation
 from scripts.common.earning import trade_budget
 from scripts.expand.hq import ExpandHq
 from scripts.expand.look import ENDED
 from scripts.expand.markets.look import Markets
-from scripts.expand.progress import ExpandProgress
-
-SHIP_FUND = "ships"  # the startup run's savings for one ship: nothing would ever spend or remove it
 
 
-async def keep_budgets(hq: ExpandHq, markets: Markets, progress: ExpandProgress) -> None:
-    """Drop the ship fund once; keep the trading budget at a load of every pool's ships and the command ship."""
+async def keep_budgets(hq: ExpandHq, markets: Markets) -> None:
+    """Keep the trading budget at a load of every pool's ships and the command ship."""
     look = markets.look
-    if "ship_fund_removed" not in progress.milestones:
-        await hq.remove_budget(SHIP_FUND)
-        progress.reach("ship_fund_removed", look.now)
     pooled = {m.ship for t in markets.systems.values() if t.pool for m in t.pool.ships}
     ships = {s.symbol: s for s in look.ships}
     traders = [s for s in ships if s in pooled or (pooled and ships[s].role == "COMMAND")]

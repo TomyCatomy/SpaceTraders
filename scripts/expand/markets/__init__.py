@@ -23,7 +23,7 @@ async def trade(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandC
     """This tick's actions (at most one change per system, and one new ship)."""
     extraction = await look_extraction(hq, look, cfg)
     markets = await look_markets(hq, look, progress, cfg, extraction.worth())
-    await keep_budgets(hq, markets, progress)
+    await keep_budgets(hq, markets)
     actions = await wind_down_feeds(hq) + manage(markets, progress, cfg)
     actions += transports(extraction, markets, progress, cfg)
     return actions + await acquire(hq, markets, progress, cfg)
