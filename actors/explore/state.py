@@ -56,6 +56,8 @@ class ProbeRec(BaseModel):
     supply: int = 0  # probes to buy at this system for other systems' needs (not its own arrival order)
     supply_cap: int | None = None  # the most to pay for one of them; None: any price
     ordering: int = 0  # probes its running order asks for (one order per system)
+    supply_for: list[str] = []  # where the probes it orders were chosen for (`source.py`)
+    dest: str | None = None  # where this new probe was bought for
     failures: int = 0
     note: str | None = None
     removed: bool = False  # taken out by hand: LOST once its running child ends

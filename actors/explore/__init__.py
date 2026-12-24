@@ -28,11 +28,12 @@ actors or decides, nothing else):
    after its first read and, with `keep_scouting`, scouts for good (a `forever` leg). Systems nobody could claim
    again (a failed trip releases its claim) stay open, at most MAX_FAILURES tries per probe.
 5. **Supply** (`decide._supply`): unclaimed or short systems no free probe can serve are each served from the yard
-   they are cheapest to import from (`source.py`: the price there, the jumps, and `probe_time_value`
-   credits a second of the way), at any price: a settled probe there has its leg cancelled, buys (`supply`, paying up to where the next
-   source would be cheaper), and scouts again; the new probes fly on. A yard over `price_limit` still sells to its
-   arrival order where it is the cheapest source. A short purchase blocks that system alone for SUPPLY_RETRY. With
-   no yard at all, the first settled probe with a way on walks.
+   they are cheapest to import from (`source.py`: the price there, the jumps, and `probe_time_value` credits a second
+   of the way), at any price: a settled probe there has its leg cancelled, buys (`supply`, paying up to where the
+   next source would be cheaper), and scouts again; the new probes fly to where they were chosen for (`dest`).
+   Arrival orders go first. A yard over `price_limit` still sells to its arrival order where it is the cheapest
+   source. A short purchase blocks that system alone for SUPPLY_RETRY (not one whose price rose over the cap: the
+   next round picks again). With no yard at all, the first settled probe with a way on walks.
 
 6. **Balance** (`needs.py`, `balance.py`): a read system needs `actors.scout.probe_need` probes (the fewest that
    re-read its markets worth it within `probe_refresh`; one where nothing can be traded inside it; none where only

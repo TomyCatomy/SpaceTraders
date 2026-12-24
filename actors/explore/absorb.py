@@ -1,7 +1,7 @@
 """What finished children tell Explore: a probe arrived, a purchase was made, a leg's system is read."""
 from actors.buy_ships import BuyShipsState
 from actors.explore.leg import ScoutLegState
-from actors.explore.state import MAX_FAILURES, SUPPLY_RETRY, ExploreState, ProbeRec, Step
+from actors.explore.state import MAX_FAILURES, PROBE, SUPPLY_RETRY, ExploreState, ProbeRec, Step
 from actors.travel import TravelState
 from runtime.actor import StepContext
 from runtime.state import BaseState, Status, newly_finished_children
@@ -47,14 +47,24 @@ def _travelled(s: ExploreState, ctx: StepContext, probe: ProbeRec, trip: TravelS
 def _ordered(s: ExploreState, ctx: StepContext, probe: ProbeRec, order: BuyShipsState) -> None:
     probe.ordering = 0
     asked = sum(order.order.values())
-    for bought in order.bought:
-        s.fleet[bought.symbol] = ProbeRec(ship=bought.symbol, system=probe.system, role="onward")
+    for n, bought in enumerate(order.bought):
+        dest = probe.supply_for[n] if n < len(probe.supply_for) else None
+        s.fleet[bought.symbol] = ProbeRec(ship=bought.symbol, system=probe.system, role="onward", dest=dest)
     s.spent, s.bought = s.spent + order.spent, s.bought + len(order.bought)
     if order.status is not Status.DONE:
         s.note(f"{probe.ship}: purchase {order.status.lower()}: {order.last_error}")
-    if probe.supply and (order.status is not Status.DONE or len(order.bought) < asked):
+    short = order.status is not Status.DONE or len(order.bought) < asked
+    if probe.supply and short and not _outpriced(ctx, probe):
         s.supply_blocked[probe.system] = ctx.clock.now() + SUPPLY_RETRY  # not enough bought: not at once again there
-    probe.supply, probe.supply_cap = 0, None
+    probe.supply, probe.supply_cap, probe.supply_for = 0, None, []
+
+
+def _outpriced(ctx: StepContext, probe: ProbeRec) -> bool:
+    """Whether the price has risen over the cap: another yard is cheaper now, and this one stays in the choice."""
+    if probe.supply_cap is None:
+        return False
+    prices = ctx.cache.reader.ship_prices(PROBE, system=probe.system)
+    return bool(prices) and min(p.purchase_price for p in prices) > probe.supply_cap
 
 
 def _scouted(s: ExploreState, ctx: StepContext, probe: ProbeRec, leg: ScoutLegState) -> None:

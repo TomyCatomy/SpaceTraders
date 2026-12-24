@@ -72,12 +72,12 @@ def yard_prices(s: ExploreState, reader: Any) -> dict[str, int]:
             if system in buyers and system not in s.supply_blocked}
 
 
-def _expensive(s: ExploreState, reader: Any, p: ProbeRec, need: dict[str, int]) -> tuple[int, int | None]:
-    """Where the yard at hand is over the limit: the probes it is still the cheapest source of, and their cap."""
+def _expensive(s: ExploreState, reader: Any, p: ProbeRec, need: dict[str, int]) -> tuple[list[str], int | None]:
+    """Where the yard at hand is over the limit: the places it is still the cheapest source for, and the cap."""
     wanted = arrival_count(s, p, need)
     local = min(q.purchase_price for q in reader.ship_prices(PROBE, system=p.system))
     dests = destinations(s, need)[-wanted:] if wanted > 0 else []
-    return plan(s, reader, dests, yard_prices(s, reader) | {p.system: local}).get(p.system, (0, None))
+    return plan(s, reader, dests, yard_prices(s, reader) | {p.system: local}).get(p.system, ([], None))
 
 
 def order_for(s: ExploreState, reader: Any, p: ProbeRec, need: dict[str, int] | None = None) -> BuyShipsState | None:
@@ -89,11 +89,13 @@ def order_for(s: ExploreState, reader: Any, p: ProbeRec, need: dict[str, int] | 
     limit: int | None = p.supply_cap if p.supply else price_limit(s, reader)
     price = estimate(s, reader, p.system, ANY_PRICE if limit is None or p.supply else limit)
     if price is None:
-        count, limit = _expensive(s, reader, p, need or {})
+        dests, limit = _expensive(s, reader, p, need or {})
+        count, p.supply_for = len(dests), dests
         price = min(q.purchase_price for q in reader.ship_prices(PROBE, system=p.system))
     else:
         count = arrival_count(s, p, need or {})
     count = min(count, affordable(s, price))
+    p.supply_for = p.supply_for[:max(0, count)]
     if count <= 0:
         return None
     then = HandHold(hold=True) if s.handover else None

@@ -26,7 +26,7 @@ def _worth(s: ExploreState, reader: Any, jumps: int, target: str) -> bool:
 
 def _move(s: ExploreState, p: ProbeRec, target: str, path: list[str]) -> list[BaseState]:
     trip = TravelState(ship=p.ship, dest=s.gates[target].gate, dock=False, allow_jump=True, via=gates_of(s, path))
-    p.step, p.role, p.target, p.child = Step.TRAVELLING, "stay", target, trip.actor_id
+    p.step, p.role, p.target, p.child, p.dest = Step.TRAVELLING, "stay", target, trip.actor_id, None
     return [trip]
 
 
@@ -35,7 +35,9 @@ def dispatch(s: ExploreState, reader: Any, p: ProbeRec, need: dict[str, int], sp
     probe: nowhere worth the jumps)."""
     paths = reachable(s, p.system)
     short = [t for t in shortfall(s, need) if t != p.system and t in paths and s.gates[t].gate]
-    target = min(short, key=lambda t: (len(paths[t]), t), default=None)
+    target = p.dest if p.dest in short else min(short, key=lambda t: (len(paths[t]), t), default=None)
+    if p.dest in candidates(s, p.system):
+        return send(s, p)
     if target is not None and (not spare or _worth(s, reader, len(paths[target]), target)):
         return _move(s, p, target, paths[target])
     claims = candidates(s, p.system)

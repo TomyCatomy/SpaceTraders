@@ -30,15 +30,16 @@ async def _supply(s: ExploreState, ctx: StepContext, reader: Any, need: dict[str
     if unserved <= 0:
         return
     yards = yard_prices(s, reader)
-    for system, (count, cap) in plan(s, reader, destinations(s, need)[-unserved:], yards).items():
+    for system, (dests, cap) in plan(s, reader, destinations(s, need)[-unserved:], yards).items():
         buyer = _buyer(s, system)
-        count = min(count, affordable(s, yards[system]))
+        count = min(len(dests), affordable(s, yards[system]))
         count = count if s.max_probes is None else min(count, s.max_probes)
         if buyer is None or count <= 0 or not buy_turn(s, ctx, system):
             continue
         if buyer.child is not None:
             await ctx.supervisor.cancel(buyer.child)
         buyer.child, buyer.supply, buyer.supply_cap, buyer.step = None, count, cap, Step.ARRIVED
+        buyer.supply_for = dests[:count]
 
 
 async def _walker(s: ExploreState, ctx: StepContext, reader: Any, need: dict[str, int]) -> list[BaseState]:
@@ -62,24 +63,31 @@ def _go_on(s: ExploreState, reader: Any, p: ProbeRec, need: dict[str, int]) -> l
     return dispatch(s, reader, p, need, spare=False) or []
 
 
+def _arrivals(s: ExploreState, ctx: StepContext, reader: Any, need: dict[str, int]) -> list[BaseState]:
+    new: list[BaseState] = []
+    for p in sorted(s.fleet.values(), key=lambda p: p.ship):
+        if p.child is None and p.step is Step.ARRIVED:
+            new += _go_on(s, reader, p, need) or arrived(s, ctx, reader, p, need)
+    return new
+
+
 async def decide(s: ExploreState, ctx: StepContext, reader: Any) -> list[BaseState]:
     new: list[BaseState] = []
     s.supply_blocked = {system: until for system, until in s.supply_blocked.items() if until > ctx.clock.now()}
     need = needs(s, ctx, reader)
-    for p in _probes(s, "onward", Step.READY):
+    ready = _probes(s, "onward", Step.READY)  # those bought for elsewhere leave first
+    for p in sorted(ready, key=lambda p: p.dest in (None, p.system)):
         new += send_on(s, reader, p, need)
     for p in _probes(s, "stay", Step.READY):
         settle(s, p)
     trips, parked = await rebalance(s, ctx, reader, need)
     new += trips
+    s.waiting = None
+    new += _arrivals(s, ctx, reader, need)  # first: a probe at a cheap yard buys there, not one imported
     await _supply(s, ctx, reader, need)
     new += await _walker(s, ctx, reader, need)
-    s.waiting = None
+    new += _arrivals(s, ctx, reader, need)  # the buyers just chosen
     for p in sorted(s.fleet.values(), key=lambda p: p.ship):
-        if p.child is not None:
-            continue
-        if p.step is Step.ARRIVED:
-            new += _go_on(s, reader, p, need) or arrived(s, ctx, reader, p, need)
-        elif p.step is Step.SETTLED and p.ship not in parked:
+        if p.child is None and p.step is Step.SETTLED and p.ship not in parked:
             new += relaunch(s, p)
     return new

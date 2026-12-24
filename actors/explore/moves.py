@@ -38,19 +38,20 @@ def arrived(s: ExploreState, ctx: StepContext, reader: Any, p: ProbeRec, need: d
         if order is not None:
             p.ordering, p.child = sum(order.order.values()), order.actor_id
             return [order]
-        p.supply = 0
+        p.supply, p.supply_for = 0, []
     return [leg_for(s, p, forever=False)]
 
 
 def settle(s: ExploreState, p: ProbeRec) -> None:
     """The probe stays where it is (scouting for good, with `keep_scouting`)."""
-    p.step = Step.SETTLED
+    p.step, p.dest = Step.SETTLED, None
 
 
 def send(s: ExploreState, p: ProbeRec) -> list[BaseState]:
-    """Claim the nearest unclaimed system the probe can reach and send it there; settle it if none is left."""
+    """Claim the unclaimed system the probe was bought for, else the best it can reach, and send it there; settle
+    it if none is left."""
     paths = candidates(s, p.system)
-    target = best(s, paths)
+    target = p.dest if p.dest in paths else best(s, paths)
     if target is None:
         settle(s, p)
         return []
@@ -58,7 +59,7 @@ def send(s: ExploreState, p: ProbeRec) -> list[BaseState]:
     origin = path[-2] if len(path) > 1 else p.system
     s.systems[target] = SystemRec(system=target, claimed_by=p.ship, depth=depth_of(s, origin) + 1)
     trip = TravelState(ship=p.ship, dest=s.gates[target].gate, dock=False, allow_jump=True, via=gates_of(s, path))
-    p.step, p.role, p.target, p.child = Step.TRAVELLING, "stay", target, trip.actor_id
+    p.step, p.role, p.target, p.child, p.dest = Step.TRAVELLING, "stay", target, trip.actor_id, None
     return [trip]
 
 
