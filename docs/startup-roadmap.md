@@ -133,3 +133,6 @@ Reported by another session, **not investigated**:
 13. HQ cannot be told to make a trade run a particular route.
 14. `FleetShip` lacks the route and departure time.
 15. A web UI exists, unmerged, on branch `claude/zealous-brahmagupta-fujotb` (not tried with `--serve-hq`).
+16. **Operation budgets and sub budgets.** Operation budgets: a budget belonging to one operation (job), its claims
+    routed to it, living as long as the operation does. Sub budgets: budgets nested inside another budget, sharing its
+    target and money.
