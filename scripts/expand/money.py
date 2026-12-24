@@ -26,6 +26,11 @@ class Money:
         return asdict(self)
 
 
+def claim_limit(money: Money, cfg: ExpandConfig) -> int:
+    """The money's `cap`, under the configured `max_systems`."""
+    return money.cap if cfg.max_systems is None else min(money.cap, cfg.max_systems)
+
+
 def _rate(look: Look, cfg: ExpandConfig) -> float:
     """Net credits per hour, over the short window or the long one, whichever is better: a contract's goods are
     bought long before it pays, so one hour alone can look like a loss while earning goes on."""

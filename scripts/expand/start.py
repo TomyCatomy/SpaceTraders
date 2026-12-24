@@ -5,7 +5,7 @@ from scripts.common.actions import Action, wait
 from scripts.common.api import BuyDetail, BuyEntry, StartOperation
 from scripts.expand.config import ExpandConfig
 from scripts.expand.look import PROBE, Look
-from scripts.expand.money import Money, measure
+from scripts.expand.money import Money, claim_limit, measure
 from scripts.expand.progress import ExpandProgress
 
 LABELS = ["expand"]
@@ -38,11 +38,12 @@ def start(look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> Action:
     command = StartOperation(kind="explore", ships={"probe": [entry]}, params=params(money, cfg), labels=LABELS,
                              take=take)
     who = f"{ship}{' (taken from scouting)' if take else ''}" if ship else f"a new probe (about {price:,})"
-    return Action("start", f"start exploring with {who}, up to {money.cap} systems: {numbers(money, look)}", command)
+    limit = command.params["max_systems"]
+    return Action("start", f"start exploring with {who}, up to {limit} systems: {numbers(money, look)}", command)
 
 
 def params(money: Money, cfg: ExpandConfig) -> dict:
-    out = {"max_systems": money.cap, "max_depth": cfg.max_depth, "max_probes": cfg.max_probes}
+    out = {"max_systems": claim_limit(money, cfg), "max_depth": cfg.max_depth, "max_probes": cfg.max_probes}
     if cfg.max_probe_price is not None:
         out["max_probe_price"] = cfg.max_probe_price
     return out

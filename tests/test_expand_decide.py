@@ -85,6 +85,15 @@ def test_the_claim_limit_grows_with_the_credits_and_falls_to_what_is_under_way()
     assert fall.params == {"max_systems": 1}
 
 
+def test_a_configured_max_systems_caps_the_claim_limit():
+    cfg, progress = ExpandConfig(max_systems=3), ExpandProgress(agent="A", phase=ExpandPhase.EXPLORE)
+    rich = {"credits": 2_000_000}  # the tolerance (a fifth of what is affordable) must not keep a higher limit
+    assert the(decide(running(8, **rich), progress, cfg), "cap").command.params == {"max_systems": 3}
+    assert the(decide(running(3, **rich), progress, cfg), "cap") is None
+    start = the(decide(look(ships=[probe("P1")], **rich), ExpandProgress(agent="A"), cfg), "start")
+    assert start.command.params["max_systems"] == 3
+
+
 def test_an_exploration_stopped_by_hand_is_not_started_again():
     stopped = look(operations=[Operation(id="e1", kind="explore", status="stopped")], ships=[probe("P1")])
     actions = decide(stopped, ExpandProgress(agent="A", operation_id="e1"), CFG)

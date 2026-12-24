@@ -1,4 +1,4 @@
-"""What the expand script decides with: measuring windows and estimates, no caps on how far it goes."""
+"""What the expand script decides with: measuring windows and estimates; no cap on how far it goes unless set."""
 from dataclasses import asdict, dataclass, fields
 from typing import Any
 
@@ -14,6 +14,7 @@ class ExpandConfig(CommandSettings, UsageSettings):
     # hold, if more. About one trade round.
     reserve_seconds: float = 1800.0
     require_earning: bool = True  # claim no further system while the measured earning is not positive
+    max_systems: int | None = None  # never claim beyond this many systems, whatever the money allows
     probe_estimate: int = 25_000  # only while no probe price is cached (live: 23,000-27,000)
     antimatter_estimate: int = 5_000  # only while the ledger holds no jump (live: about 5,057)
     max_probe_price: int | None = None  # None: explore's own outlier rule

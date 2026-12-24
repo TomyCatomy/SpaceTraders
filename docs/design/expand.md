@@ -27,7 +27,8 @@ scouting while another stays, else bought. Then, each tick, its `max_systems` (l
 - no further system while the ledger of the last hour shows no positive earning (`require_earning`);
 - `max_systems` = what is under way + affordable.
 
-There is no fixed cap on systems or depth. Probe purchases still pass the budget (they rank behind contract goods);
+There is no fixed cap on systems or depth, unless `--config '{"max_systems": N}'` sets one on systems: the limit is
+then never above N (a higher one in HQ is lowered; claimed systems are kept). Probe purchases still pass the budget (they rank behind contract goods);
 jumps do not, which is why their price is in the cost. It is done when there is room for more claims and nothing has
 been left to claim for 15 min. An exploration stopped by hand is not started again.
 

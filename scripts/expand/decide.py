@@ -3,7 +3,7 @@ from scripts.common.actions import Action, wait
 from scripts.common.api import StartActor, UpdateOperation
 from scripts.expand.config import ExpandConfig
 from scripts.expand.look import Look
-from scripts.expand.money import Money, measure
+from scripts.expand.money import Money, claim_limit, measure
 from scripts.expand.progress import ExpandPhase, ExpandProgress
 from scripts.expand.start import numbers, short, start
 
@@ -49,9 +49,10 @@ def _running(look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> list[Ac
     if op.status in ("starting", "paused") or look.view is None:
         return actions + [wait("explore", f"exploration {op.id} is {op.status}")]
     money = measure(look, cfg)
-    if _moved(money, op.params.get("max_systems")):
-        command = UpdateOperation(operation_id=op.id, params={"max_systems": money.cap})
-        return actions + [Action("cap", f"claim up to {money.cap} systems: {numbers(money, look)}", command)]
+    cap = claim_limit(money, cfg)
+    if _moved(money, cap, op.params.get("max_systems"), cfg):
+        command = UpdateOperation(operation_id=op.id, params={"max_systems": cap})
+        return actions + [Action("cap", f"claim up to {cap} systems: {numbers(money, look)}", command)]
     if _idle(look) and progress.idle_since is not None:
         if (look.now - progress.idle_since).total_seconds() >= cfg.settle_seconds and progress.phase != "DONE":
             return actions + [Action("done", "every system reachable through built gates is claimed and read",
@@ -61,10 +62,12 @@ def _running(look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> list[Ac
     return actions + [wait("explore", short(money) if not money.affordable else look.view.waiting or "exploring")]
 
 
-def _moved(money: Money, limit: int | None) -> bool:
+def _moved(money: Money, cap: int, limit: int | None, cfg: ExpandConfig) -> bool:
     """Whether the claim limit is off by enough to set again: any step while money is tight, else a fifth of what is
-    affordable (the measured cost of a system moves a little with every jump)."""
-    return limit is None or abs(money.cap - limit) > money.affordable // 5
+    affordable (the measured cost of a system moves a little with every jump). Always when over `max_systems`."""
+    if limit is None or (cfg.max_systems is not None and limit > cfg.max_systems):
+        return True
+    return abs(cap - limit) > money.affordable // 5
 
 
 def _idle(look: Look) -> bool:
