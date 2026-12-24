@@ -3,7 +3,7 @@
 The cash fills each budget's target in `funding` order; the default budget has the rest. A claim draws from the
 budgets of its chain (specs.chain): first from the first one, ranked against the claims at home there; what that does
 not cover it asks of the next, behind (or, `jumps`, ahead of) the claims at home. The default budget keeps its own
-rank (ranking.py): contracts, ships by score, the gate.
+rank (ranking.py): jumps, contracts, ships by score, the gate.
 """
 from dataclasses import dataclass
 

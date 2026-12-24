@@ -18,7 +18,7 @@ def register(mcp: MCPServer, hq: HQClient) -> None:
     async def set_budget(name: str, target: int, routes: list[dict[str, Any]] | None = None, priority: int = 1,
                          funding: int = 1) -> str:
         """Create or replace a budget of `target` credits (stored across restarts). Without `routes` nothing may spend
-        it: money held back. A route: {kind: CONTRACT|SHIP|GATE|TRADE|FEED, key_prefix?, boost?, main_first?,
+        it: money held back. A route: {kind: CONTRACT|SHIP|GATE|TRADE|FEED|JUMP, key_prefix?, boost?, main_first?,
         jumps?, compounds?}. Higher `priority` wins a request fitting several; higher `funding` is filled first."""
         body = {"target": target, "routes": routes or [], "priority": priority, "funding": funding}
         return await send(hq, "PUT", f"/budget/budgets/{quote(name, safe='')}", json=body, detail=True)

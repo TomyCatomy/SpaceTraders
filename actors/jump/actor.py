@@ -1,5 +1,6 @@
 """The JumpTo actor and its steps."""
-from actors.fetch import FetchShipState
+from actors.fetch import FetchAgentState, FetchShipState
+from actors.jump.funding import CREDITS_WAIT, ask_for_jump, release_claim
 from actors.jump.state import JumpPhase, JumpState
 from client.errors import is_permanent_error
 from models.fleet.ship import Ship
@@ -19,9 +20,26 @@ async def saw_ship(s: JumpState, ctx: StepContext) -> Outcome:
         s.busy_until = ship.nav.route.arrival  # land first, then look again
         return JumpPhase.SHIP
     if s.location == s.gate:
+        release_claim(s, ctx)
         return None  # there already: a jump whose response was lost, or nothing to do
     _wait_for_cooldown(s, ship, ctx)
+    return JumpPhase.CREDITS if ctx.budget is not None else _leave(s)
+
+
+def _leave(s: JumpState) -> JumpPhase:
     return JumpPhase.ORBIT if s.nav_status == "DOCKED" else JumpPhase.JUMP
+
+
+async def fetch_credits(s: JumpState, ctx: StepContext) -> Outcome:
+    return Call(FetchAgentState(), then=JumpPhase.SAW_CREDITS)
+
+
+async def saw_credits(s: JumpState, ctx: StepContext) -> Outcome:
+    credits = finished_sub(s, FetchAgentState).result.credits
+    if ctx.budget is None or ask_for_jump(s, ctx, credits):
+        return _leave(s)
+    s.busy_until = ctx.clock.now() + CREDITS_WAIT
+    return JumpPhase.CREDITS
 
 
 def _wait_for_cooldown(s: JumpState, ship: Ship, ctx: StepContext) -> None:
@@ -44,6 +62,7 @@ async def jump(s: JumpState, ctx: StepContext) -> Outcome:
     s.location, s.nav_status = result.nav.waypointSymbol, result.nav.status
     s.jumped, s.antimatter = True, result.transaction.totalPrice
     s.cooldown_until = result.cooldown.expiration
+    release_claim(s, ctx)
     return None
 
 
@@ -52,6 +71,8 @@ class JumpTo(Actor[JumpState]):
     steps = {
         JumpPhase.SHIP: fetch_ship,
         JumpPhase.SAW_SHIP: saw_ship,
+        JumpPhase.CREDITS: fetch_credits,
+        JumpPhase.SAW_CREDITS: saw_credits,
         JumpPhase.ORBIT: orbit,
         JumpPhase.JUMP: jump,
     }

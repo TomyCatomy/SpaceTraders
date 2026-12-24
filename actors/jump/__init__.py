@@ -3,12 +3,13 @@ Jumping between systems through jump gates.
 
 **JumpTo** (`JumpState(ship, gate)`, kind `jump`): one jump from the gate the ship is at to the connected gate
 `gate`. SHIP reads the ship fresh: at `gate` already (a jump whose response was lost) -> DONE; in transit -> wait
-for the landing and read again; a reactor cooldown -> wait it out (`busy_until`); then ORBIT if docked, and JUMP
-(`POST /my/ships/{ship}/jump {waypointSymbol}`). The response's nav, cooldown and agent go into the cache, and the
-ANTIMATTER bought at the origin gate into the ledger as kind JUMP (runtime/ledger.py). `antimatter` (credits paid)
-and `cooldown_until` record the jump. After a failed or interrupted ORBIT or JUMP, reconcile goes back to SHIP, whose
-read of the ship's position says whether the jump happened, so it is never repeated. Getting to the gate and on from
-the far one is TravelTo's work (`allow_jump`, actors/travel/journey.py).
+for the landing and read again; a reactor cooldown -> wait it out (`busy_until`). With a budget, CREDITS then asks it
+for the ANTIMATTER (`funding.py`: a JUMP claim; short, the ship waits at its gate and asks again). Then ORBIT if
+docked, and JUMP (`POST /my/ships/{ship}/jump {waypointSymbol}`). The response's nav, cooldown and agent go into the
+cache, and the ANTIMATTER bought at the origin gate into the ledger as kind JUMP (runtime/ledger.py). `antimatter`
+(credits paid) and `cooldown_until` record the jump. After a failed or interrupted ORBIT or JUMP, reconcile goes back
+to SHIP, whose read of the ship's position says whether the jump happened, so it is never repeated. Getting to the
+gate and on from the far one is TravelTo's work (`allow_jump`, actors/travel/journey.py).
 
 Links (`links.py`, pure): `JumpLink(origin, dest, antimatter, cooldown)`, one direction of a jump; `link_between`
 finds the direct one between two systems (one jump only: the trade job and TravelTo plan no routes through a third

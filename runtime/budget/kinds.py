@@ -9,11 +9,12 @@ class ClaimKind(StrEnum):
     GATE = "GATE"  # jump gate materials: a long-term investment, after the ships
     TRADE = "TRADE"  # a trade round's working cash: it comes back with the sale, never ranked
     FEED = "FEED"  # the goods of a feed to a gate material's maker
+    JUMP = "JUMP"  # a jump's ANTIMATTER: small, and it unblocks a ship already bound somewhere
 
 
 # Rank order of the kinds; TRADE is not in the order (it compounds the cash and is never made to wait for a claim
 # that the cash cannot pay in full anyway: ranking.py).
-TIERS = {ClaimKind.CONTRACT: 0, ClaimKind.SHIP: 1, ClaimKind.GATE: 2}
+TIERS = {ClaimKind.JUMP: 0, ClaimKind.CONTRACT: 1, ClaimKind.SHIP: 2, ClaimKind.GATE: 3}
 
 # A claim nobody asked for in this long is dropped (and its reservation freed). Waiting askers re-ask about every
 # minute (BuyGood: CREDITS_WAIT), a trip to a market takes minutes, so half an hour only catches the forgotten.
