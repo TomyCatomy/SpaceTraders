@@ -2,6 +2,7 @@
 from typing import Any
 
 from actors.scout.assign import _is_shipyard
+from actors.scout.lean import measure_pace, round_spacing, skipped_markets
 from actors.scout.peers import system_shares
 from actors.scout.probe_state import ProbePhase, ScoutProbeState
 from actors.scout.worth import idle_markets
@@ -28,7 +29,7 @@ def next_market(s: ScoutProbeState, ctx: StepContext) -> str | None:
     """The first market of the rotation not done this round, in this order: the one the probe is at, never-read
     shipyards (no ship prices cached), never-read markets (no prices cached), then the rest in rotation order; None
     when the round is done."""
-    left = [market for market in s.markets if market not in s.visited]
+    left = [market for market in s.markets if market not in s.visited and market not in s.skipped]
     reader = _reader(ctx)
 
     def key(market: str) -> tuple[bool, bool, bool]:
@@ -54,6 +55,7 @@ def recut(s: ScoutProbeState, ctx: StepContext) -> bool:
     s.markets, s.recuts = share, s.recuts + 1
     s.shipyards = [w.symbol for w in known.value if _is_shipyard(w) and w.symbol in share]
     s.visited = [market for market in s.visited if market in share]
+    s.skipped = skipped_markets(s, reader, ctx.clock.now())
     return True
 
 
@@ -77,11 +79,16 @@ def move_on(s: ScoutProbeState, ctx: StepContext) -> Outcome:
 
 
 def _next_round(s: ScoutProbeState, ctx: StepContext) -> bool:
-    """Count the round; False after the last one. Else the next one starts once `refresh` has passed."""
+    """Count the round; False after the last one. Else the next one starts once `refresh` has passed (longer after a
+    lean round: `round_spacing`), leaving out what does not fit (`lean.py`)."""
+    reader = _reader(ctx)
+    spacing = round_spacing(s, reader)
+    measure_pace(s, reader, ctx.clock.now())
     s.visited, s.rounds = [], s.rounds + 1
     if s.max_rounds is not None and s.rounds >= s.max_rounds:
         return False
-    s.round_started = max(ctx.clock.now(), s.round_started + s.refresh)
+    s.round_started = max(ctx.clock.now(), s.round_started + spacing)
+    s.skipped = skipped_markets(s, reader, s.round_started)
     if s.round_started > ctx.clock.now():
         s.busy_until = s.round_started
     return True

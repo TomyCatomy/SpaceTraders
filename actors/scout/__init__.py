@@ -47,6 +47,11 @@ become balanced.
 Which markets are worth re-reading (`worth.py`): one read once that trades fuel goods only (FUEL, ANTIMATTER,
 HYDROCARBON) leaves every share; `probe_need` is how many probes a system needs for the rest.
 
+Rounds that do not fit (`lean.py`, `value.py`; probes with `reread`, the exploration's lasting legs): a probe whose
+share takes longer to read than the age prices may reach leaves out, round by round, the markets least likely to give
+a profitable trade (ranked by what pairs inside the system, last known margins times trade volume; nothing pairing,
+e.g. fuel only, last), reads the longest-unread one along once it is 4 ages old, and reads never-read ones always.
+
 `CacheReader.first_read(system)` says whether every marketplace is priced and every shipyard read with ship prices;
 `scouting_view` (HQ `GET /systems/{s}/scouting`) shows it with each probe's share and its re-cut `target`.
 

@@ -14,7 +14,7 @@ from runtime.state import BaseState
 
 def leg_for(s: ExploreState, p: ProbeRec, forever: bool, yards: list[str] | None = None) -> ScoutLegState:
     leg = ScoutLegState(ship=p.ship, system=p.system, forever=forever, yards=yards,
-                        refresh=s.round_every())
+                        refresh=s.round_every(), reread=s.target_age())
     p.child, p.step = leg.actor_id, Step.SETTLED if forever else Step.SCOUTING
     return leg
 
@@ -73,7 +73,7 @@ async def retune(s: ExploreState, ctx: StepContext) -> None:
     legs = {a.actor_id: a for a in running if isinstance(a, ScoutLegState)}
     for p in s.fleet.values():
         leg = legs.get(p.child)
-        if leg is not None and leg.forever and leg.refresh != age:
+        if leg is not None and leg.forever and (leg.refresh, leg.reread) != (age, s.target_age()):
             await ctx.supervisor.cancel(p.child)
             p.child = None
 

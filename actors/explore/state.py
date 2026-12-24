@@ -120,9 +120,8 @@ class ExploreState(ExploreMembers, BaseState):
     @model_validator(mode="before")
     @classmethod
     def _from_older_store(cls, data):
-        """A stored or given `max_probes` of None (no cap, once) takes the default. A state stored before probes per
-        system were sized (neither `reread_age` nor its old name `probe_refresh`): its cap of 4 an order goes, its one
-        running order is marked."""
+        """A stored or given `max_probes` of None (no cap, once) takes the default. One stored before probes per system
+        were sized (no `reread_age`, nor `probe_refresh`): its cap of 4 an order goes, its running order is marked."""
         if isinstance(data, dict) and data.get("max_probes", 0) is None:
             data = {key: value for key, value in data.items() if key != "max_probes"}
         if not isinstance(data, dict) or "status" not in data or {"probe_refresh", "reread_age"} & data.keys():
@@ -138,7 +137,10 @@ class ExploreState(ExploreMembers, BaseState):
 
     def round_every(self) -> timedelta:
         """How far apart a lasting leg's rounds start; probes per system are sized by it too (`needs.py`)."""
-        return timedelta(seconds=self.reread_age * ROUND_SHARE)
+        return self.target_age() * ROUND_SHARE
+
+    def target_age(self) -> timedelta:
+        return timedelta(seconds=self.reread_age)
 
     def claims(self) -> set[str]:
         ships = {p.ship for p in self.fleet.values() if p.step is not Step.LOST}

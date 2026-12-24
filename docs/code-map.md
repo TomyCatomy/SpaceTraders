@@ -103,7 +103,8 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   and visits where it is first, then never-read shipyards, then never-read markets; the
   `scout` job's probes are `balanced`: after every market each takes its share of `system_shares` (the system's
   closed tour cut into arcs of about equal work, `split.py`, matched to probes keeping what they scout, `shares.py`),
-  computed alike by every probe and by the job for newcomers, so shares follow probes as they come and go, with no
+  computed alike by every probe and by the job for newcomers (a probe with `reread`, exploration's, leaves the
+  least promising trades out of rounds that do not fit it: `lean.py`, `value.py`), so shares follow probes as they come and go, with no
   handoff; `CacheReader.first_read(system)` and HQ `/systems/{s}/scouting` show first-read progress and shares),
   `explore/` (`Explore`, kind `explore`, one at a time (lease `explore`): probes expand through the jump gates; claims
   (one probe per system) live in its state; per probe it spawns `TravelTo` (`allow_jump`, `via`), `BuyShips` (small

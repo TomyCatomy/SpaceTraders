@@ -78,6 +78,11 @@ home scouting does not need join the exploration.
 - `reread_age` (60 min, live; `ExpandConfig.reread_age`) is the age a market's prices may reach, matching what trading
   accepts. A lasting leg starts a round every 5/6 of it and waits in between; legs with another interval (stored before
   a change) are restarted.
+- When a probe's share still takes longer than `reread_age` (probes not bought yet, slow request queues: the last
+  round's pace is measured), its lasting leg reads the likeliest trades every round and leaves out the rest: markets
+  whose goods pair with no other market of the system first, then those that showed no margin, then unpriced pairs,
+  then by margin times trade volume. A left-out market is still read once it is 4 x `reread_age` old, one a round. It
+  never reads more often than full rounds would (`actors/scout/lean.py`).
 - A system is sized from its waypoints, also while its first read runs. The probes it needs map it first; a probe
   beyond that goes on at once (to a short or unclaimed system), and only probes a system can spare count as free, so
   new ones are bought for the next systems meanwhile.

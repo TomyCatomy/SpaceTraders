@@ -28,6 +28,7 @@ class ScoutLegState(BaseState):
     forever: bool = False  # keep scouting until cancelled; else DONE once the system's first read is complete
     poll: timedelta = POLL_LEG
     refresh: timedelta = DEFAULT_REFRESH
+    reread: timedelta | None = None  # the probe's (`ScoutProbeState.reread`), for `forever` legs
     yards: list[str] | None = None  # not None: only read the ship prices of these shipyards, in turn, then end
 
     at: str | None = None  # the waypoint the probe is at

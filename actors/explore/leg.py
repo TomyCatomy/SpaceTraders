@@ -69,7 +69,8 @@ async def plan(s: ScoutLegState, ctx: StepContext) -> Outcome:
         return LegPhase.PLAN
     yards = [w.symbol for w in known.value if w.symbol in share and any(t.symbol == "SHIPYARD" for t in w.traits or [])]
     probe = ScoutProbeState(ship=s.ship, system=s.system, markets=share, shipyards=yards, refresh=s.refresh,
-                            balanced=True, max_rounds=None if s.forever else 1)
+                            balanced=True, max_rounds=None if s.forever else 1,
+                            reread=s.reread if s.forever else None)
     return Call(probe, then=LegPhase.SCOUTED)
 
 

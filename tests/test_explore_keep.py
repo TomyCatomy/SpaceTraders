@@ -47,9 +47,13 @@ async def test_lasting_legs_read_at_the_re_read_age_and_are_restarted_when_it_ch
         explore = ExploreState(probes=["P1"], handover=False, poll=timedelta(seconds=30))
         supervisor.add(explore)
 
+        def explore_age() -> timedelta:
+            return supervisor.get(explore.actor_id).target_age()
+
         def reading_every(seconds: float) -> bool:
             found = legs(supervisor)
-            return len(found) == 4 and all(x.forever and x.refresh == timedelta(seconds=seconds) for x in found)
+            return len(found) == 4 and all(x.forever and x.refresh == timedelta(seconds=seconds)
+                                        and x.reread == explore_age() for x in found)
 
         await until(lambda: reading_every(3000))
         await supervisor.update(explore.actor_id, lambda s: setattr(s, "reread_age", 7200.0))
