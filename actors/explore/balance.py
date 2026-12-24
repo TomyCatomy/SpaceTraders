@@ -2,7 +2,7 @@
 from typing import Any
 
 from actors.explore.buying import price_limit, supply_prices
-from actors.explore.graph import candidates, gates_of, nearest, reachable
+from actors.explore.graph import best, candidates, gates_of, reachable
 from actors.explore.moves import send, settle
 from actors.explore.needs import holders, shortfall, surplus
 from actors.explore.state import PROBE, ExploreState, ProbeRec, Step
@@ -39,7 +39,7 @@ def dispatch(s: ExploreState, reader: Any, p: ProbeRec, need: dict[str, int], sp
     if target is not None and (not spare or _worth(s, reader, len(paths[target]), target)):
         return _move(s, p, target, paths[target])
     claims = candidates(s, p.system)
-    target = nearest(claims)
+    target = best(s, claims)
     if target is not None and (not spare or _worth(s, reader, len(claims[target]), target)):
         return send(s, p)
     return None

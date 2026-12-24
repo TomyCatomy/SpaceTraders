@@ -72,6 +72,7 @@ class GateRec(BaseModel):
     gate: str | None  # the system's JUMP_GATE waypoint
     built: bool | None  # None: not read
     links: dict[str, str] = {}  # connected system -> its gate (known once the system is mapped)
+    markets: int | None = None  # its marketplaces (claimed first where many); None: not counted
 
 
 class ExploreState(ExploreMembers, BaseState):

@@ -3,7 +3,7 @@ from datetime import timedelta
 
 from actors.explore.absorb import absorb
 from actors.explore.decide import decide
-from actors.explore.mapping import next_read, recheck, saw_gate, saw_neighbour, saw_waypoints
+from actors.explore.mapping import count_markets, next_read, recheck, saw_gate, saw_neighbour, saw_waypoints
 from actors.explore.state import ExploreError, ExplorePhase, ExploreState, ProbeRec, Step, SystemRec
 from actors.fetch import FetchAgentState, FetchShipsState
 from client.errors import is_permanent_error
@@ -57,6 +57,7 @@ async def saw_credits(s: ExploreState, ctx: StepContext) -> Outcome:
         s.busy_until = ctx.clock.now()
         return ExplorePhase.PLAN
     s.rechecked = False
+    count_markets(s, ctx.cache.reader)
     new = await decide(s, ctx, ctx.cache.reader)
     if new:
         return _spawn(s, new)

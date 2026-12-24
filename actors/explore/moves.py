@@ -3,7 +3,7 @@ from typing import Any
 
 from actors.buy_ships import local_lease
 from actors.explore.buying import order_for
-from actors.explore.graph import candidates, depth_of, gates_of, nearest
+from actors.explore.graph import best, candidates, depth_of, gates_of
 from actors.explore.leg import ScoutLegState
 from actors.explore.state import ExploreState, ProbeRec, Step, SystemRec
 from actors.travel import TravelState
@@ -50,7 +50,7 @@ def settle(s: ExploreState, p: ProbeRec) -> None:
 def send(s: ExploreState, p: ProbeRec) -> list[BaseState]:
     """Claim the nearest unclaimed system the probe can reach and send it there; settle it if none is left."""
     paths = candidates(s, p.system)
-    target = nearest(paths)
+    target = best(s, paths)
     if target is None:
         settle(s, p)
         return []

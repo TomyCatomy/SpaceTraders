@@ -116,3 +116,5 @@ Every tick after the gate sets both; a finished run removes them.
 - Trade across jumps (`cross_system` is not switched on), contracts and extraction in other systems.
 - At home: buying siphon drones is not carried over from the startup script.
 - Exploring is not ranked by what a system is expected to earn.
+- Systems with many markets are claimed first: a free probe takes the most markets per jump (only the
+  neighbours of mapped systems can be compared).
