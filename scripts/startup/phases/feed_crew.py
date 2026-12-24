@@ -81,10 +81,11 @@ def _ships(action: Action) -> set[str]:
 
 
 def _borrow(obs: Observation, progress: Progress, cfg: StartupConfig, target: Feed, scarce: bool) -> Action | None:
-    """An empty cargo ship of the trade pool that has no work (never the pool's last ship). It is released, not held:
-    a feed that never starts must not leave it out of work."""
+    """An empty cargo ship of the trade pool that has no work (never the pool's last ship, nor one its measured size
+    wants: it would be taken straight back). It is released, not held: a feed that never starts must not leave it out
+    of work."""
     pool = obs.trade_pool()
-    if pool is None or len(pool.ships) <= 1:
+    if pool is None or len(pool.ships) <= max(1, obs.pool_size or 0):
         return None
     haulers = set(obs.classes().get(HAULERS, []))
     for ship in pool.idle:

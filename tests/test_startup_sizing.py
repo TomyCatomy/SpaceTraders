@@ -117,3 +117,15 @@ def test_a_trade_round_under_way_is_the_last_of_a_ship_told_to_leave():
     loaded = TradeState(ship="A-3", rounds=None, cargo={"IRON": 5})
     assert loaded.stop_after_task() and loaded.rounds == loaded.rounds_done + 1
     assert loaded.stop_after_task() and loaded.rounds == loaded.rounds_done + 1
+
+
+def test_a_feed_borrows_no_ship_the_pools_measured_size_wants():
+    from scripts.startup.phases.feed_crew import _borrow
+    from scripts.startup.plan import Feed
+    obs = observation("FPHHHHH", running=[pool(*TRADERS)], leased=set(TRADERS))
+    obs.running = [obs.running[0].model_copy(update={"idle": ["A-7"]})]
+    target = Feed(market="M", good="IRON", material="FAB_MATS", depth=0, source="buy")
+    obs.pool_size = len(TRADERS)
+    assert _borrow(obs, progress(Phase.GATE), config(), target, True) is None
+    obs.pool_size = len(TRADERS) - 1
+    assert _borrow(obs, progress(Phase.GATE), config(), target, True).borrow == "A-7"
