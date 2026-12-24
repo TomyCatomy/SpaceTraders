@@ -92,6 +92,8 @@ class ExploreState(ExploreMembers, BaseState):
     gates: dict[str, GateRec] = {}
     to_map: list[str] = []
     neighbour_todo: list[str] = []
+    fresh: bool = False  # the waypoints read under way asks the server (mapping.py)
+    gates_checked: datetime | None = None  # when gates under construction were last queued again
     credits: int | None = None
     spent: int = 0
     bought: int = 0

@@ -1,0 +1,29 @@
+"""
+Trading inside every system that has markets, the home one and the discovered ones, one trade pool a system.
+
+Each tick: `look` reads the pools, the spare haulers and each system's best route (`trade-rate`, from the prices the
+exploration's probes keep fresh); `pools` sizes each pool from its completed rounds and moves ships into and out of
+it; `acquire` gets one more ship for the most profitable system that wants one (a spare hauler jumped in, else one
+bought where price plus the way there is lowest); `takeover` keeps the budgets and ends what the startup run left.
+Submodules: `look`, `paths`, `pools`, `acquire`, `takeover`.
+"""
+from scripts.common.actions import Action
+from scripts.expand.config import ExpandConfig
+from scripts.expand.hq import ExpandHq
+from scripts.expand.look import Look
+from scripts.expand.markets.acquire import acquire
+from scripts.expand.markets.look import look_markets
+from scripts.expand.markets.pools import manage
+from scripts.expand.markets.takeover import keep_budgets, wind_down_feeds
+from scripts.expand.progress import ExpandProgress
+
+
+async def trade(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> list[Action]:
+    """This tick's actions (at most one change per system, and one new ship)."""
+    markets = await look_markets(hq, look, progress, cfg)
+    await keep_budgets(hq, markets, progress)
+    actions = await wind_down_feeds(hq) + manage(markets, progress, cfg)
+    return actions + await acquire(hq, markets, progress, cfg)
+
+
+__all__ = ["trade"]

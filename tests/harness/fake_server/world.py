@@ -69,6 +69,9 @@ class _World:
         self.ships[symbol] = FakeShip(symbol, location, origin=location, destination=location, **kwargs)
         return self.ships[symbol]
 
+    def ships_of_frame(self, frame: str) -> list[FakeShip]:
+        return [ship for ship in self.ships.values() if ship.frame == frame]
+
     def add_good(self, waypoint: str, good: str, type: str = "EXPORT", price: int = 50, volume: int = 20,
                  price_step: int = 0, drift: int = 0, sell: int | None = None, sell_step: int = 0) -> FakeGood:
         self.waypoints[waypoint].goods[good] = FakeGood(type, price, volume, price_step, drift=drift, sell=sell,

@@ -7,6 +7,7 @@ from typing import Any
 
 import httpx
 
+from scripts.common.earning.reset import GAME_URL, next_reset
 from scripts.common.progress import load_record
 from scripts.common.runtime import Clock, HqRuntime, SystemClock
 from scripts.common.serve import LOOPBACK, Launch, running_hq
@@ -59,6 +60,7 @@ async def run_expand(options: ExpandOptions, hooks: ExpandHooks | None = None) -
         if progress.agent != symbol:
             raise ExpandError(f"{options.report} is the report of {progress.agent}, HQ runs {symbol}")
         progress.config = options.config.as_dict()
+        progress.reset_at = await next_reset(hooks.base_url or GAME_URL, hooks.transport) or progress.reset_at
         progress.db = str(options.db) if options.db else None
         rt = HqRuntime(hq, hooks.clock or SystemClock(), symbol)
         controller = ExpandController(rt, progress, options.config, options.report, options.stay)

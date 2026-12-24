@@ -45,6 +45,7 @@ class Operation(BaseModel):
     status: str
     ships: list[Member] = []
     params: dict[str, Any] = {}
+    labels: list[str] = []
 
 
 class Route(BaseModel):
@@ -60,6 +61,14 @@ class Reserved(BaseModel):
     reserved: int
 
 
+class Connection(BaseModel):
+    gate: str
+
+
+class Gate(BaseModel):
+    connections: list[Connection]
+
+
 class ExpandHq(HqClient):
     async def explorations(self) -> list[ExploreView]:
         return await self._get("/explore", list[ExploreView])
@@ -70,6 +79,11 @@ class ExpandHq(HqClient):
 
     async def operation_params(self, operation_id: str) -> dict[str, Any]:
         return (await self._get(f"/operations/{operation_id}", Operation)).params
+
+    async def connections(self, system: str) -> list[str]:
+        """The gates `system`'s gate connects to (none if it was never read)."""
+        gate = await self._get(f"/systems/{system}/jump-gate", Gate)
+        return [] if gate is None else [c.gate for c in gate.connections]
 
     async def reserved(self) -> int:
         """What the budget's claims hold."""

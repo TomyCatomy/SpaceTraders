@@ -1,4 +1,5 @@
 """The buy entries of `StartOperation`, and operations that exist before their first ship does (design 2.4)."""
+from typing import Any
 from uuid import uuid4
 
 from actors.buy_ships import BuyShipsState
@@ -17,7 +18,7 @@ from actors.operations import (
     QueuedOrder,
     order_groups,
 )
-from runtime.state import BaseState, Status
+from runtime.state import BaseState, HandActor, HandJob, Status
 
 
 def _adopt(d: DispatcherState, order: str, operation_id: str) -> None:
@@ -107,9 +108,13 @@ class _Buying(_OrderQueue):
 
     def _expire_pending(self, state: BaseState) -> None:
         """A finished order: the next queued orders go (none after one that failed); a pending start whose orders
-        have all ended without handing it a ship never will run."""
+        have all ended without handing it a ship never will run. So too one whose ship's trip to it failed."""
         if isinstance(state, BuyShipsState):
             self._in_background(self._order_finished(state))
+        elif state.status is not Status.DONE and (bound := _bound_for(getattr(state, "then", None))):
+            if self._pending_start(bound):
+                self._in_background(self._drop_pending(bound, f"its ship never arrived ({state.last_error})",
+                                                       OperationStatus.FAILED))
 
     async def _order_finished(self, state: BuyShipsState) -> None:
         await self._order_ended(state)
@@ -127,4 +132,17 @@ class _Buying(_OrderQueue):
             await self._drop_pending(operation_id, why, OperationStatus.FAILED)
 
     def _handing_to(self, operation_id: str) -> bool:
-        return any(getattr(r.then, "actor", None) == operation_id for r in self._dispatcher_state().handovers.values())
+        """Whether a ship is still on its way to the operation: being handed over, or on a delivery trip to it."""
+        on_trips = [getattr(a, "then", None) for a in self._supervisor.running()
+                    if not a.finished and not isinstance(a, BuyShipsState)]
+        handing = [r.then for r in self._dispatcher_state().handovers.values()]
+        return any(_bound_for(then) == operation_id for then in [*handing, *on_trips])
+
+
+def _bound_for(then: Any) -> str | None:
+    """The operation a handover ends at: named directly, or after a delivery trip (a `station` job's `then`)."""
+    if isinstance(then, HandActor):
+        return then.actor
+    if isinstance(then, HandJob):
+        return (then.params.get("then") or {}).get("actor")
+    return None

@@ -25,6 +25,14 @@ class Found(BaseModel):
     gas_giants: int = 0
 
 
+class SystemMarket(BaseModel):
+    """A system's trading as this script manages it."""
+    size: int | None = None  # ships the pool should have (None: not judged yet)
+    sized_at: datetime | None = None
+    dry_since: datetime | None = None  # since when no route pays there and nothing is measured
+    quote: int = 0  # the best route's credits/h for one trader, as last read
+
+
 class ExpandProgress(Record):
     phase: str = ExpandPhase.WAIT_GATE
     operation_id: str | None = None  # the exploration this script started or adopted
@@ -34,3 +42,5 @@ class ExpandProgress(Record):
     money: dict[str, float] = {}  # the latest measured values (money.py)
     idle_since: datetime | None = None  # since when the exploration has nothing left to do
     surveyed_at: datetime | None = None
+    markets: dict[str, SystemMarket] = {}
+    reset_at: datetime | None = None  # the next server reset: ships must pay back before it

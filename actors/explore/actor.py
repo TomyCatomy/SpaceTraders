@@ -3,7 +3,7 @@ from datetime import timedelta
 
 from actors.explore.absorb import absorb
 from actors.explore.decide import decide
-from actors.explore.mapping import next_read, saw_gate, saw_neighbour, saw_waypoints
+from actors.explore.mapping import next_read, recheck, saw_gate, saw_neighbour, saw_waypoints
 from actors.explore.state import ExploreError, ExplorePhase, ExploreState, ProbeRec, Step, SystemRec
 from actors.fetch import FetchAgentState, FetchShipsState
 from client.errors import is_permanent_error
@@ -42,6 +42,7 @@ def _start(s: ExploreState, ship: str, system: str) -> None:
 
 async def plan(s: ExploreState, ctx: StepContext) -> Outcome:
     absorb(s, ctx)
+    recheck(s, ctx.clock.now())
     if any(probe not in s.fleet for probe in s.probes):  # probes added while running: read where they are
         s.busy_until = ctx.clock.now()
         return ExplorePhase.SHIPS

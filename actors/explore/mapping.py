@@ -1,4 +1,9 @@
-"""Explore's map reads: a reached system's gate and connections, and whether each neighbour's gate is built."""
+"""Explore's map reads: a reached system's gate and connections, and whether each neighbour's gate is built.
+
+A gate under construction is never taken from the cache (it is read again fresh), and never remembered for good
+(`recheck` queues it again)."""
+from datetime import datetime, timedelta
+
 from actors.explore.state import ExplorePhase, ExploreState, GateRec
 from actors.fetch import FetchJumpGateState, FetchWaypointsState
 from actors.jump import system_of
@@ -6,6 +11,8 @@ from actors.travel import STATIC_MAX_AGE
 from models.systems.waypoint import Waypoint
 from runtime.actor import Call, Outcome, StepContext
 from runtime.state import finished_sub
+
+RECHECK = timedelta(minutes=30)  #: how often a gate still under construction is looked at again
 
 
 def next_read(s: ExploreState, ctx: StepContext) -> Outcome:
@@ -24,8 +31,31 @@ def _gate(found: list[Waypoint]) -> Waypoint | None:
     return next((w for w in found if w.type == "JUMP_GATE"), None)
 
 
+def recheck(s: ExploreState, now: datetime) -> None:
+    """Queue every gate last seen under construction again, `RECHECK` after the last time."""
+    if s.gates_checked is None:
+        s.gates_checked = now
+    if now - s.gates_checked < RECHECK:
+        return
+    s.gates_checked = now
+    for system, rec in s.gates.items():
+        if rec.gate is None or rec.built is not False:
+            continue
+        queue = s.to_map if system in s.systems and s.systems[system].reached else s.neighbour_todo
+        if system not in queue:
+            queue.append(system)
+
+
+def _again(s: ExploreState, system: str, gate: Waypoint | None) -> bool:
+    """A gate that says under construction may say so from the cache: read it once more, fresh."""
+    s.fresh = not s.fresh and gate is not None and gate.isUnderConstruction
+    return s.fresh
+
+
 async def saw_waypoints(s: ExploreState, ctx: StepContext) -> Outcome:
     system, gate = s.to_map[0], _gate(finished_sub(s, FetchWaypointsState).result)
+    if _again(s, system, gate):
+        return Call(FetchWaypointsState(system=system), then=ExplorePhase.SAW_WAYPOINTS)
     s.gates[system] = GateRec(gate=None if gate is None else gate.symbol,
                               built=False if gate is None else not gate.isUnderConstruction)
     if not s.gates[system].built:
@@ -47,8 +77,10 @@ async def saw_gate(s: ExploreState, ctx: StepContext) -> Outcome:
 
 
 async def saw_neighbour(s: ExploreState, ctx: StepContext) -> Outcome:
-    system, found = s.neighbour_todo.pop(0), finished_sub(s, FetchWaypointsState).result
-    gate = _gate(found)
+    system, gate = s.neighbour_todo[0], _gate(finished_sub(s, FetchWaypointsState).result)
+    if _again(s, system, gate):
+        return Call(FetchWaypointsState(system=system), then=ExplorePhase.SAW_NEIGHBOUR)
+    s.neighbour_todo.pop(0)
     s.gates[system] = GateRec(gate=None if gate is None else gate.symbol,
                               built=False if gate is None else not gate.isUnderConstruction)
     return next_read(s, ctx)

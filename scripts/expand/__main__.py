@@ -38,7 +38,7 @@ def options(args: argparse.Namespace) -> ExpandOptions:
     overrides = json.loads(args.config.read_text()) if args.config else {}
     return ExpandOptions(report=args.report, hq_url=args.hq, db=args.db, token_file=args.token_file,
                          serve_hq=parse_bind(args.serve_hq) if args.serve_hq else None,
-                         stay=args.hq is None and not args.exit_when_explored,
+                         stay=not args.exit_when_explored,
                          config=ExpandConfig.from_dict(overrides))
 
 

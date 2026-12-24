@@ -32,6 +32,9 @@ class Look:
     operations: list[Operation] = field(default_factory=list)  # explore ones, ended ones too
     running: Operation | None = None  # ... the one running, with its params
     view: ExploreView | None = None
+    incoming: int = 0  # ships bought and not yet handed over
+    running_kinds: set[str] = field(default_factory=set)
+    jump_price: int | None = None  # what a jump cost so far, on average
 
 
 async def observe(rt: HqRuntime, cfg: ExpandConfig) -> Look | None:
@@ -76,11 +79,13 @@ async def _money(rt: HqRuntime, cfg: ExpandConfig, look: Look) -> None:
     look.window = await rt.hq.ledger_net(look.now - timedelta(seconds=cfg.rate_window))
     look.recent = await rt.hq.ledger_net(look.now - timedelta(seconds=cfg.reserve_seconds))
     look.jumps = (await rt.hq.ledger_net()).get("JUMP", (0, 0))
+    look.jump_price = -look.jumps[0] // look.jumps[1] if look.jumps[1] else None
 
 
 async def _fleet(rt: HqRuntime, look: Look) -> None:
     view = await rt.hq.observation()
     look.ships, look.leased, look.held = view.ships, set(view.leased), set(view.held)
+    look.incoming, look.running_kinds = view.incoming, {a.kind for a in view.actors}
     for op in await rt.hq.operations_of("scout"):
         look.scouts += [m.ship for m in op.ships]
 

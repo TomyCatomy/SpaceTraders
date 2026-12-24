@@ -2,9 +2,11 @@
 from dataclasses import asdict, dataclass, fields
 from typing import Any
 
+from scripts.common.earning import EarnSettings
+
 
 @dataclass(frozen=True)
-class ExpandConfig:
+class ExpandConfig(EarnSettings):
     rate_window: float = 3600.0  # seconds of ledger the earning rate is measured over
     # The reserve is what earning spent on goods and fuel in this long (its working cash), or what the budget's claims
     # hold, if more. About one trade round.
@@ -21,6 +23,13 @@ class ExpandConfig:
     sample_every: float = 600.0  # a credits sample in the report this often
     survey_every: float = 1800.0  # what the systems hold is read again this often
     rescan_seconds: float = 600.0  # the dispatcher's rescan period, if the database has no dispatcher yet
+    trade: bool = True  # trade inside every system with markets (markets/)
+    trader_type: str = "SHIP_LIGHT_SHUTTLE"  # what is bought to trade: the best cargo per credit seen live
+    trader_cargo: int = 40  # the route quote's ship while we own no hauler to copy it from
+    trader_fuel: int = 300
+    trader_speed: int = 9
+    price_age: float = 3600.0  # seconds a market price may be old to count in a system's best route
+    jump_hours: float = 0.25  # a jump and its cooldown, taken off a new ship's earning time
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)

@@ -7,6 +7,9 @@ import httpx
 log = logging.getLogger("scripts")
 
 
+GAME_URL = "https://api.spacetraders.io/v2"
+
+
 async def next_reset(base_url: str, transport: httpx.AsyncBaseTransport | None = None) -> datetime | None:
     """`serverResets.next` of `GET /`, or None when the server does not say."""
     try:

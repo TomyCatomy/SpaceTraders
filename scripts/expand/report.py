@@ -2,19 +2,16 @@
 from scripts.common.progress import elapsed
 from scripts.expand.progress import ExpandProgress
 
-USABLE = """## What the systems can be used for today
+USABLE = """## What earns in the systems, and what does not yet
 
+- Trading inside each system with a paying route: one trade pool a system, sized from its completed rounds. A trader
+  comes from a spare hauler jumped in, else is bought where price plus the way there is lowest, if it pays back.
 - Scouting: the exploration keeps their prices fresh (while HQ runs).
-- Trading: a `trade` operation started with `cross_system: true` also trades with the systems its ships' gate links
-  (one jump, about 5,000 credits each). Running pools cannot switch it on: start one by hand.
-- Ships: `buy_ships` can send a ship through the gates to a shipyard in another system.
-- Contracts: a contract may divert an extraction already running in another system.
 
-Not yet, unless done by hand:
+Not done by this script:
 
-- Nothing starts extraction, surveys, market supply or contracts in another system, and nothing moves ships there.
-- Trade plans reach one jump, not two or more.
-- Nothing weighs what a system would earn: exploring is paced by money, not by expected return.
+- Trade across a jump, contracts, extraction, surveys and market supply in another system.
+- Jumps do not ask the budget for money; the script only checks that unreserved credits cover them.
 - Probes the exploration bought stay held after it is stopped (`POST /fleet/ships/release`)."""
 
 
@@ -30,6 +27,9 @@ def summary(progress: ExpandProgress) -> str:
     lines += [f"| {name} | {s.depth} | {'yes' if s.read else 'no'} | {s.markets} | {s.asteroids} | {s.gas_giants} "
               f"| {', '.join(s.shipyards) or '-'} |"
               for name, s in sorted(progress.systems.items(), key=lambda item: (item[1].depth, item[0]))]
+    lines += ["", "## Trading (best route for one trader, credits/h; pool size wanted)", ""]
+    lines += [f"- {name}: {m.quote:,}/h, size {m.size if m.size is not None else '-'}"
+              for name, m in sorted(progress.markets.items())] or ["- none yet"]
     lines += ["", "## Best trade routes between systems (cached prices)", ""]
     lines += [f"- {route}" for route in progress.routes] or ["- none priced"]
     lines += ["", USABLE, "", "## Milestones", ""]

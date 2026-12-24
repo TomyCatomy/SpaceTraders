@@ -9,10 +9,10 @@ def args(*argv: str):
     return parser().parse_args(list(argv))
 
 
-def test_a_running_hq_is_left_when_explored_and_an_own_hq_stays_up(tmp_path):
+def test_it_stays_on_to_keep_trading_unless_told_to_exit(tmp_path):
     db = tmp_path / "startup.db"
     db.write_text("")
-    assert options(args("--hq", "http://127.0.0.1:8000")).stay is False
+    assert options(args("--hq", "http://127.0.0.1:8000")).stay is True
     own = options(args("--db", str(db), "--token-file", "t", "--serve-hq", "8000"))
     assert own.stay is True and own.serve_hq == ("127.0.0.1", 8000)
     assert options(args("--db", str(db), "--token-file", "t", "--exit-when-explored")).stay is False

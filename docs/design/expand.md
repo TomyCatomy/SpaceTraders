@@ -10,7 +10,8 @@ Like it, it is a pure client of HQ's HTTP API; what both need is in `scripts/com
 - `--db startup-AGENT.db --token-file tokens/AGENT.token [--serve-hq 8000]`: starts HQ on the startup run's database
   (stop the startup script first: one process per database), which resumes its contracts, pools and extraction, so
   earning goes on. After everything is explored it keeps running (`--exit-when-explored` stops it).
-- `--hq http://127.0.0.1:8000`: drives an HQ that already runs and exits when everything is explored.
+- `--hq http://127.0.0.1:8000`: drives an HQ that already runs. It keeps running too (it goes on trading).
+- HQ must run this code: an older one cannot move the claim limit or finish a delivery to a new pool.
 - The same command again resumes: the record is `--report` (`expand.json`, with `expand.md` next to it) and the
   exploration itself is in HQ's database.
 
@@ -30,7 +31,27 @@ There is no fixed cap on systems or depth. Probe purchases still pass the budget
 jumps do not, which is why their price is in the cost. It is done when there is room for more claims and nothing has
 been left to claim for 15 min. An exploration stopped by hand is not started again.
 
+## Trading in every system (`markets/`)
+
+Once the gate is complete, each tick, for the home system and every claimed one:
+
+- the best route for one trader from cached prices (`trade-rate`; the exploration's probes keep them fresh);
+- a trade pool there (labels `expand:trade:SYSTEM`; a pool the startup run left is adopted), its size moved one ship
+  per `size_interval` by what its completed rounds pay (`common/earning/sizing.py`, as startup did); a new pool starts
+  with one ship; a system with no paying route for an hour empties its pool (never home's);
+- spare haulers in the system join a pool that is short; surplus ones leave after their round;
+- one new ship at a time, untapped systems first, best route first: a spare hauler elsewhere jumps in (`station`),
+  else `buy_ships` with delivery picks the yard where price plus the way there is lowest. Only if the expected rate
+  (measured, else half the best route) over the hours left before the reset exceeds the cost, and unreserved credits
+  cover it.
+
+Taking over from the startup run: its ship fund budget is removed, the trading budget is kept at a load of every pool's
+ships, its feeds of the gate's makers are wound down (their haulers then trade), its rules and extraction run on.
+
 ## Not built
 
-The report says what the systems can be used for. Nothing yet starts trading (`cross_system`), extraction or contracts
-there, and exploring is paced by money, not by what a system is expected to earn.
+- Trade across jumps (`cross_system` is not switched on), contracts and extraction in other systems.
+- At home: the command ship's contract-or-trading choice, `min_stop_profit` tuning, extraction transport sizing and
+  the ship fund (saving for a ship) are not carried over from the startup script.
+- Jumps do not ask the budget (`docs/startup-roadmap.md` item 9).
+- Exploring is still paced by money, not by what a system is expected to earn.

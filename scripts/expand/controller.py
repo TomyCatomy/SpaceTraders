@@ -7,6 +7,7 @@ from scripts.common.runtime import HqRuntime
 from scripts.expand.config import ExpandConfig
 from scripts.expand.decide import decide, idle_since
 from scripts.expand.look import Look, observe
+from scripts.expand.markets import trade
 from scripts.expand.money import measure
 from scripts.expand.progress import ExpandPhase, ExpandProgress
 from scripts.expand.report import summary
@@ -35,6 +36,9 @@ class ExpandController(ScriptController):
         for action in decide(look, self.progress, self.cfg):
             await self.apply(action, look.now)
         await survey(self.rt.hq, look, self.progress, self.cfg)
+        if self.cfg.trade and look.gate_complete:
+            for action in await trade(self.rt.hq, look, self.progress, self.cfg):
+                await self.apply(action, look.now)
         done = self.progress.phase == ExpandPhase.DONE
         self.progress.finished_at = (self.progress.finished_at or look.now) if done else None
         self.save()
