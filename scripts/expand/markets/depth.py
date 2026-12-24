@@ -4,6 +4,8 @@ Price impact: every round of a route raises its buy price and lowers its sale by
 route is worth only the rounds that still pay, within the time its prices take to recover (`recovery_seconds`).
 Routes sharing a purchase or a sale (market, good) with a better one are not counted: they move the same prices.
 The rounds are then dealt to ships as measured ones are (common/earning/sizing.py)."""
+from math import log
+
 from scripts.common.earning import Work, deal, floor_rate
 from scripts.common.earning.reset import hours_left
 from scripts.expand.config import ExpandConfig
@@ -52,14 +54,25 @@ def paying(values: tuple[float, ...], rate: float) -> int:
     return next((i for i, value in enumerate(values) if value < rate), len(values))
 
 
-def pays(rate: float, cost: int, jumps: int, progress: ExpandProgress, markets: Markets, cfg: ExpandConfig) -> bool:
-    """`rate` over the hours left before the reset after the ship got there exceeds what it costs."""
-    hours = min(cfg.ship_payback_hours, hours_left(progress.reset_at, markets.look.now)) - jumps * cfg.jump_hours
-    return rate * max(0.0, hours) > cost
-
-
 def worth_moving(rate: float, fare: int, jumps: int, progress: ExpandProgress, markets: Markets,
                  cfg: ExpandConfig) -> bool:
     """Over a short stay, less the time the jumps take, the ship earns `move_margin` times their price."""
     hours = min(cfg.move_stay_hours, hours_left(progress.reset_at, markets.look.now)) - jumps * cfg.jump_hours
     return rate * max(0.0, hours) >= cfg.move_margin * fare
+
+
+def trading_systems(markets: Markets) -> int:
+    """Systems with a trade ship now: a pool with ships in it, or an idle hauler."""
+    return sum(1 for t in markets.systems.values() if t.spare or (t.pool is not None and t.pool.ships))
+
+
+def purchase_hours(systems: int) -> float:
+    """The most hours a bought trade ship may take to earn its cost back: ln(systems with a trade ship + 2)^2."""
+    return log(systems + 2) ** 2
+
+
+def repays(rate: float, cost: int, jumps: int, progress: ExpandProgress, markets: Markets,
+           cfg: ExpandConfig) -> bool:
+    """Whether a bought ship earns `cost` back within `purchase_hours`, and before the reset."""
+    hours = min(purchase_hours(trading_systems(markets)), hours_left(progress.reset_at, markets.look.now))
+    return rate * max(0.0, hours - jumps * cfg.jump_hours) >= cost

@@ -1,9 +1,10 @@
-"""The expansion budget: what exploring and the next trader may spend, ship purchases and jumps both draw from it.
+"""The two budgets of the exploring run, both filled after the fuel and trading budgets.
 
-HQ fills it after the fuel and trading budgets. Its target is what the next steps cost: the claims under way, one
-probe and its jumps for each further system in reach that would pay back before the reset, a first probe a start
-would buy, and the trader `markets/acquire.py` saves for (`ExpandProgress.ship_fund`). It is set (or removed) every
-tick after the gate, and the ship fund it replaces (the startup run's `ships`) is taken over."""
+The piggy bank ("ships", the startup run's ship fund taken over) holds the price of the trade ship, or of the hauler's
+jumps, that `markets/acquire.py` wants now (`ExpandProgress.ship_fund`); only purchases of the trader type and the
+jumps of ships with a hold draw from it, and it is removed while nothing is wanted.
+The expansion budget is filled after it and takes everything left: there is no cap on exploring. Its probes and jumps
+draw from it, and what trading and contracts need beyond their own budget comes out of it too."""
 import logging
 
 from scripts.common.api import HqUnavailable
@@ -11,52 +12,45 @@ from scripts.common.earning import ship_fund
 from scripts.expand.config import ExpandConfig
 from scripts.expand.hq import ExpandHq
 from scripts.expand.look import Look
-from scripts.expand.money import Money, measure
-from scripts.expand.progress import ExpandPhase, ExpandProgress
-from scripts.expand.start import seed
+from scripts.expand.progress import ExpandProgress
 
 log = logging.getLogger("expand")
 NAME = "expansion"
-PRIORITY = FUNDING = 1  # filled after the fuel budget (10) and the trading budget (2)
-ROUTES = [{"kind": "SHIP"}, {"kind": "JUMP"}]
+PRIORITY, FUNDING = 1, 0  # filled after the fuel budget (10), trading (2) and the piggy bank (1)
+FUND_PRIORITY = 2  # a trader's claim draws the piggy bank first
+EARNING = [{"kind": k, "main_first": True, "jumps": True} for k in ("CONTRACT", "TRADE", "FEED")]
+ROUTES = [{"kind": "SHIP"}, {"kind": "JUMP"}, *EARNING]
 
 
-def target(look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> int:
-    money = measure(look, cfg)
-    stopped = any(o.id == progress.operation_id and o.status == "stopped" for o in look.operations)
-    if look.running is None and stopped:
-        return progress.ship_fund
-    systems = _next_systems(look, progress, cfg, money)
-    buys_seed = systems and look.running is None and seed(look, progress)[0] is None
-    first = (look.probe_price or cfg.probe_estimate) if buys_seed else 0
-    way = money.committed + systems * money.cost + first
-    return ship_fund.saving_for(way) + progress.ship_fund
+def fund_body(target: int, cfg: ExpandConfig) -> dict:
+    routes = [{"kind": "SHIP", "key_prefix": f"ship:{cfg.trader_type}:"},
+              {"kind": "JUMP", "key_prefix": "jump:hauler:"}]
+    return {"target": target, "priority": FUND_PRIORITY, "funding": ship_fund.FUNDING, "routes": routes}
 
 
-def _next_systems(look: Look, progress: ExpandProgress, cfg: ExpandConfig, money: Money) -> int:
-    """The further systems to hold money for: those in reach (at least one until everything is explored)."""
-    if not money.pays:
-        return 0
-    found = len(look.view.frontier) if look.view else 0
-    wanted = found if progress.phase == ExpandPhase.DONE else max(1, found)
-    return wanted if cfg.max_systems is None else max(0, min(wanted, cfg.max_systems - money.held))
+def expansion_body(target: int) -> dict:
+    return {"target": target, "priority": PRIORITY, "funding": FUNDING, "routes": ROUTES}
 
 
-async def set_expansion(hq: ExpandHq, credits: int) -> None:
-    """Define the budget at `credits`, or remove it (0): an HQ that does not answer is asked again next tick."""
+async def _set(hq: ExpandHq, name: str, body: dict) -> None:
+    """Define the budget, or remove it (target 0): an HQ that does not answer is asked again next tick."""
     try:
-        if credits:
-            body = {"target": credits, "priority": PRIORITY, "funding": FUNDING, "routes": ROUTES}
-            await hq.set_budget(NAME, body)
+        if body["target"]:
+            await hq.set_budget(name, body)
         else:
-            await hq.remove_budget(NAME)
+            await hq.remove_budget(name)
     except HqUnavailable as error:
-        log.warning("expansion budget: %s", error)
+        log.warning("%s budget: %s", name, error)
 
 
-async def keep_expansion_budget(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> None:
+async def keep_budgets(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> None:
     """Before the tick's purchases are ordered, so they find their money. Never before the gate: the ship fund is
     the startup run's until then."""
     if look.gate_complete:
-        await set_expansion(hq, target(look, progress, cfg))
-        await ship_fund.keep_fund(hq, 0)  # after the new one holds its money
+        await _set(hq, ship_fund.NAME, fund_body(progress.ship_fund, cfg))
+        await _set(hq, NAME, expansion_body(look.credits))
+
+
+async def remove_budgets(hq: ExpandHq, cfg: ExpandConfig) -> None:
+    await _set(hq, ship_fund.NAME, fund_body(0, cfg))
+    await _set(hq, NAME, expansion_body(0))

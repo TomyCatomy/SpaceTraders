@@ -36,7 +36,7 @@ async def test_it_explores_every_system_behind_built_gates_and_says_what_they_ar
     text = run.report.with_suffix(".md").read_text()
     assert "Trading inside each system" in text and "Not done" in text and f"| {C} | 3 | yes |" in text
     assert TOKEN not in text and TOKEN not in run.report.read_text()
-    assert any(d.key == "start" and "a system costs" in d.text for d in progress.decisions)
+    assert any(d.key == "start" and "expansion budget" in d.text for d in progress.decisions)
 
 
 async def test_a_run_killed_twice_resumes_the_same_exploration(tmp_path):

@@ -61,4 +61,4 @@ async def test_a_ship_just_sent_is_not_spare_where_the_scan_still_shows_it():
 def test_goods_bought_for_a_contract_not_yet_paid_do_not_hide_what_is_earned():
     look = Look(NOW, "X1-H", 1_000_000, window={"SELL": (100_000, 1), "PURCHASE": (-180_000, 1)},
                 long={"SELL": (2_300_000, 1), "CONTRACT": (500_000, 0), "PURCHASE": (-2_400_000, 1)})
-    assert measure(look, ExpandConfig()).rate > 0
+    assert measure(look, ExpandConfig())["rate"] > 0

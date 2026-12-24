@@ -76,10 +76,20 @@ async def _best(hq: ExpandHq, markets: Markets, ships: list[Idle], dest: str, ra
     return path, ship, fare
 
 
+async def jump_cost(hq: ExpandHq, markets: Markets, trade: SystemTrade, progress: ExpandProgress,
+                    cfg: ExpandConfig) -> int | None:
+    """The least it costs to jump a hauler nobody needs to `trade`'s system (None: there is none that can)."""
+    known = {markets.look.system, *progress.systems}
+    paths = [await gate_path(hq, i.system, trade.system, known)
+             for i in _idle(markets, progress, cfg) if not i.rate and i.system != trade.system]
+    price = markets.look.jump_price or cfg.antimatter_estimate
+    return min((price * len(path) for path in paths if path), default=None)
+
+
 async def send_idle(hq: ExpandHq, markets: Markets, progress: ExpandProgress, cfg: ExpandConfig) -> list[Action]:
-    """This tick's jumps; the expansion budget saves for them and for the first one it cannot pay yet."""
+    """This tick's jumps; the piggy bank saves for them and for the first one it cannot pay yet."""
     free, sends, fares = _idle(markets, progress, cfg), [], 0
-    room = await hq.budget_room("expand:jump", "JUMP") or 0 if free else 0
+    room = await hq.budget_room("jump:hauler:expand", "JUMP") or 0 if free else 0
     for rate, trade in _wants(markets, progress):
         found = await _best(hq, markets, free, trade.system, rate, progress, cfg)
         market = next(iter(await hq.markets(trade.system)), None) if found else None

@@ -1,13 +1,13 @@
 """More traders for the systems that want them: idle haulers first (`idle.py`, several at once), else one bought, only
-if it earns its cost back before the reset: a system's first, or one its completed rounds ask for. Price estimates
-alone buy nothing."""
+for a system's first or one its completed rounds ask for, only if it earns its cost back soon enough
+(`depth.repays`) and jumping an idle one there is not cheaper. Price estimates alone buy nothing."""
 from scripts.common.actions import Action, wait
 from scripts.common.api import AddMembers, BuyDetail, BuyEntry, StartOperation
 from scripts.common.earning.ship_fund import saving_for
 from scripts.expand.config import ExpandConfig
 from scripts.expand.hq import ExpandHq
-from scripts.expand.markets.depth import discounted, pays
-from scripts.expand.markets.idle import KEY, rate_of, send_idle, short
+from scripts.expand.markets.depth import discounted, repays
+from scripts.expand.markets.idle import KEY, jump_cost, rate_of, send_idle, short
 from scripts.expand.markets.look import POOL
 from scripts.expand.markets.look_types import Markets, SystemTrade
 from scripts.expand.markets.paths import gate_path
@@ -49,11 +49,14 @@ async def _order(hq: ExpandHq, markets: Markets, trade: SystemTrade, market: str
     if not prices or path is None:
         return None
     cost = prices[0].purchase_price + (markets.look.jump_price or cfg.antimatter_estimate) * len(path)
+    fare = await jump_cost(hq, markets, trade, progress, cfg)
+    if fare is not None and fare <= cost:
+        return None  # an idle hauler is cheaper: `send_idle` jumps it once that pays
     rate = rate_of(trade, len(trade.members) + trade.coming) or discounted(trade.quote, cfg)
-    if not pays(rate, cost, len(path), progress, markets, cfg):
-        return wait(KEY, f"{trade.system}: a trader at about {cost:,} would not pay back")
+    if not repays(rate, cost, len(path), progress, markets, cfg):
+        return wait(KEY, f"{trade.system}: a trader at about {cost:,} would not pay back in time")
     progress.ship_fund = saving_for(cost)
-    room = await hq.budget_room("expand:ship", "SHIP")
+    room = await hq.budget_room(f"ship:{cfg.trader_type}:expand", "SHIP")
     if room is None or room < cost:
         return wait(KEY, f"{trade.system}: saving for a trader at about {cost:,}")
     return _buy(trade, market, cfg, cost)

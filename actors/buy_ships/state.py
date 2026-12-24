@@ -123,6 +123,7 @@ class BuyShipsState(_Handing, BaseState):
     credits: int | None = None
     budgeted: bool = False  # `credits` were answered by the budget (budget.py); `budget_note`: why it refuses
     budget_note: str | None = None
+    claim: str | None = None  # the budget claim last asked for
     quotes: dict[str, int] = {}  # type -> last price seen (for a purchase whose response was lost)
 
     # Bookkeeping.

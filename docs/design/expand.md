@@ -18,18 +18,13 @@ Like it, it is a pure client of HQ's HTTP API; what both need is in `scripts/com
 ## What it decides
 
 One `explore` operation. Its first probe is an earlier run's, else an idle one at home, else one taken from home
-scouting while another stays, else bought. Then, each tick, its `max_systems` (live) is set from measured values:
+scouting while another stays, else bought (once the expansion budget covers it).
 
-- **expansion budget** = what HQ says a ship purchase could hold now (`/budget/room`; below);
-- **cost of a system** = the cheapest cached probe price + jumps per system (from the ledger and the claimed systems,
-  at least 1) x the average ANTIMATTER price paid (5,000 before the first jump);
-- **affordable** = (budget - what is committed to claims under way - saved for a trader) / cost;
-- no further system that would not pay back (a probe, the jumps and a trader) before the server reset, at the best
-  known route's rate. There is no pause on earning and no working-cash reserve: the other budgets hold that money;
-- `max_systems` = what is under way + affordable.
-
-There is no fixed cap on systems or depth, unless `--config '{"max_systems": N}'` sets one on systems: the limit is
-then never above N (a higher one in HQ is lowered; claimed systems are kept). Probe purchases and jumps ask the budget. It is done when there is room for more claims and nothing has
+**There is no cap.** `max_systems` is set to a number nothing reaches (1,000,000; an exploration with another limit is
+lifted), `max_depth` and `max_probes` to 1,000. No money formula or payback rule limits the claims: probes and jumps
+ask the budget, and get what the budgets ahead of the expansion budget leave. What still limits it is explore's own:
+built gates only, probe prices (at most 60,000, or `max_probe_price`, and under 3 times the cheapest known) and the
+probes it wants per system. An old `--config` with `max_systems` loads and is ignored. It is done when nothing has
 been left to claim for 15 min. An exploration stopped by hand is not started again.
 
 ## Trading in every system (`markets/`)
@@ -50,15 +45,15 @@ Once the gate is complete, each tick, for the home system and every claimed one:
   `move_stay_hours` less the jumps' time, it earns `move_margin` times their price more than it would where it is
   (where its own pool wants it), and was not jumped within `min_dwell`;
 - without an idle one, a ship is bought (`buy_ships` with delivery picks the yard where price plus the way there is
-  lowest) only for a system with none, or one its completed rounds ask more for, and only if the rate over the hours
-  left before the reset exceeds the cost and the expansion budget covers it. Price estimates alone buy nothing.
+  lowest) only for a system with none, or one its completed rounds ask more for, only if it repays in time (the rule
+  under "The budgets") and the piggy bank and the expansion budget cover it. Price estimates alone buy nothing.
 
 The running extraction's transports (mining and siphon sites; `markets/transports.py`, rule in
 `common/earning/transports.py`): a spare hauler of its system joins while the dumped units it would carry are worth more
 than it would make trading, one leaves (released to the pool) while the pool is short and pays more; before that is
 measured, an idle one is lent if the extraction's own sizing asks. None is bought, held ships are never touched.
 
-Taking over from the startup run: its ship fund budget is replaced by the expansion budget
+Taking over from the startup run: its ship fund budget becomes the piggy bank
 (below), the trading budget is kept at a load
 of every pool's ships, its feeds of the gate's makers are wound down (their haulers then trade), its rules and
 extraction run on.
@@ -77,17 +72,26 @@ Contracts keep one contract rule on (`expand-contract` if none) and take the shi
 deletes the rule and joins the system's pool once the contract ended. The pool's sizing does not count the ship.
 A held ship or a disabled rule is left alone; `--config` `command_choice: false` turns it off.
 
-## The expansion budget (`budget.py`)
+## The budgets (`budget.py`)
 
-The "expansion" budget, filled after the fuel and trading budgets, pays ship purchases and jumps (routes SHIP and
-JUMP; what it does not cover is asked of the default budget's unheld money). Its target: the claims under way, a probe
-and its jumps for each further system in reach that would pay back (at least one until explored, never past
-`max_systems`), a first probe a start would buy, and the trader or jumps `markets/` saves for. A jump short of money
-waits at its gate and asks again (`actors/jump/funding.py`). Every tick after the gate sets or removes the budget and
-removes the `ships` fund it replaces (the startup run's included); a finished run removes it.
+Funding order: fuel, trading, the piggy bank, expansion.
+
+- **Piggy bank** ("ships", the startup run's ship fund taken over): the price, plus 5%, of the trade ship (or the
+  haulers' jumps) `markets/` wants now. Only purchases of
+  `trader_type` (claims `ship:TYPE:..`) and jumps of ships with a hold (`jump:hauler:..`) draw from it; it is removed
+  while nothing is wanted.
+- **Expansion**: target all the credits, so it takes whatever is left. It pays ships and jumps (probes included), and
+  what trading and contracts need beyond their own budget, ahead of exploring.
+
+A trade ship is bought (and saved for) only if the price plus delivery jumps is earned back within
+`ln(x + 2)^2` hours, x the systems with a trade ship (a pool with ships, or an idle hauler; 0.48 h at x = 0, 1.2 h
+at 1, 2.6 h at 3), and before the reset, and only if jumping an unneeded idle hauler there is not cheaper. Probes are
+not concerned.
+
+Every tick after the gate sets both; a finished run removes them.
 
 ## Not built
 
 - Trade across jumps (`cross_system` is not switched on), contracts and extraction in other systems.
 - At home: buying siphon drones is not carried over from the startup script.
-- Exploring is still paced by money, not by what a system is expected to earn.
+- Exploring is not ranked by what a system is expected to earn.

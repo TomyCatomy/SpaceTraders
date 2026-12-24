@@ -22,10 +22,8 @@ class Look:
     gate: str | None = None
     gate_complete: bool | None = None  # None: the home waypoints are not cached yet
     probe_price: int | None = None  # the cheapest cached one, anywhere
-    reserved: int = 0  # what the budget's claims hold
     window: dict[str, tuple[int, int]] = field(default_factory=dict)  # ledger by kind: the rate window
     long: dict[str, tuple[int, int]] = field(default_factory=dict)  # ... and over a longer one
-    jumps: tuple[int, int] = (0, 0)  # (net, units) of every jump ever
     ships: list[ShipInfo] = field(default_factory=list)
     leased: set[str] = field(default_factory=set)
     held: set[str] = field(default_factory=set)
@@ -36,11 +34,7 @@ class Look:
     incoming: int = 0  # ships bought and not yet handed over
     running_kinds: set[str] = field(default_factory=set)
     jump_price: int | None = None  # what a jump cost so far, on average
-    saving: int = 0  # saved for the next trader: not the exploration's to spend
     room: int | None = None  # what the expansion budget lets be spent now (None: HQ did not say)
-    trader_price: int | None = None  # the cheapest cached one
-    quote: int = 0  # the best route known in any system, credits/h for one trader
-    reset_at: datetime | None = None
 
 
 async def observe(rt: HqRuntime, cfg: ExpandConfig) -> Look | None:
@@ -81,14 +75,11 @@ async def _gate(rt: HqRuntime, look: Look) -> None:
 async def _money(rt: HqRuntime, cfg: ExpandConfig, look: Look) -> None:
     prices = await rt.hq.ship_type_prices(PROBE)
     look.probe_price = min((p.purchase_price for p in prices), default=None)
-    look.reserved = await rt.hq.reserved()
     look.window = await rt.hq.ledger_net(look.now - timedelta(seconds=cfg.rate_window), GATE_ACTORS)
     look.long = await rt.hq.ledger_net(look.now - timedelta(seconds=cfg.long_window), GATE_ACTORS)
     look.room = await rt.hq.budget_room("expand:ship", "SHIP")
-    traders = await rt.hq.ship_type_prices(cfg.trader_type)
-    look.trader_price = min((p.purchase_price for p in traders), default=None)
-    look.jumps = (await rt.hq.ledger_net()).get("JUMP", (0, 0))
-    look.jump_price = -look.jumps[0] // look.jumps[1] if look.jumps[1] else None
+    net, units = (await rt.hq.ledger_net()).get("JUMP", (0, 0))
+    look.jump_price = -net // units if units else None
 
 
 async def _fleet(rt: HqRuntime, look: Look) -> None:

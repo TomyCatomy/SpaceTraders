@@ -16,6 +16,7 @@ async def fetch_ship(s: JumpState, ctx: StepContext) -> Outcome:
 async def saw_ship(s: JumpState, ctx: StepContext) -> Outcome:
     ship = finished_sub(s, FetchShipState).result
     s.location, s.nav_status = ship.nav.waypointSymbol, ship.nav.status
+    s.hauls = ship.cargo.capacity > 0
     if s.nav_status == "IN_TRANSIT":
         s.busy_until = ship.nav.route.arrival  # land first, then look again
         return JumpPhase.SHIP

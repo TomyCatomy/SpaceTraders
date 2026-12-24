@@ -79,10 +79,6 @@ class IntraRoutes(BaseModel):
     routes: list[IntraRoute]
 
 
-class Reserved(BaseModel):
-    reserved: int
-
-
 class Connection(BaseModel):
     gate: str
 
@@ -106,10 +102,6 @@ class ExpandHq(HqClient):
         """The gates `system`'s gate connects to (none if it was never read)."""
         gate = await self._get(f"/systems/{system}/jump-gate", Gate)
         return [] if gate is None else [c.gate for c in gate.connections]
-
-    async def reserved(self) -> int:
-        """What the budget's claims hold."""
-        return (await self._get("/budget", Reserved)).reserved
 
     async def inter_routes(self, limit: int) -> list[Route]:
         """The best trade routes between known systems, from cached prices."""

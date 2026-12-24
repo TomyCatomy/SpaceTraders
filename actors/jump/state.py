@@ -26,6 +26,7 @@ class JumpState(BaseState):
     # The ship, as last seen.
     location: str | None = None
     nav_status: str | None = None
+    hauls: bool = False  # it has a cargo hold: the claim says so (funding.py)
 
     waiting: str | None = None  # why the budget holds the jump back
 

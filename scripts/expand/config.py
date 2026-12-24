@@ -1,24 +1,23 @@
-"""What the expand script decides with: measuring windows and estimates; no cap on how far it goes unless set."""
+"""What the expand script decides with: measuring windows and estimates; no cap on how far it goes."""
 from dataclasses import asdict, dataclass, fields
 from typing import Any
 
 from scripts.common.command import CommandSettings
 from scripts.common.stop_threshold import UsageSettings
 
-# Keys of the pause rules the expansion budget replaced: a run's old --config still loads.
-RETIRED = ("reserve_seconds", "require_earning")
+# Keys of the removed pause rules and system cap: a run's old --config still loads.
+RETIRED = ("reserve_seconds", "require_earning", "max_systems", "trader_estimate")
 
 
 @dataclass(frozen=True)
 class ExpandConfig(CommandSettings, UsageSettings):
     long_window: float = 21600.0  # ... and over this long, if that shows more (contracts pay late)
     rate_window: float = 3600.0  # seconds of ledger the earning rate is measured over
-    max_systems: int | None = None  # never claim beyond this many systems, whatever the money allows
     probe_estimate: int = 25_000  # only while no probe price is cached (live: 23,000-27,000)
     antimatter_estimate: int = 5_000  # only while the ledger holds no jump (live: about 5,057)
     max_probe_price: int | None = None  # None: explore's own outlier rule
-    max_depth: int = 1_000  # jumps from home; explore's default of 6 would be a cap, money decides instead
-    max_probes: int = 1_000  # probes per order; the claim limit already bounds it
+    max_depth: int = 1_000  # jumps from home; explore's default of 6 would be a cap
+    max_probes: int = 1_000  # probes per order; explore buys no more than it has systems for
     settle_seconds: float = 900.0  # nothing left to do for this long (3 explore polls): everything reachable is read
     retry_seconds: float = 600.0  # before a start or a read is tried again
     tick_seconds: float = 60.0
@@ -27,7 +26,6 @@ class ExpandConfig(CommandSettings, UsageSettings):
     rescan_seconds: float = 600.0  # the dispatcher's rescan period, if the database has no dispatcher yet
     trade: bool = True  # trade inside every system with markets (markets/)
     trader_type: str = "SHIP_LIGHT_SHUTTLE"  # what is bought to trade: the best cargo per credit seen live
-    trader_estimate: int = 110_000  # its price while no shipyard price is cached (a light shuttle, live)
     trader_cargo: int = 40  # the route quote's ship while we own no hauler to copy it from
     trader_fuel: int = 300
     trader_speed: int = 9

@@ -74,9 +74,9 @@ crash between asking and spending is conservative (credits counted twice less, n
 | spender | claim | notes |
 | --- | --- | --- |
 | BuyGood with a `BudgetTag` (contract goods, gate materials) | `contract:<id>:<buyer>`, `gate:<site>:<buyer>` | registers its claim (need = units still to buy x price) when it reads its ship, asks per lot, waits CREDITS_WAIT when short, releases at its end. Replaces the old `credit_floor` / `completes` |
-| BuyShips (targets, explore, startup orders, `POST /ships/buy`) | `ship:<actor>` | asks at the credits read of each yard visit; a refusal skips the type with the budget's reason; the credits are re-read after each purchase |
+| BuyShips (targets, explore, startup orders, `POST /ships/buy`) | `ship:<type>:<actor>` | asks at the credits read of each yard visit; a refusal skips the type with the budget's reason; the credits are re-read after each purchase |
 | TradeState | `trade:<actor>` | cash and reservation as above |
-| JumpTo | `jump:<actor>` | the origin gate's ANTIMATTER price + 5%; short, the ship waits at the gate and asks every 60 s; released once jumped |
+| JumpTo | `jump:<actor>`, `jump:hauler:<actor>` (a ship with a hold) | the origin gate's ANTIMATTER price + 5%; short, the ship waits at the gate and asks every 60 s; released once jumped |
 
 ## HQ
 
