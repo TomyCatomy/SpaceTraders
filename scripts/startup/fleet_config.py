@@ -11,9 +11,6 @@ class FleetSettings(PlanSettings):
     the ships trading does not need (phases/traders.py), and more ships are bought when trading or feeding want them,
     saved for in the ship fund (ship_fund.py).
     """
-    # A transport is worth the dumped units it would carry (haul.py). Selling more at a market lowers its price: the
-    # share lost on doubling the units sold there (a guess; live, G48 fell 34 -> 27 as our sales there began).
-    haul_price_impact: float = 0.5
     # A feed may lose per input unit this share of what the gate material costs above its resting price, at least
     # `feed_loss_per_unit`. Live: FAB_MATS 3,900 against 1,234 while IRON lost 235 a unit: a cap of 200 bought none.
     feed_premium_share: float = 0.25

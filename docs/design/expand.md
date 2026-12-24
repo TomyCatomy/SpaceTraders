@@ -45,6 +45,11 @@ Once the gate is complete, each tick, for the home system and every claimed one:
   (measured, else half the best route) over the hours left before the reset exceeds the cost, and unreserved credits
   cover it.
 
+The running extraction's transports (mining and siphon sites; `markets/transports.py`, rule in
+`common/earning/transports.py`): a spare hauler of its system joins while the dumped units it would carry are worth more
+than it would make trading, one leaves (released to the pool) while the pool is short and pays more; before that is
+measured, an idle one is lent if the extraction's own sizing asks. None is bought, held ships are never touched.
+
 Taking over from the startup run: its ship fund budget is removed, the trading budget is kept at a load of every pool's
 ships, its feeds of the gate's makers are wound down (their haulers then trade), its rules and extraction run on.
 
@@ -56,7 +61,7 @@ Once the gate is complete, every 10 min HQ's `min_stop_profit` is moved to keep 
 ## Not built
 
 - Trade across jumps (`cross_system` is not switched on), contracts and extraction in other systems.
-- At home: the command ship's contract-or-trading choice, extraction transport sizing and
+- At home: the command ship's contract-or-trading choice, buying siphon drones and
   the ship fund (saving for a ship) are not carried over from the startup script.
 - Jumps do not ask the budget (`docs/startup-roadmap.md` item 9).
 - Exploring is still paced by money, not by what a system is expected to earn.

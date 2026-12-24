@@ -3,9 +3,9 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from scripts.common.api import HqClient
-from scripts.common.earning import sizing
-from scripts.startup import cargo, contract_window, haul, income
-from scripts.startup.config import StartupConfig
+from scripts.common.earning import haul, sizing
+from scripts.startup import cargo, contract_window, income
+from scripts.startup.config import SHUTTLE, StartupConfig
 from scripts.startup.progress import Phase
 from scripts.startup.snapshot import Snapshot
 
@@ -24,7 +24,8 @@ async def observe_trade(obs: "Observation", snap: Snapshot, hq: HqClient, cfg: S
     since = obs.now - timedelta(seconds=cfg.choice_window)
     rounds = [] if pool is None else await _rounds(obs, hq, cfg, pool.actor_id)
     if pool is not None:
-        obs.haul = next((haul.measure(snap.extraction_entries, op, obs.ships, obs.now, cfg)
+        obs.haul = next((haul.measure(snap.extraction_entries, op, obs.ships, obs.now, cfg,
+                                      cfg.cargo_estimates[SHUTTLE])
                          for op in obs.of_kind("extraction")), None)
         obs.sizing = sizing.measure(rounds, obs.now, len(pool.ships), cfg, 0.0 if obs.haul is None else obs.haul.add())
     obs.income = income.Income(trade_rate=income.trade_rate(rounds, obs.now, cfg),

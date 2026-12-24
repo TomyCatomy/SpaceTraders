@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from scripts.common.api import LedgerEntry, RunningActor, ShipInfo
-from scripts.startup.config import SHUTTLE, StartupConfig
+from scripts.common.earning.settings import EarnSettings
 
 HOUR = 3600.0
 
@@ -36,8 +36,8 @@ class Haul:
 
 
 def measure(entries: list[LedgerEntry], op: RunningActor, ships: dict[str, ShipInfo], now: datetime,
-            cfg: StartupConfig) -> Haul | None:
-    """Over the last `size_window`; None until the transports sold over `min_rate_span` of it."""
+            cfg: EarnSettings, hold: int) -> Haul | None:
+    """`hold`: a shuttle's cargo room. Over the last `size_window`; None until sales cover `min_rate_span` of it."""
     since = now - timedelta(seconds=cfg.size_window)
     mine = [e for e in entries if e.at >= since]
     local = {m for site in op.sites for m in site.sell_at}
@@ -49,7 +49,6 @@ def measure(entries: list[LedgerEntry], op: RunningActor, ships: dict[str, ShipI
     carried = defaultdict(int)
     for e in hauled:
         carried[e.ship] += e.units
-    hold = cfg.cargo_estimates[SHUTTLE]
     holds = sum(ships[s].cargo_capacity for s in op.transports if s in ships) / hold
     fuel = -sum(e.amount for e in mine if e.kind != "SELL" and e.ship in op.transports)
     return Haul(sum(e.units for e in dumped) / hours, sum(carried.values()) / hours, _margin(dumped, hauled),

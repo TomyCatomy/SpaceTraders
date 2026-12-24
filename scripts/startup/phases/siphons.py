@@ -1,5 +1,6 @@
 """Siphon drones added to the config after the extraction started: bought, joined to it, given idle transports."""
 from scripts.common.api import AddMembers, RunningActor
+from scripts.common.earning.transports import short_unmeasured
 from scripts.startup.actions import Action, wait
 from scripts.startup.buying import owned, purchase
 from scripts.startup.config import SIPHON, StartupConfig
@@ -31,8 +32,8 @@ def siphons(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Pha
     sold = any(SIPHON in types for types in obs.yards.values())
     if sold and owned(obs, SIPHON) < cfg.siphons:
         return [purchase(obs, progress, cfg, SIPHON, cfg.siphons)]
-    short = obs.haul is None and op.sizing.get("needed_ships", 0) > len(op.transports)
-    if len(site.extractors) > 1 and short and not trades_waiting(obs) and (idle := obs.free(HAULERS)[:1]):
+    short = len(site.extractors) > 1 and short_unmeasured(obs.haul, op)
+    if short and not trades_waiting(obs) and (idle := obs.free(HAULERS)[:1]):
         return _add(obs, progress, cfg, op, "transport", idle, None)
     return []
 

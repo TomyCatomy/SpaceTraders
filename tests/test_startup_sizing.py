@@ -7,9 +7,9 @@ from support.startup_obs import NOW, observation, pool, progress
 
 from actors.extraction import ExtractionState, SiteSpec
 from scripts.common.api import AddMembers, LedgerEntry, RemoveMembers, TradeRound
+from scripts.common.earning.haul import Haul
+from scripts.common.earning.haul import measure as measure_haul
 from scripts.common.earning.sizing import Sizing, measure
-from scripts.startup.haul import Haul
-from scripts.startup.haul import measure as measure_haul
 from scripts.startup.phases.pool_size import resize
 from scripts.startup.phases.refill import refill
 from scripts.startup.phases.transports import transports
@@ -92,7 +92,7 @@ def test_the_dumped_units_and_the_price_difference_are_what_a_transport_is_worth
     [op] = obs.of_kind("extraction")
     entries = [_sale(m, "A-9", "M", 40, 32) for m in (0, 30)] + [_sale(m, "A-6", "X1-TEST-GAS", 100, 2)
                                                                  for m in (0, 30)]
-    seen = measure_haul(entries, op, obs.ships, NOW + timedelta(hours=1), config())
+    seen = measure_haul(entries, op, obs.ships, NOW + timedelta(hours=1), config(), 40)
     assert (seen.dumped, seen.hauled, seen.margin) == (200, 80, 30)
     assert 0 < seen.add() < 80 * 30  # one more carries what the best one does, at a lower price
 

@@ -51,7 +51,9 @@ def _system_of(op: Operation, look: Look) -> str:
     return max(set(where), key=where.count) if where else look.system
 
 
-async def look_markets(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> Markets:
+async def look_markets(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandConfig,
+                       elsewhere: dict[str, float] | None = None) -> Markets:
+    """`elsewhere`: system -> what a ship makes there at other work than trading (transports.py)."""
     systems = {s: SystemTrade(s) for s in sorted({look.system, *progress.systems})}
     pools = [op for op in await hq.operations_of("trade") if op.status not in ENDED]
     for op in pools:
@@ -59,11 +61,12 @@ async def look_markets(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: 
     for ship in haulers(look):
         if ship.symbol not in look.leased | look.held and ship.system in systems:
             systems[ship.system].spare.append(ship.symbol)
-    await _rates(hq, systems, look, cfg)
+    await _rates(hq, systems, look, cfg, elsewhere or {})
     return Markets(look, systems, await _busy(hq, look, pools))
 
 
-async def _rates(hq: ExpandHq, systems: dict[str, SystemTrade], look: Look, cfg: ExpandConfig) -> None:
+async def _rates(hq: ExpandHq, systems: dict[str, SystemTrade], look: Look, cfg: ExpandConfig,
+                 elsewhere: dict[str, float]) -> None:
     ship = next(iter(haulers(look)), None)
     speed = None if ship is None else await hq.ship_speed(ship.symbol)
     hold, tank = (ship.cargo_capacity, ship.fuel_capacity) if ship else (cfg.trader_cargo, cfg.trader_fuel)
@@ -71,7 +74,8 @@ async def _rates(hq: ExpandHq, systems: dict[str, SystemTrade], look: Look, cfg:
     for s in systems.values():
         s.quote = await hq.trade_rate(s.system, speed or cfg.trader_speed, hold, tank, cfg.price_age)
         if s.pool is not None:
-            s.sizing = measure(await hq.trade_rounds(s.pool.id, since), look.now, len(s.members), cfg)
+            s.sizing = measure(await hq.trade_rounds(s.pool.id, since), look.now, len(s.members), cfg,
+                                elsewhere.get(s.system, 0.0))
 
 
 async def _busy(hq: ExpandHq, look: Look, pools: list[Operation]) -> str | None:

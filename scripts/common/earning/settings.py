@@ -20,4 +20,7 @@ class EarnSettings:
     # No ship is bought that would not earn its price back before the gate is finished (gate_eta.py), after that
     # before the server reset, and never later than this (payback.py). A shuttle (about 110k) at 20k/h: 5.5 h.
     ship_payback_hours: float = 12.0
+    # A transport is worth the dumped units it would carry (haul.py). Selling more at a market lowers its price: the
+    # share lost on doubling the units sold there (a guess; live, G48 fell 34 -> 27 as our sales there began).
+    haul_price_impact: float = 0.5
     drone_rate: float = 6_000.0  # net credits/h of a mining or siphon drone (live: 5-8k)
