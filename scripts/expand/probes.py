@@ -6,7 +6,7 @@ from scripts.expand.hq import ExpandHq, Operation
 from scripts.expand.look import ENDED, Look
 
 WATCH = "startup-watch-"  # the startup run's probe at a gate maker's market (`scripts/startup/policy.py`)
-REFRESH = 1800.0  # how old home's prices may get (explore's `probe_refresh`)
+REFRESH = 1800.0  # how old home's prices may get (home is traded: fresher than explore's `reread_age`)
 
 
 async def home_probes(hq: ExpandHq, look: Look) -> list[Action]:

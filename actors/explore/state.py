@@ -19,7 +19,8 @@ PRICE_STEP = 0.025  # what each purchase adds to a yard's price (live: 2-3% a pr
 DEFAULT_MAX_DEPTH = 6  # jumps from where the first probe started
 POLL = timedelta(minutes=5)  # plan again this often when nothing else wakes it (a finishing leg or trip does)
 POLL_LEG = timedelta(minutes=1)  # a leg looks again this often while the system's other probes read
-PROBE_REFRESH = timedelta(minutes=30)  # how old a traded system's prices may get (the startup run's figure)
+REREAD_AGE = 3600.0  # seconds a market worth it may go unread: what its consumers accept (`price_max_age`)
+ROUND_SHARE = 5 / 6  # rounds start this share of `reread_age` apart: waits and flights must not take it past
 PROBE_TIME_VALUE = 30.0
 SUPPLY_RETRY = timedelta(hours=1)  # after a supply order bought less than asked: none there for this long
 MAX_FAILURES = 3  # failed legs or trips of one probe before it is given up
@@ -96,7 +97,7 @@ class ExploreState(ExploreMembers, BaseState):
     max_depth: int = DEFAULT_MAX_DEPTH
     keep_scouting: bool = True  # probes that stay keep scouting (until cancelled); False: end when nothing is left
     probe_time_value: float = PROBE_TIME_VALUE  # credits a second sooner is worth (`source.py`)
-    probe_refresh: timedelta = PROBE_REFRESH  # every market worth it is re-read this often (`needs.py`)
+    reread_age: float = REREAD_AGE  # target age of a market's prices
     balance: bool = True  # give each system exactly the probes that takes: move spare ones, park the rest
     handover: bool = True  # bought probes are held by the dispatcher until claimed (needs a running Dispatcher)
     poll: timedelta = POLL
@@ -119,11 +120,12 @@ class ExploreState(ExploreMembers, BaseState):
     @model_validator(mode="before")
     @classmethod
     def _from_older_store(cls, data):
-        """A stored or given `max_probes` of None (no cap, once) takes the default. A state stored before
-        `probe_refresh`: its cap of 4 an order goes, its one running order is marked."""
+        """A stored or given `max_probes` of None (no cap, once) takes the default. A state stored before probes per
+        system were sized (neither `reread_age` nor its old name `probe_refresh`): its cap of 4 an order goes, its one
+        running order is marked."""
         if isinstance(data, dict) and data.get("max_probes", 0) is None:
             data = {key: value for key, value in data.items() if key != "max_probes"}
-        if not isinstance(data, dict) or "status" not in data or "probe_refresh" in data:
+        if not isinstance(data, dict) or "status" not in data or {"probe_refresh", "reread_age"} & data.keys():
             return data
         fleet = dict(data.get("fleet") or {})
         if (ship := data.get("buying")) in fleet:
@@ -133,6 +135,10 @@ class ExploreState(ExploreMembers, BaseState):
         if data.get("max_probes") == 4:
             data = {key: value for key, value in data.items() if key != "max_probes"}
         return {**data, "fleet": fleet}
+
+    def round_every(self) -> timedelta:
+        """How far apart a lasting leg's rounds start; probes per system are sized by it too (`needs.py`)."""
+        return timedelta(seconds=self.reread_age * ROUND_SHARE)
 
     def claims(self) -> set[str]:
         ships = {p.ship for p in self.fleet.values() if p.step is not Step.LOST}

@@ -1,10 +1,10 @@
-"""The tick's decisions (pure): wait for the gate, start the exploration, lift its claim limit, end."""
+"""The tick's decisions (pure): wait for the gate, start the exploration, bring its params up to date, end."""
 from scripts.common.actions import Action, wait
 from scripts.common.api import StartActor, UpdateOperation
 from scripts.expand.config import ExpandConfig
 from scripts.expand.look import Look
 from scripts.expand.progress import ExpandPhase, ExpandProgress
-from scripts.expand.start import UNCAPPED, start
+from scripts.expand.start import params, start
 
 
 def decide(look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> list[Action]:
@@ -47,12 +47,10 @@ def _running(look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> list[Ac
         actions = []
     if op.status in ("starting", "paused") or look.view is None:
         return actions + [wait("explore", f"exploration {op.id} is {op.status}")]
-    if op.params.get("max_systems") != UNCAPPED:  # one started by hand, or by an earlier script's money
-        command = UpdateOperation(operation_id=op.id, params={"max_systems": UNCAPPED})
-        return actions + [Action("cap", f"lift the claim limit of {op.id}", command)]
-    if op.params.get("probe_time_value", cfg.probe_time_value) != cfg.probe_time_value:
-        command = UpdateOperation(operation_id=op.id, params={"probe_time_value": cfg.probe_time_value})
-        return actions + [Action("time", f"value a second of {op.id}'s probes at {cfg.probe_time_value}", command)]
+    if changed := _outdated(op.params, cfg):  # one started by hand, or by an earlier script
+        said = ", ".join(f"{name} {value}" for name, value in changed.items())
+        command = UpdateOperation(operation_id=op.id, params=changed)
+        return actions + [Action("cap", f"set {said} on {op.id}", command)]
     if _idle(look) and progress.idle_since is not None:
         if (look.now - progress.idle_since).total_seconds() >= cfg.settle_seconds and progress.phase != "DONE":
             return actions + [Action("done", "every system reachable through built gates is claimed and read",
@@ -60,6 +58,11 @@ def _running(look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> list[Ac
     elif progress.phase == ExpandPhase.DONE and look.view.frontier:
         return [Action("reopen", f"new systems are in reach: {look.view.frontier}", advance=ExpandPhase.EXPLORE)]
     return actions + [wait("explore", look.view.waiting or "exploring")]
+
+
+def _outdated(current: dict, cfg: ExpandConfig) -> dict:
+    """The running exploration's params that differ from those `start` would give it (all live)."""
+    return {name: value for name, value in params(cfg).items() if current.get(name, value) != value}
 
 
 def _idle(look: Look) -> bool:

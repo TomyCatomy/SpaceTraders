@@ -21,7 +21,8 @@ One `explore` operation. Its first probe is an earlier run's, else an idle one a
 scouting while another stays, else bought (once the expansion budget covers it).
 
 **There is no cap.** `max_systems` is set to a number nothing reaches (1,000,000; an exploration with another limit is
-lifted), `max_depth` to 1,000. One probe order holds at most `max_probes` (5). No money formula or payback rule limits the claims: probes and jumps
+lifted), `max_depth` to 1,000. A running exploration whose `max_depth`, `max_probes`, `max_probe_price`,
+`probe_time_value` or `reread_age` differ from the config is changed the same way. One probe order holds at most `max_probes` (5). No money formula or payback rule limits the claims: probes and jumps
 ask the budget, and get what the budgets ahead of the expansion budget leave. What still limits it is explore's own:
 built gates only, probe prices (at most 60,000, or `max_probe_price`, and under 3 times the cheapest known) and the
 probes it wants per system. An old `--config` with `max_systems` loads and is ignored. It is done when nothing has
@@ -66,7 +67,7 @@ on (its extraction too, with `scrap_extractors` false).
 
 ## Probes per system
 
-A read system gets the fewest probes that re-read its markets worth it within `probe_refresh` (30 min): markets that
+A read system gets the fewest probes that re-read its markets worth it within a round (5/6 of `reread_age`, so 50 min): markets that
 trade only fuel goods (FUEL, ANTIMATTER, HYDROCARBON) are read once and then left out, so a system trading nothing
 else gets none; one where nothing can be traded inside it gets one. The explore actor moves spare probes to systems
 short of them or on to unclaimed ones (when the jumps cost no more than a new probe), parks the rest, and buys only
@@ -74,6 +75,9 @@ what none can serve: one order per system at a time, orders in different systems
 `max_probes`. At home (`scripts/expand/probes.py`) the watches of the finished gate's makers end and the probes
 home scouting does not need join the exploration.
 
+- `reread_age` (60 min, live; `ExpandConfig.reread_age`) is the age a market's prices may reach, matching what trading
+  accepts. A lasting leg starts a round every 5/6 of it and waits in between; legs with another interval (stored before
+  a change) are restarted.
 - A system is sized from its waypoints, also while its first read runs. The probes it needs map it first; a probe
   beyond that goes on at once (to a short or unclaimed system), and only probes a system can spare count as free, so
   new ones are bought for the next systems meanwhile.

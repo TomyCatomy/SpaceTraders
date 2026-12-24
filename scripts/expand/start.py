@@ -39,8 +39,9 @@ def start(look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> Action:
 
 
 def params(cfg: ExpandConfig) -> dict:
+    """Set at the start, and kept on a running exploration (`decide.py`)."""
     out = {"max_systems": UNCAPPED, "max_depth": cfg.max_depth, "max_probes": cfg.max_probes,
-           "probe_time_value": cfg.probe_time_value}
+           "probe_time_value": cfg.probe_time_value, "reread_age": cfg.reread_age}
     if cfg.max_probe_price is not None:
         out["max_probe_price"] = cfg.max_probe_price
     return out

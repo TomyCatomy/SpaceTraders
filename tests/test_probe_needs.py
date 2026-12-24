@@ -46,7 +46,7 @@ async def test_orders_in_two_systems_run_at_once_and_each_counts_only_its_own_sh
 
 async def test_an_older_store_loses_the_cap_of_four_and_keeps_its_running_order():
     old = ExploreState(probes=["P1"]).model_dump()
-    del old["probe_refresh"]
+    del old["reread_age"]
     old |= {"max_probes": 4, "buying": "P1", "fleet": {"P1": {"ship": "P1", "system": H, "role": "stay",
                                                             "supply": 3}}}
     state = ExploreState.model_validate(old)

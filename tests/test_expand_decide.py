@@ -76,6 +76,13 @@ def test_the_claim_limit_is_lifted_whatever_the_money_and_the_time_left():
     assert the(decide(running(UNCAPPED), progress, CFG), "cap") is None
 
 
+def test_the_running_exploration_takes_the_config_s_params():
+    look_ = running(UNCAPPED)
+    look_.running.params |= {"max_depth": 6, "max_probes": 5, "reread_age": 1800.0, "max_probe_price": 60_000}
+    change = the(decide(look_, ExpandProgress(agent="A", phase=ExpandPhase.EXPLORE), CFG), "cap").command
+    assert change.params == {"max_depth": CFG.max_depth, "reread_age": CFG.reread_age}  # no price set: left alone
+
+
 def test_an_exploration_stopped_by_hand_is_not_started_again():
     stopped = look(operations=[Operation(id="e1", kind="explore", status="stopped")], ships=[probe("P1")])
     actions = decide(stopped, ExpandProgress(agent="A", operation_id="e1"), CFG)

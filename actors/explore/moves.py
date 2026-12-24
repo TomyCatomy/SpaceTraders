@@ -13,7 +13,8 @@ from runtime.state import BaseState
 
 
 def leg_for(s: ExploreState, p: ProbeRec, forever: bool, yards: list[str] | None = None) -> ScoutLegState:
-    leg = ScoutLegState(ship=p.ship, system=p.system, forever=forever, yards=yards)
+    leg = ScoutLegState(ship=p.ship, system=p.system, forever=forever, yards=yards,
+                        refresh=s.round_every())
     p.child, p.step = leg.actor_id, Step.SETTLED if forever else Step.SCOUTING
     return leg
 
@@ -63,6 +64,18 @@ def send(s: ExploreState, p: ProbeRec) -> list[BaseState]:
     trip = TravelState(ship=p.ship, dest=s.gates[target].gate, dock=False, allow_jump=True, via=gates_of(s, path))
     p.step, p.role, p.target, p.child, p.dest = Step.TRAVELLING, "stay", target, trip.actor_id, None
     return [trip]
+
+
+async def retune(s: ExploreState, ctx: StepContext) -> None:
+    """Cancel the lasting legs with another round interval (`reread_age` changed, or stored before it): `relaunch`."""
+    age = s.round_every()
+    running = [] if ctx.supervisor is None else ctx.supervisor.running()
+    legs = {a.actor_id: a for a in running if isinstance(a, ScoutLegState)}
+    for p in s.fleet.values():
+        leg = legs.get(p.child)
+        if leg is not None and leg.forever and leg.refresh != age:
+            await ctx.supervisor.cancel(p.child)
+            p.child = None
 
 
 def relaunch(s: ExploreState, p: ProbeRec) -> list[BaseState]:

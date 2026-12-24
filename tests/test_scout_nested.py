@@ -49,10 +49,10 @@ async def test_legs_that_start_together_cut_the_same_split():
 
 async def test_a_system_being_read_for_the_first_time_is_sized():
     reader = await waypoints(3)
-    state = ExploreState(probe_refresh=1)
+    state = ExploreState(reread_age=1)
     state.systems = {H: SystemRec(system=H, claimed_by="P1", depth=0, reached=True)}
     state.fleet = {"P1": ProbeRec(ship="P1", system=H, role="stay", step=Step.SCOUTING)}
     ctx = SimpleNamespace(supervisor=SimpleNamespace(running=lambda: []))
     assert needs(state, ctx, reader)[H] > 1
-    state.probe_refresh = state.probe_refresh * 100_000
+    state.reread_age = state.reread_age * 100_000
     assert needs(state, ctx, reader)[H] == 1

@@ -2,7 +2,8 @@
 Explore: probes expand across systems through jump gates, the work done by hand until now.
 
 `ExploreState(probes=[...], max_probe_price=60_000, probes_per_system=None, max_probes=5,
-max_systems=30, max_depth=6, keep_scouting=True, handover=True)` (kind `explore`), a top-level actor started with
+max_systems=30, max_depth=6, reread_age=3600, keep_scouting=True, handover=True)` (kind `explore`), a top-level actor
+started with
 `POST /actors` (no ship of its own beyond the `probes` it starts with) or as the `explore` job (`job.py`). It claims
 its probes and `explore`, so one Explore runs at a time: **claims** (which probe holds which system) live in its
 state (`systems`), one per system, so two probes never go to the same system.
@@ -41,7 +42,8 @@ actors or decides, nothing else):
    and every `poll` without that.
 
 6. **Balance** (`needs.py`, `balance.py`): a read system needs `actors.scout.probe_need` probes (the fewest that
-   re-read its markets worth it within `probe_refresh`; one where nothing can be traded inside it; none where only
+   re-read its markets worth it within
+   a round (`round_every`); one where nothing can be traded inside it; none where only
    fuel is traded), less what others scout there (home). Settled probes beyond that move to a system short of them,
    else claim one, if the jumps cost no more than a new probe's; else they are parked (no leg). Only what no probe
    can serve is bought.
