@@ -2,7 +2,8 @@
 the goods already bought counting towards it. HQ keeps the budget and values the goods."""
 
 NAME = "trading"
-FUNDING = PRIORITY = 2  # after the fuel budget (10), before the ship fund (1)
+PRIORITY = 2
+FUNDING = 3  # after the fuel budget (10), before the ship fund (2)
 TRADERS = ["multi_ship", "contract_plan"]  # the ledger's actor kinds of the pool and the contracts
 ROUTES = [{"kind": "CONTRACT", "boost": 1.5}, {"kind": "TRADE", "compounds": True},
           {"kind": "FEED", "main_first": True, "jumps": True}]

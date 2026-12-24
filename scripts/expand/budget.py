@@ -4,7 +4,8 @@ The piggy bank ("ships", the startup run's ship fund taken over) holds the price
 jumps, that `markets/acquire.py` wants now (`ExpandProgress.ship_fund`); only purchases of the trader type and the
 jumps of ships with a hold draw from it, and it is removed while nothing is wanted.
 The expansion budget is filled after it and takes everything left: there is no cap on exploring. Its probes and jumps
-draw from it, and what trading and contracts need beyond their own budget comes out of it too."""
+draw from it, and what trading and contracts need beyond their own budget comes out of it too. No jump needs a budget of
+its own: it may draw from any of them (runtime/budget/specs.py)."""
 import logging
 
 from scripts.common.api import HqUnavailable
@@ -16,7 +17,7 @@ from scripts.expand.progress import ExpandProgress
 
 log = logging.getLogger("expand")
 NAME = "expansion"
-PRIORITY, FUNDING = 1, 0  # filled after the fuel budget (10), trading (2) and the piggy bank (1)
+PRIORITY, FUNDING = 1, 0  # filled after the fuel budget (10), trading (3), the piggy bank (2) and budgets set by hand
 FUND_PRIORITY = 2  # a trader's claim draws the piggy bank first
 EARNING = [{"kind": k, "main_first": True, "jumps": True} for k in ("CONTRACT", "TRADE", "FEED")]
 ROUTES = [{"kind": "SHIP"}, {"kind": "JUMP"}, *EARNING]
