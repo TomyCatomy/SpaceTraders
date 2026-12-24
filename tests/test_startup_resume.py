@@ -36,7 +36,7 @@ async def test_a_killed_run_is_finished(tmp_path, point):
     run = options(tmp_path)
     await killed_when(lambda: KILL_POINTS[point](server, store), run_startup, run, hooks(server, store), server)
     saved = load_progress(run.report)
-    assert saved.phase is not Phase.DONE and not (saved.milestones.keys() & {"target_reached"})
+    assert saved.phase is not Phase.DONE and not (saved.milestones.keys() & {"gate_complete"})
 
     progress = await run_startup(run, hooks(server, store))
 

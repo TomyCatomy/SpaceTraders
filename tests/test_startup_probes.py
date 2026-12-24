@@ -82,7 +82,7 @@ def _buys(actions):
 def test_a_run_past_probes_tops_up_the_missing_probes_as_credits_cover_them():
     cfg = config(trade_ships=0)
     busy = dict(waypoints=system(30), running=parked(("A-2", Y1)))
-    for phase in (Phase.EXTRACTION, Phase.GATE, Phase.EARN):
+    for phase in (Phase.EXTRACTION, Phase.GATE):
         actions = decide(phase, observation("FPP", credits=300_000, gate_complete=phase is Phase.GATE, **busy),
                          progress(phase), cfg)
         buys = [a for a in actions if isinstance(a.command, StartActor) and "SHIP_PROBE" in str(a.command.state)]

@@ -186,6 +186,9 @@ cases with a frozen flag.
 
 ## 10. (9) After the gate: hooks only
 
+**Superseded:** there is no EARN phase and no hooks any more. The run is DONE (and exits) the moment the home gate is
+complete (`finish.py`); what follows is `scripts/expand` (`expand.md`). The EARN rows above are history.
+
 `Phase.DONE` becomes `NEXT` (not built): the script leaves **hooks**, no behavior: (a) a `Progress.next_stage` record of
 the jump-gate connections (read via fetch actors); (b) the ships to jump with are the probes (`explore` kind: probes
 expand through gates, buying more on arrival; exists); (c) ships bought in the new system need a shipyard there, so the

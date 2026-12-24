@@ -1,5 +1,5 @@
 """The startup script end to end on a small FakeServer world: register, contracts, probes, the trade pool, the
-extraction fleet and operation, the gate, the target; the command ship's choice; and resuming after a kill."""
+extraction fleet and operation, the gate (the end); the command ship's choice; and resuming after a kill."""
 import os
 
 import pytest
@@ -12,7 +12,7 @@ from scripts.startup import Phase, run_startup
 from scripts.startup.progress import load_progress
 
 ORDER = ["BOOT", "PROBES", "PLAN", "TRADE", "trade_pool_started", "trade_ships_ready", "FLEET", "replan:FLEET",
-         "EXTRACTION", "GATE", "gate_complete", "EARN", "target_reached", "DONE"]
+         "EXTRACTION", "GATE", "gate_complete", "DONE"]
 # Reached by the background extraction: when, against the phases, depends on the surveys and on where a run resumed.
 BACKGROUND = ("surveys_done", "replan:EXTRACTION", "extraction_started", "mining_started")
 FLEET = {"FRAME_FRIGATE": 1, "FRAME_PROBE": 4, "MOUNT_MINING_LASER_I": 2, "MOUNT_SURVEYOR_I": 1,
@@ -32,12 +32,12 @@ def _types(server) -> dict[str, int]:
     return out
 
 
-async def test_a_new_agent_runs_to_a_complete_gate_and_the_target(tmp_path):
+async def test_a_new_agent_runs_to_a_complete_gate(tmp_path):
     server, store = world(), StateStore.in_memory()
-    run = options(tmp_path, target_credits=600_000)
+    run = options(tmp_path)
     progress = await run_startup(run, hooks(server, store))
 
-    assert progress.phase is Phase.DONE and server.credits >= 600_000
+    assert progress.phase is Phase.DONE and progress.finished_at is not None
     assert Budget(store.engine, server.clock).specs["fuel"].target == run.config.fuel_budget == 50_000
     assert any(d.key.startswith("buy:") and "a new operation" in d.text and d.ok for d in progress.decisions)  # TRADE
     pool = next(o for o in store.load() if o.kind == "multi_ship" and o.template.kind == "trade")

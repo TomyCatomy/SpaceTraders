@@ -42,9 +42,6 @@ class HqReads:
         """The home system's complete list, if cached."""
         return await self._get(f"/systems/{system}/waypoints", list[game.Waypoint]) or None
 
-    async def waypoints_with_trait(self, system: str, trait: str) -> list[game.Waypoint]:
-        return await self._get(f"/systems/{system}/waypoints", list[game.Waypoint], trait=trait)
-
     async def shipyards(self, system: str) -> list[envelopes.ShipyardRead]:
         return await self._get(f"/systems/{system}/shipyards", list[envelopes.ShipyardRead])
 
@@ -55,11 +52,6 @@ class HqReads:
     async def construction(self, waypoint: str) -> game.Construction | None:
         system = waypoint.rsplit("-", 1)[0]
         return await self._get(f"/systems/{system}/waypoints/{waypoint}/construction", game.Construction)
-
-    async def connections(self, system: str) -> list[str] | None:
-        """The gates `system`'s gate connects to; None if it was never read."""
-        gate = await self._get(f"/systems/{system}/jump-gate", envelopes.Gate)
-        return [c.gate for c in gate.connections] if gate.connections_read else None
 
     async def surveys(self, system: str) -> list[game.Survey]:
         """The surveys valid now."""

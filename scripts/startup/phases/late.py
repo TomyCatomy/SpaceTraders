@@ -1,16 +1,13 @@
-"""GATE and EARN: buy the gate's buyers and run BuildGate to completion; then earn until the target."""
-from scripts.common.api import SlotEntry, StartOperation
+"""GATE: buy the gate's buyers and run BuildGate to completion."""
 from scripts.startup.actions import Action, start, wait
 from scripts.startup.buying import owned, purchase
 from scripts.startup.config import SHUTTLE, StartupConfig
 from scripts.startup.fleet import HAULERS
 from scripts.startup.gate_caps import caps
 from scripts.startup.observe import Observation
-from scripts.startup.phases.common import GATE_COMPLETE, TARGET_REACHED, extracting
+from scripts.startup.phases.common import GATE_COMPLETE, extracting
 from scripts.startup.phases.trickle import tune
 from scripts.startup.progress import Phase, Progress
-
-LABELS = ["startup", "startup:EARN"]
 
 
 def gate(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Action]:
@@ -19,11 +16,11 @@ def gate(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Actio
     `gate_buyers` pool ships (the pool keeps trading while they are not needed). It is the one operation still started
     with `StartActor`: `StartOperation` needs a ship to lead a gate and this one has none. Without a pool: shuttles
     bought up to transports + `gate_buyers`, and the free haulers as its buyers, borrowing none. Started
-    again (after `gate_retry`) if it ends with the gate unfinished. Complete (as cached): EARN.
+    again (after `gate_retry`) if it ends with the gate unfinished. Complete (as cached): DONE.
     """
     if obs.gate is None or obs.gate_complete:
         what = "no jump gate in the home system" if obs.gate is None else f"the gate {obs.gate} is complete"
-        return [Action("gate", what, advance=Phase.EARN, milestone=GATE_COMPLETE if obs.gate else None)]
+        return [Action("gate", what, advance=Phase.DONE, milestone=GATE_COMPLETE if obs.gate else None)]
     if obs.of_kind("build_gate"):
         return tune(obs, progress, cfg, Phase.GATE) or [wait("gate", "BuildGate runs")]
     pool = obs.trade_pool()
@@ -42,26 +39,6 @@ def gate(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Actio
     return [start("gate", f"build the gate {obs.gate} with {buyers or 'ships borrowed from the pool'} (borrowing "
                           f"{borrow}), credits {obs.credits}, max unit price "
                           f"{state['max_unit_price']}", state)]
-
-
-def earn(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Action]:
-    """
-    Contracts go on (they are the income). With `earn_trade`, the free haulers (the gate's buyers) trade in one pool
-    (rounds until no route pays), from which contracts borrow holds for bulk goods (journal: extra holds help most
-    as loans); started again after `gate_retry` once it ended. DONE at `target_credits`.
-    """
-    if obs.credits is not None and obs.credits >= cfg.target_credits:
-        return [Action("done", f"credits {obs.credits} >= target {cfg.target_credits}", advance=Phase.DONE,
-                       milestone=TARGET_REACHED)]
-    waiting = wait("earn", f"earning: credits {obs.credits} of {cfg.target_credits}")
-    traders = _free_haulers(obs)
-    since = progress.since("pool", obs.now)
-    if not cfg.earn_trade or not traders or obs.of_kind("multi_ship") or obs.pending("trade") or (
-            since is not None and since < cfg.gate_retry):
-        return [waiting]
-    pool = StartOperation(kind="trade", ships={"ship": [SlotEntry(ship=s) for s in traders]}, labels=LABELS)
-    return [Action("pool", f"trade pool of {traders} (contracts borrow from it)", pool),
-            waiting]
 
 
 def _free_haulers(obs: Observation) -> list[str]:

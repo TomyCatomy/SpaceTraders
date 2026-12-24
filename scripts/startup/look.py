@@ -10,7 +10,6 @@ from scripts.startup.fuel_budget import keep_fuel_budget
 from scripts.startup.observe import Observation
 from scripts.startup.observe_freeze import observe_freeze
 from scripts.startup.observe_gate import observe_gate, observe_site
-from scripts.startup.observe_next import observe_next
 from scripts.startup.observe_plan import observe_plan
 from scripts.startup.observe_survey import observe_survey
 from scripts.startup.observe_trade import observe_trade
@@ -70,9 +69,7 @@ async def _build(rt: HqRuntime, snap: Snapshot, cfg: StartupConfig | None, phase
     if cfg is not None and phase is not None and phase.at_least(Phase.PLAN) and obs.gate_complete is not True:
         observe_gate(obs, snap)
         observe_plan(obs, snap)
-    if cfg is not None and cfg.next_hooks and phase is Phase.EARN:
-        observe_next(obs, snap)
-    if cfg is not None and phase in (Phase.EXTRACTION, Phase.GATE, Phase.EARN):
+    if cfg is not None and phase in (Phase.EXTRACTION, Phase.GATE):
         classes = obs.classes()
         obs.sites = await site_views(rt.hq, obs.system, cfg, crews_of(classes, cfg), classes.get(SURVEYORS, []))
     if cfg is not None:  # before the room is read: what it holds is no ship's

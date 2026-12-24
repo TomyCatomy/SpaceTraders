@@ -12,7 +12,7 @@ from scripts.common.waker import NextEvent, next_event_within
 from scripts.startup.config import StartupConfig
 from scripts.startup.controller import StartupController
 from scripts.startup.policy import contract_rule
-from scripts.startup.progress import Progress, load_progress
+from scripts.startup.progress import Phase, Progress, load_progress
 from scripts.startup.register import API_BASE_URL, RegistrationError, ensure_agent_token
 from scripts.startup.reset import next_reset
 
@@ -49,20 +49,20 @@ def initial_policy(cfg: StartupConfig) -> dict[str, Any]:
 
 def new_progress(options: StartupOptions) -> Progress:
     return Progress(agent=options.symbol.upper(), faction=options.faction, token_file=str(options.token_file),
-                    db=str(options.db), target_credits=options.config.target_credits,
-                    config=options.config.as_dict())
+                    db=str(options.db), config=options.config.as_dict())
 
 
 async def run_startup(options: StartupOptions, hooks: RunHooks | None = None) -> Progress:
     """
-    Run (or resume) the startup of `options.symbol` until DONE. Idempotent: run the same command again after a crash
-    or restart and it continues from the token file, the database and the report.
+    Run (or resume) the startup of `options.symbol` until the home gate is complete (DONE). Idempotent: run the
+    same command again after a crash or restart and it continues from the token file, the database and the report.
     """
     hooks = hooks or RunHooks()
     token = await ensure_agent_token(options.token_file, options.symbol, options.faction, options.account_token,
                                      transport=hooks.transport, base_url=hooks.base_url)
     progress = load_progress(options.report) or new_progress(options)
-    progress.target_credits = options.config.target_credits
+    if progress.phase is Phase.DONE:  # the gate is built: no HQ, no command
+        return progress
     progress.config = options.config.as_dict()
     progress.reset_at = await next_reset(hooks.base_url, hooks.transport) or progress.reset_at
     async with running_hq(_launch(options, hooks, token)) as hq:

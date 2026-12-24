@@ -27,7 +27,7 @@ def _gate_data(progress: Progress) -> list[str]:
 def summary(progress: Progress) -> str:
     start = progress.started_at
     lines = [f"# Startup run: {progress.agent}", "",
-             f"- Faction {progress.faction}; target {progress.target_credits:,} credits; phase **{progress.phase}**;"
+             f"- Faction {progress.faction}; phase **{progress.phase}**;"
              f" process starts {progress.runs}",
              f"- Started {start}; finished {progress.finished_at or '-'}"
              + (f" (after {elapsed(start, progress.finished_at)})" if progress.finished_at else ""),

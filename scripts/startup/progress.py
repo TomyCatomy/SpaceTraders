@@ -6,6 +6,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from pydantic import field_validator
+
 from scripts.common.progress import Decision, Record, load_record, save_record
 from scripts.startup.datarow import DataRow
 from scripts.startup.experiment_record import FeedTest
@@ -23,8 +25,7 @@ class Phase(StrEnum):
     FLEET = "FLEET"  # the extraction fleet bought; the surveyor surveys candidate sites
     EXTRACTION = "EXTRACTION"  # one extraction operation started (mining site + gas giant site, transports)
     GATE = "GATE"  # the gate's buyers bought and BuildGate run until the gate is complete
-    EARN = "EARN"  # keep earning until the spare cash target
-    DONE = "DONE"
+    DONE = "DONE"  # the home gate is complete
 
     def at_least(self, other: "Phase") -> bool:
         order = list(Phase)
@@ -33,7 +34,6 @@ class Phase(StrEnum):
 
 class Progress(Record):
     faction: str | None = None
-    target_credits: int
     phase: Phase = Phase.BOOT
     fleet: dict[str, list[str]] = {}  # ship class -> ships, as last seen
     command_mode: str = "contract"  # what the command ship does: "contract" or "trade" (choice.py)
@@ -57,9 +57,14 @@ class Progress(Record):
     findings: list[str] = []  # the findings that held at the last tick
     planned_at: datetime | None = None  # the planner's last logged view (shadow.py)
     data: list[DataRow] = []  # the gate data log (datalog.py): the makers' supply and prices over time
-    next_stage: dict[str, list[str]] = {}  # the gate's connected systems -> their shipyards (cfg.next_hooks)
     gate_base_prices: dict[str, int] = {}  # gate good -> its first read price (gate_caps.py)
     feed_test: FeedTest | None = None  # the one feeding pause (experiment.py)
+
+    @field_validator("phase", mode="before")
+    @classmethod
+    def _old_phase(cls, value: Any) -> Any:
+        """A report of a run that still earned after the gate: GATE, which finds it complete."""
+        return Phase.GATE if value == "EARN" else value
 
 
 def load_progress(path: Path) -> Progress | None:

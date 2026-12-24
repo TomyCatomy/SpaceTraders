@@ -17,12 +17,15 @@ async def next_event_within(sub: HqEvents, seconds: float) -> HqEvent | None:
 class Waker:
     """
     Wakes on HQ's events, never by polling the game: at once when a top-level actor finishes (a purchase, the
-    extraction job, BuildGate), else at the first step event once `tick_seconds` of the run's clock have passed
-    (so it follows a FakeClock in tests), and at the latest after `tick_seconds` of real time without any event.
+    extraction job, BuildGate) or `urgent` says so (asked at every event), else at the first step event once
+    `tick_seconds` of the run's clock have passed (so it follows a FakeClock in tests), and at the latest after
+    `tick_seconds` of real time without any event.
     Tests replace that real-time wait (`next_event`): HQ is idle when nothing is left to run.
     """
 
-    def __init__(self, rt: HqRuntime, tick_seconds: float, next_event: NextEvent = next_event_within):
+    def __init__(self, rt: HqRuntime, tick_seconds: float, next_event: NextEvent = next_event_within,
+                 urgent: Callable[[], Awaitable[bool]] | None = None):
+        self._urgent = urgent
         self._clock, self._tick, self._next_event = rt.clock, tick_seconds, next_event
         self._events = rt.hq.events([STEP, FINISHED, STARTED])
         self._last = self._clock.now()
@@ -50,5 +53,7 @@ class Waker:
         if event.type == LAGGED:
             return True
         if event.type == FINISHED and event.parent_id is None:
+            return True
+        if self._urgent is not None and await self._urgent():
             return True
         return (self._clock.now() - self._last).total_seconds() >= self._tick

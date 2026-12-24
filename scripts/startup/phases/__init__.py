@@ -3,7 +3,7 @@ The phases' decisions: for each phase, what to do now, as pure functions of the 
 (`decide`). Each returns Actions (actions.py): a command for the dispatcher, a phase change, a milestone, or a reason
 to wait. Submodules: `common` (one-off reads, the credits refresh every phase makes), `early` (BOOT, PROBES, FLEET),
 `trade` (TRADE), `command` (the command ship's contracts-or-trading choice, every phase from TRADE), `extraction`
-(EXTRACTION), `late` (GATE, EARN), `siphons` (siphon drones
+(EXTRACTION), `late` (GATE), `siphons` (siphon drones
 added to a running extraction), `feed_stop` (a delivered material's
 feeds end), `refill` (the trade pool back to `trade_ships`, every phase from FLEET on),
 `topup` (the probes the system still needs, every phase from TRADE on), `scouts` (one scout operation per
@@ -14,15 +14,14 @@ from scripts.startup.actions import Action
 from scripts.startup.config import StartupConfig
 from scripts.startup.observe import Observation
 from scripts.startup.phases.command import command_ship
-from scripts.startup.phases.common import GATE_COMPLETE, TARGET_REACHED, refresh_agent
+from scripts.startup.phases.common import GATE_COMPLETE, refresh_agent
 from scripts.startup.phases.early import boot, fleet, probes
 from scripts.startup.phases.extraction import extraction, extraction_phase
 from scripts.startup.phases.feed import feed
 from scripts.startup.phases.feed_crew import once_per_ship
 from scripts.startup.phases.feed_stop import wind_down
 from scripts.startup.phases.labels import label_operations
-from scripts.startup.phases.late import earn, gate
-from scripts.startup.phases.next import next_hooks
+from scripts.startup.phases.late import gate
 from scripts.startup.phases.plan import plan, replan
 from scripts.startup.phases.pool_size import resize
 from scripts.startup.phases.refill import refill
@@ -37,7 +36,7 @@ from scripts.startup.progress import Phase, Progress
 from scripts.startup.sites import usable_choice
 
 PHASES = {Phase.BOOT: boot, Phase.PROBES: probes, Phase.PLAN: plan, Phase.TRADE: trade, Phase.FLEET: fleet,
-          Phase.EXTRACTION: extraction_phase, Phase.GATE: gate, Phase.EARN: earn,
+          Phase.EXTRACTION: extraction_phase, Phase.GATE: gate,
           Phase.DONE: lambda obs, progress, cfg: []}
 
 
@@ -73,12 +72,11 @@ def decide(phase: Phase, obs: Observation, progress: Progress, cfg: StartupConfi
     probes = [] if not phase.at_least(Phase.TRADE) or any(a.command is not None for a in later) else (
         topup(obs, progress, cfg, phase))
     scouts = consolidate_scouts(obs) if phase.at_least(Phase.PROBES) else []
-    surveys = _surveys_done(obs, progress, cfg, phase) + replan(obs, progress, cfg, phase) + (
-        next_hooks(obs, progress, cfg, phase))
+    surveys = _surveys_done(obs, progress, cfg, phase) + replan(obs, progress, cfg, phase)
     return refresh_agent(obs, progress, cfg) + surveys + command + probes + scouts + later + (
         label_operations(obs, phase) if phase.at_least(Phase.TRADE) else [])
 
 
 __all__ = [
-    "GATE_COMPLETE", "PHASES", "TARGET_REACHED", "decide",
+    "GATE_COMPLETE", "PHASES", "decide",
 ]

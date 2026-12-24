@@ -32,7 +32,7 @@ async def test_a_run_serves_hq_over_its_own_runtime(tmp_path):
             await client.close()
         seen["url"] = url
 
-    run = options(tmp_path, target_credits=600_000)
+    run = options(tmp_path)
     run.serve_hq = ("127.0.0.1", 0)
     hook = hooks(world(), StateStore.in_memory())
     hook.hq_serving = serving

@@ -84,18 +84,4 @@ def test_the_gate_waits_for_its_buyers_and_credits_then_ends_when_complete():
     action = decide(Phase.GATE, observation("FPHH", credits=200_000), progress(Phase.GATE), cfg)[-1]
     assert action.command.state["kind"] == "build_gate" and action.command.state["buyers"] == ["A-3", "A-4"]
     done = decide(Phase.GATE, observation("FPHH", gate_complete=True), progress(Phase.GATE), cfg)[-1]
-    assert (done.advance, done.milestone) == (Phase.EARN, "gate_complete")
-
-
-def test_the_run_ends_at_the_target():
-    assert decide(Phase.EARN, observation(credits=299_999), progress(Phase.EARN), config())[-1].waiting
-    assert decide(Phase.EARN, observation(credits=300_000), progress(Phase.EARN), config())[-1].advance is Phase.DONE
-
-
-def test_after_the_gate_free_haulers_trade_in_a_pool_contracts_can_borrow_from():
-    actions = decide(Phase.EARN, observation("FPHH", credits=200_000), progress(Phase.EARN), config())
-    pool = next(a.command for a in actions if isinstance(a.command, StartOperation))
-    assert pool.kind == "trade" and [e.ship for e in pool.ships["ship"]] == ["A-3", "A-4"]
-    assert not pool.params and pool.labels == ["startup", "startup:EARN"]
-    quiet = decide(Phase.EARN, observation("FPHH"), progress(Phase.EARN), config(earn_trade=False))
-    assert not [a for a in quiet if isinstance(a.command, StartOperation)]
+    assert (done.advance, done.milestone) == (Phase.DONE, "gate_complete")

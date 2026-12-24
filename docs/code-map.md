@@ -238,7 +238,7 @@ make no progress (never one that waits by design: a state's `parked()` note puts
 - `scripts/startup/` – the startup script (docstring in its `__init__`; `docs/architecture.md` "Startup script"):
   registers an agent (token to a 0600 file, never printed) and runs it as a pure client of HQ's HTTP API (`scripts/common/serve.py` starts HQ
   in the same process through `hq/launch.py`; `register.py`'s use of `client/` is the only other import allowed, `tests/test_startup_imports.py`)
-  through fixed phases BOOT -> PROBES -> PLAN -> TRADE -> FLEET -> EXTRACTION -> GATE -> EARN -> DONE (PLAN: `plan/` + `phases/plan.py` read the gate's construction site and the supply chain, find each material's maker
+  through fixed phases BOOT -> PROBES -> PLAN -> TRADE -> FLEET -> EXTRACTION -> GATE -> DONE, the moment the home gate is complete, `finish.py` (PLAN: `plan/` + `phases/plan.py` read the gate's construction site and the supply chain, find each material's maker
   market and its inputs (`extract` for raw goods no market makes, else `buy`) into `Progress.plan`, waiting `plan_wait`
   for makers; no schedule yet; the trade pool's and the transports' sizes are measured, `sizing.py`, `haul.py`;
   TRADE: `trade_ships`

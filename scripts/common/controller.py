@@ -23,7 +23,7 @@ class ScriptController:
         """Tick until it says it is done; between ticks wait for the Waker."""
         self.starting(self.rt.clock.now())
         self.save()  # this run counts even if killed before its first look ends
-        async with Waker(self.rt, self.tick_seconds, next_event) as waker:
+        async with Waker(self.rt, self.tick_seconds, next_event, self.urgent) as waker:
             while not await self.tick():
                 await waker.wait()
         return self.progress
@@ -32,6 +32,10 @@ class ScriptController:
         self.progress.started_at = self.progress.started_at or now
         self.progress.runs += 1
         self.progress.reach(self.progress.phase, now)
+
+    async def urgent(self) -> bool:
+        """Whether to tick at once, asked at every event of HQ."""
+        return False
 
     async def tick(self) -> bool:
         raise NotImplementedError

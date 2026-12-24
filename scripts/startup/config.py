@@ -24,7 +24,8 @@ CARGO_ESTIMATES = {SHUTTLE: 40, HAULER: 80}
 
 # Keys a stored report's config may still hold: sites have no store ship, the gate has one price formula, and the
 # trade pool's size is measured.
-_DROPPED = ("stores", "gate_stages", "gate_trickle_premium", "gate_behind_slack", "trade_ships_max", "surplus_traders")
+_DROPPED = ("stores", "gate_stages", "gate_trickle_premium", "gate_behind_slack", "trade_ships_max", "surplus_traders",
+            "target_credits", "earn_trade", "next_hooks")
 
 
 @dataclass(frozen=True)
@@ -53,7 +54,6 @@ class StartupConfig(FleetSettings):
       resting 1,391 to 2,400+ (x1.7) within an hour. Hence the trickle (phases/trickle.py): from FLEET on BuildGate
       runs alongside growth, within the `gate_*` fields below.
     """
-    target_credits: int = 1_000_000  # spare cash to reach once the gate is complete (the CLI's --target-credits)
     # The budgets (docs/design/budget.md) rank the spenders.
     fuel_budget: int = 50_000  # held for fuel alone (fuel_budget.py): no funding request draws from it; 0: none
     route_trade: bool = True  # contract hauler, feeders, gate buyers and transports trade along their trips
@@ -112,7 +112,6 @@ class StartupConfig(FleetSettings):
     # (user, 2026-12-24): cheap early, dear for the last units.
     gate_cap_start: float = 1.5
     gate_cap_rise: float = 3.0
-    earn_trade: bool = True  # after the gate, the gate's shuttles trade in a pool contracts borrow from
     # compounds from while a contract's goods are not fully funded: as the purchases, little cash sits idle)
     buy_retry: float = 300.0  # seconds before a purchase of the same type is tried again
     gate_retry: float = 600.0  # seconds before BuildGate is started again after it ended with the gate unfinished

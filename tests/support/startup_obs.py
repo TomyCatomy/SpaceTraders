@@ -60,7 +60,7 @@ def observation(spec: str = "FP", credits: int = 200_000, **kwargs) -> Observati
 
 
 def progress(phase: Phase = Phase.BOOT, **milestones) -> Progress:
-    return Progress(agent="A", target_credits=300_000, phase=phase, milestones={phase: NOW, **milestones})
+    return Progress(agent="A", phase=phase, milestones={phase: NOW, **milestones})
 
 
 def parked(*pairs: tuple[str, str]) -> list[StayState]:

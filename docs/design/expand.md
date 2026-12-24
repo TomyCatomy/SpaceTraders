@@ -1,6 +1,7 @@
 # Expand: exploring after the gate
 
-`python -m scripts.expand` is the startup script's follow-up (`docs/design/startup-v2.md` section 10 left only hooks).
+`python -m scripts.expand` is the startup script's follow-up (the startup run ends the moment the home
+gate is complete).
 Like it, it is a pure client of HQ's HTTP API; what both need is in `scripts/common/`, and neither imports the other
 (`tests/test_startup_imports.py`).
 

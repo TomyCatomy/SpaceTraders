@@ -68,19 +68,6 @@ def test_the_data_log_has_a_row_per_maker_every_interval_with_the_frozen_flag():
     assert data_rows(obs, progress(Phase.GATE), config()) == []  # no plan, no log
 
 
-def test_the_next_hook_is_off_by_default_then_reads_the_gate_and_records_what_lies_beyond_once():
-    run = progress(Phase.EARN)
-    done = observation(gate_complete=True)
-    assert not [a for a in decide(Phase.EARN, done, run, config()) if a.key in ("next", "fetch:jump_gate")]
-    cfg = config(next_hooks=True)
-    assert [a for a in decide(Phase.EARN, done, run, cfg) if a.key == "fetch:jump_gate"]
-    seen = observation(gate_complete=True, connections=["X1-B2-G1"], beyond={"X1-B2": ["X1-B2-Y1"]})
-    action = next(a for a in decide(Phase.EARN, seen, run, cfg) if a.key == "next")
-    assert run.next_stage == {"X1-B2": ["X1-B2-Y1"]} and action.milestone == "next_hooks" and "X1-B2-Y1" in action.text
-    run.milestones["next_hooks"] = NOW
-    assert not [a for a in decide(Phase.EARN, seen, run, cfg) if a.key == "next"]
-
-
 def test_the_mining_site_for_the_plan_keeps_the_wanted_goods_and_the_choice_notes_a_frozen_market():
     mine = SiteView([SiteChoice("X1-TEST-NEAR", False, ("QUARTZ_SAND", "ICE"))], ["X1-TEST-NEAR"], ["X1-TEST-NEAR"])
     gas = SiteView([SiteChoice("X1-TEST-GAS", False)], ["X1-TEST-GAS"], ["X1-TEST-GAS"])

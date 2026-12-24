@@ -1475,9 +1475,9 @@ times. Shutdown saves nothing extra: the store already holds each actor's last c
 `RealClock` / `FakeClock`. The scheduler and runner only use the injected clock, so tests run in virtual time.
 
 ### Startup script (`scripts/startup/`)
-`python -m scripts.startup --symbol S --faction F --token-file T --target-credits N` registers a new agent (the token
-into `T`, 0600, never printed; a saved token is reused) and runs it unattended to a complete jump gate plus `N`
-credits. Run the same command again after a crash: it resumes.
+`python -m scripts.startup --symbol S --faction F --token-file T` registers a new agent (the token
+into `T`, 0600, never printed; a saved token is reused) and runs it unattended until the home jump gate is
+complete. Run the same command again after a crash: it resumes.
 - **A client of HQ.** `serve.py` starts HQ inside the script's process through HQ's one entry point for that
   (`hq/launch.py` `launched_hq(settings)`: database, token, port, game URL; `live_services` behind the HTTP API), with
   its own database (`--db`), and from then on the script only speaks HTTP to it: reads, commands and `GET /events`.
@@ -1502,8 +1502,12 @@ credits. Run the same command again after a crash: it resumes.
   miners' site and the gas giant site, "auto" ranked; its `pool_transports` (1) transports are taken out of the trade
   pool (`RemoveMembers`, held; the start lifts the hold); started with
   what can run, a mining site with no survey yet added to the running operation later, `phases/mining.py`) -> GATE (BuildGate with no ship of its own, borrowing `gate_buyers`
-  ships from the pool; without a pool the old way: shuttles bought, borrow 0) -> EARN (contracts and trading go on)
-  -> DONE.
+  ships from the pool; without a pool the old way: shuttles bought, borrow 0) -> DONE.
+- **The end** (`finish.py`): the run ends the moment the home gate is complete, from any phase. The controller reads
+  HQ's cached construction site at every event (`ScriptController.urgent`) and first thing in each tick, so it sends
+  no further command, and a resumed run exits at once (a report already `DONE`: without even starting HQ). Nothing is
+  unwound: the actors, cargo and budgets stay in the database (with `--serve-hq` HQ stops with the process) and go on
+  when HQ next runs it (`python -m hq`, `scripts.expand --db`). The old `--target-credits` is accepted and ignored.
 - **TRADE** (a week of live numbers: contracts alone +10k/h net one week, 420k/h another; trading paid well while its
   routes were fresh, then about 6k/h per shuttle). The cargo type is `cargo_type`, else the best credits per hour
   per credit of price among the cached ship types with a hold, a tank and no extractor mounts (`cargo.py`: each
@@ -1516,7 +1520,7 @@ credits. Run the same command again after a crash: it resumes.
   whenever the credits cover the price. The pool's ships
   stay lendable (contracts and BuildGate borrow from it). TRADE ends once `trade_ships` cargo ships exist, the pool runs and no order is
   handing a ship over (milestones `trade_pool_started`, `trade_ships_ready`).
-- **Keeping the pool at `trade_ships`** (`phases/refill.py`, from FLEET to EARN; `pool_refill`, default on): a cargo
+- **Keeping the pool at `trade_ships`** (`phases/refill.py`, from FLEET on; `pool_refill`, default on): a cargo
   ship that left the pool for good (the extraction's transport, a ship lost) is bought again the way TRADE buys:
   one `AddMembers` buy entry of one at a time, cheapest source. Members are the pool's running ships plus
   the ones lent out of it (`lent`), so a loan (contracts, BuildGate) never buys anything; a lost ship (gone from the

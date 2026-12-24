@@ -10,7 +10,7 @@ from scripts.startup.phases.traders import wanted_back
 from scripts.startup.plan import chain_goods, feed_targets, wanted_goods
 from scripts.startup.progress import Phase, Progress
 
-STOPPING = (Phase.EXTRACTION, Phase.GATE, Phase.EARN)
+STOPPING = (Phase.EXTRACTION, Phase.GATE)
 
 
 def wind_down(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Phase) -> list[Action]:

@@ -18,9 +18,9 @@ pytest --crash-full          # crash-replay tests crash at EVERY request, both m
                              # By default each replay samples at most 8 evenly spread requests per mode
                              # (`tests/harness/sampling.py`); reports expose `expected_scenarios` for the asserts
 pytest tests/test_internal_client.py::test_get_unwraps_data_envelope   # single test
-python -m scripts.startup --symbol NEW1 --faction COSMIC --token-file tokens/NEW1.token --target-credits 1000000
+python -m scripts.startup --symbol NEW1 --faction COSMIC --token-file tokens/NEW1.token
                              # register a new agent (account token: $SPACETRADERS_ACCOUNT_TOKEN or .env) and run it
-                             # to a complete gate + spare cash; run the same command again to resume (--help).
+                             # until the home gate is complete; run the same command again to resume (--help).
                              # --serve-hq [HOST:]PORT also serves HQ's HTTP API on the run (for the MCP server)
 ```
 

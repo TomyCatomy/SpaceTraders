@@ -1,8 +1,8 @@
 """
-The startup script: register a new agent and run it, unattended, to a complete jump gate plus spare cash.
+The startup script: register a new agent and run it, unattended, until the home jump gate is complete.
 
     python -m scripts.startup --symbol NEWAGENT --faction COSMIC --token-file tokens/NEWAGENT.token \
-        --target-credits 1000000 [--db ...] [--report ...] [--config overrides.json] [--serve-hq 8000]
+        [--db ...] [--report ...] [--config overrides.json] [--serve-hq 8000]
 
 Design. It runs on HQ's runtime **in this process** (the wiring of `hq/services.py` `live_services`:
 scheduler, client, store, SQL cache, Supervisor, Dispatcher), not by driving an HQ over HTTP: one process, no port,
@@ -43,7 +43,8 @@ automation rules the phase wants (`policy.py`, `rules.py`), and takes the phase'
    refill target: `Progress.pool_target_cut`).
 6. GATE: BuildGate (no ship of its own, borrowing `gate_buyers` pool ships) until the gate is
    complete; without a pool its own shuttles are bought.
-7. EARN: contracts and trading go on until the credits reach the target. 8. DONE.
+7. DONE: the moment the home gate is complete, from any phase, the script ends with no further command
+(`finish.py`); what HQ runs is left as it is and resumes with the database.
 
 From FLEET on, the trade pool's size is measured, with no cap (`sizing.py`, `phases/pool_size.py`): the completed
 trade rounds of the last `size_window`, best credits per hour first, are dealt out to ships that each trade

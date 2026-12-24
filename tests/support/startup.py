@@ -69,11 +69,11 @@ def _shipyards(server: FakeServer) -> None:
 
 
 def config(**kwargs) -> StartupConfig:
-    """Thresholds for the small world: its prices, a 300,000 target."""
+    """Thresholds for the small world: its prices."""
     prices = {"SHIP_PROBE": 20_000, "SHIP_MINING_DRONE": 30_000, "SHIP_SURVEYOR": 20_000,
               "SHIP_SIPHON_DRONE": 30_000, "SHIP_LIGHT_SHUTTLE": 60_000}
     # (gate_trickle: off here; tests/test_startup_gate_early.py turns it on)
-    defaults = dict(target_credits=300_000, gate_start_credits=150_000, price_estimates=prices,
+    defaults = dict(gate_start_credits=150_000, price_estimates=prices,
                     gate_trickle=False, surveyors=1, miners=2,
                     )
     return StartupConfig(**{**defaults, **kwargs})

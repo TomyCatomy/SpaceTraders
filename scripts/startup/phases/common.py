@@ -7,7 +7,7 @@ from scripts.startup.config import StartupConfig
 from scripts.startup.observe import Observation
 from scripts.startup.progress import Progress
 
-GATE_COMPLETE, TARGET_REACHED = "gate_complete", "target_reached"
+GATE_COMPLETE = "gate_complete"
 
 
 def fetch(obs: Observation, progress: Progress, cfg: StartupConfig, key: str, text: str,

@@ -12,7 +12,7 @@ from scripts.startup.progress import Phase
 def refill(phase: Phase, spec: str, *running, credits: int = 200_000, **cfg_kwargs):
     """The refill action (the last one decided; waiting without one); the pool's ships are leased, as live."""
     held = {s for state in running for s in getattr(state, "ships", [])}
-    obs = observation(spec, credits=credits, running=list(running), leased=held, gate_complete=phase is Phase.EARN)
+    obs = observation(spec, credits=credits, running=list(running), leased=held, gate_complete=phase is Phase.DONE)
     mine = [a for a in decide(phase, obs, progress(phase), config(**cfg_kwargs)) if a.key.startswith("refill")]
     return mine[-1] if mine else Action("none", "no refill decision")
 
@@ -24,7 +24,7 @@ def test_a_ship_the_extraction_took_out_of_the_pool_is_bought_again_into_it():
     assert isinstance(order, AddMembers) and order.operation_id == running.actor_id and not order.ships
     assert [(b.type, b.count) for b in order.buy] == [("SHIP_LIGHT_SHUTTLE", 1)]
     assert action.key.startswith("refill:") and "refill the trade pool" in action.text and "4 of 5" in action.text
-    for phase in (Phase.GATE, Phase.EARN):
+    for phase in (Phase.EXTRACTION, Phase.GATE):
         assert isinstance(refill(phase, "FPHHHHH", running, credits=300_000, trade_ships=5).command, AddMembers)
 
 

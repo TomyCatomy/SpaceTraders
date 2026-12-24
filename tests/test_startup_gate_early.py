@@ -45,7 +45,7 @@ def test_the_allowance_is_a_share_of_the_net_per_hour_on_top_of_what_was_spent()
 async def test_the_gate_trickles_before_the_gate_phase_with_a_cap_that_rises_and_completes(tmp_path):
     server, store = world(), StateStore.in_memory()
     server.waypoints[GATE].materials = {"FAB_MATS": (200, 0), "ADVANCED_CIRCUITRY": (5, 0)}
-    run = options(tmp_path, target_credits=700_000, gate_trickle=True, gate_trickle_window=600.0, min_rate_span=60.0)
+    run = options(tmp_path, gate_trickle=True, gate_trickle_window=600.0, min_rate_span=60.0)
     finished = await run_startup(run, hooks(server, store))
 
     assert finished.phase is Phase.DONE

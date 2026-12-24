@@ -55,12 +55,12 @@ def test_the_account_token_comes_from_a_file_the_environment_or_the_env_file(tmp
 def test_the_cli_options_with_config_overrides(tmp_path):
     (tmp_path / "cfg.json").write_text('{"gate_buyers": 3, "scout_probes": 0}')
     args = parser().parse_args(["--symbol", "new1", "--faction", "cosmic", "--token-file", str(tmp_path / "t"),
-                                "--target-credits", "500000", "--config", str(tmp_path / "cfg.json"),
+                                "--config", str(tmp_path / "cfg.json"),
                                 "--env-file", str(tmp_path / "none")])
     run = cli_options(args)
     assert (run.symbol, run.faction, str(run.db), str(run.report)) == ("NEW1", "COSMIC", "startup-NEW1.db",
                                                                       "startup-NEW1.json")
-    assert (run.config.target_credits, run.config.gate_buyers, run.config.scout_probes) == (500_000, 3, 0)
+    assert (run.config.gate_buyers, run.config.scout_probes) == (3, 0)
     (tmp_path / "bad.json").write_text('{"gate_buyer": 3}')
     with pytest.raises(ValueError, match="gate_buyer"):
         cli_options(parser().parse_args(["--symbol", "x", "--faction", "y", "--token-file", "t", "--target-credits",
@@ -68,7 +68,7 @@ def test_the_cli_options_with_config_overrides(tmp_path):
 
 
 def test_the_report_round_trips_and_summarises_the_milestones(tmp_path):
-    progress = Progress(agent=AGENT, target_credits=1, phase=Phase.GATE)
+    progress = Progress(agent=AGENT, phase=Phase.GATE)
     progress.reach("BOOT", NOW := world().clock.now())
     progress.credits.append((NOW, 175_000))
     save_progress(progress, tmp_path / "r.json")

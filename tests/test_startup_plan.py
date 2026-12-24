@@ -61,7 +61,7 @@ def test_a_stored_plan_or_no_gate_leaves_plan_at_once():
 
 
 async def test_a_run_stores_the_plan_with_the_maker_found_by_the_scouts(tmp_path):
-    progress_ = await run_startup(options(tmp_path, target_credits=300_000), hooks(world(), StateStore.in_memory()))
+    progress_ = await run_startup(options(tmp_path), hooks(world(), StateStore.in_memory()))
     plan = load_progress(tmp_path / "progress.json").plan if (tmp_path / "progress.json").exists() else progress_.plan
     assert isinstance(progress_, Progress) and plan is not None and plan.gate == GATE
     assert {m.good: m.maker.market for m in plan.materials if m.maker} == {

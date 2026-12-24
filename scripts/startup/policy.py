@@ -66,7 +66,6 @@ def desired_policy(phase: Phase, obs: Observation, progress: Progress, cfg: Star
        the job declines once every candidate has a valid survey, and skips targets the dispatcher recorded as
        refused). Wanted by milestones only, never by the live survey count, so it does not flap across ticks and
        restarts.
-    (The gate's buyers trade in a pool in EARN: phases/late.py, so that contracts can borrow them.)
     """
     rules = []
     if command_survey_wanted(phase, obs, progress, cfg):

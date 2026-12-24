@@ -56,8 +56,6 @@ class Observation:
     gate_needs: dict[str, int] | None = None  # gate good -> units still missing (None: the site was never read)
     chain: SupplyChain | None = None  # the game's supply chain, if cached (PLAN only)
     makers: dict[str, list[Maker]] = field(default_factory=dict)  # gate good -> markets exporting it (PLAN only)
-    connections: list[str] | None = None  # the complete gate's connected gates (cfg.next_hooks, EARN)
-    beyond: dict[str, list[str]] = field(default_factory=dict)  # their systems -> shipyards cached there
     chain_makers: dict[str, list[Maker]] = field(default_factory=dict)  # ... for every good down the chain (PLAN)
     watch: list[str] = field(default_factory=list)  # the gate materials' makers (PLAN on)
     feed_sales: dict = field(default_factory=dict)  # (operation, good) -> units it sold lately (the checks)

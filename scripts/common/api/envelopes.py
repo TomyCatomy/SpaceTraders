@@ -28,15 +28,6 @@ class MarketRead(BaseModel):
     market: Market
 
 
-class Connection(BaseModel):
-    gate: str
-
-
-class Gate(BaseModel):
-    connections: list[Connection]
-    connections_read: bool
-
-
 class SupplyChainRead(SupplyChain):
     fetched_at: datetime
 

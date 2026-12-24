@@ -27,7 +27,7 @@ def test_without_config_the_sites_carry_only_waypoint_mode_and_drift():
 
 async def test_the_params_reach_the_running_extraction(tmp_path):
     server, store = world(), StateStore.in_memory()
-    run = options(tmp_path, target_credits=600_000, extraction_site_params=PARAMS)
+    run = options(tmp_path, extraction_site_params=PARAMS)
     progress = await run_startup(run, hooks(server, store))
     assert progress.phase is Phase.DONE
     sites = next(s for s in store.load() if s.kind == "extraction").sites

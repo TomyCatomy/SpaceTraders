@@ -73,7 +73,7 @@ class Hq:
 
 
 async def test_the_startup_script_starts_at_one_then_moves_once_an_interval():
-    cfg, progress = StartupConfig(), Progress(agent="A", target_credits=1)
+    cfg, progress = StartupConfig(), Progress(agent="A")
     [first] = await threshold_actions(Hq(), progress, T0, cfg)
     assert first.command.min_stop_profit == 1
     progress.attempts[first.key] = T0  # as the controller records a sent command

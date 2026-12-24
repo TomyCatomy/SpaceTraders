@@ -24,8 +24,6 @@ class Snapshot:
     outcomes: list[api.Outcome] = field(default_factory=list)  # contract runs (TRADE on)
     supply_chain: api.SupplyChain | None = None  # PLAN on
     markets: list[api.Market] = field(default_factory=list)  # PLAN on
-    connections: list[str] | None = None  # the gate's (EARN with next_hooks)
-    beyond: dict[str, list[str]] = field(default_factory=dict)  # connected system -> its shipyards
 
     market_reads: list[api.MarketReads] = field(default_factory=list)  # the system's markets lately (past.py)
     traded: set[str | None] = field(default_factory=set)  # ... and where we traded meanwhile
@@ -53,8 +51,6 @@ async def take_snapshot(hq: HqClient, cfg: StartupConfig | None, phase: Phase | 
         await _trading(hq, snap, system)
     if cfg is not None and phase is not None and phase.at_least(Phase.PLAN):
         snap.supply_chain, snap.markets = await hq.supply_chain(), await hq.markets(system)
-    if cfg is not None and cfg.next_hooks and phase is Phase.EARN:
-        await _beyond(hq, snap, system)
     return snap
 
 
@@ -74,10 +70,3 @@ async def _trading(hq: HqClient, snap: Snapshot, system: str) -> None:
         speed = await hq.ship_speed(ship.symbol)
         if speed is not None:
             snap.speeds[ship.symbol] = speed
-
-
-async def _beyond(hq: HqClient, snap: Snapshot, system: str) -> None:
-    gate = next((w.symbol for w in snap.waypoints or [] if w.type == "JUMP_GATE"), None)
-    snap.connections = None if gate is None else await hq.connections(system)
-    for other in (g.rsplit("-", 1)[0] for g in snap.connections or []):
-        snap.beyond[other] = sorted(w.symbol for w in await hq.waypoints_with_trait(other, "SHIPYARD"))

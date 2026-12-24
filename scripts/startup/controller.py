@@ -3,7 +3,7 @@ import logging
 from datetime import datetime
 from pathlib import Path
 
-from scripts.common.api import ErrorKind, RemoveMembers, Result, StopOperation
+from scripts.common.api import ErrorKind, HqUnavailable, RemoveMembers, Result, StopOperation
 from scripts.common.controller import ScriptController
 from scripts.common.runtime import HqRuntime
 from scripts.startup.actions import Action
@@ -11,10 +11,11 @@ from scripts.startup.config import StartupConfig
 from scripts.startup.datalog import data_rows, keep_rows
 from scripts.startup.experiment import feed_test
 from scripts.startup.feeders import note_feeders, note_loan
+from scripts.startup.finish import HomeGate, left_running
 from scripts.startup.freeze_note import note_freeze
 from scripts.startup.look import observe
 from scripts.startup.observe import Observation
-from scripts.startup.phases import decide
+from scripts.startup.phases import GATE_COMPLETE, decide
 from scripts.startup.policy import desired_policy
 from scripts.startup.progress import Phase, Progress
 from scripts.startup.rules import rule_actions
@@ -37,6 +38,7 @@ class StartupController(ScriptController):
         super().__init__(rt, progress, cfg.tick_seconds, report)
         self.cfg = cfg
         self._orders: set[str] = set()  # BuyShips actors running at the last tick
+        self._gate = HomeGate(rt.hq)
 
     def starting(self, now: datetime) -> None:
         super().starting(now)
@@ -46,7 +48,11 @@ class StartupController(ScriptController):
         return summary(self.progress)
 
     async def tick(self) -> bool:
-        """One look and the decisions it leads to (none when HQ did not answer). True once DONE."""
+        """One look and the decisions it leads to (none when HQ did not answer). True once DONE: at once, with no
+        further command, when the home gate is complete."""
+        if await self.urgent():
+            await self._finish(self.rt.clock.now())
+            return True
         if (obs := await observe(self.rt, self.cfg, self.progress.phase, self.progress.feeders)) is None:
             return False
         note_feeders(obs, self.progress)  # also sets obs.pool_size
@@ -66,6 +72,24 @@ class StartupController(ScriptController):
             sample_credits(self.progress, obs, self.cfg, force=True)
         self.save()
         return self.progress.phase is Phase.DONE
+
+    async def urgent(self) -> bool:
+        """The home gate is complete: the run ends now, without waiting for the next tick."""
+        try:
+            return await self._gate.complete()
+        except HqUnavailable as error:
+            self.log.warning("the gate was not checked: %s", error)
+            return False
+
+    async def _finish(self, now: datetime) -> None:
+        try:
+            left = await left_running(self.rt.hq)
+        except HqUnavailable:
+            left = "unknown"
+        text = f"the gate {self._gate.symbol} is complete: the run ends (HQ's actors left: {left})"
+        await self.apply(Action("done", text, advance=Phase.DONE, milestone=GATE_COMPLETE), now)
+        self.progress.finished_at = self.progress.finished_at or now
+        self.save()
 
     async def _act(self, obs: Observation) -> None:
         """Decide, save for the ship wanted, then apply."""
