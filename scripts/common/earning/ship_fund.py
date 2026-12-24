@@ -6,7 +6,10 @@ from scripts.common.api import HqClient, HqUnavailable
 
 log = logging.getLogger("scripts")
 NAME = "ships"
-PRIORITY = FUNDING = 1  # after the fuel budget (funding 10) and the trading budget (2)
+PRIORITY = 1
+# Filled after the fuel budget (10) and the trading budget (3), and ahead of a budget set by hand (funding 1 unless
+# given), whatever its name.
+FUNDING = 2
 MARGIN = 0.05  # a shipyard's price rises a little with every purchase there
 
 

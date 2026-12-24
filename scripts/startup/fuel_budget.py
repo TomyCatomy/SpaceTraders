@@ -3,7 +3,7 @@ Refuels and FUEL bought into the hold never ask the budget, so they are what may
 from scripts.common.api import HqClient
 
 NAME = "fuel"
-FUNDING = 10  # filled before the trading budget (funding 1)
+FUNDING = 10  # filled before the trading budget (funding 3)
 
 
 async def keep_fuel_budget(hq: HqClient, target: int) -> None:

@@ -3,11 +3,12 @@
 The cash fills each budget's target in `funding` order; the default budget has the rest. A claim draws from the
 budgets of its chain (specs.chain): first from the first one, ranked against the claims at home there; what that does
 not cover it asks of the next, behind (or, `jumps`, ahead of) the claims at home. The default budget keeps its own
-rank (ranking.py): jumps, contracts, ships by score, the gate.
+rank (ranking.py): jumps, contracts, ships by score, the gate. Jumps come first of all and may draw from any budget
+that has routes (specs.chain).
 """
 from dataclasses import dataclass
 
-from runtime.budget.kinds import TIERS
+from runtime.budget.kinds import TIERS, ClaimKind
 from runtime.budget.specs import MAIN, BudgetSpec, chain
 
 
@@ -59,6 +60,7 @@ class _Allocation:
         self.me = next(d for d in self.demands if d.claim.key == me.key)
 
     def run(self) -> int:
+        self._jumps()
         self._main_home()
         self._spill(jumping=True)
         self._homes()
@@ -72,6 +74,13 @@ class _Allocation:
 
     def _from_main(self, d: _Demand) -> None:
         self.pots.draw(d, MAIN, d.open)
+
+    def _jumps(self) -> None:
+        """Jumps are funded before everything else, along their whole chain (specs.chain)."""
+        jumps = [d for d in self.demands if d.claim.kind is ClaimKind.JUMP]
+        for d in sorted(jumps, key=lambda d: (d.claim.created_at, d.claim.key)):
+            for name in d.chain:
+                self.pots.draw(d, name, d.open)
 
     def _main_home(self) -> None:
         for d in sorted((d for d in self.demands if d.chain[0] == MAIN), key=_main_order):

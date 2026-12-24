@@ -22,7 +22,7 @@ from runtime.control import (
 from runtime.state import BaseState
 from runtime.supervisor import Supervisor
 
-AUTOMATION_FIELDS = frozenset({"enabled", "rescan_seconds"})
+AUTOMATION_FIELDS = frozenset({"enabled", "rescan_seconds", "fleet_max_age_seconds"})
 
 
 class UnknownRule(LookupError):
@@ -97,7 +97,8 @@ class _Automation:
 
     def automation(self) -> dict[str, Any]:
         policy = self._dispatcher_state().policy
-        return {"enabled": policy.enabled, "rescan_seconds": policy.rescan_seconds, "rules": len(policy.rules)}
+        return {"enabled": policy.enabled, "rescan_seconds": policy.rescan_seconds,
+                "fleet_max_age_seconds": policy.fleet_max_age_seconds, "rules": len(policy.rules)}
 
     def rules(self) -> list[dict[str, Any]]:
         state = self._dispatcher_state()

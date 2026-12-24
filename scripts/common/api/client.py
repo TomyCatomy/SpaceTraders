@@ -29,9 +29,9 @@ class HqClient(HqComputedReads):
         return Result(ok=False, error=data.get("error"), error_kind=data.get("error_kind"))
 
     async def rescan(self) -> None:
-        """Have the dispatcher scan the ships now. Best effort: it also rescans by itself."""
+        """Wake the dispatcher to scan now (its cached fleet list will do). Best effort: it also rescans by itself."""
         try:
-            await self._http.post("/automation/rescan")
+            await self._http.post("/automation/rescan", params={"fresh": "false"})
         except httpx.TransportError:
             pass
 

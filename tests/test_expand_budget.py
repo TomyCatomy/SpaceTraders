@@ -135,15 +135,15 @@ def _room(budget: Budget, key: str, kind: ClaimKind) -> int:
 
 def test_the_piggy_bank_is_filled_before_exploring_and_only_traders_draw_from_it():
     budget = Budget(StateStore.in_memory().engine, FakeClock())
-    budget.define(BudgetSpec(name="trading", **{"target": 200_000, "priority": 2, "funding": 2,
+    budget.define(BudgetSpec(name="trading", **{"target": 200_000, "priority": 2, "funding": 3,
                                                 "routes": [{"kind": "TRADE"}, {"kind": "CONTRACT"}]}))
     budget.define(BudgetSpec(name="ships", **fund_body(105_000, CFG)))
     budget.define(BudgetSpec(name="expansion", **expansion_body(500_000)))
 
     assert _room(budget, "ship:SHIP_PROBE:x", ClaimKind.SHIP) == 195_000  # exploring: what the others leave
-    assert _room(budget, "jump:x", ClaimKind.JUMP) == 195_000
+    assert _room(budget, "jump:x", ClaimKind.JUMP) == 500_000  # a jump draws from them all
     assert _room(budget, "ship:SHIP_LIGHT_SHUTTLE:x", ClaimKind.SHIP) == 300_000
-    assert _room(budget, "jump:hauler:x", ClaimKind.JUMP) == 300_000
+    assert _room(budget, "jump:hauler:x", ClaimKind.JUMP) == 500_000
     assert _room(budget, "contract:c:x", ClaimKind.CONTRACT) == 395_000  # beyond its budget: ahead of exploring
 
 

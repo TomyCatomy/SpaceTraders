@@ -35,7 +35,11 @@ class BudgetSpec(BaseModel):
 
 
 def chain(specs: list[BudgetSpec], kind: ClaimKind, key: str) -> list[str]:
-    """The budgets a request may draw from, first choice first."""
+    """The budgets a request may draw from, first choice first. A JUMP ends with every other budget that money is
+    spent from (it has routes): savings never hold a ship at its gate. A budget with no routes is kept back."""
     fits = sorted(((s, r) for s in specs if (r := s.route(kind, key))), key=lambda p: -p[0].priority)
     above = [s.name for s, r in fits if s.priority >= 0 and not r.main_first]
-    return above + [MAIN] + [s.name for s, _ in fits if s.name not in above]
+    order = above + [MAIN] + [s.name for s, _ in fits if s.name not in above]
+    if kind is ClaimKind.JUMP:  # borrowing from what is filled last first
+        order += [s.name for s in sorted(specs, key=lambda s: (s.funding, s.name)) if s.routes and s.name not in order]
+    return order

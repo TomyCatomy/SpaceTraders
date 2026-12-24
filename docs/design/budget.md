@@ -36,7 +36,10 @@ before it asks:
 3. GATE: jump gate materials (a long-term investment), after the ships.
 4. TRADE: a trade round's working cash is not ranked; see below.
 
-JUMP (a jump's ANTIMATTER) ranks ahead of all of these: it is small and frees a ship already bound somewhere.
+JUMP (a jump's ANTIMATTER) ranks ahead of all of these: it is small and frees a ship already bound somewhere. It is
+funded first of all, and after its own chain it draws from every other budget that has routes (`specs.chain`), filled
+last first: nothing saved for a purchase holds a jump back. Live, a 4.4M savings budget filled ahead of exploring held
+34 jumps at their gates for 53 minutes with 3M in the bank. No "jumps" budget is needed.
 
 A claim may reserve `free - ahead` where `free` = credits less what the OTHER claims reserved and `ahead` =
 what the claims ranked before it still need beyond their reservations (strict priority: a ship waits for a
@@ -117,7 +120,7 @@ bounded by `BuildGate.max_spend` (buy nothing that would take `spent` above it).
 - **Routes:** which requests go to it (claim kind, key prefix), and how: `boost` of the score, `main_first` (ask the
   default budget first), `jumps` (go ahead of its queue when coming from elsewhere), `compounds` (a claim ahead that
   cannot be paid in full does not block).
-- **Held back:** a budget with no routes is money nobody can spend (in place of a reserve).
+- **Held back:** a budget with no routes is money nobody can spend, jumps included (in place of a reserve).
 - **Priority:** a request that fits several budgets tries them highest first, the default one (0) at the bottom, and
   goes down the chain for what is not covered at once. Within a budget, claims rank by expected return (`score`).
 - **Goods aboard:** opt in with `cargo_kinds` (bought goods still aboard count towards the target) and
@@ -135,7 +138,7 @@ routes and `funding` 10, so it is filled first and no request draws from it. Ref
 ask the budget, so they can spend it.
 
 Third, `ships` (`scripts/startup/ship_fund.py`): the price of the ship the script wants next, routes SHIP only, filled
-after `trading` (funding: fuel 10, trading 2, ships 1), so it is saved for and nothing else takes it; removed while no
+after `trading` (funding: fuel 10, trading 3, ships 2; a budget set by hand has 1), so it is saved for and nothing else takes it; removed while no
 ship is wanted. A ship is wanted only if it earns its price back before the gate is expected to be finished (the
 delivery pace of the last hours, `gate_eta.py`), after the gate before the server reset (`reset.py`), and within
 `ship_payback_hours` (`payback.py`).

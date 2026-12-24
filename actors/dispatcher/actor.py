@@ -1,4 +1,6 @@
 """DispatcherActor: scan the fleet, plan the assignments, start them."""
+from datetime import datetime, timedelta
+
 from actors.dispatcher import execute
 from actors.dispatcher.assign import _park, _record_operations, _settle, _supervisor, log
 from actors.dispatcher.choose import Chosen, choose
@@ -17,13 +19,14 @@ from runtime.supervisor import Supervisor
 
 
 async def scan(s: DispatcherState, ctx: StepContext) -> Outcome:
-    return Call(FetchShipsState(), then=DispatcherPhase.PLAN)
+    age = s.policy.fleet_max_age_seconds
+    return Call(FetchShipsState(max_age=timedelta(seconds=age) if age else None), then=DispatcherPhase.PLAN)
 
 
 async def plan(s: DispatcherState, ctx: StepContext) -> Outcome:
     supervisor, now = _supervisor(ctx), ctx.clock.now()
     if s.sub is not None:  # back from a scan
-        _see_scan(s, finished_sub(s, FetchShipsState, allow_failed=True))
+        _see_scan(s, finished_sub(s, FetchShipsState, allow_failed=True), now)
     _settle(s, supervisor, now)
     if ctx.budget is not None:  # claims of actors that no longer run (a crash) give their credits back
         ctx.budget.sweep({state.actor_id for state in supervisor.running()})
@@ -39,9 +42,9 @@ async def plan(s: DispatcherState, ctx: StepContext) -> Outcome:
     return DispatcherPhase.SCAN
 
 
-def _see_scan(s: DispatcherState, fetch: FetchShipsState) -> None:
+def _see_scan(s: DispatcherState, fetch: FetchShipsState, now: datetime) -> None:
     if fetch.status is Status.DONE:
-        s.ships = {ship.symbol: ShipInfo.from_ship(ship) for ship in fetch.result}
+        s.ships = {ship.symbol: ShipInfo.from_ship(ship).landed(now) for ship in fetch.result}
         s.scanned_at, s.scan_error = fetch.fetched_at, None
     else:
         s.scan_error = fetch.last_error

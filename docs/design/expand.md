@@ -104,7 +104,8 @@ A held ship or a disabled rule is left alone; `--config` `command_choice: false`
 
 ## The budgets (`budget.py`)
 
-Funding order: fuel, trading, the piggy bank, expansion.
+Funding order: fuel (10), trading (3), the piggy bank (2), budgets set by hand (1 unless given), expansion (0).
+Jumps need no budget of their own: a jump draws from any budget with routes (`budget.md`).
 
 - **Piggy bank** ("ships", the startup run's ship fund taken over): the price, plus 5%, of the trade ship (or the
   haulers' jumps) `markets/` wants now. Only purchases of

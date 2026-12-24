@@ -46,8 +46,8 @@ class DispatcherControl(Protocol):
         """Ship orders (BuyShipsOrder / buy_ships actors): running ones, with `finished` all of them; each with what
         its bought ships were handed to ([] without a dispatcher)."""
 
-    def rescan(self) -> None:
-        """Ask the dispatcher to scan the ships now (no-op without a dispatcher)."""
+    def rescan(self, fresh: bool = True) -> None:
+        """Ask the dispatcher to scan the ships now, `fresh` from the API (no-op without a dispatcher)."""
 
     def operations(self, finished: bool = False, internal: bool = False) -> list[dict[str, Any]]:
         """Operations (actors/operations): the running top-level actors as an operator sees them, with `finished`
