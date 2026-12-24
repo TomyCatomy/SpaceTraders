@@ -33,10 +33,10 @@ async def saw_ships(s: ExploreState, ctx: StepContext) -> Outcome:
 
 def _start(s: ExploreState, ship: str, system: str) -> None:
     """A probe we start with: the first in a system claims it and stays; the others go on from there."""
-    first = system not in s.systems
-    if first:
+    if system not in s.systems:
         s.systems[system] = SystemRec(system=system, claimed_by=ship, depth=0, reached=True)
         s.to_map.append(system)
+    first = s.systems[system].claimed_by == ship  # also one read again where it had claimed (`absorb._recover`)
     s.fleet[ship] = ProbeRec(ship=ship, system=system, role="stay" if first else "onward", step=Step.ARRIVED)
 
 
