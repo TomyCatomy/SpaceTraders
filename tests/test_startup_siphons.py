@@ -5,7 +5,7 @@ from support.startup import config
 from support.startup_obs import NOW, Y2, observation, parked, progress
 
 from actors.extraction import ExtractionState, SiteSpec
-from scripts.startup.api import AddMembers
+from scripts.common.api import AddMembers
 from scripts.startup.phases.siphons import siphons
 from scripts.startup.progress import Phase
 

@@ -1,7 +1,7 @@
 """A tick's look over HQ's API: what HQ's answers become on the script's side."""
 import httpx
 
-from scripts.startup.api import HqClient
+from scripts.common.api import HqClient
 
 
 def client(answers: dict) -> HqClient:

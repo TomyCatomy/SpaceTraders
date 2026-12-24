@@ -2,7 +2,7 @@
 contracts, with the goods already bought counting towards it. HQ keeps the budget and values the goods."""
 from typing import Any
 
-from scripts.startup.api import HqClient
+from scripts.common.api import HqClient
 
 NAME = "trading"
 FUNDING = PRIORITY = 2  # after the fuel budget (10), before the ship fund (1)

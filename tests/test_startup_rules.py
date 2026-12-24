@@ -1,6 +1,6 @@
 """The startup controller's rules: the commands that turn the stored rules into the wanted ones, and what a resumed
 run finds (rules stored by an older controller carry the ids `r1`, `r2`, ...)."""
-from scripts.startup.api import AddRule, DeleteRule, OrderRules, Policy, Rule, SetAutomation, UpdateRule
+from scripts.common.api import AddRule, DeleteRule, OrderRules, Policy, Rule, SetAutomation, UpdateRule
 from scripts.startup.rules import rule_commands
 
 

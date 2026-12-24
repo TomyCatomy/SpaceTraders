@@ -5,7 +5,7 @@ import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from scripts.startup.api.game import TradeRound
+from scripts.common.api.game import TradeRound
 from scripts.startup.config import StartupConfig
 
 HOUR = 3600.0

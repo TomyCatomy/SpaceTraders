@@ -7,7 +7,7 @@ from scripts.startup.observe_freeze import lookback_minutes
 from scripts.startup.progress import Phase
 
 if TYPE_CHECKING:
-    from scripts.startup.api import HqClient
+    from scripts.common.api import HqClient
     from scripts.startup.snapshot import Snapshot
 
 FEED_SALES_WINDOW = timedelta(hours=6)

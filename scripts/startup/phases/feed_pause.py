@@ -1,8 +1,8 @@
 """The loss pause: while a maker's supply of an input is HIGH or more, no feed of it runs at a loss."""
 import math
 
+from scripts.common.api import UpdateOperation
 from scripts.startup.actions import Action, wait
-from scripts.startup.api import UpdateOperation
 from scripts.startup.config import StartupConfig
 from scripts.startup.feeders import FEED_LABEL
 from scripts.startup.observe import Observation

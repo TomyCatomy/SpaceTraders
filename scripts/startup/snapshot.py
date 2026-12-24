@@ -2,8 +2,8 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from scripts.startup import api
-from scripts.startup.api import HqClient
+from scripts.common import api
+from scripts.common.api import HqClient
 from scripts.startup.config import StartupConfig
 from scripts.startup.past import take_past
 from scripts.startup.progress import Phase

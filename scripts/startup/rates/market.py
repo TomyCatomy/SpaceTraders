@@ -6,7 +6,7 @@ defaults while there is little data. `samples` counts the purchases and idle str
 """
 from datetime import datetime
 
-from scripts.startup.api import HqClient, PricePoint
+from scripts.common.api import HqClient, PricePoint
 from scripts.startup.rates.market_fit import Seen, fit
 from scripts.startup.rates.model import MarketRate
 

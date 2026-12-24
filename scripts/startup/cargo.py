@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
-from scripts.startup.api import HqClient
+from scripts.common.api import HqClient
 from scripts.startup.config import SHUTTLE, StartupConfig
 
 PRICE_AGE = timedelta(hours=1)  # the route prices a quote rests on must be this fresh

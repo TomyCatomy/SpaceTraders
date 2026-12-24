@@ -4,8 +4,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from scripts.startup.api import LedgerEntry
-from scripts.startup.api.game import TradeRound
+from scripts.common.api import LedgerEntry
+from scripts.common.api.game import TradeRound
 from scripts.startup.config import StartupConfig
 from scripts.startup.contract_window import ContractWindow
 

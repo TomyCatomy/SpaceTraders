@@ -4,7 +4,7 @@ The startup script: register a new agent and run it, unattended, to a complete j
     python -m scripts.startup --symbol NEWAGENT --faction COSMIC --token-file tokens/NEWAGENT.token \
         --target-credits 1000000 [--db ...] [--report ...] [--config overrides.json] [--serve-hq 8000]
 
-Design. It runs on HQ's runtime **in this process** (`runtime.py`: the wiring of `hq/services.py` `live_services`:
+Design. It runs on HQ's runtime **in this process** (the wiring of `hq/services.py` `live_services`:
 scheduler, client, store, SQL cache, Supervisor, Dispatcher), not by driving an HQ over HTTP: one process, no port,
 no second token holder, and the same commands HQ sends (`Dispatcher.execute`) through the operations interface:
 `StartOperation` (the trade pool, the extraction; ships to buy are buy entries), `AddMembers` (also with `buy`),
@@ -14,10 +14,10 @@ Everything the actors do is in the run's database, so a restart (the same comman
 HQ does (also a store the controller before step 8 wrote: `tests/test_startup_resume.py`); the database can later be
 handed to HQ (`HQ_DB=<db> python -m hq`) to keep the agent running.
 
-The run always serves HQ's HTTP API (`serve.py`: uvicorn in this event loop, `create_app` over this run's services)
-and sends every command to it over HTTP (`api/`); `--serve-hq [HOST:]PORT` (local hosts only; default: any free port)
-picks where, so other HQ clients, e.g. the MCP server, can watch and command the run. HQ itself cannot share the
-database (one process per db).
+The run always serves HQ's HTTP API (`scripts/common/serve.py`: uvicorn in this event loop, `create_app` over this
+run's services) and sends every command to it over HTTP (`scripts/common/api/`); `--serve-hq [HOST:]PORT` (local hosts
+only; default: any free port) picks where, so other HQ clients, e.g. the MCP server, can watch and command the run. HQ
+itself cannot share the database (one process per db).
 
 The controller (`controller.py`) is a front end, not an actor: each tick it observes (`look.py`: asks HQ for the
 agent, waypoints, shipyards, gate construction, surveys, the dispatcher's scan and operations, `snapshot.py`), sets the
@@ -55,10 +55,10 @@ held ships stay untouched, and one is bought only if it pays back at the measure
 transports follow their own measured worth (`haul.py`, `phases/transports.py`): units the extractors dump at the site
 times what they fetch more elsewhere, less price impact and fuel; a spare ship hauls while that beats its trading.
 
-Phases only go forward; every action and every new reason to wait is a `Decision` in the report (`progress.py`),
-with the constants it used (`config.py`, each justified by a live number). The decisions are taken from game state,
-not from counters (fleet targets, running actors, the cached construction), so a resumed run never repeats a
-purchase or starts a second extraction. The waking (`waker.py`) follows the event bus: at once when a top-level
+Phases only go forward; every action and every new reason to wait is a `Decision` in the report (`progress.py`), with
+the constants it used (`config.py`, each justified by a live number). The decisions are taken from game state, not
+from counters (fleet targets, running actors, the cached construction), so a resumed run never repeats a purchase or
+starts a second extraction. The waking (`scripts/common/waker.py`) follows the event bus: at once when a top-level
 actor finishes, else every `tick_seconds` of clock time.
 """
 from scripts.startup.app import RunHooks, StartupOptions, run_startup

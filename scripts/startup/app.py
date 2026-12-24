@@ -6,15 +6,15 @@ from typing import Any
 
 import httpx
 
+from scripts.common.runtime import Clock, HqRuntime, SystemClock
+from scripts.common.serve import LOOPBACK, Launch, running_hq
+from scripts.common.waker import NextEvent, next_event_within
 from scripts.startup.config import StartupConfig
 from scripts.startup.controller import StartupController
 from scripts.startup.policy import contract_rule
 from scripts.startup.progress import Progress, load_progress
 from scripts.startup.register import API_BASE_URL, RegistrationError, ensure_agent_token
 from scripts.startup.reset import next_reset
-from scripts.startup.runtime import Clock, StartupRuntime, SystemClock
-from scripts.startup.serve import LOOPBACK, Launch, running_hq
-from scripts.startup.waker import NextEvent, next_event_within
 
 
 @dataclass
@@ -70,7 +70,7 @@ async def run_startup(options: StartupOptions, hooks: RunHooks | None = None) ->
         if agent is None or agent.agent.symbol != options.symbol.upper():
             other = agent and agent.agent.symbol
             raise RegistrationError(f"{options.token_file} is the token of {other}, not {options.symbol}")
-        rt = StartupRuntime(hq, hooks.clock or SystemClock(), agent.agent.symbol)
+        rt = HqRuntime(hq, hooks.clock or SystemClock(), agent.agent.symbol)
         controller = StartupController(rt, progress, options.config, options.report)
         return await controller.run(hooks.next_event)
 

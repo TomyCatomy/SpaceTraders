@@ -4,7 +4,7 @@ from datetime import datetime
 from types import SimpleNamespace
 from typing import Any
 
-from scripts.startup.api import HqClient
+from scripts.common.api import HqClient
 from scripts.startup.observe import Observation
 
 

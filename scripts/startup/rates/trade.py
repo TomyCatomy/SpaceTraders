@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from scripts.startup.api import HqClient, LedgerEntry
+from scripts.common.api import HqClient, LedgerEntry
 from scripts.startup.rates.model import TradeRate
 
 POOL_KIND = "multi_ship"  # the trade pool's actor kind; a ship lent out is written under its borrower's kind

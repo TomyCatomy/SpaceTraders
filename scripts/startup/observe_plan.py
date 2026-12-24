@@ -1,7 +1,7 @@
 """The reads behind the gate plan: the supply chain and each gate material's exporting markets."""
 from typing import TYPE_CHECKING
 
-from scripts.startup.api import Market
+from scripts.common.api import Market
 from scripts.startup.plan import Maker, chain_goods, pick_maker
 from scripts.startup.snapshot import Snapshot
 

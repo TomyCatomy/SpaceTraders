@@ -8,7 +8,7 @@ not ended after twice that time, or the gate completes, the test ends with what 
 import logging
 from datetime import datetime, timedelta
 
-from scripts.startup.api import HqClient, HqUnavailable
+from scripts.common.api import HqClient, HqUnavailable
 from scripts.startup.config import StartupConfig
 from scripts.startup.experiment_record import FeedTest
 from scripts.startup.gate_caps import surplus

@@ -7,7 +7,7 @@ from support.startup_obs import NOW, observation, progress, views
 from actors.jobs import ShipInfo
 from actors.supply_market import SupplyPlanState, supply_market_job
 from models.systems.supply_chain import SupplyChain
-from scripts.startup.api import BuyEntry, SlotEntry, StartOperation
+from scripts.common.api import BuyEntry, SlotEntry, StartOperation
 from scripts.startup.config import SHUTTLE
 from scripts.startup.phases import decide
 from scripts.startup.plan import BUY, EXTRACT, Maker, build_plan, feed_targets, feed_units

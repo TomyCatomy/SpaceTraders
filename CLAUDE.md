@@ -47,7 +47,9 @@ may import each other's `_private` names; code outside a package imports from it
 - `runtime/` – actor runtime: state, `Actor`/`ActorRunner`/`Supervisor`, `StateStore`, cache tables and `FetchCache`, write-back, ledger, control commands, events, api_usage; `runtime/budget/` owns the agent's credits.
 - `actors/` – concrete actors: fetch, navigate/travel/jump, contracts, supply, trade, dispatcher, jobs, scout/explore, buy_ships, prospect, construction/build_gate, mining/extraction, `operations/` (read model), `automation/` (rules, targets).
 - `hq/` – FastAPI headquarters HTTP API (routes, SSE events, services, settings); calls the `Dispatcher`; nothing in `runtime/` or `actors/` imports `hq`.
-- `scripts/startup/` – startup script (phases BOOT -> ... -> DONE): a pure client of HQ's HTTP API. `serve.py` starts HQ
+- `scripts/common/` (shared: HQ client, serve, decision loop, record) and `scripts/expand/` (`docs/design/expand.md`):
+  scripts share code only through `common/` and never import one another.
+- `scripts/startup/` – startup script (phases BOOT -> ... -> DONE): a pure client of HQ's HTTP API. `scripts/common/serve.py` starts HQ
   in the same process through `hq/launch.py`; `register.py` (using `client/`) is the one other exception.
   `tests/test_startup_imports.py` refuses any other import of `actors`, `client`, `hq`, `models` or `runtime`.
 - Tests: shared harness in `tests/harness/` (`FakeServer`, crash injection, `assert_crash_safe`; import as `harness.*`); helpers in `tests/support/<topic>.py` (`support.<topic>`); test files never import each other. Every actor gets a crash-replay test, and `tests/test_step_lint.py` checks its steps.

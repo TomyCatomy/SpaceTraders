@@ -3,7 +3,7 @@ from support.startup import GATE, config
 from support.startup_obs import NOW, observation, progress
 
 from models.systems.supply_chain import SupplyChain
-from scripts.startup.api import Price, StartOperation, UpdateOperation
+from scripts.common.api import Price, StartOperation, UpdateOperation
 from scripts.startup.phases import decide
 from scripts.startup.plan import Maker, build_plan
 from scripts.startup.plan.worth import load_profit
@@ -59,7 +59,7 @@ def test_below_high_a_feed_may_still_lose():
 def _running(loss: int):
     state = {"kind": "supply_plan", "actor_id": "s1", "ship": "A-3", "market": MAKER, "good": "IRON",
              "source": "buy", "max_loss_per_unit": loss}
-    from scripts.startup.api import RunningActor
+    from scripts.common.api import RunningActor
     return dict(running=[RunningActor.model_validate(state)],
                 operations={"s1": {"id": "s1", "kind": "supply_market", "status": "running",
                                    "labels": ["startup", "startup:feed:IRON"]}})

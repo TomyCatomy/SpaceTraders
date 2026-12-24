@@ -1,8 +1,8 @@
 """From the rules a phase wants to the automation commands that make the dispatcher's stored rules so."""
 from typing import Any
 
+from scripts.common.api import AddRule, DeleteRule, OrderRules, Policy, Rule, SetAutomation, UpdateRule
 from scripts.startup.actions import Action
-from scripts.startup.api import AddRule, DeleteRule, OrderRules, Policy, Rule, SetAutomation, UpdateRule
 
 
 def _body(rule: Rule) -> dict[str, Any]:

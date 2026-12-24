@@ -6,7 +6,7 @@ close fuel station are preferred."""
 from dataclasses import dataclass, field
 from typing import Sequence
 
-from scripts.startup.api import FlightTime, HqClient, SiteRank
+from scripts.common.api import FlightTime, HqClient, SiteRank
 from scripts.startup.config import StartupConfig
 from scripts.startup.fleet import MINERS, SIPHONS, SURVEYORS
 

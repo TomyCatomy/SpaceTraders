@@ -13,7 +13,7 @@ from runtime.clock import FakeClock
 from runtime.state import Status
 from runtime.store import StateStore
 from runtime.supervisor import Supervisor
-from scripts.startup.api import HqClient
+from scripts.common.api import HqClient
 from scripts.startup.config import StartupConfig
 from scripts.startup.fuel_budget import keep_fuel_budget
 from scripts.startup.trade_budget import ROUTES

@@ -1,6 +1,6 @@
 """The trade pool's size follows its completed trades (sizing.py), one ship per `size_interval`."""
+from scripts.common.api import AddMembers
 from scripts.startup.actions import Action, wait
-from scripts.startup.api import AddMembers
 from scripts.startup.config import StartupConfig
 from scripts.startup.observe import Observation
 from scripts.startup.phases.traders import spares, trades_waiting

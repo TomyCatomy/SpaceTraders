@@ -2,8 +2,8 @@
 moved into the oldest, and the emptied ones stopped, so the probes split the markets instead of overlapping. Bare
 single-probe scout jobs are stopped and released: the `scout` rule joins them to the pool (or starts it), and a
 restart between the stop and the join only leaves idle probes for that rule."""
+from scripts.common.api import MoveMembers, RunningActor, StopOperation
 from scripts.startup.actions import Action
-from scripts.startup.api import MoveMembers, RunningActor, StopOperation
 from scripts.startup.observe import Observation
 
 

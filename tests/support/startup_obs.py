@@ -10,7 +10,7 @@ from actors.trade import TradeState
 from models.systems.waypoint import Waypoint
 from runtime.clock import FakeClock
 from runtime.state import BaseState
-from scripts.startup.api import RunningActor, ScoutPlan
+from scripts.common.api import RunningActor, ScoutPlan
 from scripts.startup.observe import Observation
 from scripts.startup.progress import Phase, Progress
 from support.startup import A1, GATE, Y1, Y2

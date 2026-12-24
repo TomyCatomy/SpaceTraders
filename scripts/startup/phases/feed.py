@@ -1,6 +1,6 @@
 """FEED: keep the gate materials' makers supplied with their inputs, a window's worth at a time (never a burst)."""
+from scripts.common.api import SlotEntry, StartOperation
 from scripts.startup.actions import Action, wait
-from scripts.startup.api import SlotEntry, StartOperation
 from scripts.startup.config import StartupConfig
 from scripts.startup.experiment import held_market
 from scripts.startup.feed_needs import feed_needs, loss_cap

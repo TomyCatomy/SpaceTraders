@@ -24,7 +24,7 @@ from runtime.events import EventBus
 from runtime.store import StateStore
 from runtime.supervisor import Supervisor
 from runtime.trade_settings import TradeSettings
-from scripts.startup.api import HqClient
+from scripts.common.api import HqClient
 from support.dispatcher import settle, world
 
 

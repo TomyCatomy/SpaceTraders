@@ -3,7 +3,7 @@ import httpx
 from support.hq import running_hq
 
 from actors.dispatcher import DispatcherPolicy
-from scripts.startup.api import ErrorKind, HqClient, Policy, Rule, StopOperation
+from scripts.common.api import ErrorKind, HqClient, Policy, Rule, StopOperation
 from scripts.startup.rules import rule_commands
 
 

@@ -4,10 +4,11 @@ import argparse
 import asyncio
 import json
 import logging
-import signal
 import sys
 from pathlib import Path
 
+from scripts.common.cli import stop_on_signals
+from scripts.common.serve import parse_bind
 from scripts.startup.app import RunHooks, StartupOptions, run_startup
 from scripts.startup.config import StartupConfig
 from scripts.startup.register import (
@@ -16,7 +17,6 @@ from scripts.startup.register import (
     RegistrationError,
     account_token,
 )
-from scripts.startup.serve import parse_bind
 
 
 def parser() -> argparse.ArgumentParser:
@@ -50,13 +50,6 @@ def options(args: argparse.Namespace) -> StartupOptions:
                           report=args.report or Path(f"startup-{symbol}.json"),
                           config=config, account_token=account_token(args.account_token_file, args.env_file),
                           serve_hq=parse_bind(args.serve_hq) if args.serve_hq else None)
-
-
-def stop_on_signals() -> None:
-    """Interrupt and terminate both stop the run cleanly. A shell that starts it in the background ignores the
-    interrupt, so the default handler is put back; `asyncio.run` then cancels the run on it."""
-    signal.signal(signal.SIGINT, signal.default_int_handler)
-    signal.signal(signal.SIGTERM, lambda *_: signal.raise_signal(signal.SIGINT))
 
 
 def main(argv: list[str] | None = None) -> int:

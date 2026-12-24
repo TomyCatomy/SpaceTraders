@@ -1,5 +1,5 @@
 """The supply chain walked down from the gate materials (pure): every input of every maker, to any depth."""
-from scripts.startup.api import SupplyChain
+from scripts.common.api import SupplyChain
 from scripts.startup.plan.build import pick_maker, source_of
 from scripts.startup.plan.model import BUY, EXTRACT, GatePlan, Maker
 

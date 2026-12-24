@@ -8,8 +8,8 @@ from actors.extraction.candidates import most_promising
 from actors.jobs import JOBS, JobContext, ShipInfo
 from runtime.cache import SqlFetchCache
 from runtime.store import StateStore
+from scripts.common.api import AddMembers, RemoveMembers
 from scripts.startup import run_startup
-from scripts.startup.api import AddMembers, RemoveMembers
 from scripts.startup.observe_survey import COMMAND_SURVEY_RULE
 from scripts.startup.phases.command import command_ship
 from scripts.startup.policy import COMMAND_SURVEYED, SURVEYS_DONE, command_survey_wanted, desired_policy

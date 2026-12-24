@@ -1,5 +1,5 @@
 """The automation rules each phase wants: the idle-ship rules, built from the phase and what the controller sees."""
-from scripts.startup.api import Do, Join, Match, Policy, Rule, Start
+from scripts.common.api import Do, Join, Match, Policy, Rule, Start
 from scripts.startup.buying import park_yards, watch_markets
 from scripts.startup.choice import CONTRACT
 from scripts.startup.config import StartupConfig

@@ -1,20 +1,17 @@
-"""The controller's durable record (`Progress`): phase, milestones, decisions and credits over time, in one JSON file.
-
-It is both the report and the controller's memory across restarts: written atomically (temp file + rename) after
-every change, read back at start. Everything else the controller decides from is read from the game (the cache, the
-actor store), so a lost report only loses history, never correctness.
-"""
-import os
+"""The controller's durable record (`Progress`): the shared record (`scripts/common/progress.py`) plus what the startup
+remembers. Everything else it decides from is read from the game (the cache, the actor store), so a lost report only
+loses history, never correctness."""
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel
-
+from scripts.common.progress import Decision, Record, load_record, save_record
 from scripts.startup.datarow import DataRow
 from scripts.startup.experiment_record import FeedTest
 from scripts.startup.plan import GatePlan
+
+__all__ = ["Decision", "Phase", "Progress", "load_progress", "save_progress"]
 
 
 class Phase(StrEnum):
@@ -34,29 +31,10 @@ class Phase(StrEnum):
         return order.index(self) >= order.index(other)
 
 
-class Decision(BaseModel):
-    at: datetime
-    phase: Phase
-    key: str  # what it is about, e.g. "buy:SHIP_PROBE", "policy", "gate"
-    text: str  # the decision and why
-    ok: bool | None = None  # the command's outcome (None: no command)
-    error: str | None = None
-
-
-class Progress(BaseModel):
-    agent: str
+class Progress(Record):
     faction: str | None = None
-    token_file: str | None = None  # where the token is (never the token itself)
-    db: str | None = None
     target_credits: int
-    config: dict[str, Any] = {}
     phase: Phase = Phase.BOOT
-    started_at: datetime | None = None
-    finished_at: datetime | None = None
-    runs: int = 0  # process starts (1 + restarts)
-    milestones: dict[str, datetime] = {}  # phase or event -> first reached
-    decisions: list[Decision] = []
-    credits: list[tuple[datetime, int]] = []  # samples
     fleet: dict[str, list[str]] = {}  # ship class -> ships, as last seen
     command_mode: str = "contract"  # what the command ship does: "contract" or "trade" (choice.py)
     command_mode_at: datetime | None = None  # since when
@@ -65,7 +43,6 @@ class Progress(BaseModel):
     feeders: list[str] = []  # ships kept for feeding the gate's makers (phases/feed.py)
     borrowed_feeders: list[str] = []  # ... of them, those on loan from the trade pool
     lasting_loans: list[str] = []  # the borrowed ones that are not for a scarce input
-    attempts: dict[str, datetime] = {}  # action key -> last time it was started (for retry pacing)
     extraction_sites: list[str] = []  # the sites the last extraction start named (a refused start counts against them)
     refused_sites: dict[str, int] = {}  # site -> starts that named it and were refused
     frozen: bool | None = None  # the world's market simulation looks frozen (freeze_note.py); None: not judged yet
@@ -83,26 +60,11 @@ class Progress(BaseModel):
     next_stage: dict[str, list[str]] = {}  # the gate's connected systems -> their shipyards (cfg.next_hooks)
     gate_base_prices: dict[str, int] = {}  # gate good -> its first read price (gate_caps.py)
     feed_test: FeedTest | None = None  # the one feeding pause (experiment.py)
-    waits: dict[str, str] = {}  # key -> the last reason logged for waiting (logged again only when it changes)
-
-    def reach(self, name: str, at: datetime) -> bool:
-        """Record a milestone the first time; True if it is new."""
-        if name in self.milestones:
-            return False
-        self.milestones[name] = at
-        return True
-
-    def since(self, key: str, now: datetime) -> float | None:
-        """Seconds since the action `key` was last started (None: never)."""
-        last = self.attempts.get(key)
-        return None if last is None else (now - last).total_seconds()
 
 
 def load_progress(path: Path) -> Progress | None:
-    return Progress.model_validate_json(path.read_text()) if path.is_file() else None
+    return load_record(Progress, path)
 
 
 def save_progress(progress: Progress, path: Path) -> None:
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(progress.model_dump_json(indent=2))
-    os.replace(tmp, path)
+    save_record(progress, path)

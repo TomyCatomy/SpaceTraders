@@ -3,8 +3,8 @@ from support.startup import config
 from support.startup_obs import NOW, observation, pool, progress
 
 from actors.buy_ships import BuyShipsState
+from scripts.common.api import AddMembers
 from scripts.startup.actions import Action
-from scripts.startup.api import AddMembers
 from scripts.startup.phases import decide
 from scripts.startup.progress import Phase
 

@@ -4,7 +4,7 @@ from support.startup_obs import observation as unscouted
 from support.startup_obs import parked, progress, scouted
 
 from models.systems.waypoint import Waypoint, WaypointTrait
-from scripts.startup.api import StartActor
+from scripts.common.api import StartActor
 from scripts.startup.buying import park_yards, probes_base, probes_wanted
 from scripts.startup.phases import decide
 from scripts.startup.phases.topup import topup

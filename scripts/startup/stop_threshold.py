@@ -3,8 +3,8 @@ request use near `cfg.usage_target`: up when above it (fewer trade stops), down 
 one move per `cfg.threshold_interval`, none within `cfg.usage_band`, at most half as much again or half less."""
 from datetime import datetime
 
+from scripts.common.api import HqUnavailable, SetTradingSettings
 from scripts.startup.actions import Action
-from scripts.startup.api import HqUnavailable, SetTradingSettings
 from scripts.startup.config import StartupConfig
 from scripts.startup.progress import Progress
 

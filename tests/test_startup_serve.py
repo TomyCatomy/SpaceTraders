@@ -6,9 +6,9 @@ from support.hq import on_loop
 from support.startup import hooks, options, world
 
 from runtime.store import StateStore
+from scripts.common.api import HqClient
+from scripts.common.serve import parse_bind
 from scripts.startup import Phase, run_startup
-from scripts.startup.api import HqClient
-from scripts.startup.serve import parse_bind
 
 
 def test_parse_bind_takes_local_hosts_only():

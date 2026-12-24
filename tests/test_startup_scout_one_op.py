@@ -17,7 +17,7 @@ from runtime.cache import SqlFetchCache
 from runtime.state import Status
 from runtime.store import StateStore
 from runtime.supervisor import Supervisor
-from scripts.startup.api import MoveMembers, StopOperation, UpdateRule
+from scripts.common.api import MoveMembers, StopOperation, UpdateRule
 from scripts.startup.phases.scouts import consolidate_scouts
 from scripts.startup.policy import scout_rule
 

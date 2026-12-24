@@ -1,8 +1,9 @@
 """`observe`: fill an `Observation` from HQ's answers (`snapshot.py`), the computed views among them."""
 import logging
 
+from scripts.common.api import DispatcherView, HqUnavailable
+from scripts.common.runtime import HqRuntime
 from scripts.startup import trade_budget
-from scripts.startup.api import DispatcherView, HqUnavailable
 from scripts.startup.config import StartupConfig
 from scripts.startup.fleet import SURVEYORS
 from scripts.startup.fuel_budget import keep_fuel_budget
@@ -15,7 +16,6 @@ from scripts.startup.observe_survey import observe_survey
 from scripts.startup.observe_trade import observe_trade
 from scripts.startup.observe_yards import observe_yards
 from scripts.startup.progress import Phase
-from scripts.startup.runtime import StartupRuntime
 from scripts.startup.sites import crews_of, site_views
 from scripts.startup.snapshot import Snapshot, take_snapshot
 
@@ -23,7 +23,7 @@ SNAPSHOT_TRIES = 3
 log = logging.getLogger("startup")
 
 
-async def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: Phase | None = None,
+async def observe(rt: HqRuntime, cfg: StartupConfig | None = None, phase: Phase | None = None,
                   feeders=()) -> Observation | None:
     """What the controller sees; with `cfg` and a `phase` from TRADE on also the income and cargo views.
     None: HQ did not answer."""
@@ -43,7 +43,7 @@ def _ids(view: DispatcherView) -> list[str]:
     return [a.actor_id for a in view.actors]
 
 
-async def _build(rt: StartupRuntime, snap: Snapshot, cfg: StartupConfig | None, phase: Phase | None,
+async def _build(rt: HqRuntime, snap: Snapshot, cfg: StartupConfig | None, phase: Phase | None,
                  feeders) -> Observation:
     now, view = rt.clock.now(), snap.view
     obs = Observation(now=now, feeders=set(feeders), ships={s.symbol: s for s in view.ships}, running=view.actors,

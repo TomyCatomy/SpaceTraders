@@ -3,7 +3,7 @@ from support.startup import config
 from support.startup_obs import NOW, observation, pool, progress
 
 from actors.supply_market import SupplyPlanState
-from scripts.startup.api import AddMembers, RunningActor
+from scripts.common.api import AddMembers, RunningActor
 from scripts.startup.income import Income
 from scripts.startup.phases.feed_crew import give_back, once_per_ship
 from scripts.startup.phases.refill import refill

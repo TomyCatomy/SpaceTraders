@@ -1,7 +1,7 @@
 """Feeding stops for a gate material once what is left of it is not worth it (feed_needs.py): its whole upstream
 chain, not the shared inputs."""
+from scripts.common.api import AddMembers, SetExtractionSale, StopOperation, UpdateOperation
 from scripts.startup.actions import Action
-from scripts.startup.api import AddMembers, SetExtractionSale, StopOperation, UpdateOperation
 from scripts.startup.config import StartupConfig
 from scripts.startup.feed_needs import feed_needs
 from scripts.startup.feeders import FEED_LABEL

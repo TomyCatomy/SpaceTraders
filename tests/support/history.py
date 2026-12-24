@@ -8,7 +8,7 @@ from hq import errors
 from hq.deps import get_cache, get_services
 from hq.routes import game, ledger, supply_chain
 from runtime.cache import SqlFetchCache
-from scripts.startup.api import HqClient
+from scripts.common.api import HqClient
 from support.cache import new_cache
 from support.startup_obs import NOW
 

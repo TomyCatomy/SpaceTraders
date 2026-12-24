@@ -1,7 +1,7 @@
 """The reads behind the command ship's survey tour: whether it has sites to survey, and whether it has started."""
 from typing import TYPE_CHECKING
 
-from scripts.startup.api import HqClient
+from scripts.common.api import HqClient
 from scripts.startup.config import StartupConfig
 from scripts.startup.fleet import MINERS, SURVEYORS
 

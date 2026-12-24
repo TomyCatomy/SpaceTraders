@@ -1,6 +1,6 @@
 """Siphon drones added to the config after the extraction started: bought, joined to it, given idle transports."""
+from scripts.common.api import AddMembers, RunningActor
 from scripts.startup.actions import Action, wait
-from scripts.startup.api import AddMembers, RunningActor
 from scripts.startup.buying import owned, purchase
 from scripts.startup.config import SIPHON, StartupConfig
 from scripts.startup.fleet import HAULERS, SIPHONS

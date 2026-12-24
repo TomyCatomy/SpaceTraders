@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock, Mock
 from support.startup import config
 from support.startup_obs import NOW, progress
 
+from scripts.common.api import ErrorKind, Result, StopOperation
 from scripts.startup.actions import Action
-from scripts.startup.api import ErrorKind, Result, StopOperation
 from scripts.startup.controller import StartupController
 
 REFUSED = Result(ok=False, error="already finished", error_kind=ErrorKind.CONFLICT)

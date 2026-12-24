@@ -6,7 +6,7 @@ from support.startup import config
 from support.startup_obs import NOW, observation, pool, progress
 
 from actors.extraction import ExtractionState, SiteSpec
-from scripts.startup.api import AddMembers, LedgerEntry, RemoveMembers, TradeRound
+from scripts.common.api import AddMembers, LedgerEntry, RemoveMembers, TradeRound
 from scripts.startup.haul import Haul
 from scripts.startup.haul import measure as measure_haul
 from scripts.startup.phases.pool_size import resize

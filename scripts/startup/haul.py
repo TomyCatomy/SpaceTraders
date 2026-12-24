@@ -4,7 +4,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from scripts.startup.api import LedgerEntry, RunningActor, ShipInfo
+from scripts.common.api import LedgerEntry, RunningActor, ShipInfo
 from scripts.startup.config import SHUTTLE, StartupConfig
 
 HOUR = 3600.0

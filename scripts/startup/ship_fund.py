@@ -2,8 +2,8 @@
 saved for and nothing else takes the money. It holds one ship's price at a time; HQ keeps the budget."""
 import logging
 
+from scripts.common.api import HqClient, HqUnavailable
 from scripts.startup.actions import Action
-from scripts.startup.api import HqClient, HqUnavailable
 from scripts.startup.observe import Observation
 from scripts.startup.progress import Progress
 

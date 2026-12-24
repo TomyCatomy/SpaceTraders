@@ -1,7 +1,7 @@
 """The gate's trickle, FLEET to EXTRACTION: BuildGate alongside growth; and its price caps and buyers, every phase."""
+from scripts.common.api import UpdateOperation
 from scripts.startup import gate_caps as g
 from scripts.startup.actions import Action, start, wait
-from scripts.startup.api import UpdateOperation
 from scripts.startup.config import StartupConfig
 from scripts.startup.observe import Observation
 from scripts.startup.phases.common import fetch

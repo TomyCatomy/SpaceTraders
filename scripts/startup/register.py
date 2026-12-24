@@ -8,6 +8,7 @@ from pydantic import BaseModel
 # The approved exception to "HQ only": registering comes before there is an agent for HQ to run.
 from client.client import API_BASE_URL
 from client.httpx_wrapping.internal_client import InternalClient
+from scripts.common.tokens import read_env_file, read_token
 
 ACCOUNT_TOKEN_VARIABLE = "SPACETRADERS_ACCOUNT_TOKEN"
 
@@ -28,16 +29,6 @@ class RegistrationError(RuntimeError):
     """Registering failed; the message never holds a token."""
 
 
-def read_env_file(path: str | Path) -> dict[str, str]:
-    """`KEY=value` lines of a dotenv file ({} if it does not exist)."""
-    path = Path(path)
-    if not path.is_file():
-        return {}
-    pairs = (line.strip().split("=", 1) for line in path.read_text().splitlines()
-             if "=" in line and not line.strip().startswith("#"))
-    return {key.strip(): value.strip().strip("'\"") for key, value in pairs}
-
-
 def account_token(token_file: str | None, env_file: str, environ: dict[str, str] | None = None) -> str | None:
     """The account token (needed to register): from `token_file`, else SPACETRADERS_ACCOUNT_TOKEN in the environment,
     else in `env_file`."""
@@ -45,11 +36,6 @@ def account_token(token_file: str | None, env_file: str, environ: dict[str, str]
         return Path(token_file).read_text().strip() or None
     env = os.environ if environ is None else environ
     return env.get(ACCOUNT_TOKEN_VARIABLE) or read_env_file(env_file).get(ACCOUNT_TOKEN_VARIABLE) or None
-
-
-def read_token(path: Path) -> str | None:
-    """The agent token saved by an earlier run (None: not registered yet)."""
-    return (path.read_text().strip() or None) if path.is_file() else None
 
 
 async def ensure_agent_token(path: Path, symbol: str, faction: str, account: str | None, *,

@@ -1,6 +1,6 @@
 """GATE and EARN: buy the gate's buyers and run BuildGate to completion; then earn until the target."""
+from scripts.common.api import SlotEntry, StartOperation
 from scripts.startup.actions import Action, start, wait
-from scripts.startup.api import SlotEntry, StartOperation
 from scripts.startup.buying import owned, purchase
 from scripts.startup.config import SHUTTLE, StartupConfig
 from scripts.startup.fleet import HAULERS

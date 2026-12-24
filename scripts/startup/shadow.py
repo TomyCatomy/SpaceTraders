@@ -4,7 +4,7 @@ import logging
 from datetime import timedelta
 from typing import Any
 
-from scripts.startup.api import HqClient
+from scripts.common.api import HqClient
 from scripts.startup.checks import check
 from scripts.startup.checks.reads import check_reads
 from scripts.startup.config import StartupConfig

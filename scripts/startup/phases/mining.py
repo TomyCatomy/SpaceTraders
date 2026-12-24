@@ -1,6 +1,6 @@
 """The mining site added to a running extraction that started without it, one member command a tick."""
+from scripts.common.api import AddMembers, RemoveMembers, RunningActor, SetExtractionSale, Site, StopOperation, given
 from scripts.startup.actions import Action, wait
-from scripts.startup.api import AddMembers, RemoveMembers, RunningActor, SetExtractionSale, Site, StopOperation, given
 from scripts.startup.config import StartupConfig
 from scripts.startup.crew import Crew, named_site, share, site_miners
 from scripts.startup.feed_needs import feed_needs

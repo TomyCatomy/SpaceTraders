@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from typing import Any, Sequence
 
-from scripts.startup.api import SlotEntry, StartOperation
+from scripts.common.api import SlotEntry, StartOperation
 from scripts.startup.config import StartupConfig
 from scripts.startup.fleet import HAULERS, MINERS, SIPHONS, SURVEYORS
 from scripts.startup.observe import Observation

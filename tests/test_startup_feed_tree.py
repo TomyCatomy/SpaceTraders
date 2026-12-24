@@ -3,7 +3,7 @@ from support.startup import GATE, config
 from support.startup_obs import NOW, observation, progress
 
 from models.systems.supply_chain import SupplyChain
-from scripts.startup.api import StartOperation
+from scripts.common.api import StartOperation
 from scripts.startup.phases import decide
 from scripts.startup.plan import BUY, EXTRACT, GatePlan, Maker, build_plan, feed_targets, wanted_goods
 from scripts.startup.progress import Phase

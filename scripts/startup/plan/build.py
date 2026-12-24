@@ -1,7 +1,7 @@
 """Build a GatePlan from what is read: the construction site, the supply chain and the makers' markets (pure)."""
 from datetime import datetime
 
-from scripts.startup.api import SupplyChain
+from scripts.common.api import SupplyChain
 from scripts.startup.plan.model import BUY, EXTRACT, GatePlan, InputPlan, Maker, MaterialPlan
 
 SUPPLY_ORDER = ["SCARCE", "LIMITED", "MODERATE", "HIGH", "ABUNDANT"]

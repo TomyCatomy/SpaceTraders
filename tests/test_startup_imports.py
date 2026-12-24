@@ -11,7 +11,6 @@ PACKAGES = ("common", "startup", "expand")
 ALLOWED = {
     # The launcher starts HQ, in its own process, through HQ's one entry point; then it is an HTTP client like any.
     ("common/serve.py", "hq.launch"),
-    ("startup/serve.py", "hq.launch"),
     # Registering comes before there is an agent for HQ to run: it calls the game itself.
     ("startup/register.py", "client.client"),
     ("startup/register.py", "client.httpx_wrapping.internal_client"),

@@ -2,7 +2,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from scripts.startup.api import RunningActor, ScoutPlan, ShipInfo, SupplyChain, Waypoint
+from scripts.common.api import RunningActor, ScoutPlan, ShipInfo, SupplyChain, Waypoint
 from scripts.startup.cargo import CargoOption
 from scripts.startup.fleet import COMMAND, HAULERS, by_class
 from scripts.startup.haul import Haul

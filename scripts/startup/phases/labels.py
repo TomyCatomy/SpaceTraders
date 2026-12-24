@@ -1,8 +1,8 @@
 """LABELS: the operations the run owns carry `startup` and the phase they were first seen in (an operator's filter)."""
 from dataclasses import replace
 
+from scripts.common.api import UpdateOperation
 from scripts.startup.actions import Action
-from scripts.startup.api import UpdateOperation
 from scripts.startup.observe import Observation
 from scripts.startup.progress import Phase
 
