@@ -25,12 +25,10 @@ def test_the_rate_is_what_is_left_over_the_hours_left():
     assert rate(10, _plan(), NOW + timedelta(hours=30), 24.0) == 10
 
 
-def test_idle_credits_add_two_traders():
+def test_idle_credits_add_no_traders():
     from scripts.startup.phases.refill import pool_target
     obs, run = observation("FPHHHHH", credits=CFG.gate_surplus), progress(Phase.GATE)
-    assert pool_target(obs, run, CFG) == CFG.trade_ships + 2
-    obs.credits -= 1
-    assert pool_target(obs, run, CFG) == CFG.trade_ships
+    assert pool_target(obs, run, CFG) == CFG.trade_ships  # only what the trades measure changes the size
 
 
 def test_with_idle_credits_the_running_gate_may_borrow_more_buyers():

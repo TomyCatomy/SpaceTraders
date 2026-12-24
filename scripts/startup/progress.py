@@ -72,6 +72,8 @@ class Progress(BaseModel):
     freeze_since: datetime | None = None  # since when it looks frozen
     ship_fund: int = 0  # the ship fund's target (ship_fund.py)
     reset_at: datetime | None = None  # the server's next reset (reset.py)
+    pool_size: int | None = None  # the trade pool's measured size (phases/pool_size.py); None: not judged yet
+    sized_at: datetime | None = None  # when it last moved or was judged
     pool_target_cut: list[str] = []  # pool ships the script deliberately took out for good: each cuts the pool's target
     plan: GatePlan | None = None  # the gate plan (phases/plan.py); kept across restarts
     checks: dict[str, Any] = {}  # the effect checks' clocks (checks/)

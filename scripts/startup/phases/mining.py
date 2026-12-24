@@ -26,6 +26,7 @@ def add_mining(obs: Observation, progress: Progress, cfg: StartupConfig, op: Run
     site for the wanted goods no site yields (`further.py`). With all there, the `mining_started` milestone.
     """
     miners = obs.classes().get(MINERS, [])[:cfg.miners]
+    miners = [m for m in miners if m not in op.transports]  # a drone that carries for the sites stays a transport
     if not miners:
         return []
     sites = [s for s in op.sites if s.mode == "MINE"]
@@ -101,9 +102,8 @@ def further_site(obs: Observation, progress: Progress, cfg: StartupConfig, op: R
     rest = [c for c in view.choices if c.waypoint not in taken and hits(c, missing) and view.within(c.waypoint, crew)]
     choice = usable_choice(SiteView(choices=rest), progress.refused_sites, missing)
     if choice is None:
-        others = [w for w in view.reachable if w not in taken]
-        if free and others and not any(view.within(w, movers) for w in others):
-            return _join(obs, progress, cfg, op, "extractor", free, sites[0].waypoint)  # no second site in range
+        if free:  # they mine at the first site meanwhile; a further site takes them from there
+            return _join(obs, progress, cfg, op, "extractor", free, sites[0].waypoint)
         return [wait("extraction", f"another mining site follows: no surveyed one yields {', '.join(missing)} yet")]
     if not free:
         if len(donor.extractors) < 2:

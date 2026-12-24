@@ -11,9 +11,20 @@ class FleetSettings(PlanSettings):
     the ships trading does not need (phases/traders.py), and more ships are bought when trading or feeding want them,
     saved for in the ship fund (ship_fund.py).
     """
-    # While every pool ship is busy and trading pays, buy one more trader, up to this many ships trading at once
-    # (a guess: more would press the same routes; a ship lent to the gate does not trade and is replaced).
-    trade_ships_max: int = 12
+    # The trade pool's size is measured, with no cap (sizing.py): every `size_interval` it moves one ship towards
+    # what the completed rounds of the last `size_window` pay for.
+    size_window: float = 3600.0  # seconds of completed trade rounds looked at
+    size_interval: float = 600.0  # seconds between moves of one ship
+    size_busy_share: float = 0.8  # the share of its time a trader is taken to trade (the rest: waiting for a route)
+    size_floor: float | None = None  # credits/h a trader must add to stay; None: `drone_rate` (other work's worth)
+    size_band: float = 0.25  # hysteresis: one more needs floor x (1 + this), one leaves below floor x (1 - this)
+    size_min_rounds: int = 10  # fewer completed rounds in the window judge nothing
+    # A transport is worth the dumped units it would carry (haul.py). Selling more at a market lowers its price: the
+    # share lost on doubling the units sold there (a guess; live, G48 fell 34 -> 27 as our sales there began).
+    haul_price_impact: float = 0.5
+    # A feed may lose per input unit this share of what the gate material costs above its resting price, at least
+    # `feed_loss_per_unit`. Live: FAB_MATS 3,900 against 1,234 while IRON lost 235 a unit: a cap of 200 bought none.
+    feed_premium_share: float = 0.25
     # No ship is bought that would not earn its price back before the gate is finished (gate_eta.py), after that
     # before the server reset, and never later than this (payback.py). A shuttle (about 110k) at 20k/h: 5.5 h.
     ship_payback_hours: float = 12.0

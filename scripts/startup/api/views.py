@@ -34,6 +34,7 @@ class DispatcherView(BaseModel):
     policy: dict[str, Any]
     refused: dict[str, list[str]]
     leased: list[str]
+    held: list[str] = []
     incoming: int
     actors: list[RunningActor]
     operations: list[dict[str, Any]]

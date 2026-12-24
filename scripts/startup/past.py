@@ -23,8 +23,9 @@ async def take_past(hq: "HqClient", snap: "Snapshot", system: str, cfg: StartupC
     await take_checked(hq, snap, now)
     if phase.at_least(Phase.TRADE):
         window = now - timedelta(seconds=cfg.choice_window)
-        snap.trades = await hq.ledger_groups("actor_id", "ship", "kind", since=window)
         snap.contract_entries = await hq.ledger(actor_kind="contract_plan", since=window)
+        recent = now - timedelta(seconds=cfg.size_window)
+        snap.extraction_entries = await hq.ledger(actor_kind="extraction", since=recent)
     if phase.at_least(Phase.PLAN):
         snap.resting = await hq.price_lows(system, now - timedelta(seconds=cfg.gate_resting_window))
 

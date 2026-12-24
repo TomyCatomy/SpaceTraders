@@ -30,7 +30,17 @@ from scripts.startup.api.commands import (
     UpdateOperation,
 )
 from scripts.startup.api.computed import FlightTime, ScoutPlan, SiteRank
-from scripts.startup.api.game import Construction, Contract, Market, Outcome, Price, SupplyChain, Survey, Waypoint
+from scripts.startup.api.game import (
+    Construction,
+    Contract,
+    Market,
+    Outcome,
+    Price,
+    SupplyChain,
+    Survey,
+    TradeRound,
+    Waypoint,
+)
 from scripts.startup.api.history import LedgerEntry, LedgerGroup, MarketReads, PricePoint
 from scripts.startup.api.reads import HqUnavailable
 from scripts.startup.api.results import ErrorKind, Result
@@ -44,5 +54,6 @@ __all__ = [
     "SetTradingSettings",
     "FlightTime", "RunningActor", "ScoutPlan", "ShipInfo", "Site", "SiteRank", "SlotEntry", "Start", "StartActor",
     "StartOperation",
-    "StopOperation", "SupplyChain", "Survey", "Template", "UpdateOperation", "UpdateRule", "Waypoint", "given",
+    "StopOperation", "SupplyChain", "Survey", "Template", "TradeRound", "UpdateOperation", "UpdateRule", "Waypoint",
+    "given",
 ]

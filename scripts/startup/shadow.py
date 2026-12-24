@@ -63,7 +63,7 @@ async def situation(obs: Observation, progress: Progress, hq: HqClient, cfg: Sta
     rates = Rates(markets, await trade_rate(hq, pool, obs.now, members=obs.pool_members()),
                   await feed_rates(hq, progress.plan, obs.now, makers=obs.chain_makers))
     rule = Settings(LeaderRule(cfg.gate_surplus_multiple, cfg.gate_surplus_ahead), cfg.gate_surplus_buyers,
-                    max(0, cfg.trade_ships + cfg.surplus_traders - pool), max(0, cfg.feed_haulers - len(obs.feeders)))
+                    max(0, (progress.pool_size or cfg.trade_ships) - pool), max(0, cfg.feed_haulers - len(obs.feeders)))
     return Situation(obs.gate_needs, obs.credits, cfg.gate_surplus, rates, pool, max(0, pool - cfg.trade_ships),
                      len(obs.feeders), rule)
 

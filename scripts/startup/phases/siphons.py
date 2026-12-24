@@ -16,9 +16,9 @@ def siphons(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Pha
     """
     From EXTRACTION on, for the running extraction's gas giant site (FLEET bought the drones of a new run; this
     catches up a run that is past it): join free siphon drones to it, up to `siphons`; buy the ones still missing
-    (an ordinary BuyShips order: the budget decides, asked again after `buy_retry`); and, while the site's sizing
-    asks for more transports than there are, lend it an idle cargo ship (none while trades wait). No transport is
-    ever bought.
+    (an ordinary BuyShips order: the budget decides, asked again after `buy_retry`); and, while the transports'
+    worth is not yet measured (transports.py takes over then) and the site's sizing asks for more than there are,
+    lend it an idle cargo ship (none while trades wait). No transport is ever bought.
     """
     if not phase.at_least(Phase.EXTRACTION) or phase is Phase.DONE:
         return []
@@ -31,7 +31,7 @@ def siphons(obs: Observation, progress: Progress, cfg: StartupConfig, phase: Pha
     sold = any(SIPHON in types for types in obs.yards.values())
     if sold and owned(obs, SIPHON) < cfg.siphons:
         return [purchase(obs, progress, cfg, SIPHON, cfg.siphons)]
-    short = op.sizing.get("needed_ships", 0) > len(op.transports)
+    short = obs.haul is None and op.sizing.get("needed_ships", 0) > len(op.transports)
     if len(site.extractors) > 1 and short and not trades_waiting(obs) and (idle := obs.free(HAULERS)[:1]):
         return _add(obs, progress, cfg, op, "transport", idle, None)
     return []

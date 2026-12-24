@@ -57,6 +57,18 @@ def paused(obs: Observation, market: str, good: str, source: str, units: int, sh
                                                f"{supply_of(obs, market, good)} and {why}")
 
 
+def priced_out(obs: Observation, market: str, good: str, source: str, units: int, ship: str | None,
+               cap: int) -> Action | None:
+    """Why a buying feed would end at once: a unit loses more than `cap`, so its buyers would buy none."""
+    made = None if source == EXTRACT else profit(obs, market, good, source, units, ship)
+    info = obs.ships.get(ship) if ship else None
+    load = min(units, (info and info.cargo_capacity) or HOLD)
+    if made is None or -made / load <= cap:
+        return None
+    return wait(f"priced:feed:{market}:{good}", f"feed {good} to {market} not started: a unit would lose "
+                                                f"{-made / load:.0f} credits, over the {cap} the feed may lose")
+
+
 def stop_losses(obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Action]:
     """Running feeds that would keep buying at a loss into a HIGH maker: their loss limit goes to 0, so they buy no
     more at a loss, sell what they carry and end by themselves."""

@@ -45,9 +45,15 @@ automation rules the phase wants (`policy.py`, `rules.py`), and takes the phase'
    complete; without a pool its own shuttles are bought.
 7. EARN: contracts and trading go on until the credits reach the target. 8. DONE.
 
-From FLEET on, the trade pool is kept at `trade_ships` cargo ships (`phases/refill.py`): one that left it for good
-(taken into the extraction, lost) is bought again; ships lent out of it count as members. The phase's own purchases
-come first (FLEET: the fleet).
+From FLEET on, the trade pool's size is measured, with no cap (`sizing.py`, `phases/pool_size.py`): the completed
+trade rounds of the last `size_window`, best credits per hour first, are dealt out to ships that each trade
+`size_busy_share` of the time; a ship is worth having while its share earns at least the floor (`size_floor`, else a
+drone's rate, or what one more extraction transport would add if more), within `size_band` either way (hysteresis),
+and no more ships than routes earning it. The size moves one ship per `size_interval`. `phases/refill.py` brings the
+pool to it: surplus ships finish their round and leave, spare ones feed, join the extraction or buy for a contract,
+held ships stay untouched, and one is bought only if it pays back at the measured marginal rate. The extraction's
+transports follow their own measured worth (`haul.py`, `phases/transports.py`): units the extractors dump at the site
+times what they fetch more elsewhere, less price impact and fuel.
 
 Phases only go forward; every action and every new reason to wait is a `Decision` in the report (`progress.py`),
 with the constants it used (`config.py`, each justified by a live number). The decisions are taken from game state,

@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from scripts.startup.api import LedgerEntry, LedgerGroup
+from scripts.startup.api import LedgerEntry
+from scripts.startup.api.game import TradeRound
 from scripts.startup.config import StartupConfig
 from scripts.startup.contract_window import ContractWindow
 
@@ -41,21 +42,21 @@ def contract_rate(entries: list[LedgerEntry], now: datetime,
     return sum(e.amount for e in mine if e.at <= end) / span * HOUR, end
 
 
-def trade_rate(groups: list[LedgerGroup], pool: str, now: datetime, cfg: StartupConfig) -> float | None:
+def trade_rate(rounds: list[TradeRound], now: datetime, cfg: StartupConfig) -> float | None:
     """
-    Net credits per hour per ship of the trade pool `pool`: each ship's net from its first entry in the window to now,
-    over its hours, summed over the ships. None until the ships have together traded `min_rate_span` seconds.
-    `groups`: the window's ledger summed per actor_id, ship and kind.
+    Net credits per hour per ship from the pool's completed trade rounds (never the ledger's cash: goods bought and
+    not yet sold are no loss): each ship's rounds in the window over the time since its first one started, summed over
+    the ships. None until the ships have together traded `min_rate_span` seconds.
     """
-    mine = [g for g in groups if g.keys["actor_id"] == pool and g.keys["ship"]
-            and g.keys["kind"] in ("PURCHASE", "SELL")]
+    since = now - timedelta(seconds=cfg.choice_window)
+    done = [r for r in rounds if r.ship and r.finished_at is not None and r.finished_at >= since]
     first: dict[str, datetime] = {}
-    for g in mine:
-        first[g.keys["ship"]] = min(g.first_at, first.get(g.keys["ship"], g.first_at))
+    for r in done:
+        first[r.ship] = max(since, min(r.started_at, first.get(r.ship, r.started_at)))
     seconds = sum((now - at).total_seconds() for at in first.values())
     if seconds < cfg.min_rate_span:
         return None
-    return sum(g.net for g in mine) / seconds * HOUR
+    return sum(r.actual or 0 for r in done) / seconds * HOUR
 
 
 def offer_margin(contract: Any, reader: Any, system: str | None) -> int | None:

@@ -48,7 +48,7 @@ async def _build(rt: StartupRuntime, snap: Snapshot, cfg: StartupConfig | None, 
     now, view = rt.clock.now(), snap.view
     obs = Observation(now=now, feeders=set(feeders), ships={s.symbol: s for s in view.ships}, running=view.actors,
                       policy=view.policy, operations={op["id"]: op for op in view.operations}, history=view.history,
-                      incoming=view.incoming, leased=set(view.leased), scanned_at=view.scanned_at,
+                      incoming=view.incoming, leased=set(view.leased), held=set(view.held), scanned_at=view.scanned_at,
                       refused_surveys=list(view.refused.get("survey_sites", [])))
     agent = snap.agent
     if agent is None:

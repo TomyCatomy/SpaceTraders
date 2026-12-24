@@ -22,8 +22,9 @@ PRICE_ESTIMATES = {
 CARGO_ESTIMATES = {SHUTTLE: 40, HAULER: 80}
 
 
-# Keys a stored report's config may still hold: sites have no store ship, and the gate has one price formula.
-_DROPPED = ("stores", "gate_stages", "gate_trickle_premium", "gate_behind_slack")
+# Keys a stored report's config may still hold: sites have no store ship, the gate has one price formula, and the
+# trade pool's size is measured.
+_DROPPED = ("stores", "gate_stages", "gate_trickle_premium", "gate_behind_slack", "trade_ships_max", "surplus_traders")
 
 
 @dataclass(frozen=True)

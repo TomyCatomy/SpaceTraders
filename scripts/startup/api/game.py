@@ -110,3 +110,12 @@ class Outcome(BaseModel):
     status: str | None = None
     actual: int | None = None
     finished_at: datetime | None = None
+
+
+class TradeRound(BaseModel):
+    """A trade round of the opportunity log: one ship, from choosing the route to the last sale."""
+    ship: str | None = None
+    started_at: datetime
+    finished_at: datetime | None = None
+    actual: int | None = None
+    inputs: str | None = None  # JSON: good, buy_market, sell_market

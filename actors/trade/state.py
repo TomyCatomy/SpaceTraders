@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Literal
+from typing import ClassVar, Literal
 
 from actors.jump import JumpLink
 from actors.trade.history import RoundRecord, RoundStart
@@ -93,6 +93,16 @@ class TradeState(BaseState):
     def lendable(self) -> bool:
         """Nothing aboard (as last seen): lending the ship away loses at most a trip to a buy market."""
         return not any(self.cargo.values())
+
+    finishes_tasks: ClassVar[bool] = True
+
+    def stop_after_task(self) -> bool:
+        """A round under way (or goods aboard) is finished, and no other started."""
+        if self.plan is None and self.lendable():
+            return False
+        if self.rounds is None:  # set once, so a replayed removal does not allow another round
+            self.rounds = self.rounds_done + 1
+        return True
 
     def out_of_work(self) -> bool:
         return self.ran_out

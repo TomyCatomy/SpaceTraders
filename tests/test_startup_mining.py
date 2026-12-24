@@ -35,6 +35,12 @@ def test_mining_waits_for_a_survey_then_joins_the_running_extraction():
     assert order.ships == ["A-3", "A-4"]
 
 
+def test_a_drone_that_carries_for_the_sites_is_not_waited_for_as_a_miner():
+    obs, op = gas_only()
+    op.transports = ["A-9", "A-3"]
+    assert added(obs, op).command.ships == ["A-4"]
+
+
 def test_the_surveyor_follows_and_then_it_has_started():
     site = SiteSpec(waypoint=NEAR, mode="MINE", extractors=["A-3", "A-4"])
     obs, op = gas_only(site)
@@ -113,8 +119,12 @@ def test_goods_no_one_asteroid_yields_get_a_second_site(monkeypatch):
     obs, op = two_goods(both, SiteSpec(waypoint=NEAR, extractors=["A-3", "A-4"], **done))
     moved = added(obs, op).command
     assert isinstance(moved, RemoveMembers) and moved.ships == ["A-4"]
+    obs, op = two_goods(SiteView([quartz], [NEAR], [NEAR]),
+                        SiteSpec(waypoint=NEAR, extractors=["A-3", "A-4"], **done))
+    assert "no surveyed one yields IRON_ORE" in added(obs, op).text  # no miner free: wait for a survey
     obs, op = two_goods(SiteView([quartz], [NEAR], [NEAR]), SiteSpec(waypoint=NEAR, extractors=["A-3"], **done))
-    assert "no surveyed one yields IRON_ORE" in added(obs, op).text
+    order = added(obs, op).command
+    assert (order.site, order.ships) == (NEAR, ["A-4"])  # a free miner does not idle meanwhile
 
 
 def test_a_site_too_long_a_flight_away_is_not_used():

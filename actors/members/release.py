@@ -38,5 +38,7 @@ class _Release:
         if self.allow_finish_task and isinstance(state, CyclicalState) and state.in_task():
             request_stop(state)
             self.finishing = True
+        elif self.allow_finish_task and state.stop_after_task():
+            self.finishing = True
         else:
             cancel_tree(state)

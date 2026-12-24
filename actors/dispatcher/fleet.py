@@ -27,7 +27,7 @@ class _FleetViews:
         d = self._dispatcher_state()
         leases = self._supervisor.leases.snapshot()
         return {"scanned_at": d.scanned_at, "ships": list(d.ships.values()), "policy": d.policy.model_dump(mode="json"),
-                "refused": d.refused, "leased": [s for s in d.ships if leases.get(ship_lease(s))],
+                "refused": d.refused, "held": list(d.held), "leased": [s for s in d.ships if leases.get(ship_lease(s))],
                 "incoming": len(self.fleet_ships(state="incoming")),
                 "actors": [actor_view(s) for s in self._supervisor.running() if s.parent_id is None],
                 "operations": self.operations(), "history": self.operations(finished=True)}

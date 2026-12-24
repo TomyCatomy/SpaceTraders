@@ -1,4 +1,5 @@
 """The GET side of `HqClient`: one method per thing the script looks at. None / empty: HQ has not read it."""
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -81,6 +82,12 @@ class HqReads:
     async def contract_outcomes(self) -> list[game.Outcome]:
         rows = await self._get("/opportunities/outcomes", dict[str, Any], kind="contract", limit=5000)
         return TypeAdapter(list[game.Outcome]).validate_python(rows["rows"])
+
+    async def trade_rounds(self, operation_id: str, since: datetime) -> list[game.TradeRound]:
+        """The pool's trade rounds started from `since` on."""
+        rows = await self._get("/opportunities/outcomes", dict[str, Any], kind="trade", operation_id=operation_id,
+                               since=since.isoformat(), limit=5000)
+        return TypeAdapter(list[game.TradeRound]).validate_python(rows["rows"])
 
     async def ship_speed(self, symbol: str) -> int | None:
         """The cached ship's engine speed; None if it was never read."""

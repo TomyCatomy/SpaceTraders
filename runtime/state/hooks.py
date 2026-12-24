@@ -1,5 +1,7 @@
 """What a top-level node tells whoever allocates ships (the dispatcher): loans, handovers, ships it may own; and what
 it does about a change from outside."""
+from typing import ClassVar
+
 from runtime.state.diversions import DiversionHooks
 from runtime.state.handover import Handed, ShipHandover, Then
 from runtime.state.loans import ShipRequest
@@ -25,6 +27,13 @@ class ShipHooks(DiversionHooks):
 
     def lendable(self) -> bool:
         """Whether its ship may be lent away now, ending this node at no loss (e.g. nothing aboard to sell)."""
+        return False
+
+    finishes_tasks: ClassVar[bool] = False  # `stop_after_task` works (a pool may remove this ship gently)
+
+    def stop_after_task(self) -> bool:
+        """A `Supervisor.update` change: end after the task now running (nothing left aboard). False: none runs, so
+        the actor can be cancelled at once."""
         return False
 
     def out_of_work(self) -> bool:

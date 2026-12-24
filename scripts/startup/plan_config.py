@@ -23,7 +23,6 @@ class PlanSettings(FreezeThresholds):
     gate_surplus_multiple: float = 3.0
     gate_surplus_ahead: float = 1.75
     gate_surplus_buyers: int = 4  # pool ships the gate may borrow then: with 2, one material took both
-    surplus_traders: int = 2  # cargo ships the trade pool gets on top of `trade_ships` once there is a surplus
 
     # Feeding the makers (guesses, to re-set from the first run's data): one `supply_market` operation per
     # (market, input), of `feed_window` seconds' worth of the material's schedule (at most `feed_units_max` units,

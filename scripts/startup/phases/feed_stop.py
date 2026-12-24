@@ -6,6 +6,7 @@ from scripts.startup.config import StartupConfig
 from scripts.startup.feed_needs import feed_needs
 from scripts.startup.feeders import FEED_LABEL
 from scripts.startup.observe import Observation
+from scripts.startup.phases.traders import wanted_back
 from scripts.startup.plan import chain_goods, feed_targets, wanted_goods
 from scripts.startup.progress import Phase, Progress
 
@@ -83,4 +84,5 @@ def _release_feeders(obs: Observation, progress: Progress, feeds: int) -> list[A
     kept = set() if obs.gate_complete else set(progress.borrowed_feeders)
     free = [s for s in progress.feeders if s in obs.ships and s not in obs.leased and s not in kept]
     return [Action(f"feeders:release:{ship}", f"{ship} goes to the trade pool: no feed is left for it",
-                   AddMembers(operation_id=pool.actor_id, ships=[ship]), returned=ship) for ship in free[:excess]]
+                   AddMembers(operation_id=pool.actor_id, ships=[ship]), returned=ship)
+            for ship in wanted_back(obs, progress, free[:excess])]

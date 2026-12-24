@@ -234,7 +234,8 @@ make no progress (never one that waits by design: a state's `parked()` note puts
   in the same process through `hq/launch.py`; `register.py`'s use of `client/` is the only other import allowed, `tests/test_startup_imports.py`)
   through fixed phases BOOT -> PROBES -> PLAN -> TRADE -> FLEET -> EXTRACTION -> GATE -> EARN -> DONE (PLAN: `plan/` + `phases/plan.py` read the gate's construction site and the supply chain, find each material's maker
   market and its inputs (`extract` for raw goods no market makes, else `buy`) into `Progress.plan`, waiting `plan_wait`
-  for makers; no schedule yet; TRADE: `trade_ships`
+  for makers; no schedule yet; the trade pool's and the transports' sizes are measured, `sizing.py`, `haul.py`;
+  TRADE: `trade_ships`
   cargo ships bought one at a time into one trade pool; from there the command ship picks contracts or trading in
   the pool by measured net per hour, `choice.py`; from FLEET on, until `surveys_done`, it first makes one survey tour
   of the `command_surveys` most promising sites (`survey_sites` with `limit`, rule ahead of its contract rule, out of

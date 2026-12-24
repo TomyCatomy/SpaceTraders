@@ -31,8 +31,8 @@ class Snapshot:
     traded: set[str | None] = field(default_factory=set)  # ... and where we traded meanwhile
     feed_sales: dict = field(default_factory=dict)  # (operation, good) -> units sold
     bought_at: dict[str, datetime] = field(default_factory=dict)  # good -> our latest purchase
-    trades: list[api.LedgerGroup] = field(default_factory=list)  # per actor, ship and kind (TRADE on)
     contract_entries: list[api.LedgerEntry] = field(default_factory=list)  # the contract plans' (TRADE on)
+    extraction_entries: list[api.LedgerEntry] = field(default_factory=list)  # ... and the extraction's (TRADE on)
     resting: dict[str, int] = field(default_factory=dict)  # good -> its lowest recent price (PLAN on)
 
     def cheapest(self, good: str, system: str | None = None) -> list[api.Price]:

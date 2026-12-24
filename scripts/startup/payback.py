@@ -25,12 +25,14 @@ def earning_rate(ship_type: str, obs: Observation, cfg: StartupConfig, measured:
     """
     Net credits/h a new ship of the type is taken to make; None: it is not bought to earn (probes, surveyors).
     `measured`: for a ship bought on top of the configured fleet (one more trader, a feeder), a cargo ship makes what
-    the pool's ships were measured to make lately, times `rate_caution` (one more earns less than the average), per 40
-    units of hold. Else, and while nothing positive is measured: `ship_rate_default` (the configured fleet is needed
-    as a whole, and a young pool's ledger shows its cargo bought and not yet sold).
+    the pool's completed trades say one more ship adds (sizing.py; 0: nothing, it never pays), per 40 units of hold.
+    Without that: the measured rate times `rate_caution` (one more earns less than the average). Else, and while
+    nothing positive is measured: `ship_rate_default` (the configured fleet is needed as a whole).
     """
     seen = (obs.income.trade_rate or 0) if measured else 0
     trader = seen * cfg.rate_caution if seen > 0 else cfg.ship_rate_default
+    if measured and obs.sizing is not None:
+        trader = obs.sizing.marginal(len(obs.pool_members()))
     return {SHUTTLE: trader, HAULER: 2 * trader, MINER: cfg.drone_rate, SIPHON: cfg.drone_rate}.get(ship_type)
 
 

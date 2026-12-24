@@ -54,8 +54,10 @@ def test_after_the_gate_the_server_reset_is_the_limit():
 
 def test_no_ship_passing_wants_none_so_the_fund_is_dropped():
     obs = _obs(leased={f"A-{n}" for n in range(3, 8)}, gate=GATE)
-    [wanted] = refill(obs, _run(100), config(), Phase.GATE)
+    far, near = _run(100), _run(600)
+    far.pool_size = near.pool_size = 6  # the measured size wants one more
+    [wanted] = refill(obs, far, config(), Phase.GATE)
     assert wanted.wants == 60_000
-    [refused] = refill(obs, _run(600), config(), Phase.GATE)
+    [refused] = refill(obs, near, config(), Phase.GATE)
     assert refused.waiting and not refused.wants and "pay back" in refused.text
     assert pays_back(60_000, SHUTTLE, obs, _run(100), config())  # the configured fleet: the default rate

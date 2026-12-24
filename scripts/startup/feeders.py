@@ -16,7 +16,7 @@ def note_feeders(obs: Observation, progress: Progress) -> None:
     progress.borrowed_feeders = [s for s in progress.borrowed_feeders if s not in back]
     progress.lasting_loans = [s for s in progress.lasting_loans if s not in back]
     progress.feeders = sorted((set(progress.feeders) - back) | ships | set(progress.borrowed_feeders))
-    obs.feeders = set(progress.feeders)
+    obs.feeders, obs.pool_size = set(progress.feeders), progress.pool_size
 
 
 def note_loan(progress: Progress, action: Action) -> None:

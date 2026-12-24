@@ -9,6 +9,7 @@ from scripts.startup.phases.feed_crew import give_back, once_per_ship
 from scripts.startup.phases.refill import refill
 from scripts.startup.policy import contract_rule
 from scripts.startup.progress import Phase
+from scripts.startup.sizing import Sizing
 
 TRADERS = ("A-3", "A-4", "A-5", "A-6", "A-7")
 
@@ -44,15 +45,20 @@ def test_while_trades_wait_feeding_keeps_no_ship_the_pool_is_short_of():
     assert give_back(obs, run, config(trade_ships=1), True, waiting=2) == []
 
 
-def test_another_trader_is_bought_only_while_all_are_busy_and_trading_pays():
-    held = set(TRADERS)
-    [order] = refill(_obs("FPHHHHH", [pool(*TRADERS)], leased=held), _run(), config(), Phase.GATE)
+def test_another_trader_is_bought_only_while_the_measured_size_wants_one_and_it_pays_back():
+    held, run = set(TRADERS), _run()
+
+    def bought(size: int | None = None, adds: float = 30_000):
+        run.pool_size = size
+        obs = _obs("FPHHHHH", [pool(*TRADERS)], leased=held)
+        obs.sizing = Sizing((adds,) * 6, 6, 6, 1.0, 0.0, 0.0, 6, 20)
+        return refill(obs, run, config(), Phase.GATE)
+
+    [order] = bought(size=6)
     assert isinstance(order.command, AddMembers) and order.command.buy and order.wants
-    idle = _obs("FPHHHHH", [_pool(*TRADERS, idle=["A-3"])], leased=held)
-    assert refill(idle, _run(), config(), Phase.GATE) == []
-    assert refill(_obs("FPHHHHH", [pool(*TRADERS)], 0, leased=held), _run(), config(), Phase.GATE) == []
-    most = config(trade_ships_max=5)
-    assert refill(_obs("FPHHHHH", [pool(*TRADERS)], leased=held), _run(), most, Phase.GATE) == []
+    assert bought(size=5) == [] and bought() == []  # enough, or not judged yet (`trade_ships`)
+    [refused] = bought(size=6, adds=0)
+    assert refused.waiting and not refused.wants
 
 
 def test_a_ship_nobody_holds_joins_the_pool_even_when_the_pool_is_full():

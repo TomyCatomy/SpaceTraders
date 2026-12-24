@@ -15,6 +15,7 @@ class Site(BaseModel):
     goods: dict[str, str] = {}
     backup: dict[str, str] = {}
     drift: bool = False
+    sell_at: list[str] = []  # the markets next to it its extractors sell at
 
 
 def given(modes: dict[str, str | None] | None) -> dict[str, str]:
@@ -58,6 +59,7 @@ class RunningActor(BaseModel):
     max_loss_per_unit: int | None = None
     wind_down: bool = False
     expected_margin: int | None = None  # contract_plan
+    buyers: list[str] = []  # ... its own buyers
     borrowed: list[str] = []  # build_gate
     batches: dict[str, Batch] = {}
     waiting: dict[str, str] = {}

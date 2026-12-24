@@ -17,6 +17,7 @@ class ObservationView(BaseModel):
     policy: dict[str, Any]
     refused: dict[str, list[str]]  # job -> targets it failed on for good
     leased: list[str]  # ships some actor holds
+    held: list[str]  # ships kept from automation (POST /fleet/ships/hold)
     incoming: int  # ships being handed over
     actors: list[dict[str, Any]]  # the running top-level actors, per kind the fields a controller decides by
     operations: list[dict[str, Any]]  # as GET /operations

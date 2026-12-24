@@ -243,8 +243,15 @@ Steps 1-9 and 10, 12, 13 are built; 11 only in part. Where the code deviates fro
   skipped. Set-up sites stay. A
   surveyor that strayed out of range still surveys within the miners' range.
 - **Surplus buying** (user, 2026-12-22: idle credits go into the gate): from `gate_surplus` credits
-  the gate spends without the trickle's allowance, down to that floor (the cap is the formula above). Feeding runs 4 shuttles, scarcest input first, none for a well supplied one. The trade
-  pool gets `surplus_traders` (2) more ships, and the gate may borrow `gate_surplus_buyers` (4) of them.
+  the gate spends without the trickle's allowance, down to that floor (the cap is the formula above). Feeding runs 4 shuttles, scarcest input first, none for a well supplied one. The gate
+  may borrow `gate_surplus_buyers` (4) pool ships.
+- **Measured fleet sizes** (user, 2026-12-24; replaces `trade_ships` as the pool's size from FLEET on and the
+  `needed_ships` rule once sales are measured): the rule is in `scripts/startup/__init__.py` (`sizing.py`, `haul.py`).
+  `haul_price_impact` (0.5) is a guess. Sale markets need no rule of their own: transports sell on a sale route, which
+  already spreads by price, distance and our own impact.
+- **Feed losses** (2026-12-24): a feed may lose `feed_premium_share` (0.25) of what its gate material costs above
+  resting per input unit, at least `feed_loss_per_unit`; one that could buy nothing is not started (`priced:` line).
+  Whether a material is worth feeding is judged at its current price.
 - **Measured planner, log only** (user, 2026-12-22): `checks/` flags what is not doing its job, `rates/` measures price
   steps, recovery, trader income and feeding cost, `planner/` simulates settings; `shadow.py` logs both as `check:*` and
   `planner` decisions. Nothing acts on them. Next, after comparing: the planner sets caps and buyers, then moves ships.

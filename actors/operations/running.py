@@ -14,7 +14,7 @@ _FIELDS = {
     "sequence": ("ship",),
     "stay": ("ship", "at", "since"),
     "supply_plan": ("ship", "market", "good", "source", "reason", "sold", "max_loss_per_unit", "wind_down"),
-    "contract_plan": ("expected_margin",),
+    "contract_plan": ("expected_margin", "buyers"),
     "build_gate": ("borrowed", "batches", "waiting", "spent", "max_spend", "borrow", "max_unit_price",
                    "base_prices"),
     "extraction": ("sites", "transports", "sizing", "cycles", "yields", "ship_failures", "problems", "stopping"),

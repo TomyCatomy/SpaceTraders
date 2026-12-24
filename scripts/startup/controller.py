@@ -54,7 +54,7 @@ class StartupController:
         """One look and the decisions it leads to (none when HQ did not answer). True once DONE."""
         if (obs := await observe(self.rt, self.cfg, self.progress.phase, self.progress.feeders)) is None:
             return False
-        note_feeders(obs, self.progress)
+        note_feeders(obs, self.progress)  # also sets obs.pool_size
         await self._rescan_after_orders(obs)
         sample_credits(self.progress, obs, self.cfg)
         self._note_contract_rate(obs)

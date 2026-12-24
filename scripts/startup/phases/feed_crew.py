@@ -4,12 +4,12 @@ the pool: trading comes first (traders.py)."""
 from dataclasses import replace
 
 from scripts.startup.actions import Action, wait
-from scripts.startup.api import AddMembers, BuyDetail, BuyEntry, RemoveMembers, StartOperation
+from scripts.startup.api import AddMembers, BuyDetail, BuyEntry, RemoveMembers, SlotEntry, StartOperation
 from scripts.startup.config import SHUTTLE, StartupConfig
 from scripts.startup.fleet import FEEDERS, HAULERS
 from scripts.startup.observe import Observation
 from scripts.startup.payback import pays_back
-from scripts.startup.phases.traders import short_of_traders
+from scripts.startup.phases.traders import short_of_traders, spares, wanted_back
 from scripts.startup.plan import Feed
 from scripts.startup.progress import Progress
 
@@ -18,9 +18,12 @@ def price_of(obs: Observation, cfg: StartupConfig) -> int:
     return obs.prices.get(SHUTTLE) or cfg.price_estimates.get(SHUTTLE, 0)
 
 
-def more(obs: Observation, progress: Progress, cfg: StartupConfig, target: Feed, scarce: bool) -> BuyEntry | Action:
-    """With no feeder free: the loan or the order for one more, or why the feed waits."""
+def more(obs: Observation, progress: Progress, cfg: StartupConfig, target: Feed,
+         scarce: bool) -> BuyEntry | SlotEntry | Action:
+    """With no feeder free: a spare trade ship, else the loan or the order for one more, or why the feed waits."""
     have = len(obs.classes().get(FEEDERS, []))
+    if have < cfg.feed_haulers_max and (idle := spares(obs)):
+        return SlotEntry(ship=idle[0])
     may = scarce or have < cfg.feed_haulers
     if may and (loan := _borrow(obs, progress, cfg, target, scarce)) is not None:
         return loan
@@ -51,7 +54,7 @@ def give_back(obs: Observation, progress: Progress, cfg: StartupConfig, scarce: 
     lent = [s for s in free if not scarce and s in progress.borrowed_feeders and s not in progress.lasting_loans]
     others = [s for s in free if s not in lent]
     keep = max(0, min(waiting, len(others)) - max(0, short_of_traders(obs, cfg) - len(lent)))
-    return [_back(pool.actor_id, ship, progress) for ship in lent + others[keep:]]
+    return [_back(pool.actor_id, ship, progress) for ship in wanted_back(obs, progress, lent + others[keep:])]
 
 
 def _back(pool: str, ship: str, progress: Progress) -> Action:

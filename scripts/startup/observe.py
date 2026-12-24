@@ -5,10 +5,12 @@ from datetime import datetime
 from scripts.startup.api import RunningActor, ScoutPlan, ShipInfo, SupplyChain, Waypoint
 from scripts.startup.cargo import CargoOption
 from scripts.startup.fleet import COMMAND, HAULERS, by_class
+from scripts.startup.haul import Haul
 from scripts.startup.income import Income
 from scripts.startup.observe_freeze import Freeze
 from scripts.startup.plan import Maker
 from scripts.startup.sites import SiteView
+from scripts.startup.sizing import Sizing
 
 
 @dataclass
@@ -26,6 +28,10 @@ class Observation:
     ships: dict[str, ShipInfo] = field(default_factory=dict)  # the dispatcher's last scan
     scanned_at: datetime | None = None  # ... and when it was taken
     leased: set[str] = field(default_factory=set)  # ships some actor holds
+    held: set[str] = field(default_factory=set)  # ships held on purpose: never touched
+    sizing: Sizing | None = None  # what the pool's completed trades say about its size (sizing.py)
+    pool_size: int | None = None  # the size decided from it (Progress.pool_size)
+    haul: Haul | None = None  # what the extraction's transports are worth (haul.py)
     running: list[RunningActor] = field(default_factory=list)  # top-level actors running
     policy: dict = field(default_factory=dict)  # the dispatcher's current policy (JSON)
     operations: dict[str, dict] = field(default_factory=dict)  # running operations by id (`GET /operations`)
@@ -63,7 +69,7 @@ class Observation:
         return by_class(self.ships, set() if self.gate_complete else self.feeders)
 
     def free(self, ship_class: str) -> list[str]:
-        return [s for s in self.classes().get(ship_class, []) if s not in self.leased]
+        return [s for s in self.classes().get(ship_class, []) if s not in self.leased and s not in self.held]
 
     def running_kinds(self) -> set[str]:
         return {actor.kind for actor in self.running}

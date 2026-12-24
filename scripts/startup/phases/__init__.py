@@ -24,11 +24,13 @@ from scripts.startup.phases.labels import label_operations
 from scripts.startup.phases.late import earn, gate
 from scripts.startup.phases.next import next_hooks
 from scripts.startup.phases.plan import plan, replan
+from scripts.startup.phases.pool_size import resize
 from scripts.startup.phases.refill import refill
 from scripts.startup.phases.scouts import consolidate_scouts
 from scripts.startup.phases.siphons import siphons
 from scripts.startup.phases.topup import topup
 from scripts.startup.phases.trade import trade
+from scripts.startup.phases.transports import transports
 from scripts.startup.phases.trickle import TRICKLE, trickle, tune
 from scripts.startup.policy import SURVEYS_DONE
 from scripts.startup.progress import Phase, Progress
@@ -61,9 +63,11 @@ def _surveys_done(obs: Observation, progress: Progress, cfg: StartupConfig, phas
 def decide(phase: Phase, obs: Observation, progress: Progress, cfg: StartupConfig) -> list[Action]:
     """The phase's actions and the refill, with the probe top-up (only when the others start no purchase this tick)."""
     command = command_ship(obs, progress, cfg, phase) if phase.at_least(Phase.TRADE) and phase is not Phase.DONE else []
-    refilling = refill(obs, progress, cfg, phase) if phase.at_least(Phase.FLEET) else []
+    sizing = resize(obs, progress, cfg, phase)  # first: the rest decides by the size
+    refilling = sizing + (refill(obs, progress, cfg, phase) if phase.at_least(Phase.FLEET) else [])
     later = PHASES[phase](obs, progress, cfg) + refilling + _gate_early(obs, progress, cfg, phase) + (
-        extraction(obs, progress, cfg, phase) + siphons(obs, progress, cfg, phase) + feed(obs, progress, cfg, phase)
+        extraction(obs, progress, cfg, phase) + siphons(obs, progress, cfg, phase)
+        + transports(obs, progress, cfg, phase) + feed(obs, progress, cfg, phase)
         + wind_down(obs, progress, cfg, phase))
     later = once_per_ship(later)
     probes = [] if not phase.at_least(Phase.TRADE) or any(a.command is not None for a in later) else (

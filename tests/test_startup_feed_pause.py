@@ -25,7 +25,7 @@ def _actions(quotes: dict, spec: str = "FPH", **kwargs):
     run = progress(Phase.GATE)
     run.plan = build_plan(NOW, GATE, {"FAB_MATS": 100}, CHAIN, MAKERS, {})
     obs = observation(spec, credits=300_000, gate_needs={"FAB_MATS": 100}, chain=CHAIN, quotes=quotes, **kwargs)
-    return [a for a in decide(Phase.GATE, obs, run, config()) if a.key.startswith(("feed:", "pause:"))]
+    return [a for a in decide(Phase.GATE, obs, run, config()) if a.key.startswith(("feed:", "pause:", "priced:"))]
 
 
 def _started(actions):
@@ -72,3 +72,31 @@ def test_a_running_feed_that_would_lose_into_a_high_maker_gets_no_loss_allowance
     for quotes, loss in ((_quotes("HIGH", 150, 100), 200), (_quotes("MODERATE", 90, 100), 200),
                          (_quotes("HIGH", 90, 100), 0)):
         assert not [a for a in _actions(quotes, **_running(loss)) if isinstance(a.command, UpdateOperation)]
+
+
+def _dear(fab_price: int) -> dict:
+    """Seen live: IRON asks far more than the maker pays (384 against 151), while FAB_MATS got dear."""
+    fab = Price(market=MAKER, good="FAB_MATS", purchase_price=fab_price, sell_price=1, listing="EXPORT")
+    return {**_quotes("MODERATE", sell=151, buy=384), (MAKER, "FAB_MATS"): fab}
+
+
+def test_a_feed_that_could_buy_nothing_is_not_started_and_says_why():
+    actions = _actions(_dear(2_500), resting={"FAB_MATS": 2_500})
+    assert not _started(actions)
+    [why] = [a for a in actions if a.key == f"priced:{KEY}"]
+    assert why.waiting and "over the 200" in why.text
+
+
+def test_the_loss_a_feed_may_take_grows_with_what_the_material_costs_above_resting():
+    [order] = _started(_actions(_dear(3_900), resting={"FAB_MATS": 1_200}))
+    assert order.params["max_loss_per_unit"] == round(config().feed_premium_share * 2_700)
+
+
+def test_a_material_is_worth_feeding_at_what_it_costs_now_not_at_its_resting_price():
+    from scripts.startup.feed_needs import feed_needs
+    run = progress(Phase.GATE)
+    run.plan = build_plan(NOW, GATE, {"FAB_MATS": 134}, CHAIN, MAKERS, {})
+    cfg = config(feed_min_value=200_000)
+    for price, needed in ((1_234, 0), (3_900, 134)):
+        obs = observation("FPH", gate_needs={"FAB_MATS": 134}, quotes=_dear(price), resting={"FAB_MATS": 1_234})
+        assert feed_needs(obs, run, cfg) == {"FAB_MATS": needed}

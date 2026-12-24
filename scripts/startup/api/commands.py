@@ -42,6 +42,7 @@ class RemoveMembers(BaseModel):
     operation_id: str
     ships: list[str]
     release: bool = False
+    finish_task: bool = False  # a ship in the middle of a task ends it first
 
 
 class MoveMembers(BaseModel):
