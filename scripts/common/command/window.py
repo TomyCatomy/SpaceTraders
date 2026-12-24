@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from scripts.startup.config import StartupConfig
+from scripts.common.command.settings import CommandSettings
 
 
 @dataclass(frozen=True)
@@ -12,7 +12,7 @@ class ContractWindow:
     net: int = 0  # their payments less their goods and fuel (the outcome rows' ledger actual), summed
 
 
-def window_of(rows: list[Any], now: datetime, cfg: StartupConfig) -> ContractWindow:
+def window_of(rows: list[Any], now: datetime, cfg: CommandSettings) -> ContractWindow:
     """
     Sum the opportunity log's `contract` rows (`OutcomeView`; actual = the ledger's net by operation id, fixed when
     the run ended) that ended `done` within `cfg.contract_window` seconds. A running, failed or stopped run counts

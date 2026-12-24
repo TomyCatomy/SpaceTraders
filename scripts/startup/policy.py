@@ -1,5 +1,6 @@
 """The automation rules each phase wants: the idle-ship rules, built from the phase and what the controller sees."""
 from scripts.common.api import Do, Join, Match, Policy, Rule, Start
+from scripts.common.command import contract_rule as command_contract_rule
 from scripts.startup.buying import park_yards, watch_markets
 from scripts.startup.choice import CONTRACT
 from scripts.startup.config import StartupConfig
@@ -27,11 +28,8 @@ def scout_rule() -> Rule:
 
 
 def contract_rule(cfg: StartupConfig) -> Rule:
-    """The command ship's contract rule. No reserve: the contract's goods are the budget's first claim, and the
-    trading budget (trade_budget.py) holds what trading and contracts seed growth with. It borrows `contract_borrow`
-    pool ships (0: they earn more trading)."""
-    params = {"borrow": cfg.contract_borrow, **({"route_trade": True} if cfg.route_trade else {})}
-    return _rule("startup-contract", "contract", Match(roles=["COMMAND"]), params)
+    """The command ship's contract rule (`scripts/common/command/rules.py`)."""
+    return command_contract_rule("startup-contract", cfg.contract_borrow, cfg.route_trade)
 
 
 def command_survey_wanted(phase: Phase, obs: Observation, progress: Progress, cfg: StartupConfig) -> bool:

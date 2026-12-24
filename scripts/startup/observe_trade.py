@@ -3,8 +3,9 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from scripts.common.api import HqClient
+from scripts.common.command import window_of
 from scripts.common.earning import haul, sizing
-from scripts.startup import cargo, contract_window, income
+from scripts.startup import cargo, income
 from scripts.startup.config import SHUTTLE, StartupConfig
 from scripts.startup.progress import Phase
 from scripts.startup.snapshot import Snapshot
@@ -32,7 +33,7 @@ async def observe_trade(obs: "Observation", snap: Snapshot, hq: HqClient, cfg: S
                                trade_quote=await _quote(obs, snap, hq), margin=_margin(obs, snap))
     obs.income.contract_rate, obs.income.contract_at = income.contract_rate(
         [e for e in snap.contract_entries if e.at >= since], obs.now, cfg)
-    obs.income.contract_window = contract_window.window_of(snap.outcomes, obs.now, cfg)
+    obs.income.contract_window = window_of(snap.outcomes, obs.now, cfg)
 
 
 async def _rounds(obs: "Observation", hq: HqClient, cfg: StartupConfig, pool: str) -> list:

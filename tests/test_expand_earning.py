@@ -17,7 +17,7 @@ async def test_it_explores_on_measured_earnings_while_a_pool_trades(tmp_path):
         server.add_waypoint(symbol, x, 0)
     server.add_good(f"{H}-BUY", "COPPER", "EXPORT", price=100, volume=20)
     server.add_good(f"{H}-SELL", "COPPER", "IMPORT", price=2_100, volume=20, sell=2_000)
-    server.add_ship(TRADER, market(H))
+    server.add_ship(TRADER, market(H), role="TRANSPORT")  # a hauler, not the command ship
 
     async def serving(url: str) -> None:
         with on_loop():

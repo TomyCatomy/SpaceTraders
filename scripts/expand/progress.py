@@ -43,4 +43,6 @@ class ExpandProgress(Record):
     idle_since: datetime | None = None  # since when the exploration has nothing left to do
     surveyed_at: datetime | None = None
     markets: dict[str, SystemMarket] = {}
+    command_mode: str | None = None  # the command ship's "contract" or "trade" (None: not looked yet)
+    command_mode_at: datetime | None = None  # its last change (None: none to hold)
     reset_at: datetime | None = None  # the next server reset: ships must pay back before it

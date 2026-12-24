@@ -25,4 +25,3 @@ class FleetSettings(PlanSettings):
     # less than 50k while it ties 3-5 ships up for hours that earn more trading. Live: ADVANCED_CIRCUITRY 24 x 3,675
     # = 88k (stop), FAB_MATS 842 x 1,234 = 1.04M (feed on). Inputs another material needs are fed on.
     feed_min_value: int = 200_000
-    contract_borrow: int = 0  # pool ships a contract may borrow as buyers: they earn more trading

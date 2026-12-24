@@ -2,12 +2,12 @@
 from dataclasses import asdict, dataclass, fields
 from typing import Any
 
-from scripts.common.earning import EarnSettings
+from scripts.common.command import CommandSettings
 from scripts.common.stop_threshold import UsageSettings
 
 
 @dataclass(frozen=True)
-class ExpandConfig(EarnSettings, UsageSettings):
+class ExpandConfig(CommandSettings, UsageSettings):
     rate_window: float = 3600.0  # seconds of ledger the earning rate is measured over
     # The reserve is what earning spent on goods and fuel in this long (its working cash), or what the budget's claims
     # hold, if more. About one trade round.
@@ -31,6 +31,8 @@ class ExpandConfig(EarnSettings, UsageSettings):
     trader_speed: int = 9
     price_age: float = 3600.0  # seconds a market price may be old to count in a system's best route
     jump_hours: float = 0.25  # a jump and its cooldown, taken off a new ship's earning time
+
+    command_choice: bool = True  # pick contracts or trading for the command ship (command.py)
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)

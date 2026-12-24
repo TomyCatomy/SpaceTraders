@@ -7,8 +7,8 @@ from support.startup_obs import NOW, observation, pool, progress
 
 from runtime.cache.reader_ledger import LedgerEntry
 from scripts.common.api import AddMembers, RemoveMembers, TradeRound
+from scripts.common.command import ContractWindow, window_of
 from scripts.startup.choice import CONTRACT, TRADE, choose_mode
-from scripts.startup.contract_window import ContractWindow, window_of
 from scripts.startup.income import Income, contract_rate, offer_margin, trade_rate
 from scripts.startup.phases import decide as decide_all
 from scripts.startup.progress import Phase

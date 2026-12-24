@@ -29,6 +29,8 @@ def _size(trade: SystemTrade, record: SystemMarket, markets: Markets, cfg: Expan
     if trade.pool is None:
         record.size = None
         return
+    if record.sized_at is None and not ships:
+        return  # only the command ship in it: nothing to size yet
     if record.sized_at is None:
         record.size, record.sized_at = ships, now
     dry = record.dry_since is not None and (now - record.dry_since).total_seconds() >= cfg.size_window

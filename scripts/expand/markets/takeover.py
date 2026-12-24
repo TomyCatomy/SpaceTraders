@@ -16,7 +16,7 @@ async def keep_budgets(hq: ExpandHq, markets: Markets, progress: ExpandProgress)
     if "ship_fund_removed" not in progress.milestones:
         await hq.remove_budget(SHIP_FUND)
         progress.reach("ship_fund_removed", look.now)
-    pooled = {s for t in markets.systems.values() for s in t.members}
+    pooled = {m.ship for t in markets.systems.values() if t.pool for m in t.pool.ships}
     ships = {s.symbol: s for s in look.ships}
     traders = [s for s in ships if s in pooled or (pooled and ships[s].role == "COMMAND")]
     price = await hq.unit_price(look.system, trade_budget.TRADERS) if traders else None

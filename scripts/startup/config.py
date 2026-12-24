@@ -2,6 +2,7 @@
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
+from scripts.common.command import CommandSettings
 from scripts.common.stop_threshold import UsageSettings
 from scripts.startup.fleet_config import FleetSettings
 
@@ -30,7 +31,7 @@ _DROPPED = ("stores", "gate_stages", "gate_trickle_premium", "gate_behind_slack"
 
 
 @dataclass(frozen=True)
-class StartupConfig(FleetSettings, UsageSettings):
+class StartupConfig(FleetSettings, CommandSettings, UsageSettings):
     """
     Every threshold the controller decides with. The live numbers behind the defaults (agent CLBR234646):
 
@@ -57,7 +58,6 @@ class StartupConfig(FleetSettings, UsageSettings):
     """
     # The budgets (docs/design/budget.md) rank the spenders.
     fuel_budget: int = 50_000  # held for fuel alone (fuel_budget.py): no funding request draws from it; 0: none
-    route_trade: bool = True  # contract hauler, feeders, gate buyers and transports trade along their trips
     trade_ships: int = 5  # cargo ships bought into the trade pool in the TRADE phase (0: no TRADE phase)
     cargo_type: str | None = None  # the cargo ship type to buy; None: the best credits/h per credit among those sold
     cargo_estimates: dict[str, int] = field(default_factory=lambda: dict(CARGO_ESTIMATES))
@@ -68,11 +68,7 @@ class StartupConfig(FleetSettings, UsageSettings):
     # Transports the extraction takes from the trade pool (0: all bought; live, taking pool ships made the refill buy
     # a 328k hauler). Taken ships cut the pool's target (`Progress.pool_target_cut`), so they are not bought back.
     pool_transports: int = 0
-    # Contracts or trading for the command ship (choice.py). Rates are net credits per hour.
-    choice_window: float = 7200.0  # seconds of ledger the measured rates look back over (live contracts: ~15 min each)
-    # The command ship runs contracts until the completed runs of this rolling window lose money (contract_window.py).
-    contract_window: float = 18_000.0  # seconds (5 h) of finished contract runs the profit test sums
-    contract_dwell: float = 1800.0  # a choice holds at least this long (no flapping when one run ages out)
+    # Contracts or trading for the command ship: choice.py, its thresholds in `CommandSettings`.
     parked_probes_max: int = 8  # shipyards that get a parked probe (one per yard we buy from; a system has a few)
     scout_probes: int = 1  # the fewest probes that scout markets besides the parked ones (the floor)
     # How often every market is re-read at the most. BuildGate and the planners trust a price only within an hour

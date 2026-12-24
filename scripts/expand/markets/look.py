@@ -20,10 +20,11 @@ class SystemTrade:
     pool: Operation | None = None
     spare: list[str] = field(default_factory=list)  # haulers here that no actor holds
     sizing: Sizing | None = None
+    command: str | None = None  # its place in a pool is its own choice (command.py): not one of the sized ships
 
     @property
     def members(self) -> list[str]:
-        return [] if self.pool is None else [m.ship for m in self.pool.ships]
+        return [] if self.pool is None else [m.ship for m in self.pool.ships if m.ship != self.command]
 
 
 @dataclass
@@ -43,7 +44,7 @@ def _labelled(op: Operation, prefix: str) -> str | None:
     return next((label[len(prefix):] for label in op.labels if label.startswith(prefix)), None)
 
 
-def _system_of(op: Operation, look: Look) -> str:
+def pool_system(op: Operation, look: Look) -> str:
     """A pool of ours names its system; any other (the startup run's) is where most of its ships are."""
     if named := _labelled(op, POOL):
         return named
@@ -57,10 +58,13 @@ async def look_markets(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: 
     systems = {s: SystemTrade(s) for s in sorted({look.system, *progress.systems})}
     pools = [op for op in await hq.operations_of("trade") if op.status not in ENDED]
     for op in pools:
-        systems.setdefault(_system_of(op, look), SystemTrade(_system_of(op, look))).pool = op
+        systems.setdefault(pool_system(op, look), SystemTrade(pool_system(op, look))).pool = op
     for ship in haulers(look):
         if ship.symbol not in look.leased | look.held and ship.system in systems:
             systems[ship.system].spare.append(ship.symbol)
+    command = next((s.symbol for s in look.ships if s.role == "COMMAND"), None)
+    for trade in systems.values():
+        trade.command = command
     await _rates(hq, systems, look, cfg, elsewhere or {})
     return Markets(look, systems, await _busy(hq, look, pools))
 
@@ -74,8 +78,8 @@ async def _rates(hq: ExpandHq, systems: dict[str, SystemTrade], look: Look, cfg:
     for s in systems.values():
         s.quote = await hq.trade_rate(s.system, speed or cfg.trader_speed, hold, tank, cfg.price_age)
         if s.pool is not None:
-            s.sizing = measure(await hq.trade_rounds(s.pool.id, since), look.now, len(s.members), cfg,
-                                elsewhere.get(s.system, 0.0))
+            rounds = [r for r in await hq.trade_rounds(s.pool.id, since) if r.ship != s.command]
+            s.sizing = measure(rounds, look.now, len(s.members), cfg, elsewhere.get(s.system, 0.0))
 
 
 async def _busy(hq: ExpandHq, look: Look, pools: list[Operation]) -> str | None:

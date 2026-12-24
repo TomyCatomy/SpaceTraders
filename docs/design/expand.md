@@ -58,10 +58,19 @@ ships, its feeds of the gate's makers are wound down (their haulers then trade),
 Once the gate is complete, every 10 min HQ's `min_stop_profit` is moved to keep request use near 70% of the limit
 (`scripts/common/stop_threshold.py`, shared with the startup script), from the value HQ holds.
 
+## The command ship (`command.py`)
+
+Once the gate is complete: contracts or trading, by the startup run's rule (`scripts/common/command/`): contracts until
+the contract runs that finished in the last 5 h net a loss, held 30 min after a change (`contract_window`,
+`contract_dwell`). The first look adopts what runs (in a trade pool: trading; a contract plan or rule: contracts).
+Contracts keep one contract rule on (`expand-contract` if none) and take the ship out of the pool once empty; trading
+deletes the rule and joins the system's pool once the contract ended. The pool's sizing does not count the ship.
+A held ship or a disabled rule is left alone; `--config` `command_choice: false` turns it off.
+
 ## Not built
 
 - Trade across jumps (`cross_system` is not switched on), contracts and extraction in other systems.
-- At home: the command ship's contract-or-trading choice, buying siphon drones and
+- At home: buying siphon drones and
   the ship fund (saving for a ship) are not carried over from the startup script.
 - Jumps do not ask the budget (`docs/startup-roadmap.md` item 9).
 - Exploring is still paced by money, not by what a system is expected to earn.

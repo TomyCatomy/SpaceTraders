@@ -5,6 +5,7 @@ from pathlib import Path
 from scripts.common.controller import ScriptController
 from scripts.common.runtime import HqRuntime
 from scripts.common.stop_threshold import threshold_actions
+from scripts.expand.command import command_ship
 from scripts.expand.config import ExpandConfig
 from scripts.expand.decide import decide, idle_since
 from scripts.expand.look import Look, observe
@@ -42,6 +43,9 @@ class ExpandController(ScriptController):
         await survey(self.rt.hq, look, self.progress, self.cfg)
         if self.cfg.trade and look.gate_complete:
             for action in await trade(self.rt.hq, look, self.progress, self.cfg):
+                await self.apply(action, look.now)
+        if look.gate_complete:  # after the pools' changes: it sees the ones just made
+            for action in await command_ship(self.rt.hq, look, self.progress, self.cfg):
                 await self.apply(action, look.now)
         done = self.progress.phase == ExpandPhase.DONE
         self.progress.finished_at = (self.progress.finished_at or look.now) if done else None

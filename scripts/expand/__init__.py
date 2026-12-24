@@ -7,7 +7,8 @@ operation and manage how far it goes, while the agent keeps earning.
 
 A pure client of HQ's HTTP API (`scripts/common/`). Each tick (`look.py`) reads the gate, the credits, the budget's
 reservations, the ledger and the exploration; `money.py` turns them into how many more systems may be claimed, with no
-fixed cap; `decide.py` takes the actions; `report.py` writes what was found (`survey.py`) and what it is good for.
+fixed cap; `decide.py` takes the actions; `command.py` picks contracts or trading for the command ship; `report.py`
+writes what was found (`survey.py`) and what it is good for.
 Design: docs/design/expand.md.
 """
 from scripts.expand.app import ExpandHooks, ExpandOptions, run_expand
