@@ -7,6 +7,7 @@ import logging
 import sys
 from pathlib import Path
 
+from scripts.common.api import HqUnavailable
 from scripts.common.cli import stop_on_signals
 from scripts.common.serve import parse_bind
 from scripts.expand.app import ExpandError, ExpandHooks, ExpandOptions, run_expand
@@ -48,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         run = options(args)
         progress = asyncio.run(run_expand(run, ExpandHooks(base_url=args.base_url)))
-    except ExpandError as error:
+    except (ExpandError, HqUnavailable) as error:
         print(f"expand: {error}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
