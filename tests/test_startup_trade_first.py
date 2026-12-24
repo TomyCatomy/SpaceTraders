@@ -76,7 +76,7 @@ def test_a_ship_a_feed_takes_is_not_also_sent_back():
 
 
 def test_a_contract_borrows_no_pool_ship():
-    assert contract_rule(config()).do.start.params == {"borrow": 0, "route_trade": True}
+    assert contract_rule(config()).do.start.params == {"borrow": 0}
 
 
 def test_no_ship_is_kept_back_for_a_store_while_the_mining_site_is_still_to_come():

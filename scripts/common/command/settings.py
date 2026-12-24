@@ -11,4 +11,4 @@ class CommandSettings(EarnSettings):
     contract_window: float = 18_000.0  # seconds (5 h) of finished contract runs the profit test sums
     contract_dwell: float = 1800.0  # a choice holds at least this long (no flapping when one run ages out)
     contract_borrow: int = 0  # pool ships a contract may borrow as buyers: they earn more trading
-    route_trade: bool = True  # contract hauler, feeders, gate buyers and transports trade along their trips
+    route_trade: bool = False  # trade along trips (contract hauler, feeders, ...): off, it spends requests
