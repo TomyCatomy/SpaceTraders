@@ -41,7 +41,7 @@ class _Json(_World):
         return {"current": ship.fuel, "capacity": ship.fuel_capacity}
 
     def _agent_json(self) -> dict:
-        return {"accountId": "acct", "symbol": self.agent_symbol, "headquarters": "X1-TEST-A1",
+        return {"accountId": "acct", "symbol": self.agent_symbol, "headquarters": self.headquarters,
                 "credits": self.credits, "startingFaction": self.faction, "shipCount": len(self.ships)}
 
     def _cargo_json(self, ship: FakeShip) -> dict:

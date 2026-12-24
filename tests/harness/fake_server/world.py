@@ -37,6 +37,7 @@ class _World:
     extractions: list[tuple[str, str, int, str | None]] = field(default_factory=list)  # (ship, good, units, survey)
     flights: list[tuple[str, str, str, int]] = field(default_factory=list)  # (ship, destination, flight mode, fuel)
     antimatter_price: int = 5_000  # a jump's price where the origin gate lists no ANTIMATTER (jumps.py)
+    headquarters: str = "X1-TEST-A1"  # of the agent
     jump_cooldown: int = 600  # seconds of reactor cooldown after a jump
     supply_chain: dict[str, list[str]] = field(default_factory=dict)  # export good -> the imports making it
     jumps: list[tuple[str, str, str]] = field(default_factory=list)  # (ship, origin gate, destination gate)

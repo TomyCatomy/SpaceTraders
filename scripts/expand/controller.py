@@ -1,0 +1,49 @@
+"""`ExpandController`: each tick looks, records what was found, and takes the decisions."""
+import logging
+from pathlib import Path
+
+from scripts.common.controller import ScriptController
+from scripts.common.runtime import HqRuntime
+from scripts.expand.config import ExpandConfig
+from scripts.expand.decide import decide, idle_since
+from scripts.expand.look import Look, observe
+from scripts.expand.money import measure
+from scripts.expand.progress import ExpandPhase, ExpandProgress
+from scripts.expand.report import summary
+from scripts.expand.survey import note_systems, survey
+
+
+class ExpandController(ScriptController):
+    log = logging.getLogger("expand")
+
+    def __init__(self, rt: HqRuntime, progress: ExpandProgress, cfg: ExpandConfig, report: Path | None = None,
+                 stay: bool = False):
+        super().__init__(rt, progress, cfg.tick_seconds, report)
+        self.cfg, self.stay = cfg, stay  # stay: go on after DONE (HQ runs in this process)
+
+    async def tick(self) -> bool:
+        """One look and its decisions (none when HQ did not answer). True once DONE and not staying."""
+        look = await observe(self.rt, self.cfg)
+        if look is None:
+            return False
+        self._sample(look)
+        for news in note_systems(look, self.progress):
+            self.note(look.now, "system", news)
+            self.progress.reach(news.split(" ")[0], look.now)
+        self.progress.money = measure(look, self.cfg).as_dict()
+        self.progress.idle_since = idle_since(look, self.progress)
+        for action in decide(look, self.progress, self.cfg):
+            await self.apply(action, look.now)
+        await survey(self.rt.hq, look, self.progress, self.cfg)
+        done = self.progress.phase == ExpandPhase.DONE
+        self.progress.finished_at = (self.progress.finished_at or look.now) if done else None
+        self.save()
+        return done and not self.stay
+
+    def _sample(self, look: Look) -> None:
+        samples = self.progress.credits
+        if not samples or (look.now - samples[-1][0]).total_seconds() >= self.cfg.sample_every:
+            samples.append((look.now, look.credits))
+
+    def summary(self) -> str:
+        return summary(self.progress)

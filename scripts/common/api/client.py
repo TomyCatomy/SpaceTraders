@@ -1,0 +1,55 @@
+"""`HqClient`: what the script reads (`reads.py`, `history.py`, `computed_reads.py`) and each command as its HQ request.
+A command whose reply is lost is never sent again here: the caller records the attempt, and its next look shows whether
+it ran."""
+from typing import Any
+
+import httpx
+
+from scripts.common.api.computed_reads import HqComputedReads
+from scripts.common.api.events import HqEvents
+from scripts.common.api.reads import HqUnavailable
+from scripts.common.api.requests import request_of
+from scripts.common.api.results import ErrorKind, Result
+
+
+class HqClient(HqComputedReads):
+    def events(self, types: list[str]) -> HqEvents:
+        return HqEvents(self._http, types)
+
+    async def execute(self, command: Any) -> Result:
+        method, path, body = request_of(command)
+        try:
+            response = await self._http.request(method, path, **body)
+        except httpx.TransportError as error:
+            return Result(ok=False, error=f"no reply from HQ ({type(error).__name__}): checked on the next look",
+                          error_kind=ErrorKind.UNAVAILABLE)
+        if response.is_success:
+            return Result(ok=True)
+        data = response.json()
+        return Result(ok=False, error=data.get("error"), error_kind=data.get("error_kind"))
+
+    async def rescan(self) -> None:
+        """Have the dispatcher scan the ships now. Best effort: it also rescans by itself."""
+        try:
+            await self._http.post("/automation/rescan")
+        except httpx.TransportError:
+            pass
+
+    async def set_budget(self, name: str, body: dict[str, Any]) -> None:
+        """Create or replace budget `name` (PUT: safe to send again, so it is, every look)."""
+        await self._write("PUT", f"/budget/budgets/{name}", json=body)
+
+    async def remove_budget(self, name: str) -> None:
+        """Remove budget `name`, if there is one."""
+        await self._write("DELETE", f"/budget/budgets/{name}", missing=404)
+
+    async def _write(self, method: str, path: str, missing: int | None = None, **body: Any) -> None:
+        try:
+            response = await self._http.request(method, path, **body)
+        except httpx.TransportError as error:
+            raise HqUnavailable(f"{method} {path}: {type(error).__name__}") from error
+        if not response.is_success and response.status_code != missing:
+            raise HqUnavailable(f"{method} {path}: {response.status_code} {response.text[:200]}")
+
+    async def close(self) -> None:
+        await self._http.aclose()

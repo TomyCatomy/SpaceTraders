@@ -1,7 +1,7 @@
 """The startup controller's wait for events in tests: no real time, so a loaded machine changes nothing."""
 import asyncio
 
-from scripts.startup.api.events import HqEvent, HqEvents
+from scripts.common.api.events import HqEvent, HqEvents
 
 
 async def next_event_or_idle(sub: HqEvents, _seconds: float) -> HqEvent | None:

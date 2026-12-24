@@ -91,7 +91,7 @@ class ExploreParams(_Params):
     max_probe_price: int | None = _live(default=None, ge=0)
     probes_per_system: int | None = Field(default=None, ge=1)
     max_probes: int | None = Field(default=None, ge=1)
-    max_systems: int | None = Field(default=None, ge=1)
+    max_systems: int | None = _live(default=None, ge=1)
     max_depth: int | None = Field(default=None, ge=0)
     keep_scouting: bool | None = None
     handover: Any = None
