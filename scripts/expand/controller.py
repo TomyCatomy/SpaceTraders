@@ -4,6 +4,7 @@ from pathlib import Path
 
 from scripts.common.controller import ScriptController
 from scripts.common.runtime import HqRuntime
+from scripts.common.stop_threshold import threshold_actions
 from scripts.expand.config import ExpandConfig
 from scripts.expand.decide import decide, idle_since
 from scripts.expand.look import Look, observe
@@ -35,6 +36,9 @@ class ExpandController(ScriptController):
         self.progress.idle_since = idle_since(look, self.progress)
         for action in decide(look, self.progress, self.cfg):
             await self.apply(action, look.now)
+        if look.gate_complete:  # until then the startup script tunes it
+            for action in await threshold_actions(self.rt.hq, self.progress, look.now, self.cfg):
+                await self.apply(action, look.now)
         await survey(self.rt.hq, look, self.progress, self.cfg)
         if self.cfg.trade and look.gate_complete:
             for action in await trade(self.rt.hq, look, self.progress, self.cfg):

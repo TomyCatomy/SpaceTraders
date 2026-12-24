@@ -11,9 +11,9 @@ from runtime.actor import StepContext, current_actor
 from runtime.clock import FakeClock
 from runtime.store import StateStore
 from runtime.trade_settings import TradeSettings
+from scripts.common.stop_threshold import next_threshold, threshold_actions
 from scripts.startup.config import StartupConfig
 from scripts.startup.progress import Progress
-from scripts.startup.stop_threshold import next_threshold, threshold_actions
 
 T0 = FakeClock().now()
 
@@ -74,10 +74,10 @@ class Hq:
 
 async def test_the_startup_script_starts_at_one_then_moves_once_an_interval():
     cfg, progress = StartupConfig(), Progress(agent="A")
-    [first] = await threshold_actions(Hq(), progress, T0, cfg)
+    [first] = await threshold_actions(Hq(), progress, T0, cfg, start=1)
     assert first.command.min_stop_profit == 1
     progress.attempts[first.key] = T0  # as the controller records a sent command
-    assert await threshold_actions(Hq(), progress, T0 + timedelta(minutes=5), cfg) == []
-    [moved] = await threshold_actions(Hq(), progress, T0 + timedelta(minutes=10), cfg)
+    assert await threshold_actions(Hq(), progress, T0 + timedelta(minutes=5), cfg, start=1) == []
+    [moved] = await threshold_actions(Hq(), progress, T0 + timedelta(minutes=10), cfg, start=1)
     assert moved.command.min_stop_profit == 140
-    assert await threshold_actions(Hq(), progress, T0 + timedelta(minutes=11), cfg) == []
+    assert await threshold_actions(Hq(), progress, T0 + timedelta(minutes=11), cfg, start=1) == []

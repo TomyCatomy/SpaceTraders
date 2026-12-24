@@ -220,7 +220,7 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   (unfunded: fly on). Bought lots live on the trip (`lots`); what the destination does not take goes to SellCargo.
   `min_stop_profit` is `runtime/trade_settings.py` (HQ `GET` / `PUT /settings/trading`, MCP `trading_settings`); the
   startup script starts it at 1 and moves it towards 70% request use (`scripts/startup/stop_threshold.py`).
-- `scripts/common/` – what the scripts share: the HQ HTTP client (`api/`), starting HQ in-process (`serve.py`), the
+- `scripts/common/` – what the scripts share: the `min_stop_profit` tuning (`stop_threshold.py`), the HQ HTTP client (`api/`), starting HQ in-process (`serve.py`), the
   decision loop (`controller.py`, `actions.py`, `waker.py`), the durable record (`progress.py`). Scripts never import
   one another.
 - `scripts/expand/` – the follow-up of the startup script (`docs/design/expand.md`): waits for the home gate, starts

@@ -48,10 +48,15 @@ Once the gate is complete, each tick, for the home system and every claimed one:
 Taking over from the startup run: its ship fund budget is removed, the trading budget is kept at a load of every pool's
 ships, its feeds of the gate's makers are wound down (their haulers then trade), its rules and extraction run on.
 
+## Request use
+
+Once the gate is complete, every 10 min HQ's `min_stop_profit` is moved to keep request use near 70% of the limit
+(`scripts/common/stop_threshold.py`, shared with the startup script), from the value HQ holds.
+
 ## Not built
 
 - Trade across jumps (`cross_system` is not switched on), contracts and extraction in other systems.
-- At home: the command ship's contract-or-trading choice, `min_stop_profit` tuning, extraction transport sizing and
+- At home: the command ship's contract-or-trading choice, extraction transport sizing and
   the ship fund (saving for a ship) are not carried over from the startup script.
 - Jumps do not ask the budget (`docs/startup-roadmap.md` item 9).
 - Exploring is still paced by money, not by what a system is expected to earn.

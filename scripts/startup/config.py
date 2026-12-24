@@ -2,6 +2,7 @@
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
+from scripts.common.stop_threshold import UsageSettings
 from scripts.startup.fleet_config import FleetSettings
 
 PROBE, MINER, SURVEYOR = "SHIP_PROBE", "SHIP_MINING_DRONE", "SHIP_SURVEYOR"
@@ -29,7 +30,7 @@ _DROPPED = ("stores", "gate_stages", "gate_trickle_premium", "gate_behind_slack"
 
 
 @dataclass(frozen=True)
-class StartupConfig(FleetSettings):
+class StartupConfig(FleetSettings, UsageSettings):
     """
     Every threshold the controller decides with. The live numbers behind the defaults (agent CLBR234646):
 
@@ -57,9 +58,6 @@ class StartupConfig(FleetSettings):
     # The budgets (docs/design/budget.md) rank the spenders.
     fuel_budget: int = 50_000  # held for fuel alone (fuel_budget.py): no funding request draws from it; 0: none
     route_trade: bool = True  # contract hauler, feeders, gate buyers and transports trade along their trips
-    usage_target: float = 0.7  # the share of the request limit `min_stop_profit` is moved to aim at
-    usage_band: float = 0.05  # ... within this it stays
-    threshold_interval: float = 600.0  # seconds between its moves (and the usage window measured)
     trade_ships: int = 5  # cargo ships bought into the trade pool in the TRADE phase (0: no TRADE phase)
     cargo_type: str | None = None  # the cargo ship type to buy; None: the best credits/h per credit among those sold
     cargo_estimates: dict[str, int] = field(default_factory=lambda: dict(CARGO_ESTIMATES))

@@ -6,6 +6,7 @@ from pathlib import Path
 from scripts.common.api import ErrorKind, HqUnavailable, RemoveMembers, Result, StopOperation
 from scripts.common.controller import ScriptController
 from scripts.common.runtime import HqRuntime
+from scripts.common.stop_threshold import threshold_actions
 from scripts.startup.actions import Action
 from scripts.startup.config import StartupConfig
 from scripts.startup.datalog import data_rows, keep_rows
@@ -22,7 +23,6 @@ from scripts.startup.rules import rule_actions
 from scripts.startup.samples import sample_credits
 from scripts.startup.shadow import shadow
 from scripts.startup.ship_fund import keep_ship_fund
-from scripts.startup.stop_threshold import threshold_actions
 from scripts.startup.summary import summary
 
 
@@ -114,8 +114,13 @@ class StartupController(ScriptController):
     async def _policy(self, obs: Observation) -> None:
         """The commands that change the stored rules into the phase's."""
         rules = rule_actions(desired_policy(self.progress.phase, obs, self.progress, self.cfg), obs.policy)
-        for action in rules + await threshold_actions(self.rt.hq, self.progress, obs.now, self.cfg):
+        for action in rules + await self._threshold(obs.now):
             await self.apply(action, obs.now)
+
+    async def _threshold(self, now: datetime) -> list[Action]:
+        if not self.cfg.route_trade:
+            return []
+        return await threshold_actions(self.rt.hq, self.progress, now, self.cfg, Action, start=1)
 
     def _note_contract_rate(self, obs: Observation) -> None:
         """Keep the latest measured contract rate: trading is compared with it once the window forgets it."""

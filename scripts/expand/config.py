@@ -3,10 +3,11 @@ from dataclasses import asdict, dataclass, fields
 from typing import Any
 
 from scripts.common.earning import EarnSettings
+from scripts.common.stop_threshold import UsageSettings
 
 
 @dataclass(frozen=True)
-class ExpandConfig(EarnSettings):
+class ExpandConfig(EarnSettings, UsageSettings):
     rate_window: float = 3600.0  # seconds of ledger the earning rate is measured over
     # The reserve is what earning spent on goods and fuel in this long (its working cash), or what the budget's claims
     # hold, if more. About one trade round.
