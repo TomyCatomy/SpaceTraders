@@ -30,7 +30,7 @@ export default function Automation({ route }) {
       operationsById=${byId} kinds=${kinds.filter((k) => !k.internal)} operations=${list} ships=${ships} />`
       : html`<${Empty} text="It may have been deleted." />`}
   <//>`;
-  return html`<div class="page automation" data-page=${route.page}>
+  return html`<div class="page automation" data-page=${route.page} data-tour="automation-page">
     <${Split} pane=${pane}>
       <${PageHead} title="Automation" />
       <${ErrorNote} error=${settings.error || rules.error} onRetry=${() => { settings.reload(); rules.reload(); }} />

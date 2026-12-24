@@ -63,3 +63,14 @@ def test_raw_colours_only_in_tokens():
     raw = {str(p.relative_to(UI)): colour.findall(p.read_text()) for p in sources(".js", ".css", ".html")
            if p.name != "tokens.css"}  # favicon.svg stands alone: it cannot read the tokens
     assert not {name: found for name, found in raw.items() if found}
+
+
+def test_tour_targets_exist():
+    named = set(re.findall(r"\b(?:target|fallback|needs):\s*'([\w-]+)'", (UI / "js/tour/steps.js").read_text()))
+    marked = {name for p in sources(".js") for name in re.findall(r'data-tour="([\w-]+)"', p.read_text())}
+    assert named and not named - marked
+
+
+def test_tour_gives_no_orders():
+    tour = sorted((UI / "js/tour").glob("*.js"))
+    assert tour and not [p.name for p in tour if re.search(r"\bsend\(|api\.js", p.read_text())]

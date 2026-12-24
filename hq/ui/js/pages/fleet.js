@@ -52,7 +52,7 @@ export default function Fleet({ route }) {
       ${all && all.length > 0 && html`<${Toolbar} search=${search} setSearch=${setSearch} group=${group}
         setGroup=${(g) => set({ group: g === 'operation' ? null : g })} ships=${all} picked=${picks}
         setPicked=${setPicked} />`}
-      <div class="fleet-table" onClick=${open}>
+      <div class="fleet-table" data-tour="fleet-list" onClick=${open}>
         <${Table} label="Ships" rows=${sorted} rowKey="symbol" selected=${route.id} groupBy=${groupBy}
           groupLabel=${groupLabel} columns=${columns({ rows: sorted || [], picked: picks, setPicked, narrow, query, grouped: group === 'operation',
             now, byId: fleet.byId, kinds: fleet.kinds, shipData: fleet.shipData })}

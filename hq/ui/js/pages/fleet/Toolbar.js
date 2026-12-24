@@ -28,7 +28,7 @@ function Selected({ ships, picked, setPicked }) {
 }
 
 export function Toolbar({ search, setSearch, group, setGroup, ships, picked, setPicked }) {
-  return html`<div class="fleet-toolbar">
+  return html`<div class="fleet-toolbar" data-tour="fleet-find">
     <input type="search" class="fleet-search" aria-label="Search ships" placeholder="Search ship, place or job"
       value=${search} onInput=${(e) => setSearch(e.target.value)} />
     <div class="fleet-groups" role="group" aria-label="Group by"><span class="dim">Group by</span>

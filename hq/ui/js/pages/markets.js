@@ -23,7 +23,7 @@ export default function Markets({ route }) {
     : route.query.good && html`<${GoodPane} key=${route.query.good} good=${route.query.good} system=${system}
         closeHref=${close} link=${link} />`;
   const Board = view === 'shipyards' ? Yards : Prices;
-  return html`<div class="page markets">
+  return html`<div class="page markets" data-tour="markets-page">
     <${Split} pane=${pane}>
       <${Head} systems=${systems} system=${system} view=${view} />
       ${error && !systems.length ? html`<${ErrorNote} error=${error} onRetry=${reload} />`

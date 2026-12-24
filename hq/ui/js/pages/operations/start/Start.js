@@ -52,7 +52,7 @@ export function Start({ query }) {
   const fleet = useResource('/fleet/ships', null, { every: 10000 });
   const list = kinds.data?.filter((k) => k.startable && !k.internal);
   const kind = list?.find((k) => k.kind === query.kind);
-  return html`<div class="page operations" data-page="operations">
+  return html`<div class="page operations" data-page="operations" data-tour="start-page">
     <a class="ops-back" href=${href('operations')}>← All operations</a>
     <header class="page-head"><h1>Start an operation</h1></header>
     <${ErrorNote} error=${kinds.error || fleet.error} onRetry=${kinds.reload} />

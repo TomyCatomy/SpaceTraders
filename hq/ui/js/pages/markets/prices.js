@@ -38,6 +38,6 @@ export function Prices({ system, link, good, waypoint }) {
     </div>
     <${ErrorNote} error=${res.error} onRetry=${res.reload} />
     ${!rows.length ? html`<${Empty} title="No good matches" text="Clear the filter to see the whole board." />`
-      : html`<div class="markets-wide"><${Key} /><${PriceMatrix} ...${shared} waypoint=${waypoint} /></div>
+      : html`<div class="markets-wide" data-tour="market-board"><${Key} /><${PriceMatrix} ...${shared} waypoint=${waypoint} /></div>
           <${GoodList} ...${shared} />`}`;
 }

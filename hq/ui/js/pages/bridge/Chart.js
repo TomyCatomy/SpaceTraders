@@ -54,12 +54,12 @@ export function Chart({ data, system, sel, hover, onHover, onSelect }) {
   const taken = useMemo(() => [...boxes, ...rings.map((l) => [l.x - 11, l.y - 6, l.x + 11, l.y + 6])], [rings]);
   const ready = size.width > 0 && list.length > 0;
 
-  return html`<section class="bridge-chart" aria-label=${`Star chart of ${system || 'the system'}`}
+  return html`<section class="bridge-chart" data-tour="chart" aria-label=${`Star chart of ${system || 'the system'}`}
     onKeyDown=${(e) => e.key === 'Escape' && onSelect(null)}>
     <div class="chart-stage">
     <div class="chart-surface ${view.k > 1.05 ? 'zoomed' : ''}" ref=${box} tabindex="0" ...${handlers}
       aria-label="Chart. Plus and minus zoom, arrow keys move, 0 fits.">
-      ${ready && html`<svg class="starchart" width=${size.width} height=${size.height}>
+      ${ready && html`<svg class="starchart" data-tour="starchart" width=${size.width} height=${size.height}>
         <${Plate} proj=${proj} labels=${rings} />
         <${Tracks} ships=${ships} legs=${legs} sel=${sel} lit=${lit} />${bodies}
         <${Labels} places=${places} proj=${proj} sel=${sel} hover=${hover} taken=${taken} ships=${ships} legs=${legs}

@@ -21,7 +21,7 @@ export default function Prospects({ route }) {
   const body = tab === 'past' ? html`<${Outcomes} />`
     : tab === 'ships' ? html`<${ShipPrices} data=${data} link=${link} selected=${route.id} />`
     : html`<${Ranked} data=${data} tab=${tab} ship=${ship} link=${link} selected=${route.id} />`;
-  return html`<div class="page prospects"><${Split} pane=${pane}>
+  return html`<div class="page prospects" data-tour="prospects-page"><${Split} pane=${pane}>
     <${Head} tab=${tab} system=${system} ship=${ship} />
     ${body}
   <//></div>`;

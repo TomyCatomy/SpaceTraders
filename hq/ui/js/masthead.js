@@ -6,6 +6,7 @@ import { Figure } from './parts/Figure.js';
 import { Mark } from './parts/State.js';
 import { PAGES, href } from './router.js';
 import { useResource } from './store.js';
+import { TourButton } from './tour/opener.js';
 
 const CHANGES = ['actor.started', 'actor.finished', 'actor.updated', 'actor.paused', 'actor.resumed', 'dispatcher.*'];
 const CONNECTION = { live: ['working', 'Live'], reconnecting: ['held', 'Reconnecting'], offline: ['alert', 'Offline'] };
@@ -19,6 +20,7 @@ function Tabs({ page }) {
   return html`<nav class="tabs" aria-label="Pages" ref=${nav}>
     ${PAGES.map((p) => html`<a key=${p} href=${href(p)} aria-current=${p === page ? 'page' : null}>
       ${p.charAt(0).toUpperCase() + p.slice(1)}</a>`)}
+    <${TourButton} />
   </nav>`;
 }
 

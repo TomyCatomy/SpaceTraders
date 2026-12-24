@@ -8,7 +8,7 @@ import { Usage } from './health/Usage.js';
 
 export default function Health({ route }) {
   const [minutes, setMinutes] = useState(60);
-  return html`<div class="page health" data-page=${route.page}>
+  return html`<div class="page health" data-page=${route.page} data-tour="health-page">
     <${PageHead} title="Health" />
     <${Load} minutes=${minutes} setMinutes=${setMinutes} />
     <${Stalled} />

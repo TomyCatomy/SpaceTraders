@@ -11,7 +11,7 @@ export function GoodList({ rows, system, link }) {
     return html`<span>${label} ${price == null ? html`<span class="dim">unknown</span>` : html`<b class=${old
       ? 'stale' : ''}>${credits(price)}</b> <span class="dim">${place(at, system)}${old ? ', old' : ''}</span>`}</span>`;
   };
-  return html`<ul class="markets-list">
+  return html`<ul class="markets-list" data-tour="market-board">
     ${rows.map((r) => html`<li key=${r.symbol}><a href=${link(null, { good: r.symbol })}>
       <span class="markets-list-name">${r.name}</span>
       <span class="markets-list-spread">${r.spread?.value > 0 ? signed(r.spread.value)

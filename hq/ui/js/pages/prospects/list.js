@@ -44,7 +44,7 @@ export function Ranked({ data, tab, ship, link, selected }) {
         <span>Credits an hour</span><span></span>
         <span class="prospects-cells">${heads.map((h) => html`<span key=${h}>${h}</span>`)}</span>
       </div>
-      <ol class="prospects-list">
+      <ol class="prospects-list" data-tour="prospects-list">
         ${shown.map((item, i) => html`<${Item} key=${item.key} item=${item} name=${name} best=${best} top=${i === 0}
           link=${link} selected=${selected === item.key} />`)}
       </ol>`}

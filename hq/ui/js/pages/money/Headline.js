@@ -10,7 +10,7 @@ export function Headline() {
   const budget = useResource('/budget', null, { every: 15000 }).data;
   const cash = agent?.credits ?? budget?.credits ?? over?.credits;
   const share = budget?.credits ? Math.min(100, (100 * budget.reserved) / budget.credits) : 0;
-  return html`<section class="money-head" aria-label="Balance">
+  return html`<section class="money-head" data-tour="money-head" aria-label="Balance">
     <div class="money-hero"><${Figure} big label="Credits" value=${credits(cash)} /></div>
     <div class="figures">
       <${Figure} label="Net per hour, last hour" value=${rate(over?.net_per_hour.last_hour)} />

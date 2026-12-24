@@ -45,7 +45,7 @@ export function Key() {
           Has a market</li></ul>
       <p>Rings are distances from the star. Compressed scale widens the inner system.</p>
     </div>`}
-    <button type="button" aria-expanded=${open} aria-controls="chart-key" onClick=${() => setOpen(!open)}>
+    <button type="button" data-tour="key" aria-expanded=${open} aria-controls="chart-key" onClick=${() => setOpen(!open)}>
       Key</button>
   </div>`;
 }

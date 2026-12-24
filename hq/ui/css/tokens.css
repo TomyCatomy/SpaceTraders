@@ -18,6 +18,8 @@
   --rule: #24434b;
   --rule-strong: #3d626b;
 
+  --veil: rgba(3, 10, 13, 0.7); /* what the tour dims */
+
   /* The ink: warm bone on petrol. Selection inverts: bone ground, petrol ink. */
   --bone: #ece4d2;
   --bone-2: #b3b8ae;

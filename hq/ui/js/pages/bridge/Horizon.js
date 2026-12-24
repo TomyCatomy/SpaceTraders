@@ -58,7 +58,7 @@ export function Horizon({ data, system, sel, hover, onSelect, onHover }) {
   const cooling = data.ships.filter((s) => s.cooldownUntil > now && s.cooldownUntil - now <= SPAN * 1000);
   const lit = new Set(hover?.ships || (hover?.ship ? [hover.ship] : []));
 
-  return html`<section class="bridge-horizon" aria-label="Horizon: arrivals and cooldowns in the next hour" ref=${ref}>
+  return html`<section class="bridge-horizon" data-tour="horizon" aria-label="Horizon: arrivals and cooldowns in the next hour" ref=${ref}>
     ${width > 0 && html`<svg width=${width} height=${height}>
       ${ticks(axis).map((m) => html`<g key=${m} class="hz-tick" transform=${`translate(${axis.x(m * 60)} 0)`}>
         <line y1=${TOP - 6} y2=${base + 5} /><text y=${base + 18}>${m} min</text></g>`)}

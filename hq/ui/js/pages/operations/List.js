@@ -37,19 +37,19 @@ export function List({ route }) {
     .sort((a, b) => GROUPS.indexOf(groupOf(a)) - GROUPS.indexOf(groupOf(b))
       || (nets?.get(b.id) || 0) - (nets?.get(a.id) || 0));
   const max = Math.max(1, ...(rows || []).map((o) => Math.abs(nets?.get(o.id) || 0)));
-  return html`<div class="page operations" data-page="operations">
+  return html`<div class="page operations" data-page="operations" data-tour="operations-page">
     <${PageHead} title="Operations">
       <${Button} kind="primary" href=${href('operations', null, { start: 1 })}>Start an operation<//>
     <//>
     <${ErrorNote} error=${ops.error} onRetry=${ops.reload} />
     ${ops.loading && html`<p class="dim">Reading the operations…</p>`}
     ${rows && rows.length > 0 && html`<${Headline} total=${total} running=${rows.length} />`}
-    <${Table} label="Running operations" rows=${rows} href=${(o) => href('operations', o.id)} groupBy=${groupOf}
+    <div data-tour="operations-list"><${Table} label="Running operations" rows=${rows} href=${(o) => href('operations', o.id)} groupBy=${groupOf}
       groupLabel=${(g, m) => html`${g} <span class="dim">${m.length}</span>`}
       columns=${columns({ kinds: kinds.data, nets, max, now })}
       empty=${html`<${Empty} title="Nothing is running"
         text="Operations put your ships to work: trading, mining, scouting, contracts, building the gate.">
-        <${Button} kind="primary" href=${href('operations', null, { start: 1 })}>Start an operation<//><//>`} />
+        <${Button} kind="primary" href=${href('operations', null, { start: 1 })}>Start an operation<//><//>`} /></div>
     <${History} kinds=${kinds.data} open=${route.query.history === '1'} />
   </div>`;
 }

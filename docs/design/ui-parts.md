@@ -29,6 +29,8 @@ a full-view page uses `calc(100dvh - var(--masthead))`).
   +12/h; `duration(s)`; `ago(at)` "3 min ago"; `until(at)` "in 4 min 10 s"; `time(at, seconds)`; `dateTime(at)`;
   `words`/`good`/`kind` (IRON_ORE → Iron ore); `shipType` (SHIP_LIGHT_HAULER → Light hauler); `waypoint` (→ B15E);
   `system`; `toMs(at)`; `DASH`, `MINUS`.
+- `js/tour/`: the tour (`ui.md`, "The tour"): `Tour.js` (mounted in `app.js`), `opener.js` (the masthead's button),
+  `steps.js` (mark a target with `data-tour="name"`), `css/tour.css`.
 - `js/clock.js`: `useNow(ms=1000)` → server time in ms (use it for countdowns: `until(at, useNow())`), `serverNow()`.
 
 ## Parts (`js/parts/`, named exports)

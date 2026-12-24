@@ -1,4 +1,4 @@
-// The shell: masthead, the page the route names, toasts.
+// The shell: masthead, the page the route names, toasts, the tour.
 import { html, render, useEffect, useErrorBoundary } from './lib.js';
 import { Masthead } from './masthead.js';
 import Automation from './pages/automation.js';
@@ -13,6 +13,7 @@ import { Button } from './parts/Button.js';
 import { Empty } from './parts/Empty.js';
 import { Toasts } from './parts/Toasts.js';
 import { useRoute } from './router.js';
+import { Tour } from './tour/Tour.js';
 
 const PAGES = {
   bridge: Bridge, fleet: Fleet, operations: Operations, markets: Markets, prospects: Prospects, money: Money,
@@ -38,6 +39,7 @@ function App() {
   return html`
     <a class="skip" href="#main" onClick=${(e) => { e.preventDefault(); document.getElementById('main').focus(); }}>
       Skip to the page</a>
+    <${Tour} />
     <${Masthead} page=${route.page} />
     <main id="main" tabindex="-1"><${Guarded} key=${route.page} route=${route} /></main>
     <${Toasts} />`;

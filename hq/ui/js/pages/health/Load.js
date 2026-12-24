@@ -35,7 +35,7 @@ export function Load({ minutes, setMinutes }) {
   const limit = summary.data?.limit_per_minute ?? 120;
   const window = minutes === 60 ? 'hour' : '2 hours';
   const error = series.error || summary.error;
-  return html`<section class="health-load" aria-label="API load">
+  return html`<section class="health-load" data-tour="load" aria-label="API load">
     <${ErrorNote} error=${error} onRetry=${() => { series.reload(); summary.reload(); }} />
     ${(series.loading || summary.loading) && html`<p class="muted">Reading request counts.</p>`}
     ${latest && summary.data && html`<div class="health-head">

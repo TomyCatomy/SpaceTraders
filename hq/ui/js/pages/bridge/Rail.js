@@ -40,11 +40,11 @@ export function Rail({ data, onHover }) {
   const rows = (overview.data?.operations || []).filter((o) => !full.get(o.id)?.internal)
     .sort((a, b) => b.net_last_hour - a.net_last_hour || b.ships - a.ships);
   const attention = overview.data?.attention || [];
-  return html`<div class="bridge-rail">
+  return html`<div class="bridge-rail" data-tour="rail">
     ${overview.error && html`<${ErrorNote} error=${overview.error} onRetry=${overview.reload} />`}
     ${!overview.data && !overview.error && html`<p class="rail-quiet">Reading…</p>`}
     ${overview.data && html`
-      <section><h2>Attention ${attention.length > 0 && html`<span>${attention.length}</span>`}</h2>
+      <section data-tour="attention"><h2>Attention ${attention.length > 0 && html`<span>${attention.length}</span>`}</h2>
         <${Attention} items=${attention} /></section>
       <section><h2>Operations <span title="Net per hour, all credits">${rate(overview.data.net_per_hour?.last_hour, true)}</span></h2>
         <${Operations} rows=${rows} full=${full} onHover=${onHover} /></section>`}

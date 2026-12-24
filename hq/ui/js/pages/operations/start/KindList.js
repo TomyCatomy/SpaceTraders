@@ -11,7 +11,7 @@ const fixesOf = (need) => (need.fix && !JSON.stringify(need.fix.body || {}).incl
 const blurb = (text) => text.split(/(?<=\.)\s+(?=[A-Z])/)[0].replace(/`/g, '');
 
 export function KindList({ kinds, selected, query }) {
-  return html`<ul class="ops-kinds">${kinds.map((k) => {
+  return html`<ul class="ops-kinds" data-tour="kinds">${kinds.map((k) => {
     const unmet = k.needs.filter((n) => !n.ok);
     const on = k.kind === selected;
     const link = href('operations', null, { ...query, start: 1, kind: k.kind, params: on ? query.params : null });

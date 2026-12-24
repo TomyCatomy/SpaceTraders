@@ -70,3 +70,24 @@ lines, one concern each, like the rest of the repository. Every raw colour is in
   (second click confirms; for anything that stops, sells or buys), `FixButtons` (runs `RequestView`s: a GET opens its
   page, a DELETE asks first), `Toasts` (`toast(text, tone)`), `Empty`, `ErrorNote`, `Field`s, `SchemaForm`, `LineChart`.
 - `js/pages/<page>.js` (or a folder of that name), default export a component taking `{route}`.
+
+## The tour
+
+`js/tour/` walks a new user through the pages; it only points at things and calls nothing itself.
+
+- A first visit (nothing under `hq.tour` in `localStorage`) gets a small offer, docked and not modal, early in the Tab order and announced politely; answering it in one tab
+  withdraws it in the others. The masthead's
+  Tour button opens the tour at any time: at the step it was left on (with "Start over"), else at step 1. Storage that
+  fails or holds rubbish counts as seen. Storage is read again before each write: tabs share it.
+- A step goes to its route (replacing the history entry), waits up to 2.5 s for its target, then its fallback, then
+  marks nothing. The rest of the page is veiled and `inert`; the veil takes every click. Left and right arrows step, up and down scroll a long
+  text, Escape leaves;
+  leaving returns to the route, its scroll position and the Tour button. Browser Back ends the tour where it lands.
+- The panel stands beside the target (right, left, below, above); when none has room it takes the bottom right corner
+  and a tall mark is cut short above it. On a phone it is docked at the bottom, at most 45% of the height (75% in a
+  window under 500px). The panel is always wholly inside the window, over the masthead if need be: only its text
+  scrolls, and in a window that short the words come before the mark.
+- **To add a step**, add an entry to `js/tour/steps.js` (`route`, `target`, optional `fallback`, `title`, `text`; a text that speaks of
+  something that may be missing has a `fallbackText`, used when `needs`, else the target, is not there) and
+  put `data-tour="name"` on the element it marks. The tour finds elements by `data-tour` only, never by class; where a
+  page draws a different element on a phone, both carry the name. `tests/test_hq_ui.py` checks every name exists.
