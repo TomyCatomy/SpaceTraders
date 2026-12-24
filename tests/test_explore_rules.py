@@ -12,14 +12,14 @@ def first_jump(server) -> int:
     return next(i for i, call in enumerate(server.calls) if call.endswith("/jump"))
 
 
-async def test_onward_probes_leave_only_once_the_first_read_is_complete():
+async def test_probes_the_first_read_does_not_need_leave_at_once_and_the_system_is_still_read():
     server = fan(markets={H: 3})
     final, _ = await explore(server, state())
     assert final.status is Status.DONE, final.last_error
-    before = server.calls[:first_jump(server)]
-    for symbol in (market(H), market(H) + "2", market(H) + "3"):
-        assert f"GET /systems/{H}/waypoints/{symbol}/market" in before, symbol
-    assert f"GET /systems/{H}/waypoints/{market(H)}/shipyard" in before
+    reads = [f"GET /systems/{H}/waypoints/{symbol}/market" for symbol in (market(H), market(H) + "2", market(H) + "3")]
+    assert all(read in server.calls for read in reads)
+    assert first_jump(server) < max(server.calls.index(read) for read in reads)  # one probe maps it, the rest go
+    assert f"GET /systems/{H}/waypoints/{market(H)}/shipyard" in server.calls
 
 
 async def test_two_probes_never_target_the_same_system():

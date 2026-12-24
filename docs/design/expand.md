@@ -74,6 +74,11 @@ what none can serve: one order per system at a time, orders in different systems
 probes wanted then. At home (`scripts/expand/probes.py`) the watches of the finished gate's makers end and the probes
 home scouting does not need join the exploration.
 
+- A system is sized from its waypoints, also while its first read runs. The probes it needs map it first; a probe
+  beyond that goes on at once (to a short or unclaimed system), and only probes a system can spare count as free, so
+  new ones are bought for the next systems meanwhile.
+- Exploration legs scouting one system split its markets: their probes are seen as the sub-actors they are.
+
 ## Request use
 
 Once the gate is complete, every 10 min HQ's `min_stop_profit` is moved to keep request use near 70% of the limit

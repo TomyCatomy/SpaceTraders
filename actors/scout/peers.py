@@ -4,7 +4,7 @@ other: every one of them, and the scout job for a newcomer, computes the same pu
 and the cached waypoints (`system_shares`), and each takes its own piece. So the split follows the probes as they
 come and go, and nobody but the function decides.
 """
-from typing import Iterable
+from typing import Iterable, Iterator
 
 from actors.scout.assign import _is_marketplace
 from actors.scout.markets_state import ScoutMarketsState
@@ -15,8 +15,18 @@ from runtime.state import BaseState
 
 
 def scouting_probes(actors: Iterable[BaseState], system: str) -> list[ScoutProbeState]:
-    """The live probes scouting markets of `system` (discovery jobs, with no markets, are not)."""
-    return [a for a in actors if isinstance(a, ScoutProbeState) and not a.finished and a.system == system and a.markets]
+    """The live probes scouting markets of `system` (discovery jobs, with no markets, are not), also those another
+    actor runs as its sub-actor (an exploration leg's)."""
+    return [a for a in _with_subs(actors)
+            if isinstance(a, ScoutProbeState) and not a.finished and a.system == system and a.markets]
+
+
+def _with_subs(actors: Iterable[BaseState]) -> Iterator[BaseState]:
+    """Each actor and the chain of sub-actors it is running, outermost first."""
+    for actor in actors:
+        while actor is not None:
+            yield actor
+            actor = actor.sub
 
 
 def covered_markets(actors: list[BaseState], system: str, balanced: bool | None = None) -> tuple[set[str], bool]:

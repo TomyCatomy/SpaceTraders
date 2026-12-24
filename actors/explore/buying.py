@@ -3,7 +3,7 @@ from typing import Any
 
 from actors.buy_ships import BuyShipsState
 from actors.explore.graph import frontier, slots
-from actors.explore.needs import ONWARD_STEPS, available, shortfall
+from actors.explore.needs import available, free_onward, shortfall
 from actors.explore.state import OUTLIER_FACTOR, PROBE, ExploreState, ProbeRec
 from runtime.state import HandHold
 
@@ -45,7 +45,7 @@ def wanted_now(s: ExploreState, need: dict[str, int], buyer: str | None = None) 
     """Probes that systems lack (claimable ones and those short of their need) that no free probe can serve
     (the `buyer`, which stays where it is, does not count as one)."""
     stays = s.fleet.get(buyer)
-    free = available(s) - (stays is not None and stays.role == "onward" and stays.step in ONWARD_STEPS)
+    free = available(s, need) - (stays is not None and free_onward(s, stays, need))
     return max(0, len(frontier(s)) + sum(shortfall(s, need).values()) - free)
 
 

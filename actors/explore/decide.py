@@ -1,11 +1,11 @@
 """Explore's decision round: send probes on, move spare ones, buy what none can serve, scout. Returns children."""
 from typing import Any
 
-from actors.explore.balance import rebalance, send_on
+from actors.explore.balance import dispatch, rebalance, send_on
 from actors.explore.buying import affordable, price_limit, supply_prices, wanted_now
 from actors.explore.graph import candidates, frontier, reachable
 from actors.explore.moves import arrived, buy_turn, relaunch, send, settle
-from actors.explore.needs import available, needs, shortfall
+from actors.explore.needs import available, extra, needs, shortfall
 from actors.explore.state import ExploreState, ProbeRec, Step
 from runtime.actor import StepContext
 from runtime.state import BaseState
@@ -47,19 +47,26 @@ async def _supply(s: ExploreState, ctx: StepContext, reader: Any, need: dict[str
     buyer.child, buyer.supply, buyer.step = None, count, Step.ARRIVED
 
 
-async def _walker(s: ExploreState, ctx: StepContext, reader: Any) -> list[BaseState]:
+async def _walker(s: ExploreState, ctx: StepContext, reader: Any, need: dict[str, int]) -> list[BaseState]:
     """With nothing to buy for them, unclaimed systems still need a probe: the first settled one goes."""
     yards = supply_prices(s, reader, price_limit(s, reader))
     if not frontier(s) or yards or s.supply_after is not None:
         return []
     walker = next(iter(sorted((p for p in s.fleet.values() if p.role == "stay" and p.step is Step.SETTLED
                                and candidates(s, p.system)), key=lambda p: p.ship)), None)
-    if walker is None or available(s) or any(p.step is Step.TRAVELLING for p in s.fleet.values()):
+    if walker is None or available(s, need) or any(p.step is Step.TRAVELLING for p in s.fleet.values()):
         return []
     if walker.child is not None:
         await ctx.supervisor.cancel(walker.child)
         walker.child = None
     return send(s, walker)
+
+
+def _go_on(s: ExploreState, reader: Any, p: ProbeRec, need: dict[str, int]) -> list[BaseState]:
+    """A new probe its system can read without goes to where one is wanted now, not after the first read."""
+    if p.role != "onward" or p.supply or not s.systems[p.system].bought or not extra(s, p, need):
+        return []
+    return dispatch(s, reader, p, need, spare=False) or []
 
 
 async def decide(s: ExploreState, ctx: StepContext, reader: Any) -> list[BaseState]:
@@ -72,13 +79,13 @@ async def decide(s: ExploreState, ctx: StepContext, reader: Any) -> list[BaseSta
     trips, parked = await rebalance(s, ctx, reader, need)
     new += trips
     await _supply(s, ctx, reader, need)
-    new += await _walker(s, ctx, reader)
+    new += await _walker(s, ctx, reader, need)
     s.waiting = None
     for p in sorted(s.fleet.values(), key=lambda p: p.ship):
         if p.child is not None:
             continue
         if p.step is Step.ARRIVED:
-            new += arrived(s, ctx, reader, p, need)
+            new += _go_on(s, reader, p, need) or arrived(s, ctx, reader, p, need)
         elif p.step is Step.SETTLED and p.ship not in parked:
             new += relaunch(s, p)
     return new

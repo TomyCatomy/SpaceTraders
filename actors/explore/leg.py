@@ -80,13 +80,20 @@ async def saw_waypoints(s: ScoutLegState, ctx: StepContext) -> Outcome:
     return LegPhase.PLAN
 
 
+def _starting(s: ScoutLegState, running: list[BaseState]) -> dict[str, str | None]:
+    """This probe and the system's other legs, where they are: legs planning at once must cut the same split."""
+    legs = [a for a in running if isinstance(a, ScoutLegState) and not a.finished and a.system == s.system]
+    return {a.ship: a.at for a in legs if a.at is not None} | {s.ship: s.at}
+
+
 async def plan(s: ScoutLegState, ctx: StepContext) -> Outcome:
     reader = _reader(ctx)
     if not s.forever and (_done_reading(s, ctx) or s.stalls >= MAX_STALLS):
         s.complete = s.stalls < MAX_STALLS
         return None
     known = reader.waypoints(s.system)
-    share = [] if known is None else system_shares(s.system, known.value, ctx.supervisor.running(), {s.ship: s.at},
+    running = ctx.supervisor.running()
+    share = [] if known is None else system_shares(s.system, known.value, running, _starting(s, running),
                                                    idle_markets(reader, known.value)).get(s.ship, [])
     if not share:  # every market is the other probes' business for now: look again later
         s.busy_until = ctx.clock.now() + s.poll

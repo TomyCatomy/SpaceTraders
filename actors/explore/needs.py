@@ -6,13 +6,25 @@ from actors.scout import probe_need, scouting_probes
 from runtime.actor import StepContext
 
 ONWARD_STEPS = (Step.ARRIVED, Step.SCOUTING, Step.READY)
-_READING = (Step.ARRIVED, Step.SCOUTING)
 
 
-def available(s: ExploreState) -> int:
-    """Probes that will be free to claim a system: bought here and not sent yet, and probes still to be bought."""
-    onward = sum(1 for p in s.fleet.values() if p.role == "onward" and p.step in ONWARD_STEPS)
+def available(s: ExploreState, need: dict[str, int] | None = None) -> int:
+    """Probes that will be free to claim a system: bought and not needed where they are, and still to be bought."""
+    onward = sum(1 for p in s.fleet.values() if free_onward(s, p, need or {}))
     return onward + sum(max(p.supply, p.ordering) for p in s.fleet.values())
+
+
+def free_onward(s: ExploreState, p: ProbeRec, need: dict[str, int]) -> bool:
+    """Bought to go on, not sent yet, and not one its system still needs to be read."""
+    return p.role == "onward" and p.step in ONWARD_STEPS and (p.system not in need or extra(s, p, need))
+
+
+def extra(s: ExploreState, p: ProbeRec, need: dict[str, int]) -> bool:
+    """Whether the system of `p` has its probes without it (the claimant counts first)."""
+    if p.system not in need:
+        return False
+    here = sorted(holders(s, p.system), key=lambda q: (q.role != "stay", q.ship))
+    return p in here[need[p.system]:]
 
 
 def holders(s: ExploreState, system: str) -> list[ProbeRec]:
@@ -28,17 +40,15 @@ def _outside(s: ExploreState, ctx: StepContext, system: str) -> int:
 
 
 def needs(s: ExploreState, ctx: StepContext, reader: Any) -> dict[str, int]:
-    """Reached system -> the probes of ours it needs; systems whose first read is under way are left out."""
+    """Reached system -> the probes of ours it needs (from its waypoints, so also while its first read runs)."""
     found: dict[str, int] = {}
     for system, rec in s.systems.items():
         if not s.balance or not rec.reached:
             continue
-        read = reader.first_read(system)
-        if (read is None or not read.complete) and any(p.step in _READING for p in holders(s, system)):
-            continue
         need = probe_need(reader, system, s.probe_refresh.total_seconds())
-        if need is not None:
-            found[system] = max(0, need - _outside(s, ctx, system))
+        if need is None:
+            continue
+        found[system] = max(0, need - _outside(s, ctx, system))
     return found
 
 
