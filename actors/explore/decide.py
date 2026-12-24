@@ -2,10 +2,11 @@
 from typing import Any
 
 from actors.explore.balance import dispatch, rebalance, send_on
-from actors.explore.buying import affordable, price_limit, supply_prices, wanted_now
-from actors.explore.graph import candidates, frontier, reachable
+from actors.explore.buying import ANY_PRICE, affordable, supply_prices, wanted_now, yard_prices
+from actors.explore.graph import candidates, frontier
 from actors.explore.moves import arrived, buy_turn, relaunch, send, settle
-from actors.explore.needs import available, extra, needs, shortfall
+from actors.explore.needs import available, extra, needs
+from actors.explore.source import destinations, plan
 from actors.explore.state import ExploreState, ProbeRec, Step
 from runtime.actor import StepContext
 from runtime.state import BaseState
@@ -16,41 +17,33 @@ def _probes(s: ExploreState, role: str, step: Step) -> list[ProbeRec]:
                   key=lambda p: p.ship)
 
 
-def _buyer(s: ExploreState, yards: dict[str, int], wanted: list[str]) -> ProbeRec | None:
-    """A settled probe where probes are sold at a normal price, nearest to the unclaimed systems."""
-    here = [p for p in s.fleet.values() if p.role == "stay" and p.step is Step.SETTLED and p.system in yards]
-    return min(here, key=lambda p: (_distance(s, p.system, wanted), p.ship), default=None)
-
-
-def _distance(s: ExploreState, system: str, wanted: list[str]) -> int:
-    """Jumps from `system` to the nearest of the unclaimed `wanted` (a large number where none is reachable)."""
-    paths = reachable(s, system)
-    return min((len(paths[w]) for w in wanted if w in paths), default=10 ** 6)
+def _buyer(s: ExploreState, system: str) -> ProbeRec | None:
+    """A settled probe in `system` (the one that claimed it first)."""
+    here = [p for p in s.fleet.values() if p.step is Step.SETTLED and p.system == system]
+    return min(here, key=lambda p: (p.role != "stay", p.ship), default=None)
 
 
 async def _supply(s: ExploreState, ctx: StepContext, reader: Any, need: dict[str, int]) -> None:
-    """Unclaimed or short systems no probe of ours is free to serve: a settled probe at a yard buys probes for them
-    (its leg is cancelled; it scouts again afterwards)."""
-    wanted = [*frontier(s), *shortfall(s, need)]
+    """Unclaimed or short systems no probe of ours is free to serve: each gets one from the yard it is cheapest to
+    import from, bought by a settled probe there (its leg is cancelled; it scouts again afterwards)."""
     unserved = wanted_now(s, need)
-    if unserved <= 0 or (s.supply_after is not None and ctx.clock.now() < s.supply_after):
+    if unserved <= 0:
         return
-    limit = price_limit(s, reader)
-    yards = supply_prices(s, reader, limit)
-    buyer = _buyer(s, yards, wanted)
-    count = 0 if buyer is None else min(unserved, affordable(s, yards[buyer.system]))
-    count = count if s.max_probes is None else min(count, s.max_probes)
-    if buyer is None or count <= 0 or not buy_turn(s, ctx, buyer.system):
-        return
-    if buyer.child is not None:
-        await ctx.supervisor.cancel(buyer.child)
-    buyer.child, buyer.supply, buyer.step = None, count, Step.ARRIVED
+    yards = yard_prices(s, reader)
+    for system, (count, cap) in plan(s, reader, destinations(s, need)[-unserved:], yards).items():
+        buyer = _buyer(s, system)
+        count = min(count, affordable(s, yards[system]))
+        count = count if s.max_probes is None else min(count, s.max_probes)
+        if buyer is None or count <= 0 or not buy_turn(s, ctx, system):
+            continue
+        if buyer.child is not None:
+            await ctx.supervisor.cancel(buyer.child)
+        buyer.child, buyer.supply, buyer.supply_cap, buyer.step = None, count, cap, Step.ARRIVED
 
 
 async def _walker(s: ExploreState, ctx: StepContext, reader: Any, need: dict[str, int]) -> list[BaseState]:
     """With nothing to buy for them, unclaimed systems still need a probe: the first settled one goes."""
-    yards = supply_prices(s, reader, price_limit(s, reader))
-    if not frontier(s) or yards or s.supply_after is not None:
+    if not frontier(s) or supply_prices(s, reader, ANY_PRICE) or s.supply_blocked:
         return []
     walker = next(iter(sorted((p for p in s.fleet.values() if p.role == "stay" and p.step is Step.SETTLED
                                and candidates(s, p.system)), key=lambda p: p.ship)), None)
@@ -71,6 +64,7 @@ def _go_on(s: ExploreState, reader: Any, p: ProbeRec, need: dict[str, int]) -> l
 
 async def decide(s: ExploreState, ctx: StepContext, reader: Any) -> list[BaseState]:
     new: list[BaseState] = []
+    s.supply_blocked = {system: until for system, until in s.supply_blocked.items() if until > ctx.clock.now()}
     need = needs(s, ctx, reader)
     for p in _probes(s, "onward", Step.READY):
         new += send_on(s, reader, p, need)

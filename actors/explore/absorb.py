@@ -53,8 +53,8 @@ def _ordered(s: ExploreState, ctx: StepContext, probe: ProbeRec, order: BuyShips
     if order.status is not Status.DONE:
         s.note(f"{probe.ship}: purchase {order.status.lower()}: {order.last_error}")
     if probe.supply and (order.status is not Status.DONE or len(order.bought) < asked):
-        s.supply_after = ctx.clock.now() + SUPPLY_RETRY  # not enough bought (credit floor, price): not at once again
-    probe.supply = 0
+        s.supply_blocked[probe.system] = ctx.clock.now() + SUPPLY_RETRY  # not enough bought: not at once again there
+    probe.supply, probe.supply_cap = 0, None
 
 
 def _scouted(s: ExploreState, ctx: StepContext, probe: ProbeRec, leg: ScoutLegState) -> None:

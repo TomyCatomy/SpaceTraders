@@ -89,6 +89,8 @@ class GateParams(_Params):
 class ExploreParams(_Params):
     probes: list[str] = []
     max_probe_price: int | None = _live(default=None, ge=0)
+    probe_time_value: float | None = _live(default=None, ge=0,
+                                           description="credits a second sooner, choosing a probe's yard")
     probes_per_system: int | None = Field(default=None, ge=1)
     max_probes: int | None = Field(default=None, ge=1)
     max_systems: int | None = _live(default=None, ge=1)

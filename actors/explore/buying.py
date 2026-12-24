@@ -4,8 +4,11 @@ from typing import Any
 from actors.buy_ships import BuyShipsState
 from actors.explore.graph import frontier, slots
 from actors.explore.needs import available, free_onward, shortfall
-from actors.explore.state import OUTLIER_FACTOR, PROBE, ExploreState, ProbeRec
+from actors.explore.source import destinations, plan
+from actors.explore.state import OUTLIER_FACTOR, PROBE, ExploreState, ProbeRec, Step
 from runtime.state import HandHold
+
+ANY_PRICE = 10 ** 9
 
 
 def price_limit(s: ExploreState, reader: Any) -> int:
@@ -62,11 +65,35 @@ def arrival_count(s: ExploreState, p: ProbeRec, need: dict[str, int]) -> int:
     return wanted if s.max_probes is None else min(wanted, s.max_probes)
 
 
+def yard_prices(s: ExploreState, reader: Any) -> dict[str, int]:
+    """Claimed systems a probe can be bought in (at any price), with one of ours free to buy it."""
+    buyers = {p.system for p in s.fleet.values() if p.step is Step.SETTLED}
+    return {system: price for system, price in supply_prices(s, reader, ANY_PRICE).items()
+            if system in buyers and system not in s.supply_blocked}
+
+
+def _expensive(s: ExploreState, reader: Any, p: ProbeRec, need: dict[str, int]) -> tuple[int, int | None]:
+    """Where the yard at hand is over the limit: the probes it is still the cheapest source of, and their cap."""
+    wanted = arrival_count(s, p, need)
+    local = min(q.purchase_price for q in reader.ship_prices(PROBE, system=p.system))
+    dests = destinations(s, need)[-wanted:] if wanted > 0 else []
+    return plan(s, reader, dests, yard_prices(s, reader) | {p.system: local}).get(p.system, (0, None))
+
+
 def order_for(s: ExploreState, reader: Any, p: ProbeRec, need: dict[str, int] | None = None) -> BuyShipsState | None:
-    """The purchase order `p` makes where it is, or None: no shipyard, an outlier price, or too few credits."""
-    limit = price_limit(s, reader)
-    price = estimate(s, reader, p.system, limit) if has_yard(reader, p.system) else None
-    count = 0 if price is None else min(arrival_count(s, p, need or {}), affordable(s, price))
+    """The purchase order `p` makes where it is, or None: no shipyard, a dearer source than elsewhere, or too few
+    credits. A supply order pays up to its own cap (the next cheapest source); an arrival one up to `price_limit`,
+    over it only where this yard is still the cheapest to import from."""
+    if not has_yard(reader, p.system):
+        return None
+    limit: int | None = p.supply_cap if p.supply else price_limit(s, reader)
+    price = estimate(s, reader, p.system, ANY_PRICE if limit is None or p.supply else limit)
+    if price is None:
+        count, limit = _expensive(s, reader, p, need or {})
+        price = min(q.purchase_price for q in reader.ship_prices(PROBE, system=p.system))
+    else:
+        count = arrival_count(s, p, need or {})
+    count = min(count, affordable(s, price))
     if count <= 0:
         return None
     then = HandHold(hold=True) if s.handover else None

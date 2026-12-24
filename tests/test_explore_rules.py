@@ -65,11 +65,11 @@ async def test_a_yard_asking_several_times_the_usual_price_is_skipped():
     assert set(final.systems) == {H, A, B, C}
 
 
-async def test_a_price_over_max_probe_price_is_never_paid():
+async def test_a_price_over_max_probe_price_is_paid_where_no_yard_is_cheaper():
     server = fan(yards={H: 90_000})
     final, _ = await explore(server, state(max_probe_price=60_000))
-    assert final.bought == 0 and new_probes(server) == []  # P1 walks instead: jumps are all it pays for
-    assert server.credits == 2_000_000 - 5_000 * len(server.jumps)
+    assert final.status is Status.DONE, final.last_error
+    assert final.bought and final.spent >= 90_000 * final.bought
 
 
 async def test_an_unbuilt_gate_is_skipped_but_a_built_one_beyond_is_not_reached_through_it():

@@ -6,14 +6,14 @@ from actors.explore.state import EXPLORE_LEASE, ExploreState
 from actors.jobs import JOBS, JobContext, ShipInfo
 from actors.scout import is_probe
 
-_PARAMS = ("max_probe_price", "probes_per_system", "max_probes", "max_systems", "max_depth",
+_PARAMS = ("probe_time_value", "max_probe_price", "probes_per_system", "max_probes", "max_systems", "max_depth",
            "keep_scouting", "handover")
 
 
 def explore_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> ExploreState | None:
     """
     Explore with this probe (and `params["probes"]`, more of ours): see `ExploreState` for the params
-    (`max_probe_price`, `probes_per_system`, `max_probes`, `max_systems`, `max_depth`,
+    (`probe_time_value`, `max_probe_price`, `probes_per_system`, `max_probes`, `max_systems`, `max_depth`,
     `keep_scouting`; `poll` in seconds). Takes only probes, and declines while another Explore runs (its lease) or
     without a cache reader. Better started by hand (`POST /operations` with kind `explore`) than by a rule:
     a rule would start it on the first idle probe.

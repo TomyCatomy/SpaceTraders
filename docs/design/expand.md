@@ -118,3 +118,5 @@ Every tick after the gate sets both; a finished run removes them.
 - Exploring is not ranked by what a system is expected to earn.
 - Systems with many markets are claimed first: a free probe takes the most markets per jump (only the
   neighbours of mapped systems can be compared).
+- Probes come from the cheapest source for where they are wanted: price there, jumps, and `probe_time_value` (30) credits a second of
+  the way, at any price. A yard that sells short blocks only itself, for an hour.

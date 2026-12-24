@@ -16,6 +16,7 @@ class ExpandConfig(CommandSettings, UsageSettings):
     probe_estimate: int = 25_000  # only while no probe price is cached (live: 23,000-27,000)
     antimatter_estimate: int = 5_000  # only while the ledger holds no jump (live: about 5,057)
     max_probe_price: int | None = None  # None: explore's own outlier rule
+    probe_time_value: float = 30.0  # credits a second sooner at its system is worth when choosing where to buy a probe
     max_depth: int = 1_000  # jumps from home; explore's default of 6 would be a cap
     max_probes: int = 1_000  # probes per order; explore buys no more than it has systems for
     settle_seconds: float = 900.0  # nothing left to do for this long (3 explore polls): everything reachable is read

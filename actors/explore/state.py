@@ -18,7 +18,8 @@ DEFAULT_MAX_DEPTH = 6  # jumps from where the first probe started
 POLL = timedelta(minutes=5)  # plan again this often when nothing else wakes it (a finishing leg or trip does)
 POLL_LEG = timedelta(minutes=1)  # a leg looks again this often while the system's other probes read
 PROBE_REFRESH = timedelta(minutes=30)  # how old a traded system's prices may get (the startup run's figure)
-SUPPLY_RETRY = timedelta(hours=1)  # after a supply order bought less than asked: no new one for this long
+PROBE_TIME_VALUE = 30.0
+SUPPLY_RETRY = timedelta(hours=1)  # after a supply order bought less than asked: none there for this long
 MAX_FAILURES = 3  # failed legs or trips of one probe before it is given up
 
 
@@ -53,6 +54,7 @@ class ProbeRec(BaseModel):
     child: str | None = None  # the running trip, order or leg
     target: str | None = None  # the system a trip goes to
     supply: int = 0  # probes to buy at this system for other systems' needs (not its own arrival order)
+    supply_cap: int | None = None  # the most to pay for one of them; None: any price
     ordering: int = 0  # probes its running order asks for (one order per system)
     failures: int = 0
     note: str | None = None
@@ -86,6 +88,7 @@ class ExploreState(ExploreMembers, BaseState):
     max_systems: int = DEFAULT_MAX_SYSTEMS  # claimed systems, the first ones included
     max_depth: int = DEFAULT_MAX_DEPTH
     keep_scouting: bool = True  # probes that stay keep scouting (until cancelled); False: end when nothing is left
+    probe_time_value: float = PROBE_TIME_VALUE  # credits a second sooner is worth (`source.py`)
     probe_refresh: timedelta = PROBE_REFRESH  # every market worth it is re-read this often (`needs.py`)
     balance: bool = True  # give each system exactly the probes that takes: move spare ones, park the rest
     handover: bool = True  # bought probes are held by the dispatcher until claimed (needs a running Dispatcher)
@@ -102,7 +105,7 @@ class ExploreState(ExploreMembers, BaseState):
     credits: int | None = None
     spent: int = 0
     bought: int = 0
-    supply_after: datetime | None = None  # no supply order before this
+    supply_blocked: dict[str, datetime] = {}  # yard system -> no supply order there before this
     waiting: str | None = None  # why something waits (a purchase turn, ...)
     problems: list[str] = []
 

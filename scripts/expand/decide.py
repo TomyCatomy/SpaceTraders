@@ -50,6 +50,9 @@ def _running(look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> list[Ac
     if op.params.get("max_systems") != UNCAPPED:  # one started by hand, or by an earlier script's money
         command = UpdateOperation(operation_id=op.id, params={"max_systems": UNCAPPED})
         return actions + [Action("cap", f"lift the claim limit of {op.id}", command)]
+    if op.params.get("probe_time_value", cfg.probe_time_value) != cfg.probe_time_value:
+        command = UpdateOperation(operation_id=op.id, params={"probe_time_value": cfg.probe_time_value})
+        return actions + [Action("time", f"value a second of {op.id}'s probes at {cfg.probe_time_value}", command)]
     if _idle(look) and progress.idle_since is not None:
         if (look.now - progress.idle_since).total_seconds() >= cfg.settle_seconds and progress.phase != "DONE":
             return actions + [Action("done", "every system reachable through built gates is claimed and read",
