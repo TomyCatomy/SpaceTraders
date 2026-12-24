@@ -21,6 +21,9 @@ class Hq:
     async def ship_speed(self, symbol: str) -> int:
         return 10
 
+    async def intra_routes(self, *spec):
+        return []
+
     async def trade_rate(self, system: str, *spec) -> float:
         return self.quotes.get(system, 0.0)
 

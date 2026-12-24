@@ -1,14 +1,16 @@
-"""An idle hauler (not held, not leased, hold empty) for a system that supports one more ship: one already there, else
-jumped in from where the fewest gates lead. Only jumps to pay, so it goes before buying."""
+"""Idle haulers (not held, not leased, hold empty) for every system that has room for more, several at once: jumped in
+from where the fewest gates lead, best paying place first. Only where it clearly pays the jumps (`worth_moving`),
+and never a ship that was jumped less than `min_dwell` ago. Only jumps to pay, so it goes before buying."""
 from dataclasses import dataclass
 
 from scripts.common.actions import Action, wait
-from scripts.common.api import AddMembers, StartOperation
+from scripts.common.api import StartOperation
 from scripts.common.earning.ship_fund import saving_for
 from scripts.expand.config import ExpandConfig
 from scripts.expand.hq import ExpandHq
-from scripts.expand.markets.depth import discounted, estimate, pays
-from scripts.expand.markets.look import TO, Markets, SystemTrade
+from scripts.expand.markets.depth import worth_moving
+from scripts.expand.markets.look import TO
+from scripts.expand.markets.look_types import Markets, SystemTrade
 from scripts.expand.markets.paths import gate_path
 from scripts.expand.markets.pools import target
 from scripts.expand.progress import ExpandProgress
@@ -16,64 +18,94 @@ from scripts.expand.progress import ExpandProgress
 KEY = "ship"
 
 
-@dataclass
-class Want:
-    trade: SystemTrade
-    rate: float  # what one more ship is taken to make per hour
+def rate_of(trade: SystemTrade, index: int) -> float:
+    """What the `index`th ship (from 0) of the system is taken to add per hour."""
+    estimate = trade.values[index] if index < len(trade.values) else 0.0
+    return max(estimate, trade.sizing.marginal(index) if trade.sizing else 0.0)
 
 
-async def wants(hq: ExpandHq, markets: Markets, trade: SystemTrade, progress: ExpandProgress,
-                cfg: ExpandConfig) -> Want | None:
-    """One more ship: by the pool's size, or, away from home and not yet measured, by its independent routes."""
-    ships, record = len(trade.members), progress.markets[trade.system]
-    wanted = target(trade, record)
-    if trade.quote <= 0 or (trade.spare and ships < wanted):  # the pool takes its own spare one
-        return None
-    if ships < wanted:
-        rate = trade.sizing.marginal(ships) if trade.sizing else discounted(trade.quote, cfg)
-        return Want(trade, rate)
-    if trade.pool is None or trade.system == markets.look.system or record.measured:
-        return None
-    rates = await estimate(hq, markets, trade, cfg)
-    return Want(trade, rates[ships]) if ships < len(rates) else None
+def short(trade: SystemTrade, progress: ExpandProgress) -> int:
+    """Ships still wanted once those there and on their way are counted."""
+    return target(trade, progress.markets[trade.system]) - len(trade.members) - trade.coming - len(trade.spare)
 
 
-async def send_idle(hq: ExpandHq, markets: Markets, want: Want, market: str, progress: ExpandProgress,
-                    cfg: ExpandConfig) -> Action | None:
-    trade = want.trade
-    for path, ship in await _sources(hq, markets, trade, progress):
-        fare = (markets.look.jump_price or cfg.antimatter_estimate) * len(path)
-        if path and not pays(want.rate, fare, len(path), progress, markets, cfg):
-            continue
-        if not path:
-            return Action(KEY, f"{ship} joins the trade pool of {trade.system}",
-                          AddMembers(operation_id=trade.pool.id, ships=[ship]))
-        progress.ship_fund = saving_for(fare)  # the expansion budget holds the jumps' price
-        if (await hq.budget_room("expand:jump", "JUMP") or 0) < fare:
-            return wait(KEY, f"{trade.system}: saving for the jumps of {ship}")
-        progress.sent[ship] = (trade.system, markets.look.now)
-        return _send(ship, trade, market, path)
-    return None
+def _wants(markets: Markets, progress: ExpandProgress) -> list[tuple[float, SystemTrade]]:
+    """(rate, system) of every ship missing anywhere, untapped systems' first ships before all, then best first."""
+    found = []
+    for trade in markets.systems.values():
+        here = len(trade.members) + trade.coming + len(trade.spare)
+        if trade.quote > 0:
+            found += [(trade.pool is None and here + i == 0, rate_of(trade, here + i), trade)
+                      for i in range(max(0, short(trade, progress)))]
+    return [(rate, trade) for _, rate, trade in sorted(found, key=lambda w: (not w[0], -w[1]))]
 
 
-async def _sources(hq: ExpandHq, markets: Markets, trade: SystemTrade,
-                   progress: ExpandProgress) -> list[tuple[list[str], str]]:
-    """(gates to jump, ship) of every system with a spare hauler it does not need itself, nearest first."""
-    known = {markets.look.system, *progress.systems}
-    empty = {s.symbol for s in markets.look.ships if s.cargo_units == 0}
+@dataclass(frozen=True)
+class Idle:
+    ship: str
+    system: str
+    rate: float  # what it would add in its own system's pool (0: not needed there)
+
+
+def _idle(markets: Markets, progress: ExpandProgress, cfg: ExpandConfig) -> list[Idle]:
+    """The spare haulers that may be moved, and what each would be worth where it is."""
+    now, empty = markets.look.now, {s.symbol for s in markets.look.ships if s.cargo_units == 0}
     found = []
     for other in markets.systems.values():
-        spare = [s for s in other.spare if s in empty]
-        if not spare or (other is not trade and len(other.members) < target(other, progress.markets[other.system])):
+        here = len(other.members) + other.coming
+        need = target(other, progress.markets[other.system]) - here
+        for i, ship in enumerate(other.spare):
+            moved = progress.moved.get(ship)
+            if ship in empty and (moved is None or (now - moved).total_seconds() >= cfg.min_dwell):
+                found.append(Idle(ship, other.system, rate_of(other, here + i) if i < need else 0.0))
+    return found
+
+
+async def _best(hq: ExpandHq, markets: Markets, ships: list[Idle], dest: str, rate: float,
+                progress: ExpandProgress, cfg: ExpandConfig) -> tuple[list[str], str, int] | None:
+    """(path, ship, fare) of the nearest, least needed one that clearly gains by moving."""
+    known, found = {markets.look.system, *progress.systems}, []
+    for idle in [s for s in ships if s.system != dest]:
+        if path := await gate_path(hq, idle.system, dest, known):
+            fare = (markets.look.jump_price or cfg.antimatter_estimate) * len(path)
+            if worth_moving(rate - idle.rate, fare, len(path), progress, markets, cfg):
+                found.append((len(path), idle.rate, idle.ship, path, fare))
+    if not found:
+        return None
+    _, _, ship, path, fare = min(found)
+    return path, ship, fare
+
+
+async def send_idle(hq: ExpandHq, markets: Markets, progress: ExpandProgress, cfg: ExpandConfig) -> list[Action]:
+    """This tick's jumps; the expansion budget saves for them and for the first one it cannot pay yet."""
+    free, sends, fares = _idle(markets, progress, cfg), [], 0
+    room = await hq.budget_room("expand:jump", "JUMP") or 0 if free else 0
+    for rate, trade in _wants(markets, progress):
+        found = await _best(hq, markets, free, trade.system, rate, progress, cfg)
+        market = next(iter(await hq.markets(trade.system)), None) if found else None
+        if market is None:
             continue
-        path = [] if other is trade else await gate_path(hq, other.system, trade.system, known)
-        if path is not None:
-            found.append((path, spare[0]))
-    return sorted(found, key=lambda f: len(f[0]))
+        path, ship, fare = found
+        fares += fare
+        progress.ship_fund = saving_for(fares)
+        if fares > room:
+            return sends or [wait(KEY, f"{trade.system}: saving for the jumps of {ship}")]
+        free = [f for f in free if f.ship != ship]
+        _leaves(markets, progress, ship, trade.system)
+        sends.append(_send(ship, trade, market.symbol, path, rate))
+    return sends
 
 
-def _send(ship: str, trade: SystemTrade, market: str, path: list[str]) -> Action:
+def _leaves(markets: Markets, progress: ExpandProgress, ship: str, dest: str) -> None:
+    """Sent: no pool or extraction takes it this tick, and it is not moved again for a while."""
+    for trade in markets.systems.values():
+        trade.spare = [s for s in trade.spare if s != ship]
+    progress.sent[ship], progress.moved[ship] = (dest, markets.look.now), markets.look.now
+
+
+def _send(ship: str, trade: SystemTrade, market: str, path: list[str], rate: float) -> Action:
     params = {"waypoint": market, "jump": True, "via": path if len(path) > 1 else []}
     command = StartOperation(kind="station", ships={"ship": [ship]}, params=params,
                              labels=["expand", TO + trade.system])
-    return Action(KEY, f"{ship} jumps to {trade.system} to trade there ({len(path)} jump(s))", command)
+    text = f"{ship} jumps to {trade.system} to trade there ({len(path)} jump(s), about {rate:,.0f}/h expected)"
+    return Action(f"{KEY}:{ship}", text, command)

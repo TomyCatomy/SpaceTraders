@@ -61,10 +61,17 @@ class Leg(BaseModel):
     good: str
     buy_market: str
     sell_market: str
+    units: int
+    buy_volume: int
+    sell_volume: int
+    cost: int
+    revenue: int
+    fuel_cost: int
 
 
 class IntraRoute(BaseModel):
     credits_per_hour: float
+    cycle_seconds: float  # there and back
     plan: Leg
 
 

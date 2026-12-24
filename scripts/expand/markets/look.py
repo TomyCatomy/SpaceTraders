@@ -1,37 +1,18 @@
 """What one tick knows about trading, per system."""
-from dataclasses import dataclass, field
 from datetime import timedelta
 
 from scripts.common.api import ShipInfo
-from scripts.common.earning import Sizing, floor_rate, measure
+from scripts.common.api.game import TradeRound
+from scripts.common.earning import floor_rate, measure
 from scripts.expand.config import ExpandConfig
 from scripts.expand.hq import ExpandHq, Operation
 from scripts.expand.look import ENDED, Look
+from scripts.expand.markets.depth import ship_values
+from scripts.expand.markets.look_types import Markets, SystemTrade
 from scripts.expand.progress import ExpandProgress
 
 _TOOLS = ("MOUNT_MINING_LASER", "MOUNT_GAS_SIPHON", "MOUNT_SURVEYOR")
 POOL, TO = "expand:trade:", "expand:to:"
-
-
-@dataclass
-class SystemTrade:
-    system: str
-    quote: float = 0.0  # credits/h of the best route for one trader, from cached prices
-    pool: Operation | None = None
-    spare: list[str] = field(default_factory=list)  # haulers here that no actor holds
-    sizing: Sizing | None = None
-    command: str | None = None  # its place in a pool is its own choice (command.py): not one of the sized ships
-
-    @property
-    def members(self) -> list[str]:
-        return [] if self.pool is None else [m.ship for m in self.pool.ships if m.ship != self.command]
-
-
-@dataclass
-class Markets:
-    look: Look
-    systems: dict[str, SystemTrade]
-    busy: str | None = None  # a ship is already on its way: get no other meanwhile
 
 
 def haulers(look: Look) -> list[ShipInfo]:
@@ -77,28 +58,55 @@ async def look_markets(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: 
     command = next((s.symbol for s in look.ships if s.role == "COMMAND"), None)
     for trade in systems.values():
         trade.command = command
-    await _rates(hq, systems, look, cfg, elsewhere or {})
-    return Markets(look, systems, await _busy(hq, look, pools))
+    await _rates(hq, systems, progress, look, cfg, elsewhere or {})
+    await _coming(hq, systems, progress, look, cfg)
+    return Markets(look, systems, _busy(look, pools))
 
 
-async def _rates(hq: ExpandHq, systems: dict[str, SystemTrade], look: Look, cfg: ExpandConfig,
-                 elsewhere: dict[str, float]) -> None:
+async def _rates(hq: ExpandHq, systems: dict[str, SystemTrade], progress: ExpandProgress, look: Look,
+                 cfg: ExpandConfig, elsewhere: dict[str, float]) -> None:
     ship = next(iter(haulers(look)), None)
     speed = None if ship is None else await hq.ship_speed(ship.symbol)
+    speed = speed or cfg.trader_speed
     hold, tank = (ship.cargo_capacity, ship.fuel_capacity) if ship else (cfg.trader_cargo, cfg.trader_fuel)
     since = look.now - timedelta(seconds=cfg.size_window + 3600)
     for s in systems.values():
-        quote = await hq.trade_rate(s.system, speed or cfg.trader_speed, hold, tank, cfg.price_age)
+        quote = await hq.trade_rate(s.system, speed, hold, tank, cfg.price_age)
         s.quote = quote if quote * cfg.trade_quote_factor >= floor_rate(cfg) else 0.0  # else not worth a ship
         if s.pool is not None:
             rounds = [r for r in await hq.trade_rounds(s.pool.id, since) if r.ship != s.command]
             s.sizing = measure(rounds, look.now, len(s.members), cfg, elsewhere.get(s.system, 0.0))
+            s.ratio = _ratio(rounds, look, cfg)
+        record = progress.markets.get(s.system)
+        routes = await hq.intra_routes(s.system, speed, hold, tank, cfg.price_age) if s.quote else []
+        s.values = ship_values(routes, 1.0 if record is None else record.factor, cfg)
 
 
-async def _busy(hq: ExpandHq, look: Look, pools: list[Operation]) -> str | None:
-    moving = [op for op in await hq.operations_of("station") if op.status not in ENDED and _labelled(op, TO)]
-    if moving:
-        return f"a ship is on its way ({moving[0].id})"
+def _ratio(rounds: list[TradeRound], look: Look, cfg: ExpandConfig) -> float | None:
+    """Credits made over credits planned, over the window's finished rounds (None: too few)."""
+    since = look.now - timedelta(seconds=cfg.size_window)
+    done = [r for r in rounds if r.finished_at and r.finished_at > since and r.actual is not None and r.expected]
+    planned = sum(r.expected for r in done)
+    return None if len(done) < 3 or planned <= 0 else sum(r.actual for r in done) / planned
+
+
+async def _coming(hq: ExpandHq, systems: dict[str, SystemTrade], progress: ExpandProgress, look: Look,
+                  cfg: ExpandConfig) -> None:
+    """The ships on their way to each system: in a station operation, or just sent."""
+    ships: dict[str, set[str]] = {}
+    for op in await hq.operations_of("station"):
+        if op.status not in ENDED and (dest := _labelled(op, TO)):
+            ships.setdefault(dest, set()).update(m.ship for m in op.ships)
+    where = {s.symbol: s.system for s in look.ships}
+    for ship, (dest, at) in progress.sent.items():
+        if where.get(ship) != dest and (look.now - at).total_seconds() < cfg.retry_seconds:
+            ships.setdefault(dest, set()).add(ship)
+    for s in systems.values():
+        s.coming = len(ships.get(s.system, set()) - set(s.members) - set(s.spare))
+
+
+def _busy(look: Look, pools: list[Operation]) -> str | None:
+    """Why no ship is to be bought or fetched now."""
     if look.incoming or "buy_ships" in look.running_kinds or any(op.status == "starting" for op in pools):
         return "a bought ship is not delivered yet"
     return None

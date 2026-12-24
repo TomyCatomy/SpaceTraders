@@ -36,18 +36,22 @@ been left to claim for 15 min. An exploration stopped by hand is not started aga
 
 Once the gate is complete, each tick, for the home system and every claimed one:
 
-- the best route for one trader from cached prices (`trade-rate`; the exploration's probes keep them fresh);
-- a trade pool there (labels `expand:trade:SYSTEM`; a pool the startup run left is adopted), its size moved one ship
-  per `size_interval` by what its completed rounds pay (`common/earning/sizing.py`, as startup did); a new pool starts
-  with one ship; a system with no paying route for an hour empties its pool (never home's);
-- spare haulers in the system join a pool that is short; surplus ones leave after their round;
-- one new ship at a time, untapped systems first, best route first. An idle hauler (not held, not leased, hold empty;
-  `markets/idle.py`) comes before any purchase: one already there, else one from where the fewest gates lead
-  (`station`). Away from home, until a pool is measured, it also gets one for each further route that pays and shares
-  no purchase or sale with a better one (`markets/depth.py`: our own price impact); ships are only bought for what
-  the pool's size asks (`buy_ships` with delivery picks the yard where price plus the way there is lowest). Only if
-  the expected rate (measured, else half the route) over the hours left before the reset exceeds the cost, and the
-  expansion budget covers it.
+- the best route for one trader from cached prices (`trade-rate`; the exploration's probes keep them fresh), and what
+  each further ship would add (`markets/depth.py`): routes sharing no purchase or sale (market, good), each only for
+  the rounds its own price impact leaves paying within `recovery_seconds`, dealt to ships like measured rounds and
+  multiplied by what the pool's recent rounds made of their plans (a slowly moving factor);
+- a trade pool there (labels `expand:trade:SYSTEM`; a pool the startup run left is adopted). Its size
+  (`markets/resize.py`) grows at once to the ships that each pay well by the prices (plus one per `size_interval` while
+  the completed rounds all pay well), and shrinks one ship at a time only after `shrink_seconds` of having more than
+  both the prices and the rounds keep. A system with no paying route for an hour empties its pool (never home's);
+- spare haulers in the system join a pool that is short, all at once; surplus ones leave after their round;
+- idle haulers (not held, not leased, hold empty; `markets/idle.py`) jump to every system short of ships, several in
+  one tick, the best paying places first (`station`), counting those already on their way. One goes only if, over
+  `move_stay_hours` less the jumps' time, it earns `move_margin` times their price more than it would where it is
+  (where its own pool wants it), and was not jumped within `min_dwell`;
+- without an idle one, a ship is bought (`buy_ships` with delivery picks the yard where price plus the way there is
+  lowest) only for a system with none, or one its completed rounds ask more for, and only if the rate over the hours
+  left before the reset exceeds the cost and the expansion budget covers it. Price estimates alone buy nothing.
 
 The running extraction's transports (mining and siphon sites; `markets/transports.py`, rule in
 `common/earning/transports.py`): a spare hauler of its system joins while the dumped units it would carry are worth more
@@ -78,7 +82,7 @@ A held ship or a disabled rule is left alone; `--config` `command_choice: false`
 The "expansion" budget, filled after the fuel and trading budgets, pays ship purchases and jumps (routes SHIP and
 JUMP; what it does not cover is asked of the default budget's unheld money). Its target: the claims under way, a probe
 and its jumps for each further system in reach that would pay back (at least one until explored, never past
-`max_systems`), a first probe a start would buy, and the trader `markets/acquire.py` saves for. A jump short of money
+`max_systems`), a first probe a start would buy, and the trader or jumps `markets/` saves for. A jump short of money
 waits at its gate and asks again (`actors/jump/funding.py`). Every tick after the gate sets or removes the budget and
 removes the `ships` fund it replaces (the startup run's included); a finished run removes it.
 

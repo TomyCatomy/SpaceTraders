@@ -5,7 +5,7 @@ from scripts.common.api import UpdateOperation
 from scripts.common.earning import trade_budget
 from scripts.expand.hq import ExpandHq
 from scripts.expand.look import ENDED
-from scripts.expand.markets.look import Markets
+from scripts.expand.markets.look_types import Markets
 
 
 async def keep_budgets(hq: ExpandHq, markets: Markets) -> None:

@@ -34,6 +34,14 @@ class ExpandConfig(CommandSettings, UsageSettings):
     price_age: float = 3600.0  # seconds a market price may be old to count in a system's best route
     jump_hours: float = 0.25  # a jump and its cooldown, taken off a new ship's earning time
 
+    # Sizing from current prices (markets/depth.py, markets/resize.py) and moving idle haulers without churn.
+    price_step: float = 0.05  # a price moves this much a tradeVolume traded (the planner's assumption)
+    recovery_seconds: float = 3600.0  # a traded route is taken to recover in this long (a guess)
+    shrink_seconds: float = 1800.0  # a pool keeps its ships until it has had too many for this long, then drops one
+    move_stay_hours: float = 2.0  # a jumped ship must pay within this stay ...
+    move_margin: float = 3.0  # ... this many times what its jumps cost
+    min_dwell: float = 3600.0  # seconds a jumped ship stays before it is jumped again
+
     command_choice: bool = True  # pick contracts or trading for the command ship (command.py)
 
     def as_dict(self) -> dict[str, Any]:

@@ -118,4 +118,5 @@ class TradeRound(BaseModel):
     started_at: datetime
     finished_at: datetime | None = None
     actual: int | None = None
+    expected: int | None = None  # what the plan said it would make
     inputs: str | None = None  # JSON: good, buy_market, sell_market

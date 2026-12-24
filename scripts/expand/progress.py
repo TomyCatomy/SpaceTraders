@@ -31,7 +31,9 @@ class SystemMarket(BaseModel):
     sized_at: datetime | None = None
     dry_since: datetime | None = None  # since when no route pays there and nothing is measured
     quote: int = 0  # the best route's credits/h for one trader, as last read
-    measured: bool = False  # its rounds have been judged once: the estimate no longer adds ships
+    factor: float = 1.0  # measured earnings over planned ones: corrects the estimate from prices
+    factor_at: datetime | None = None
+    surplus_since: datetime | None = None  # since when the pool has had more ships than it keeps
 
 
 class ExpandProgress(Record):
@@ -47,5 +49,6 @@ class ExpandProgress(Record):
     command_mode: str | None = None  # the command ship's "contract" or "trade" (None: not looked yet)
     command_mode_at: datetime | None = None  # its last change (None: none to hold)
     sent: dict[str, tuple[str, datetime]] = {}  # ship -> the system it was sent to, and when
+    moved: dict[str, datetime] = {}  # ship -> when it was last sent to another system
     reset_at: datetime | None = None  # the next server reset: ships must pay back before it
     ship_fund: int = 0  # what is saved for the next trader (budget.py)

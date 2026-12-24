@@ -55,7 +55,7 @@ def measure(rounds: list[TradeRound], now: datetime, ships: int, cfg: EarnSettin
     if span < cfg.min_rate_span:
         return None
     work = sorted((_work(r, since) for r in done), key=lambda w: -w.rate)
-    values = _deal(work, span, cfg.size_busy_share)
+    values = deal(work, span, cfg.size_busy_share)
     floor, busy = max(floor_rate(cfg), elsewhere), sum(w.seconds for w in work)
     worth = [w for w in work if w.rate >= floor]
     return Sizing(values, _paying(values, work, floor * (1 + cfg.size_band)),
@@ -72,7 +72,7 @@ def _work(r: TradeRound, since: datetime) -> Work:
     return Work(inside, (r.actual or 0) * inside / whole, route)
 
 
-def _deal(work: list[Work], span: float, busy_share: float) -> tuple[float, ...]:
+def deal(work: list[Work], span: float, busy_share: float) -> tuple[float, ...]:
     """Fill one ship's trading seconds after another with the work, best first; each ship's credits per hour."""
     room = span * busy_share
     values, left, profit = [], room, 0.0

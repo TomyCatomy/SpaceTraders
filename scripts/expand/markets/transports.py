@@ -11,7 +11,7 @@ from scripts.common.earning.transports import Change, follow_worth, short_unmeas
 from scripts.expand.config import ExpandConfig
 from scripts.expand.hq import ExpandHq
 from scripts.expand.look import Look
-from scripts.expand.markets.look import Markets, SystemTrade
+from scripts.expand.markets.look_types import Markets, SystemTrade
 from scripts.expand.markets.pools import target
 from scripts.expand.progress import ExpandProgress
 
