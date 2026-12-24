@@ -2,7 +2,9 @@
 from typing import Any
 
 from actors.explore.buying import affordable, price_limit, wanted_now
+from actors.explore.flight import buyer_flight
 from actors.explore.moves import buy_turn
+from actors.explore.reclaim import give_up, reclaimable
 from actors.explore.source import destinations, plan
 from actors.explore.state import ExploreState, ProbeRec, Step
 from actors.explore.yards import price_pending, sources
@@ -47,14 +49,17 @@ def _credits_left(s: ExploreState, yards: dict[str, int]) -> int | None:
 
 async def assign(s: ExploreState, ctx: StepContext, reader: Any, need: dict[str, int]) -> None:
     """Probes no free one can serve: each yard's buyer gets an order for those it is the cheapest source of (its leg
-    is cancelled; it scouts again afterwards). What does not fit in an order waits for the next round."""
-    unserved = wanted_now(s, need)
-    if unserved <= 0:
-        return
+    is cancelled; it scouts again afterwards), and for those of its own system still unbought on an order elsewhere
+    (`reclaim.py`). What does not fit in an order waits for the next round."""
     yards, pending = sources(s, reader), price_pending(s, reader)
-    dests = [d for d in destinations(s, need)[-unserved:] if d not in pending]
-    left = _credits_left(s, yards)
-    for system, (wanted, cap) in plan(s, reader, dests, yards).items():
+    waits = {system: buyer_flight(s, reader, system) for system in yards}
+    unserved = wanted_now(s, need)
+    dests = [d for d in destinations(s, need)[-unserved:] if d not in pending] if unserved > 0 else []
+    found, left = plan(s, reader, dests, yards, waits), _credits_left(s, yards)
+    for system in [*found, *(y for y in yards if y not in found)]:
+        taken = reclaimable(s, ctx, reader, system, yards, waits)
+        wanted, cap = found.get(system, ([], min((tie for *_, tie in taken), default=None)))
+        wanted = [system] * len(taken) + wanted
         buyer = _buyer(s, system)
         count = min(len(wanted), _size(s, system), affordable(left, yards[system]))
         if buyer is None or count <= 0 or not buy_turn(s, ctx, system):
@@ -64,3 +69,4 @@ async def assign(s: ExploreState, ctx: StepContext, reader: Any, need: dict[str,
         left = None if left is None else left - count * yards[system]
         buyer.child, buyer.supply, buyer.step = None, count, Step.ARRIVED
         buyer.supply_cap, buyer.supply_for = _max_price(s, reader, yards[system], cap), wanted[:count]
+        give_up(taken[:count])

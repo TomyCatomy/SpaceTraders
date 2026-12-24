@@ -105,7 +105,7 @@ def _ordered(s: ExploreState, ctx: StepContext, probe: ProbeRec, order: BuyShips
     probe.ordering = 0
     asked = sum(order.order.values())
     for n, bought in enumerate(order.bought):
-        dest = probe.supply_for[n] if n < len(probe.supply_for) else None
+        dest = (probe.supply_for[n] or None) if n < len(probe.supply_for) else None  # "": given up (`reclaim.py`)
         if bought.symbol in s.fleet:
             continue
         if _system_of(ctx.cache.reader, bought.symbol) not in (None, probe.system):  # flown off since

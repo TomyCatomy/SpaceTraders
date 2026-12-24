@@ -7,6 +7,7 @@ from support.explore import A, B, H, add_probe, fan, gate, market, running, sql_
 from test_probe_source import NothingCached, Prices, settled, star
 
 from actors.explore import Explore, ExploreState, ScoutLegState, Step
+from actors.explore.flight import buyer_flight
 from actors.explore.purchases import assign
 from actors.explore.source import destinations, plan
 from actors.explore.yards import sources
@@ -91,3 +92,42 @@ async def test_a_probe_reading_the_price_is_left_to_it():
     probe.pricing = True
     await assign(state, SimpleNamespace(supervisor=None), Prices(**{H: 20_000}), {})
     assert probe.supply == 0
+
+
+class Placed(Prices):
+    """H and A each have a shipyard at (900, 0) from the gate; ships are at the waypoint `at` names."""
+
+    def __init__(self, at=None, **prices):
+        super().__init__(**prices)
+        self.at = at or {}
+
+    def waypoints(self, system):
+        spots = [(f"{system}-M", 900), (f"{system}-G", 0)]
+        return SimpleNamespace(value=[SimpleNamespace(symbol=s, x=x, y=0, traits=[]) for s, x in spots])
+
+    def ship(self, ship):
+        where = self.at.get(ship)
+        return None if where is None else SimpleNamespace(value=SimpleNamespace(nav=SimpleNamespace(
+            waypointSymbol=where)))
+
+
+def test_the_buying_probe_s_flight_to_its_yard_counts():
+    state = star()
+    settled(state, "P1", H)
+    reader = Placed(at={"P1": f"{H}-G"}, **{H: 20_000, A: 30_000})
+    assert buyer_flight(state, reader, H) == 2515 and buyer_flight(state, reader, A) == 0
+    yards = {H: 20_000, A: 10_000}  # from A: a jump, and 2,515 s from its yard to its gate
+    assert list(plan(state, reader, [H], yards)) == [H] and list(plan(state, reader, [H], yards, {H: 2515})) == [A]
+
+
+async def test_a_probe_on_an_order_elsewhere_is_not_waited_for_where_buying_here_is_cheaper():
+    state = star()
+    state.balance = False
+    other = settled(state, "P2", A, Step.ARRIVED)
+    other.supply, other.ordering, other.supply_for = 2, 2, [H, A]
+    buyer = settled(state, "P1", H)
+    ctx = SimpleNamespace(supervisor=None)
+    await assign(state, ctx, Prices(**{H: 50_000, A: 20_000}), {})  # dearer here than there plus the jump
+    assert buyer.supply == 0 and other.supply_for == [H, A]
+    await assign(state, ctx, Prices(**{H: 22_000, A: 20_000}), {})
+    assert (buyer.supply, buyer.supply_for, buyer.supply_cap) == (1, [H], 25_000) and other.supply_for == ["", A]

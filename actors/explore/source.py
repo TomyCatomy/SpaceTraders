@@ -1,14 +1,11 @@
-"""Where a probe is cheapest to import from: its price there, the jumps, and the time it takes to arrive (pure)."""
-import math
+"""Where a probe is cheapest to import from: its price there, the jumps, and the time until it arrives (pure)."""
 from typing import Any, NamedTuple
 
+from actors.explore.flight import to_gate
 from actors.explore.graph import frontier, reachable
 from actors.explore.needs import shortfall
-from actors.explore.state import PROBE, ExploreState, Step
+from actors.explore.state import ExploreState, Step
 from actors.jump import DEFAULT_ANTIMATTER_PRICE, antimatter_price, jump_cooldown
-from actors.routing.formulas import travel_seconds
-
-PROBE_SPEED = 9
 
 
 class Offer(NamedTuple):
@@ -16,27 +13,24 @@ class Offer(NamedTuple):
     system: str
 
 
-def _to_gate(reader: Any, system: str, gate: str) -> int:
-    """Seconds from the cheapest probe shipyard of `system` to its gate (0 where not known)."""
-    known = reader.waypoints(system)
-    coords = {} if known is None else {w.symbol: (w.x, w.y) for w in known.value}
-    yards = [p.shipyard for p in reader.ship_prices(PROBE, system=system)]
-    if not yards or yards[0] not in coords or gate not in coords:
-        return 0
-    return travel_seconds(math.dist(coords[yards[0]], coords[gate]), PROBE_SPEED)
-
-
-def import_cost(s: ExploreState, reader: Any, yard: str, price: int, dest: str) -> float | None:
-    """What a probe bought in `yard` costs by the time it is in `dest`; None if it cannot get there."""
+def trip(s: ExploreState, reader: Any, yard: str, dest: str) -> tuple[int, int] | None:
+    """(jump fares, seconds) from the yard of `yard` to `dest`; None if a probe cannot get there."""
     if yard == dest:
-        return price
+        return 0, 0
     path = reachable(s, yard).get(dest)
     if path is None:
         return None
     hops = list(zip([yard, *path], path))
     fares = sum(antimatter_price(reader, s.gates[a].gate) or DEFAULT_ANTIMATTER_PRICE for a, _ in hops)
     cooldowns = sum(jump_cooldown(reader, s.gates[a].gate, s.gates[b].gate) for a, b in hops[:-1])
-    return price + fares + s.probe_time_value * (_to_gate(reader, yard, s.gates[yard].gate) + cooldowns)
+    return fares, to_gate(reader, yard, s.gates[yard].gate) + cooldowns
+
+
+def import_cost(s: ExploreState, reader: Any, yard: str, price: int, dest: str, wait: int = 0) -> float | None:
+    """What a probe bought in `yard` costs by the time it is in `dest`, `wait`: the seconds its buyer takes to the
+    yard; None if it cannot get there."""
+    journey = trip(s, reader, yard, dest)
+    return None if journey is None else price + journey[0] + s.probe_time_value * (wait + journey[1])
 
 
 def destinations(s: ExploreState, need: dict[str, int]) -> list[str]:
@@ -60,8 +54,8 @@ def _pending(s: ExploreState, yards: dict[str, int]) -> dict[str, int]:
     return {yard: sum(p.ordering or p.supply for p in s.fleet.values() if p.system == yard) for yard in yards}
 
 
-def _offers(s: ExploreState, reader: Any, dest: str, asking: dict[str, int]) -> list[Offer]:
-    costs = [(import_cost(s, reader, yard, price, dest), yard) for yard, price in asking.items()]
+def _offers(s: ExploreState, reader: Any, dest: str, asking: dict[str, int], waits: dict[str, int]) -> list[Offer]:
+    costs = [(import_cost(s, reader, yard, price, dest, waits.get(yard, 0)), yard) for yard, price in asking.items()]
     return sorted(Offer(cost, yard) for cost, yard in costs if cost is not None)
 
 
@@ -72,15 +66,15 @@ def _order(yard: str, found: list[tuple[str, int | None]], size: int) -> tuple[l
     return dests, found[len(dests) - 1][1]
 
 
-def plan(s: ExploreState, reader: Any, dests: list[str],
-         yards: dict[str, int]) -> dict[str, tuple[list[str], int | None]]:
+def plan(s: ExploreState, reader: Any, dests: list[str], yards: dict[str, int],
+         waits: dict[str, int] | None = None) -> dict[str, tuple[list[str], int | None]]:
     """Yard system -> (where the probes of its next order go, the most to pay for one). Each destination in turn
     goes to the yard it is cheapest from at that yard's price by then; orders hold at most `max_probes`."""
     taken = _pending(s, yards)
     found: dict[str, list[tuple[str, int | None]]] = {}
     for dest in dests:
         asking = {yard: escalated(s, price, taken[yard]) for yard, price in yards.items()}
-        offers = _offers(s, reader, dest, asking)
+        offers = _offers(s, reader, dest, asking, waits or {})
         if not offers:
             continue
         yard = offers[0].system

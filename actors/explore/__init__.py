@@ -27,7 +27,9 @@ actors or decides, nothing else):
    again (a failed trip releases its claim) stay open, at most MAX_FAILURES tries per probe.
 5. **Buying** (`purchases.assign`): the unclaimed or short systems no free probe can serve are each given to the
    yard they are cheapest to import from (`source.py`: the price there, `price_step` higher for each probe it is
-   already asked for, the jumps, and `probe_time_value` credits a second of the way). A yard with no known probe
+   already asked for, the jumps, and `probe_time_value` credits a second of the way, the buying probe's flight to
+   the yard included, `flight.py`). A system that sells cheaper and sooner than an order under way elsewhere buys
+   its own probe instead of waiting for that one (`reclaim.py`). A yard with no known probe
    price is never a source (`yards.py`). Each yard's order holds at most `max_probes` (`probes_per_system` for the
    first one of a system), its own system's first, and what the credits cover: a probe there has its leg cancelled,
    buys (paying up to where the next source would be cheaper; with no other, `buying.price_limit`:

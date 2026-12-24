@@ -119,8 +119,9 @@ Every tick after the gate sets both; a finished run removes them.
 - Systems with many markets are claimed first: a free probe takes the most markets per jump (only the
   neighbours of mapped systems can be compared).
 - Probes come from the cheapest source for where they are wanted: price there, jumps, and `probe_time_value` (30) credits a second of
-  the way, at any price; each probe a yard is already asked for raises its price by `price_step` (2.5%). A yard with no
+  the way (the buying probe's flight to its yard included), at any price; each probe a yard is already asked for raises its price by `price_step` (2.5%). A yard with no
   known probe price is no source: the first probe in a system reads its shipyard before anything else. A yard that
-  sells short blocks only itself, for an hour.
+  sells short blocks only itself, for an hour. A system that sells cheaper and sooner than an order under way elsewhere
+  buys its own probe instead of waiting.
 - Trading along trips (`route_trade`) is off: it spends requests. The script turns it off in stored rules and running
   operations too (`route_trade.py`).
