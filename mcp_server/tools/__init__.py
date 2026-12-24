@@ -11,10 +11,12 @@ from mcp_server.tools import (
     prospects,
     status,
     supply_chain,
+    trades,
     trading,
 )
 
 GROUPS = (status, budgets, fleet, operations, members, automation, prospects, income, markets, supply_chain,
-          construction, trading)
+          construction, trading,
+          trades)
 
 __all__ = ["GROUPS"]

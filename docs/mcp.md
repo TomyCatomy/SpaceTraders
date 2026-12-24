@@ -77,7 +77,8 @@ the tool takes), not pydantic's dump.
   newest entries), `outcomes` (opportunities taken: expected vs actual profit; `kind`, `operation_id`, `since` / `hours`;
   `summary` per kind, rows as short lists under `cols`), `price_history` (market, good, system, hours; newest first, unchanged repeats dropped, `latest_at`),
   `market` (one cached market: imports/exports/exchange, last prices), `markets` (good, optional system, role: who exports /
-  imports it; no system: every cached one), `construction` (a site's materials required / fulfilled / remaining), `api_usage` (requests per
+  imports it; no system: every cached one), `trades` (the trade log, `GET /trades`: each buy lot with its stage, cost,
+  revenue and net; `totals` = completed trades only, which is what "trading performance" means), `construction` (a site's materials required / fulfilled / remaining), `api_usage` (requests per
   minute against the limit, by priority, source and status).
 
 Resources: `hq://operation-kinds`, `hq://overview`.

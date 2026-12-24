@@ -9,7 +9,8 @@ EXPECTED_TOOLS = {
     "resume_operation", "patch_operation", "operation_ships", "add_ships", "remove_ships", "move_ships",
     "operation_sites", "set_site_sale", "remove_site", "automation", "set_automation", "rules", "add_rule",
     "update_rule", "delete_rule", "order_rules", "preview_rules", "prospects", "extraction_sites", "earnings",
-    "earnings_rates", "ledger", "outcomes", "price_history", "api_usage", "trading_settings", "set_trading_settings",
+    "earnings_rates", "ledger", "trades", "outcomes", "price_history", "api_usage", "trading_settings",
+    "set_trading_settings",
                   "market", "markets", "construction", "supply_chain", "budgets", "set_budget", "delete_budget",
                   "cancel_funding"}
 
