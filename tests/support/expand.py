@@ -21,7 +21,9 @@ def world(**kwargs) -> FakeServer:
 def options(tmp: Path, **kwargs) -> ExpandOptions:
     token = tmp / "agent.token"
     token.write_text(TOKEN + "\n")
-    config = ExpandConfig(**{"settle_seconds": 900.0, **kwargs})
+    # Short re-read age: every FakeClock sleeper moves the shared time, so long waits between rounds age each other's
+    # prices past what trading accepts.
+    config = ExpandConfig(**{"settle_seconds": 900.0, "reread_age": 1080.0, **kwargs})
     return ExpandOptions(report=tmp / "expand.json", db=tmp / "unused.db", token_file=token, config=config)
 
 

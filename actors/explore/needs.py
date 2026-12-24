@@ -45,7 +45,7 @@ def needs(s: ExploreState, ctx: StepContext, reader: Any) -> dict[str, int]:
     for system, rec in s.systems.items():
         if not s.balance or not rec.reached:
             continue
-        need = probe_need(reader, system, s.probe_refresh.total_seconds())
+        need = probe_need(reader, system, s.round_every().total_seconds())
         if need is None:
             continue
         found[system] = max(0, need - _outside(s, ctx, system))

@@ -1,6 +1,5 @@
 """Explore buys each probe where it is cheapest, in small orders, never at a yard it has not priced: the first probe
 of a system reads its shipyard before anything else and buys there what the system needs."""
-from datetime import timedelta
 from types import SimpleNamespace
 
 from support.explore import A, B, H, add_probe, fan, gate, market, running, sql_cache, world
@@ -55,8 +54,7 @@ def needing(server):
 async def test_a_new_system_s_probe_reads_the_shipyard_first_and_buys_there_before_anything_else():
     server = needing(world({H: [A], A: [H]}, yards={A: 20_000}, markets={A: 4}))
     async with running(server) as (supervisor, _):
-        explore = ExploreState(probes=["P1"], handover=False, keep_scouting=False,
-                               probe_refresh=timedelta(seconds=1))
+        explore = ExploreState(probes=["P1"], handover=False, keep_scouting=False, reread_age=1)
         supervisor.add(explore)
         final = await supervisor.wait(explore.actor_id)
     assert final.bought >= 1, final.problems

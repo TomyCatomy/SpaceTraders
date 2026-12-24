@@ -92,9 +92,11 @@ class ExploreParams(_Params):
     probe_time_value: float | None = _live(default=None, ge=0,
                                            description="credits a second sooner, choosing a probe's yard")
     probes_per_system: int | None = Field(default=None, ge=1)
-    max_probes: int | None = Field(default=None, ge=1)
+    max_probes: int | None = _live(default=None, ge=1)
     max_systems: int | None = _live(default=None, ge=1)
-    max_depth: int | None = Field(default=None, ge=0)
+    max_depth: int | None = _live(default=None, ge=0)
+    reread_age: float | None = _live(default=None, gt=0, description="seconds a market's prices may "
+                                     "age (default 3600): sets the probes per system and their rounds")
     keep_scouting: bool | None = None
     handover: Any = None
     poll: float | None = Field(default=None, gt=0)
