@@ -24,7 +24,8 @@ def count_types(signatures_by_ship: dict[str, str], signatures: dict[str, str],
 def _owned(s: BuyShipsState) -> Counter:
     """Ships of each type that count toward the order: new since the start, or all with `fleet_target`."""
     before = set(s.before or [])
-    ships = {sym: spot.signature for sym, spot in s.fleet.items() if s.fleet_target or sym not in before}
+    ships = {sym: spot.signature for sym, spot in s.fleet.items() if (s.fleet_target or sym not in before)
+             and (not s.local or spot.system == s.system)}
     return count_types(ships, s.signatures, s.known_types)
 
 

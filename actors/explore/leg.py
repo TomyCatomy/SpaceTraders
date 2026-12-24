@@ -5,7 +5,7 @@ from typing import Literal
 
 from actors.explore.state import MAX_FAILURES, POLL_LEG, ExploreError
 from actors.fetch import FetchShipState, FetchWaypointsState
-from actors.scout import DEFAULT_REFRESH, ScoutProbeState, system_shares
+from actors.scout import DEFAULT_REFRESH, ScoutProbeState, idle_markets, system_shares
 from actors.travel import STATIC_MAX_AGE
 from client.errors import is_permanent_error
 from client.scheduler import Priority
@@ -86,8 +86,8 @@ async def plan(s: ScoutLegState, ctx: StepContext) -> Outcome:
         s.complete = s.stalls < MAX_STALLS
         return None
     known = reader.waypoints(s.system)
-    share = [] if known is None else system_shares(s.system, known.value, ctx.supervisor.running(),
-                                                   {s.ship: s.at}).get(s.ship, [])
+    share = [] if known is None else system_shares(s.system, known.value, ctx.supervisor.running(), {s.ship: s.at},
+                                                   idle_markets(reader, known.value)).get(s.ship, [])
     if not share:  # every market is the other probes' business for now: look again later
         s.busy_until = ctx.clock.now() + s.poll
         return LegPhase.PLAN

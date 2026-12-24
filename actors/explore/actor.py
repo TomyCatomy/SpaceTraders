@@ -56,6 +56,7 @@ async def saw_credits(s: ExploreState, ctx: StepContext) -> Outcome:
     if absorb(s, ctx):  # something finished since the plan began: take it and plan again
         s.busy_until = ctx.clock.now()
         return ExplorePhase.PLAN
+    s.rechecked = False
     new = await decide(s, ctx, ctx.cache.reader)
     if new:
         return _spawn(s, new)
@@ -69,6 +70,8 @@ def _spawn(s: ExploreState, new: list[BaseState]) -> Outcome:
 def _wait(s: ExploreState, ctx: StepContext) -> Outcome:
     """Plan again when a child finishes or after `poll`; DONE when nothing runs and nothing waits."""
     waiting = running_children(s) or any(p.step in (Step.ARRIVED, Step.READY) for p in s.fleet.values())
+    # parked probes (spare now) stay ours and may be wanted later
+    waiting = waiting or (s.keep_scouting and any(p.step is Step.SETTLED for p in s.fleet.values()))
     if not waiting:
         return None
     s.busy_until = ctx.clock.now() + s.poll

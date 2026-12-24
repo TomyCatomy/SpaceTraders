@@ -16,6 +16,7 @@ from actors.extraction import (
 from actors.jobs import JobContext
 from actors.scout.assign import _is_marketplace
 from actors.scout.plan import probes_for
+from actors.scout.worth import has_route, worth_coords
 from actors.trade import cached_coords
 from hq.deps import Cache, Services
 from hq.errors import HQError
@@ -67,11 +68,15 @@ def _flight_time(coords: dict, stations: list[str], ship: Any, site: str, drift:
 @router.get("/systems/{system}/scout-plan", response_model=ScoutPlan)
 def scout_plan(cache: Cache, system: str, refresh: Annotated[float, Query(gt=0)],
                floor: Annotated[int, Query(ge=0)] = 1, ceiling: Annotated[int, Query(ge=0)] = 20) -> ScoutPlan:
-    """The fewest scout probes (from `floor` to `ceiling`) that re-read every cached marketplace of `system` within
-    `refresh` seconds."""
+    """The fewest scout probes (from `floor` to `ceiling`) that re-read every cached marketplace of `system` worth
+    re-reading (`actors/scout/worth.py`: not the fuel-only ones; 0 probes if all are, `floor` if nothing can be
+    traded inside it) within `refresh` seconds."""
     cached = cache.waypoints(system)
-    coords = {w.symbol: (w.x, w.y) for w in (cached.value if cached else []) if _is_marketplace(w)}
-    probes, longest = probes_for(dict(sorted(coords.items())), refresh, floor, ceiling)
+    waypoints = cached.value if cached else []
+    coords = worth_coords(cache, waypoints)
+    if coords and not has_route(cache, [w.symbol for w in waypoints if _is_marketplace(w)]):
+        ceiling = floor
+    probes, longest = probes_for(coords, refresh, floor, ceiling)
     return ScoutPlan(markets=len(coords), probes=probes, rotation_seconds=longest)
 
 

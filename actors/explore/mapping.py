@@ -35,9 +35,9 @@ def recheck(s: ExploreState, now: datetime) -> None:
     """Queue every gate last seen under construction again, `RECHECK` after the last time."""
     if s.gates_checked is None:
         s.gates_checked = now
-    if now - s.gates_checked < RECHECK:
+    if s.rechecked or now - s.gates_checked < RECHECK:  # a slow round of map reads must not starve the decision
         return
-    s.gates_checked = now
+    s.gates_checked, s.rechecked = now, True
     for system, rec in s.gates.items():
         if rec.gate is None or rec.built is not False:
             continue

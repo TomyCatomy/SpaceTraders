@@ -36,15 +36,16 @@ def covered_markets(actors: list[BaseState], system: str, balanced: bool | None 
 
 
 def system_shares(system: str, waypoints: list[Waypoint], actors: list[BaseState],
-                  newcomers: dict[str, str] | None = None) -> dict[str, list[str]]:
+                  newcomers: dict[str, str] | None = None, skip: set[str] = frozenset()) -> dict[str, list[str]]:
     """
     Every balanced probe's share of `system`, and each newcomer's (ship -> where it is): the marketplaces that no
-    other scouting covers, cut by `balanced_shares` between the running balanced probes (kept on what they scout)
-    and the newcomers. Deterministic, so every probe that computes it gets the same answer.
+    other scouting covers (less `skip`, those not worth reading again: `worth.idle_markets`), cut by
+    `balanced_shares` between the running balanced probes (kept on what they scout) and the newcomers. Deterministic,
+    so every probe that computes it gets the same answer.
     """
     coords = {w.symbol: (w.x, w.y) for w in waypoints}
     fixed, _ = covered_markets(actors, system, balanced=False)
-    markets = [w.symbol for w in waypoints if _is_marketplace(w) and w.symbol not in fixed]
+    markets = [w.symbol for w in waypoints if _is_marketplace(w) and w.symbol not in fixed | set(skip)]
     seats = {p.ship: Seat(p.current or p.markets[0], p.markets)
              for p in scouting_probes(actors, system) if p.balanced}
     seats.update({ship: Seat(where) for ship, where in (newcomers or {}).items() if ship not in seats})

@@ -58,6 +58,16 @@ Taking over from the startup run: its ship fund budget becomes the piggy bank
 of every pool's ships, its feeds of the gate's makers are wound down (their haulers then trade), its rules and
 extraction run on.
 
+## Probes per system
+
+A read system gets the fewest probes that re-read its markets worth it within `probe_refresh` (30 min): markets that
+trade only fuel goods (FUEL, ANTIMATTER, HYDROCARBON) are read once and then left out, so a system trading nothing
+else gets none; one where nothing can be traded inside it gets one. The explore actor moves spare probes to systems
+short of them or on to unclaimed ones (when the jumps cost no more than a new probe), parks the rest, and buys only
+what none can serve: one order per system at a time, orders in different systems beside each other, each for all the
+probes wanted then. At home (`scripts/expand/probes.py`) the watches of the finished gate's makers end and the probes
+home scouting does not need join the exploration.
+
 ## Request use
 
 Once the gate is complete, every 10 min HQ's `min_stop_profit` is moved to keep request use near 70% of the limit

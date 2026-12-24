@@ -4,6 +4,7 @@ from typing import Any
 from actors.scout.assign import _is_shipyard
 from actors.scout.peers import system_shares
 from actors.scout.probe_state import ProbePhase, ScoutProbeState
+from actors.scout.worth import idle_markets
 from runtime.actor import Outcome, StepContext
 
 
@@ -47,7 +48,7 @@ def recut(s: ScoutProbeState, ctx: StepContext) -> bool:
     if known is None:
         return True
     live = [state for state in ctx.supervisor.running() if state.actor_id != s.actor_id] + [s]
-    share = system_shares(s.system, known.value, live).get(s.ship, [])
+    share = system_shares(s.system, known.value, live, skip=idle_markets(reader, known.value)).get(s.ship, [])
     if not share or set(share) == set(s.markets):
         return bool(share)
     s.markets, s.recuts = share, s.recuts + 1

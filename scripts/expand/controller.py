@@ -12,6 +12,7 @@ from scripts.expand.decide import decide, idle_since
 from scripts.expand.look import Look, observe
 from scripts.expand.markets import trade
 from scripts.expand.money import measure
+from scripts.expand.probes import home_probes
 from scripts.expand.progress import ExpandPhase, ExpandProgress
 from scripts.expand.report import summary
 from scripts.expand.survey import note_systems, survey
@@ -41,6 +42,8 @@ class ExpandController(ScriptController):
         if look.gate_complete:  # until then the startup script tunes it
             for action in await threshold_actions(self.rt.hq, self.progress, look.now, self.cfg):
                 await self.apply(action, look.now)
+        for action in await home_probes(self.rt.hq, look):
+            await self.apply(action, look.now)
         await survey(self.rt.hq, look, self.progress, self.cfg)
         actions = []
         if self.cfg.trade and look.gate_complete:

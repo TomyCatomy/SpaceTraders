@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from actors.explore.members import ExploreMembers
 from runtime.leases import ship_lease
@@ -13,11 +13,11 @@ EXPLORE_LEASE = "explore"  # held by every Explore actor: claims of systems live
 PROBE = "SHIP_PROBE"
 DEFAULT_MAX_PROBE_PRICE = 60_000  # never pay more than this for a probe (about twice the usual live price)
 OUTLIER_FACTOR = 3.0  # a yard asking more than this times the median known probe price is not "normal"
-DEFAULT_MAX_PROBES = 4  # most probes bought in one order
 DEFAULT_MAX_SYSTEMS = 30
 DEFAULT_MAX_DEPTH = 6  # jumps from where the first probe started
 POLL = timedelta(minutes=5)  # plan again this often when nothing else wakes it (a finishing leg or trip does)
 POLL_LEG = timedelta(minutes=1)  # a leg looks again this often while the system's other probes read
+PROBE_REFRESH = timedelta(minutes=30)  # how old a traded system's prices may get (the startup run's figure)
 SUPPLY_RETRY = timedelta(hours=1)  # after a supply order bought less than asked: no new one for this long
 MAX_FAILURES = 3  # failed legs or trips of one probe before it is given up
 
@@ -53,6 +53,7 @@ class ProbeRec(BaseModel):
     child: str | None = None  # the running trip, order or leg
     target: str | None = None  # the system a trip goes to
     supply: int = 0  # probes to buy at this system for other systems' needs (not its own arrival order)
+    ordering: int = 0  # probes its running order asks for (one order per system)
     failures: int = 0
     note: str | None = None
     removed: bool = False  # taken out by hand: LOST once its running child ends
@@ -80,10 +81,12 @@ class ExploreState(ExploreMembers, BaseState):
     probes: list[str] = []  # the probes it starts with (any system; the first in each system stays there)
     max_probe_price: int = DEFAULT_MAX_PROBE_PRICE
     probes_per_system: int | None = None  # bought on arrival; None: one per unclaimed neighbour
-    max_probes: int = DEFAULT_MAX_PROBES  # cap of one order
+    max_probes: int | None = None  # cap of one order; None: all that are wanted
     max_systems: int = DEFAULT_MAX_SYSTEMS  # claimed systems, the first ones included
     max_depth: int = DEFAULT_MAX_DEPTH
     keep_scouting: bool = True  # probes that stay keep scouting (until cancelled); False: end when nothing is left
+    probe_refresh: timedelta = PROBE_REFRESH  # every market worth it is re-read this often (`needs.py`)
+    balance: bool = True  # give each system exactly the probes that takes: move spare ones, park the rest
     handover: bool = True  # bought probes are held by the dispatcher until claimed (needs a running Dispatcher)
     poll: timedelta = POLL
 
@@ -94,13 +97,27 @@ class ExploreState(ExploreMembers, BaseState):
     neighbour_todo: list[str] = []
     fresh: bool = False  # the waypoints read under way asks the server (mapping.py)
     gates_checked: datetime | None = None  # when gates under construction were last queued again
+    rechecked: bool = False  # they were queued since the last decision
     credits: int | None = None
     spent: int = 0
     bought: int = 0
-    buying: str | None = None  # the probe whose purchase order runs (one at a time: BuyShips holds one lease)
     supply_after: datetime | None = None  # no supply order before this
     waiting: str | None = None  # why something waits (a purchase turn, ...)
     problems: list[str] = []
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_older_store(cls, data):
+        """A state stored before `probe_refresh`: its cap of 4 an order goes, its one running order is marked."""
+        if not isinstance(data, dict) or "status" not in data or "probe_refresh" in data:
+            return data
+        fleet = dict(data.get("fleet") or {})
+        if (ship := data.get("buying")) in fleet:
+            rec = fleet[ship]
+            rec = rec if isinstance(rec, dict) else rec.model_dump()
+            fleet[ship] = {**rec, "ordering": rec.get("supply") or 1}
+        cap = data.get("max_probes")
+        return {**data, "fleet": fleet, "max_probes": None if cap == 4 else cap}
 
     def claims(self) -> set[str]:
         ships = {p.ship for p in self.fleet.values() if p.step is not Step.LOST}

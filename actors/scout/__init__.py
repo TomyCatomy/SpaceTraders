@@ -44,6 +44,9 @@ theirs. A probe left without a share ends DONE. Until all have re-cut a market m
 States stored before re-cuts existed (a `cursor`) load at the same market; the top-level ones (the scout job's)
 become balanced.
 
+Which markets are worth re-reading (`worth.py`): one read once that trades fuel goods only (FUEL, ANTIMATTER,
+HYDROCARBON) leaves every share; `probe_need` is how many probes a system needs for the rest.
+
 `CacheReader.first_read(system)` says whether every marketplace is priced and every shipyard read with ship prices;
 `scouting_view` (HQ `GET /systems/{s}/scouting`) shows it with each probe's share and its re-cut `target`.
 
@@ -67,16 +70,17 @@ from actors.scout.assign import DEFAULT_REFRESH, MAX_FAILURES_IN_ROW, assign_mar
 from actors.scout.job import is_probe, scout_job
 from actors.scout.markets import ScoutMarkets
 from actors.scout.markets_state import ScoutMarketsState, ScoutPhase, restart_backoff
-from actors.scout.peers import covered_markets, system_shares
+from actors.scout.peers import covered_markets, scouting_probes, system_shares
 from actors.scout.probe import ScoutProbe
 from actors.scout.probe_state import ScoutProbeState
 from actors.scout.shares import Seat, balanced_shares
 from actors.scout.split import rotation_cost, split_tour, tour
 from actors.scout.view import ProbeView, ScoutingView, scouting_view
+from actors.scout.worth import FUEL_GOODS, has_route, idle_markets, probe_need, worth_coords
 
 __all__ = [
-    "DEFAULT_REFRESH", "MAX_FAILURES_IN_ROW", "ProbeView", "ScoutMarkets", "ScoutMarketsState", "ScoutPhase",
-    "ScoutProbe", "ScoutProbeState", "ScoutingView", "Seat", "assign_markets", "balanced_shares", "covered_markets",
-    "is_probe", "restart_backoff", "rotation_cost", "scout_job", "scouting_view", "split_tour", "system_shares",
-    "tour",
+    "DEFAULT_REFRESH", "FUEL_GOODS", "MAX_FAILURES_IN_ROW", "ProbeView", "ScoutMarkets", "ScoutMarketsState",
+    "ScoutPhase", "ScoutProbe", "ScoutProbeState", "ScoutingView", "Seat", "assign_markets", "balanced_shares",
+    "covered_markets", "has_route", "idle_markets", "is_probe", "probe_need", "restart_backoff", "rotation_cost",
+    "scout_job", "scouting_probes", "scouting_view", "split_tour", "system_shares", "tour", "worth_coords",
 ]

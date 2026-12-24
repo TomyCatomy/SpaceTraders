@@ -1,7 +1,7 @@
 """What Explore does with each probe: scout, buy, send on, settle. Each returns the children to spawn."""
 from typing import Any
 
-from actors.buy_ships import BUY_SHIPS_LEASE
+from actors.buy_ships import local_lease
 from actors.explore.buying import order_for
 from actors.explore.graph import candidates, depth_of, gates_of, nearest
 from actors.explore.leg import ScoutLegState
@@ -17,24 +17,26 @@ def leg_for(s: ExploreState, p: ProbeRec, forever: bool) -> ScoutLegState:
     return leg
 
 
-def buy_turn(s: ExploreState, ctx: StepContext) -> bool:
-    """Whether a purchase order may start: none of ours runs and no other BuyShips holds its lease."""
+def buy_turn(s: ExploreState, ctx: StepContext, system: str) -> bool:
+    """Whether a purchase order may start in `system`: none of ours runs there and no other holds its lease."""
+    if any(q.ordering and q.system == system for q in s.fleet.values()):
+        return False
     leases = getattr(ctx.supervisor, "leases", None)
-    return s.buying is None and (leases is None or not leases.conflicts(s.actor_id, s.parent_id, {BUY_SHIPS_LEASE}))
+    return leases is None or not leases.conflicts(s.actor_id, s.parent_id, {local_lease(system)})
 
 
-def arrived(s: ExploreState, ctx: StepContext, reader: Any, p: ProbeRec) -> list[BaseState]:
+def arrived(s: ExploreState, ctx: StepContext, reader: Any, p: ProbeRec, need: dict[str, int]) -> list[BaseState]:
     """In a system: buy first (once per system, or when `supply` is set), then scout it until its first read is
-    complete. A purchase waits for its turn (one order at a time)."""
+    complete. A purchase waits for its turn (one order per system at a time)."""
     rec = s.systems[p.system]
     if p.supply or not rec.bought:
-        if not buy_turn(s, ctx):
+        if not buy_turn(s, ctx, p.system):
             s.waiting = f"{p.ship} waits for its purchase turn"
             return []
-        order = order_for(s, reader, p)
+        order = order_for(s, reader, p, need)
         rec.bought = True
         if order is not None:
-            s.buying, p.child = p.ship, order.actor_id
+            p.ordering, p.child = sum(order.order.values()), order.actor_id
             return [order]
         p.supply = 0
     return [leg_for(s, p, forever=False)]

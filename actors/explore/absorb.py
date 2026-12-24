@@ -34,7 +34,8 @@ def _give_up_or(s: ExploreState, probe: ProbeRec, child: BaseState, step: Step) 
 def _travelled(s: ExploreState, ctx: StepContext, probe: ProbeRec, trip: TravelState) -> None:
     target = probe.target
     if trip.status is not Status.DONE:
-        s.systems.pop(target, None)  # released: another probe (or this one) may try again
+        if target in s.systems and not s.systems[target].reached:
+            s.systems.pop(target)  # released: another probe (or this one) may try again
         probe.target = None
         return _give_up_or(s, probe, trip, Step.READY)
     probe.system, probe.target, probe.step = target, None, Step.ARRIVED
@@ -44,7 +45,7 @@ def _travelled(s: ExploreState, ctx: StepContext, probe: ProbeRec, trip: TravelS
 
 
 def _ordered(s: ExploreState, ctx: StepContext, probe: ProbeRec, order: BuyShipsState) -> None:
-    s.buying = None
+    probe.ordering = 0
     asked = sum(order.order.values())
     for bought in order.bought:
         s.fleet[bought.symbol] = ProbeRec(ship=bought.symbol, system=probe.system, role="onward")

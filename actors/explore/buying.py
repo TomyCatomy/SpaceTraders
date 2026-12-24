@@ -2,7 +2,8 @@
 from typing import Any
 
 from actors.buy_ships import BuyShipsState
-from actors.explore.graph import open_neighbours, slots
+from actors.explore.graph import frontier, slots
+from actors.explore.needs import ONWARD_STEPS, available, shortfall
 from actors.explore.state import OUTLIER_FACTOR, PROBE, ExploreState, ProbeRec
 from runtime.state import HandHold
 
@@ -40,18 +41,34 @@ def supply_prices(s: ExploreState, reader: Any, limit: int) -> dict[str, int]:
     return {system: price for system, price in found.items() if price is not None}
 
 
-def arrival_count(s: ExploreState, p: ProbeRec) -> int:
-    """Probes to buy in the system `p` arrived at: `probes_per_system`, else one per unclaimed neighbour; capped."""
-    wanted = p.supply or (s.probes_per_system if s.probes_per_system is not None else open_neighbours(s, p.system))
-    return min(wanted, s.max_probes, slots(s))
+def wanted_now(s: ExploreState, need: dict[str, int], buyer: str | None = None) -> int:
+    """Probes that systems lack (claimable ones and those short of their need) that no free probe can serve
+    (the `buyer`, which stays where it is, does not count as one)."""
+    stays = s.fleet.get(buyer)
+    free = available(s) - (stays is not None and stays.role == "onward" and stays.step in ONWARD_STEPS)
+    return max(0, len(frontier(s)) + sum(shortfall(s, need).values()) - free)
 
 
-def order_for(s: ExploreState, reader: Any, p: ProbeRec) -> BuyShipsState | None:
+def arrival_count(s: ExploreState, p: ProbeRec, need: dict[str, int]) -> int:
+    """Probes to buy in the system `p` arrived at: its `supply`, else `probes_per_system`, else all that are wanted
+    now; under `max_probes` if one is set."""
+    if p.supply:
+        wanted = p.supply
+    elif s.probes_per_system is not None:
+        wanted = s.probes_per_system
+    else:
+        wanted = wanted_now(s, need, p.ship)
+    wanted = min(wanted, slots(s) + sum(shortfall(s, need).values()))
+    return wanted if s.max_probes is None else min(wanted, s.max_probes)
+
+
+def order_for(s: ExploreState, reader: Any, p: ProbeRec, need: dict[str, int] | None = None) -> BuyShipsState | None:
     """The purchase order `p` makes where it is, or None: no shipyard, an outlier price, or too few credits."""
     limit = price_limit(s, reader)
     price = estimate(s, reader, p.system, limit) if has_yard(reader, p.system) else None
-    count = 0 if price is None else min(arrival_count(s, p), affordable(s, price))
+    count = 0 if price is None else min(arrival_count(s, p, need or {}), affordable(s, price))
     if count <= 0:
         return None
     then = HandHold(hold=True) if s.handover else None
-    return BuyShipsState(order={PROBE: count}, ship=p.ship, system=p.system, max_unit_price=limit, then=then)
+    return BuyShipsState(order={PROBE: count}, ship=p.ship, system=p.system, local=True, max_unit_price=limit,
+                         then=then)
