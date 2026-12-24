@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 
 import httpx
 
-from scripts.startup.reset import next_reset
+from scripts.common.earning.reset import next_reset
 
 
 async def test_the_next_reset_is_read_and_its_absence_is_no_error():

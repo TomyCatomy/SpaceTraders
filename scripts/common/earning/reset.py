@@ -4,7 +4,7 @@ from datetime import datetime
 
 import httpx
 
-log = logging.getLogger("startup")
+log = logging.getLogger("scripts")
 
 
 async def next_reset(base_url: str, transport: httpx.AsyncBaseTransport | None = None) -> datetime | None:

@@ -1,11 +1,11 @@
 """The trade pool's size follows its completed trades (sizing.py), one ship per `size_interval`."""
 from scripts.common.api import AddMembers
+from scripts.common.earning.sizing import Sizing, floor_rate
 from scripts.startup.actions import Action, wait
 from scripts.startup.config import StartupConfig
 from scripts.startup.observe import Observation
 from scripts.startup.phases.traders import spares, trades_waiting
 from scripts.startup.progress import Phase, Progress
-from scripts.startup.sizing import Sizing, floor_rate
 
 KEY = "pool:size"
 

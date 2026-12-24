@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx
 
+from scripts.common.earning.reset import next_reset
 from scripts.common.runtime import Clock, HqRuntime, SystemClock
 from scripts.common.serve import LOOPBACK, Launch, running_hq
 from scripts.common.waker import NextEvent, next_event_within
@@ -14,7 +15,6 @@ from scripts.startup.controller import StartupController
 from scripts.startup.policy import contract_rule
 from scripts.startup.progress import Phase, Progress, load_progress
 from scripts.startup.register import API_BASE_URL, RegistrationError, ensure_agent_token
-from scripts.startup.reset import next_reset
 
 
 @dataclass

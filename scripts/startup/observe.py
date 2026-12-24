@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from scripts.common.api import RunningActor, ScoutPlan, ShipInfo, SupplyChain, Waypoint
+from scripts.common.earning.sizing import Sizing
 from scripts.startup.cargo import CargoOption
 from scripts.startup.fleet import COMMAND, HAULERS, by_class
 from scripts.startup.haul import Haul
@@ -10,7 +11,6 @@ from scripts.startup.income import Income
 from scripts.startup.observe_freeze import Freeze
 from scripts.startup.plan import Maker
 from scripts.startup.sites import SiteView
-from scripts.startup.sizing import Sizing
 
 
 @dataclass

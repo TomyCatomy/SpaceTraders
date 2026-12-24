@@ -3,7 +3,8 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from scripts.common.api import HqClient
-from scripts.startup import cargo, contract_window, haul, income, sizing
+from scripts.common.earning import sizing
+from scripts.startup import cargo, contract_window, haul, income
 from scripts.startup.config import StartupConfig
 from scripts.startup.progress import Phase
 from scripts.startup.snapshot import Snapshot

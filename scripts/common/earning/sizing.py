@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from scripts.common.api.game import TradeRound
-from scripts.startup.config import StartupConfig
+from scripts.common.earning.settings import EarnSettings
 
 HOUR = 3600.0
 
@@ -39,11 +39,11 @@ class Sizing:
         return self.values[ships] if ships < len(self.values) else 0.0
 
 
-def floor_rate(cfg: StartupConfig) -> float:
+def floor_rate(cfg: EarnSettings) -> float:
     return cfg.drone_rate if cfg.size_floor is None else cfg.size_floor
 
 
-def measure(rounds: list[TradeRound], now: datetime, ships: int, cfg: StartupConfig,
+def measure(rounds: list[TradeRound], now: datetime, ships: int, cfg: EarnSettings,
             elsewhere: float = 0.0) -> Sizing | None:
     """`elsewhere`: what a ship would make at other work (a transport: haul.py), the floor if above it. None while
     the window holds too little to judge (`size_min_rounds`, `min_rate_span`)."""

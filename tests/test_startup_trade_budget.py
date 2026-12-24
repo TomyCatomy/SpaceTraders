@@ -4,7 +4,8 @@ from types import SimpleNamespace as NS
 from support.startup_obs import NOW, observation
 
 from runtime.budget import BudgetSpec, cargo_value, unit_price
-from scripts.startup.trade_budget import TRADERS, traders, trading_budget
+from scripts.common.earning.trade_budget import TRADERS
+from scripts.startup.trade_budget import traders, trading_budget
 
 
 def _buy(ship, good, units, price, kind="multi_ship"):

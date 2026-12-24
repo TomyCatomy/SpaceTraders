@@ -4,12 +4,12 @@ from support.startup_obs import NOW, observation, pool, progress
 
 from actors.supply_market import SupplyPlanState
 from scripts.common.api import AddMembers, RunningActor
+from scripts.common.earning.sizing import Sizing
 from scripts.startup.income import Income
 from scripts.startup.phases.feed_crew import give_back, once_per_ship
 from scripts.startup.phases.refill import refill
 from scripts.startup.policy import contract_rule
 from scripts.startup.progress import Phase
-from scripts.startup.sizing import Sizing
 
 TRADERS = ("A-3", "A-4", "A-5", "A-6", "A-7")
 

@@ -15,6 +15,8 @@ class BuyDetail(BaseModel):
     type: str
     count: int = 1
     shipyard: str | None = None  # None: the cheapest known yard
+    delivery: bool = False  # rank yards by price plus the way to `deliver_to`
+    deliver_to: str | None = None  # where the ship is brought (through the gates if need be)
 
 
 class BuyEntry(BaseModel):

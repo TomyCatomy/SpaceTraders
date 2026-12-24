@@ -8,7 +8,7 @@ from runtime.budget import Budget, BudgetSpec, ClaimKind, Route
 from runtime.budget.cargo import cargo_value
 from runtime.clock import FakeClock
 from runtime.store import StateStore
-from scripts.startup.trade_budget import ROUTES
+from scripts.common.earning.trade_budget import ROUTES
 
 C, S, G, T, F = ClaimKind.CONTRACT, ClaimKind.SHIP, ClaimKind.GATE, ClaimKind.TRADE, ClaimKind.FEED
 

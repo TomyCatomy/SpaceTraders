@@ -7,13 +7,13 @@ from support.startup_obs import NOW, observation, pool, progress
 
 from actors.extraction import ExtractionState, SiteSpec
 from scripts.common.api import AddMembers, LedgerEntry, RemoveMembers, TradeRound
+from scripts.common.earning.sizing import Sizing, measure
 from scripts.startup.haul import Haul
 from scripts.startup.haul import measure as measure_haul
 from scripts.startup.phases.pool_size import resize
 from scripts.startup.phases.refill import refill
 from scripts.startup.phases.transports import transports
 from scripts.startup.progress import Phase
-from scripts.startup.sizing import Sizing, measure
 
 TRADERS = ("A-3", "A-4", "A-5", "A-6", "A-7")
 

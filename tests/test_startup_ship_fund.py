@@ -4,10 +4,10 @@ from support.startup_obs import observation, progress
 from runtime.budget import Budget, BudgetSpec, ClaimKind
 from runtime.clock import FakeClock
 from runtime.db import sqlite_engine
+from scripts.common.earning.trade_budget import FUNDING, PRIORITY, ROUTES
 from scripts.startup.actions import wait
 from scripts.startup.fuel_budget import FUNDING as FUEL
 from scripts.startup.ship_fund import NAME, fund_body, fund_target
-from scripts.startup.trade_budget import FUNDING, PRIORITY, ROUTES
 
 
 def _budget(tmp_path, trading: int) -> Budget:

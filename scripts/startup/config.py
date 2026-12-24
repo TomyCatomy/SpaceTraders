@@ -72,11 +72,6 @@ class StartupConfig(FleetSettings):
     pool_transports: int = 0
     # Contracts or trading for the command ship (choice.py). Rates are net credits per hour.
     choice_window: float = 7200.0  # seconds of ledger the measured rates look back over (live contracts: ~15 min each)
-    min_rate_span: float = 1800.0  # a measured rate counts only over at least this many (ship-)seconds
-    trade_quote_factor: float = 0.5  # trading's quote before any pool earnings exist: the planner's best route x this
-    # Live: the planner quoted 736,832/h but trading measured 97,930/h (contracts 174,078/h): the quote ignores our own
-    # price impact and travel, so it is capped near what trading measured.
-    trade_quote_cap: float = 150_000.0  # trading's quoted rate (after the factor) never exceeds this per hour
     # The command ship runs contracts until the completed runs of this rolling window lose money (contract_window.py).
     contract_window: float = 18_000.0  # seconds (5 h) of finished contract runs the profit test sums
     contract_dwell: float = 1800.0  # a choice holds at least this long (no flapping when one run ages out)
