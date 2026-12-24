@@ -3,7 +3,7 @@ import { html, useMemo, useRef } from '../../lib.js';
 import { useNow } from '../../clock.js';
 import { waypoint } from '../../format.js';
 import { radiusOf } from './glyphs.js';
-import { placeLabels } from './labels.js';
+import { placeLabels } from './labelPlaces.js';
 import { glyphScale } from './layout.js';
 import { crowding } from './crowding.js';
 

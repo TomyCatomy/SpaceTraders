@@ -74,3 +74,9 @@ def test_tour_targets_exist():
 def test_tour_gives_no_orders():
     tour = sorted((UI / "js/tour").glob("*.js"))
     assert tour and not [p.name for p in tour if re.search(r"\bsend\(|api\.js", p.read_text())]
+
+
+def test_no_two_files_differ_only_in_case():
+    """On macOS and Windows such files are one file, so a checkout there would lose one of them."""
+    names = [str(p.relative_to(UI)).lower() for p in UI.rglob("*")]
+    assert sorted({n for n in names if names.count(n) > 1}) == []
