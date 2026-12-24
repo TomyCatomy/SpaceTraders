@@ -30,6 +30,7 @@ class _SqlCacheBase:
         self.engine = engine
         self.agent_symbol = agent_symbol
         self.reader = CacheReader(engine)
+        self.fleet_changes = 0  # times the fleet's membership changed (a fleet read in flight checks it)
 
     def lookup(self, request: Any) -> tuple[Any, datetime] | None:
         if request.kind in ("fetch_market", "fetch_shipyard"):
@@ -60,6 +61,7 @@ class _SqlCacheBase:
         drops the system's filtered ones too), so the next list fetch asks the API. Call it after an action that
         changes a list's membership, e.g. `invalidate_list(SHIPS_LIST_KEY)` after buying a ship. Item rows stay.
         """
+        self.fleet_changes += key == SHIPS_LIST_KEY
         with Session(self.engine) as session, session.begin():
             session.execute(delete(ListSnapshotRow).where(or_(ListSnapshotRow.key == key,
                                                               ListSnapshotRow.base == key)))

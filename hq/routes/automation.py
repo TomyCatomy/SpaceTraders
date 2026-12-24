@@ -17,22 +17,24 @@ RESULT: dict[str, Any] = {"responses": COMMAND_ERRORS}
 
 @router.get("")
 def get_automation(hq: Services) -> dict[str, Any]:
-    """`enabled` (off: no rule starts or joins anything; running operations go on), `rescan_seconds`, the number of
-    rules."""
+    """`enabled` (off: no rule starts or joins anything; running operations go on), `rescan_seconds`,
+    `fleet_max_age_seconds`, the number of rules."""
     return hq.dispatcher.automation()
 
 
 @router.patch("", **RESULT)
 async def patch_automation(hq: Services, body: AutomationPatch) -> Any:
-    """Switch automation on or off, or change how often it rescans (null: only on events). Returns the settings."""
+    """Switch automation on or off, change how often it rescans (null: only on events) or how old a fleet list a
+    scan may reuse (seconds; 0: always read the API). Returns the settings."""
     result = await hq.dispatcher.execute(SetAutomation(changes=body.changes()))
     return hq.dispatcher.automation() if result.ok else command_response(result)
 
 
 @router.post("/rescan", status_code=status.HTTP_202_ACCEPTED, response_model=Accepted)
-def rescan(hq: Services) -> Accepted:
-    """Scan the ships now instead of at the next event or rescan time."""
-    hq.dispatcher.rescan()
+async def rescan(hq: Services, fresh: bool = True) -> Accepted:
+    """Scan the ships now instead of at the next event or rescan time, reading them from the API. `fresh=false` only
+    wakes the dispatcher: it may use a cached fleet list (at most `fleet_max_age_seconds` old)."""
+    hq.dispatcher.rescan(fresh)
     return Accepted()
 
 

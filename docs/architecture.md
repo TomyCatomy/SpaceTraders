@@ -529,8 +529,9 @@ not running is `conflict`; unmet prerequisites, a bad rule, param or job kind, o
 
 ### Dispatcher (`actors/dispatcher/`, `actors/jobs/`)
 Two parts. **`DispatcherActor`** (`DispatcherState`, kind `dispatcher`) is a persistent top-level actor, so its
-policy and assignments survive restarts and its API use follows the actor rules: SCAN (`Call(FetchShipsState())`,
-fresh) -> PLAN (settle finished jobs; choose one idle ship and build its job, kept as `pending`) -> START (start it as
+policy and assignments survive restarts and its API use follows the actor rules: SCAN (`Call(FetchShipsState(max_age=...))`,
+a cached list up to `policy.fleet_max_age_seconds` old: action responses are written back into it, and a purchase or
+scrap drops it) -> PLAN (settle finished jobs; choose one idle ship and build its job, kept as `pending`) -> START (start it as
 an ordinary top-level actor with `supervisor.add`, unless its row already exists) -> PLAN ... When nothing is left it
 parks in SCAN with `awaiting_nudge`, and `busy_until` at the next of: `policy.rescan_seconds`, the end of a ship's
 failure backoff, a retry after a failed scan (60 s). **`Dispatcher`** is the plain object a front end holds:
@@ -543,7 +544,7 @@ initial policy; it nudges the actor whenever an actor that held a lease finishes
   idempotent, so a crash can neither double-assign a ship nor start a job twice (crash-replay tested).
 - **Policy** (`DispatcherPolicy`): `enabled`, `rules` (`Rule`: `match`, `do` = `join` / `start` / `hold`, `limits`; tried in order, empty filters
   match all; the first rule that does not decline wins), `rescan_seconds`
-  (default 600; None: events only).
+  (default 600; None: events only), `fleet_max_age_seconds` (default 120; 0: every scan reads the API).
 - **Outcomes**: DONE clears a ship's failure count; FAILED backs it off (1, 2, 4 ... 60 min); CANCELLED puts the ship on
   `held` (not reassigned) until a `release_ships`, so cancelling a dispatcher job really stops
   the ship. `held` also takes ships out of operations by command and `hold_ships` (Control seam).

@@ -39,11 +39,12 @@ class RulePatch(_Body):
 class AutomationPatch(_Body):
     enabled: bool | None = None
     rescan_seconds: float | None = Field(default=None, gt=0)  # null (given) rescans only on events
+    fleet_max_age_seconds: float | None = Field(default=None, ge=0)  # how old a reused fleet list may be
 
     @model_validator(mode="after")
     def _something(self) -> Self:
         if not self.model_fields_set:
-            raise ValueError("nothing to change: give `enabled` or `rescan_seconds`")
+            raise ValueError("nothing to change: give `enabled`, `rescan_seconds` or `fleet_max_age_seconds`")
         return self
 
     def changes(self) -> dict[str, Any]:
