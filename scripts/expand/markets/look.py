@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 
 from scripts.common.api import ShipInfo
-from scripts.common.earning import Sizing, measure
+from scripts.common.earning import Sizing, floor_rate, measure
 from scripts.expand.config import ExpandConfig
 from scripts.expand.hq import ExpandHq, Operation
 from scripts.expand.look import ENDED, Look
@@ -40,6 +40,16 @@ def haulers(look: Look) -> list[ShipInfo]:
             and not any(m.startswith(_TOOLS) for m in s.mounts)]
 
 
+def _there(ship: ShipInfo, progress: ExpandProgress, look: Look, cfg: ExpandConfig) -> bool:
+    """Whether the ship's scanned system can be believed: a ship sent elsewhere may be scanned where it left from
+    for a while after its trip ended."""
+    dest, at = progress.sent.get(ship.symbol, (ship.system, look.now))
+    if dest != ship.system and (look.now - at).total_seconds() < cfg.retry_seconds:
+        return False
+    progress.sent.pop(ship.symbol, None)
+    return True
+
+
 def _labelled(op: Operation, prefix: str) -> str | None:
     return next((label[len(prefix):] for label in op.labels if label.startswith(prefix)), None)
 
@@ -59,8 +69,10 @@ async def look_markets(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: 
     pools = [op for op in await hq.operations_of("trade") if op.status not in ENDED]
     for op in pools:
         systems.setdefault(pool_system(op, look), SystemTrade(pool_system(op, look))).pool = op
+    if any(s.symbol in progress.sent and s.system != progress.sent[s.symbol][0] for s in look.ships):
+        await hq.rescan()
     for ship in haulers(look):
-        if ship.symbol not in look.leased | look.held and ship.system in systems:
+        if ship.symbol not in look.leased | look.held and ship.system in systems and _there(ship, progress, look, cfg):
             systems[ship.system].spare.append(ship.symbol)
     command = next((s.symbol for s in look.ships if s.role == "COMMAND"), None)
     for trade in systems.values():
@@ -76,7 +88,8 @@ async def _rates(hq: ExpandHq, systems: dict[str, SystemTrade], look: Look, cfg:
     hold, tank = (ship.cargo_capacity, ship.fuel_capacity) if ship else (cfg.trader_cargo, cfg.trader_fuel)
     since = look.now - timedelta(seconds=cfg.size_window + 3600)
     for s in systems.values():
-        s.quote = await hq.trade_rate(s.system, speed or cfg.trader_speed, hold, tank, cfg.price_age)
+        quote = await hq.trade_rate(s.system, speed or cfg.trader_speed, hold, tank, cfg.price_age)
+        s.quote = quote if quote * cfg.trade_quote_factor >= floor_rate(cfg) else 0.0  # else not worth a ship
         if s.pool is not None:
             rounds = [r for r in await hq.trade_rounds(s.pool.id, since) if r.ship != s.command]
             s.sizing = measure(rounds, look.now, len(s.members), cfg, elsewhere.get(s.system, 0.0))

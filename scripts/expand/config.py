@@ -8,6 +8,7 @@ from scripts.common.stop_threshold import UsageSettings
 
 @dataclass(frozen=True)
 class ExpandConfig(CommandSettings, UsageSettings):
+    long_window: float = 21600.0  # ... and over this long, if that shows more (contracts pay late)
     rate_window: float = 3600.0  # seconds of ledger the earning rate is measured over
     # The reserve is what earning spent on goods and fuel in this long (its working cash), or what the budget's claims
     # hold, if more. About one trade round.

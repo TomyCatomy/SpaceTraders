@@ -49,6 +49,7 @@ async def _ship_for(hq: ExpandHq, markets: Markets, trade: SystemTrade, market: 
             continue
         path = await gate_path(hq, other.system, trade.system, known)
         if path and _pays(trade, fare * len(path), len(path), progress, markets, cfg):
+            progress.sent[other.spare[0]] = (trade.system, markets.look.now)
             return _send(other.spare[0], trade, market, path)
     prices = await hq.ship_type_prices(cfg.trader_type)
     path = await gate_path(hq, markets.look.system, trade.system, known)

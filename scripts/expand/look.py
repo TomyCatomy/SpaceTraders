@@ -9,6 +9,7 @@ from scripts.expand.config import ExpandConfig
 from scripts.expand.hq import ExploreView, Operation
 
 PROBE = "SHIP_PROBE"
+GATE_ACTORS = ("build_gate", "supply_plan")  # what they buy builds the gate: not a cost of earning
 ENDED = ("done", "failed", "stopped")
 log = logging.getLogger("expand")
 
@@ -23,6 +24,7 @@ class Look:
     probe_price: int | None = None  # the cheapest cached one, anywhere
     reserved: int = 0  # what the budget's claims hold
     window: dict[str, tuple[int, int]] = field(default_factory=dict)  # ledger by kind: the rate window
+    long: dict[str, tuple[int, int]] = field(default_factory=dict)  # ... and over a longer one
     recent: dict[str, tuple[int, int]] = field(default_factory=dict)  # ... the reserve's window
     jumps: tuple[int, int] = (0, 0)  # (net, units) of every jump ever
     ships: list[ShipInfo] = field(default_factory=list)
@@ -76,7 +78,8 @@ async def _money(rt: HqRuntime, cfg: ExpandConfig, look: Look) -> None:
     prices = await rt.hq.ship_type_prices(PROBE)
     look.probe_price = min((p.purchase_price for p in prices), default=None)
     look.reserved = await rt.hq.reserved()
-    look.window = await rt.hq.ledger_net(look.now - timedelta(seconds=cfg.rate_window))
+    look.window = await rt.hq.ledger_net(look.now - timedelta(seconds=cfg.rate_window), GATE_ACTORS)
+    look.long = await rt.hq.ledger_net(look.now - timedelta(seconds=cfg.long_window), GATE_ACTORS)
     look.recent = await rt.hq.ledger_net(look.now - timedelta(seconds=cfg.reserve_seconds))
     look.jumps = (await rt.hq.ledger_net()).get("JUMP", (0, 0))
     look.jump_price = -look.jumps[0] // look.jumps[1] if look.jumps[1] else None

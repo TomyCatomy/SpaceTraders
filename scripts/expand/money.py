@@ -26,9 +26,16 @@ class Money:
         return asdict(self)
 
 
+def _rate(look: Look, cfg: ExpandConfig) -> float:
+    """Net credits per hour, over the short window or the long one, whichever is better: a contract's goods are
+    bought long before it pays, so one hour alone can look like a loss while earning goes on."""
+    windows = [(look.window, cfg.rate_window), (look.long, cfg.long_window)]
+    return max(sum(w.get(k, (0, 0))[0] for k in EARNED) * 3600 / span for w, span in windows if w or not look.long)
+
+
 def measure(look: Look, cfg: ExpandConfig, seed_price: int = 0) -> Money:
     """`seed_price`: what starting still costs (a first probe to buy). The home system is the seed's."""
-    rate = sum(look.window.get(k, (0, 0))[0] for k in EARNED) * 3600 / cfg.rate_window
+    rate = _rate(look, cfg)
     reserve = max(look.reserved, -look.recent.get("PURCHASE", (0, 0))[0])
     probe = look.probe_price or cfg.probe_estimate
     jump = _jump_price(look, cfg)

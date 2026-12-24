@@ -45,4 +45,5 @@ class ExpandProgress(Record):
     markets: dict[str, SystemMarket] = {}
     command_mode: str | None = None  # the command ship's "contract" or "trade" (None: not looked yet)
     command_mode_at: datetime | None = None  # its last change (None: none to hold)
+    sent: dict[str, tuple[str, datetime]] = {}  # ship -> the system it was sent to, and when
     reset_at: datetime | None = None  # the next server reset: ships must pay back before it

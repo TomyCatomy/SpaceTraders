@@ -93,6 +93,12 @@ class ExpandHq(HqClient):
         """The best trade routes between known systems, from cached prices."""
         return (await self._get("/prospects/trade", Routes, kind="inter", limit=limit)).routes
 
-    async def ledger_net(self, since: datetime | None = None) -> dict[str, tuple[int, int]]:
-        """kind -> (net credits, units) of the ledger since `since` (None: all of it)."""
-        return {g.keys["kind"]: (g.net, g.units) for g in await self.ledger_groups("kind", since=since)}
+    async def ledger_net(self, since: datetime | None = None,
+                         without: tuple[str, ...] = ()) -> dict[str, tuple[int, int]]:
+        """kind -> (net credits, units) of the ledger since `since` (None: all of it), `without` those actor kinds."""
+        found: dict[str, tuple[int, int]] = {}
+        for g in await self.ledger_groups("actor_kind", "kind", since=since):
+            if g.keys["actor_kind"] not in without:
+                net, units = found.get(g.keys["kind"], (0, 0))
+                found[g.keys["kind"]] = (net + g.net, units + g.units)
+        return found
