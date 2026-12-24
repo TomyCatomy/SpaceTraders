@@ -53,7 +53,7 @@ and no more ships than routes earning it. The size moves one ship per `size_inte
 pool to it: surplus ships finish their round and leave, spare ones feed, join the extraction or buy for a contract,
 held ships stay untouched, and one is bought only if it pays back at the measured marginal rate. The extraction's
 transports follow their own measured worth (`haul.py`, `phases/transports.py`): units the extractors dump at the site
-times what they fetch more elsewhere, less price impact and fuel.
+times what they fetch more elsewhere, less price impact and fuel; a spare ship hauls while that beats its trading.
 
 Phases only go forward; every action and every new reason to wait is a `Decision` in the report (`progress.py`),
 with the constants it used (`config.py`, each justified by a live number). The decisions are taken from game state,

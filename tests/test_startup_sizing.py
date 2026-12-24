@@ -101,9 +101,11 @@ def test_a_spare_ship_joins_while_it_adds_and_one_leaves_for_better_trades():
     haul = Haul(dumped=200, hauled=80, margin=30, throughput=80, fuel=0, ships=2, impact=0.5)
     obs = observation("FPHHHHHHH", running=[pool("A-3"), _extraction(["A-8", "A-9"])], leased={"A-3", "A-8", "A-9"})
     obs.haul, obs.sizing, obs.pool_size = haul, _sizing((1e4,), 1, 1), 1
-    cfg = config(size_floor=1_000)
-    [join] = transports(obs, progress(Phase.GATE), cfg, Phase.GATE)
+    cfg, run = config(), progress(Phase.GATE)
+    [join] = transports(obs, run, cfg, Phase.GATE)  # 1,200/h: under a drone's rate, more than trading adds (0)
     assert isinstance(join.command, AddMembers) and join.command.role == "transport"
+    run.attempts["transports"] = obs.now - timedelta(seconds=cfg.size_interval)
+    assert transports(obs, run, cfg, Phase.GATE) == []  # the last one must show in the sales first
     obs.pool_size, obs.sizing = 2, _sizing((1e4, 5e4), 2, 2)
     obs.haul = Haul(dumped=0, hauled=80, margin=30, throughput=80, fuel=0, ships=2, impact=0.5)
     [leave] = transports(obs, progress(Phase.GATE), cfg, Phase.GATE)
