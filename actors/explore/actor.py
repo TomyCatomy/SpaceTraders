@@ -3,6 +3,7 @@ from datetime import timedelta
 
 from actors.explore.absorb import absorb
 from actors.explore.decide import decide
+from actors.explore.inherit import inherit
 from actors.explore.mapping import count_markets, next_read, recheck, saw_gate, saw_neighbour, saw_waypoints
 from actors.explore.state import ExploreError, ExplorePhase, ExploreState, ProbeRec, Step, SystemRec
 from actors.fetch import FetchAgentState, FetchShipsState
@@ -17,12 +18,16 @@ CREDITS_MAX_AGE = timedelta(minutes=5)  #: how stale the credits may be when dec
 async def fetch_ships(s: ExploreState, ctx: StepContext) -> Outcome:
     if getattr(ctx.cache, "reader", None) is None:
         raise ExploreError("exploring needs a cache with a reader")
+    await inherit(s, ctx)
     return Call(FetchShipsState(), then=ExplorePhase.SAW_SHIPS)
 
 
 async def saw_ships(s: ExploreState, ctx: StepContext) -> Outcome:
     ships = {ship.symbol: ship for ship in finished_sub(s, FetchShipsState).result}
     for symbol in [p for p in s.probes if p not in s.fleet]:  # the seed probes, and ones added since
+        if symbol not in ships and s.inherited:
+            s.probes.remove(symbol)
+            continue
         if symbol not in ships:
             raise ExploreError(f"no ship {symbol}")
         nav = ships[symbol].nav
@@ -41,6 +46,7 @@ def _start(s: ExploreState, ship: str, system: str) -> None:
 
 
 async def plan(s: ExploreState, ctx: StepContext) -> Outcome:
+    await inherit(s, ctx)
     absorb(s, ctx)
     recheck(s, ctx.clock.now())
     if any(probe not in s.fleet for probe in s.probes):  # probes added while running: read where they are
@@ -98,7 +104,7 @@ class Explore(Actor[ExploreState]):
     async def reconcile(s: ExploreState, ctx: StepContext) -> None:
         """Nothing to read back. After a load or a failed step no timer is left: plan again at once, rather than
         only when a child finishes."""
-        s.busy_until = ctx.clock.now()
+        s.busy_until, s.looked = ctx.clock.now(), False
 
     @staticmethod
     def is_permanent(error: Exception) -> bool:

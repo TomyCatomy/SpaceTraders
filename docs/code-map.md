@@ -111,7 +111,7 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   orders from the cheapest priced yard per destination, `purchases.py` and `source.py`, `then` hold) and a `ScoutLeg` (balanced
   `ScoutProbe` rounds until `first_read` is complete: onward probes leave only then); a new system's probe reads its
   shipyard price first (`yards.py`); params `max_probe_price`, `probes_per_system`,
-  `max_probes`, `max_systems`, `max_depth`, `keep_scouting`; the `explore` job; HQ `GET /explore`),
+  `max_probes`, `max_systems`, `max_depth`, `keep_scouting`; a new or restarted exploration takes over a FAILED one's systems, gates and probes once, `inherit.py`; the `explore` job; HQ `GET /explore`),
   `buy_ships/` (`BuyShips`: buys an order of
   ship types with a "presence" ship at the shipyard (by default the cheapest known yard per type in ANY known system
   the presence ship can reach, jumping there, several jumps via TravelTo `via`; `delivery` (off by default) ranks by
@@ -283,5 +283,6 @@ Domain wrappers (`client/agent.py`, etc.) call `InternalClient` (`client/httpx_w
 - Validates every response against the `Data` envelope (`models/data.py`: `{data, meta}`), then validates `data` into `response_type`. `raise_for_status()` is called first, so errors surface as `httpx.HTTPStatusError`.
 - `get_paginated_list` uses `Meta.total` from page 1, then fetches pages 2..N via a `page` query param. It builds a dynamic `RootModel` list type per call and supports `max_count`.
 - `post_data` wraps the body in `Data(data=...)`, while `post` sends the model as is. Bodies are serialized with `exclude_none=True`.
+- `InternalClient.to(base_url, ...)` sends through `Connection` (`httpx_wrapping/connection.py`), which replaces the connection pool on a `PoolTimeout` (httpcore never frees a proxy tunnel whose TLS handshake failed) and sends the request again.
 
 Rate limiting: `client/scheduler/` defines `ApiScheduler`, a process-wide priority queue with a per-second token bucket plus the server's 30-request burst pool. `InternalClient` routes requests through it when constructed with one (`Client.get_client(..., scheduler=...)`). The API limit is per IP, so share one scheduler per process. Every response's `X-RateLimit-*` headers (and a 429's `error.data`) sync the per-second estimate; the burst pool is not reported, so a new scheduler starts with an empty pool (`initial_pool`) and one request in flight until the first response (measured semantics: `docs/architecture.md`). Request priority comes from the `request_priority` ContextVar, set per actor by the runner (with `request_source`, the top-level actor's kind). `scheduler.add_observer(fn)` reports each sent attempt as a `RequestRecord` (endpoint template, status, latency, queue wait); `live_services` wires `runtime/api_usage/` in, and client/ never imports it.

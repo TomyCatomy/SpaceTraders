@@ -68,7 +68,8 @@ def _progress_fields(state: BaseState) -> dict[str, Any]:
     path = state.active_path()
     leaf = path[-1]
     return dict(waiting_for="paused" if state.paused and not state.finished else leaf.waiting_for,
-                busy_until=leaf.busy_until, failures=leaf.failures, last_error=state.last_error or leaf.last_error,
+                busy_until=leaf.busy_until, failures=leaf.failures + leaf.outages,
+                last_error=state.last_error or leaf.last_error,
                 error_code=next((n.error_code for n in state.walk() if n.error_code is not None), None),
                 summary=" > ".join(f"{n.kind}:{n.phase}" for n in path))
 

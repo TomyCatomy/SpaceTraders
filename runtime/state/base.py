@@ -46,6 +46,7 @@ class BaseState(ShipHooks, MembersProtocol, BaseModel):
     awaiting_nudge: bool = False
     paused: bool = False  # top-level only: set by `Supervisor.pause`; no step runs until `Supervisor.resume`
     failures: int = 0  # consecutive failed attempts of the current step
+    outages: int = 0  # ... and the transient transport errors among them, counted apart: they never fail it
     last_error: str | None = None
     # Why the last attempt failed, for a parent deciding what to do about a FAILED child (`allow_failed=True`):
     error_code: int | None = None  # the API error code, if the error came from the API

@@ -3,7 +3,7 @@ import logging
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
-from client.errors import error_code
+from client.errors import error_code, is_transient_error
 from runtime.actor.context import Outcome, Spawn
 from runtime.actor.outcome import Attempt, SpawnError, apply_outcome, check_outcome, hand_back
 from runtime.actor.registry import Actor, actor_for, backoff_seconds
@@ -96,7 +96,7 @@ class _RunnerSteps(_RunnerBase):
         _record_error(node, error)
         self.state.idle_steps += 1  # a failed step gets nothing done (runtime/state/progress.py)
         log.warning("actor %s (%s) step %s failed (%d): %s", self.state.actor_id, node.kind, node.phase,
-                    node.failures, node.last_error)
+                    node.failures + node.outages, node.last_error)
         if permanent or node.failures >= actor_for(node).max_failures:
             node.status, node.failed_permanently = Status.FAILED, permanent
             hand_back(path)
@@ -104,7 +104,7 @@ class _RunnerSteps(_RunnerBase):
             self._back_off(node)
 
     def _back_off(self, node: BaseState) -> None:
-        node.busy_until = self._ctx.clock.now() + timedelta(seconds=backoff_seconds(node.failures))
+        node.busy_until = self._ctx.clock.now() + timedelta(seconds=backoff_seconds(node.failures + node.outages))
         node.awaiting_nudge = False  # the backoff is a plain timer: a nudge or a reload does not cut it short
         self._needs_reconcile = True
 
@@ -120,7 +120,10 @@ def _claim(supervisor: "Supervisor", work: BaseState, outcome: Outcome) -> None:
 
 
 def _record_error(node: BaseState, error: Exception) -> None:
-    node.failures += 1
+    if is_transient_error(error):
+        node.outages += 1  # never counts towards `max_failures`: an outage passes on its own
+    else:
+        node.failures += 1
     node.error_code = error_code(error)
     code = f" (error code {node.error_code})" if node.error_code is not None else ""
     node.last_error = f"{type(error).__name__}{code}: {error}"

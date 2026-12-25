@@ -46,7 +46,7 @@ def apply_outcome(node: BaseState, actor_id: str, attempt: Attempt) -> None:
         if not node.wait_any:  # all were waited for; after a wait for any, only those the step took have left
             node.children = attempt.still_running
         node.spawned = []
-    node.failures, node.last_error, node.error_code = 0, None, None
+    node.failures, node.last_error, node.error_code, node.outages = 0, None, None, 0
     _follow(node, actor_id, attempt.outcome)
     node.wait_any = node.wait_any and bool(node.children)
 

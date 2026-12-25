@@ -20,7 +20,8 @@ class Actor(Generic[S]):
 
     Class attributes:
     - `priority`: API priority of requests made while this actor is the top-level actor.
-    - `max_failures`: consecutive failures of one step before the actor is marked FAILED.
+    - `max_failures`: consecutive failures of one step before the actor is marked FAILED. Transient transport
+      errors (`client/errors.py` `is_transient_error`) are retried without end and not counted.
     - `is_permanent`: whether a step error can never succeed on retry; the node then fails at once instead of
       retrying. Defaults to the API's permanent error codes (`client/errors.py`).
     - `reconcile`: optional async (state, ctx) -> None, run before the first step after loading from storage and
@@ -69,4 +70,4 @@ def actor_for(state: BaseState) -> type[Actor]:
 
 
 def backoff_seconds(failures: int) -> float:
-    return min(60.0, 2.0 ** failures)
+    return min(60.0, 2.0 ** min(failures, 10))

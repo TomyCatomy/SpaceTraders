@@ -112,10 +112,12 @@ class StateStore:
             row = session.get(ActorRow, actor_id)
             return None if row is None else state_from_json(row.state)
 
-    def load(self, status: Status | None = None) -> list[BaseState]:
+    def load(self, status: Status | None = None, kind: str | None = None) -> list[BaseState]:
         query = select(ActorRow.state).order_by(ActorRow.updated_at)
         if status is not None:
             query = query.where(ActorRow.status == status.value)
+        if kind is not None:
+            query = query.where(ActorRow.kind == kind)
         with Session(self.engine) as session:
             return [state_from_json(raw) for raw in session.scalars(query)]
 
