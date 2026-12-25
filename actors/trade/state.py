@@ -4,11 +4,11 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import ClassVar, Literal
 
-from actors.jump import JumpLink
 from actors.trade.history import RoundRecord, RoundStart
 from actors.trade.lean import LEAN_MARGIN
 from actors.trade.plan import TradePlan
 from actors.trade.quotes import DEFAULT_MIN_PROFIT, DEFAULT_SPEED, MAX_BATCHES, PRICE_MAX_AGE, PRICE_STEP, Quote
+from actors.trade.systems import JUMP_MARGIN, MAX_JUMPS
 from runtime.clock import Clock
 from runtime.leases import ship_lease
 from runtime.state import BaseState
@@ -43,12 +43,13 @@ class TradeState(BaseState):
     burn: bool = True  # price legs in BURN too and let trips fly it, valued at the plan's profit per second
     max_batches: int = MAX_BATCHES
     price_step: float = PRICE_STEP
-    cross_system: bool = False  # also trade with the systems our gate links (cached prices; trips jump)
+    cross_system: bool = False  # also sell in the systems reachable from the ship's through built gates (jumping)
+    max_jumps: int = MAX_JUMPS  # jumps between buying and selling
+    jump_margin: float = JUMP_MARGIN  # share of another system's sell price not counted on (systems.py)
     jump_cooldown: int | None = None  # seconds a jump costs (None: the observed reactor cooldown, else the default)
 
     # The ship, as last seen. While in transit, `location` is where it is going.
     system: str | None = None
-    home: str | None = None  # the system first seen: its gate's links are the ones planned with
     location: str | None = None
     nav_status: str | None = None
     fuel: int = 0
@@ -58,7 +59,7 @@ class TradeState(BaseState):
     cargo: dict[str, int] = {}
     coords: dict[str, tuple[int, int]] | None = None
     quotes: dict[str, dict[str, Quote]] = {}  # market -> good -> prices this actor read (overlay on the cache)
-    links: list[JumpLink] = []  # the jump links of the latest plan (cross_system)
+    asked_gates: list[str] = []  # gates this actor read, to find the way out of a system (cross_system)
 
     # This round.
     plan: TradePlan | None = None

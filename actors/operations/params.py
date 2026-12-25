@@ -19,8 +19,13 @@ class TradeParams(_Params):
     min_profit: int | None = _live(default=None, ge=0, description="least estimated profit per round (kind default)")
     price_max_age: float | None = _live(default=None, gt=0, description="seconds a cached price may be old")
     burn: bool = _live(default=True, description="price legs in BURN too where it pays")
-    cross_system: bool = Field(default=False, description="also trade with the systems our gate links")
-    jump_cooldown: int | None = Field(default=None, ge=0, description="seconds a jump is assumed to cost")
+    cross_system: bool = _live(default=False, description="also sell, what is bought where the ship is, in systems "
+                                "reached through built jump gates, when that pays more per hour")
+    max_jumps: int = _live(default=2, ge=1, le=3, description="jumps between buying and selling (cross_system)")
+    jump_margin: float = _live(default=0.1, ge=0, lt=1, description="share of another system's cached sell price not "
+                               "counted on (cross_system)")
+    jump_cooldown: int | None = _live(default=None, ge=0, description="seconds a jump is assumed to cost")
+    max_batches: int = _live(default=3, ge=1, le=20, description="most tradeVolume transactions per side and round")
 
 
 class ScoutParams(_Params):

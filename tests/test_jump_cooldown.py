@@ -3,7 +3,7 @@ from support.jump import G1, G2, HOME, NB, gate_cache, two_systems
 
 from actors.jump import DEFAULT_JUMP_COOLDOWN, JumpState, cached_links, gate_view, jump_cooldown
 from actors.prospect.opportunities import trade_links as prospect_links
-from actors.trade.systems import trade_links
+from actors.trade.systems import trade_reach
 from harness.crash import run_actor
 from runtime.state import Status
 from runtime.store import StateStore
@@ -47,7 +47,7 @@ async def test_without_an_observation_the_default_is_planned():
 async def test_planners_use_the_observed_cooldown():
     reader = await jumped(240)
     assert {link.cooldown for link in cached_links(reader, HOME)} == {240}
-    assert {link.cooldown for link in trade_links(reader, HOME, True, None)} == {240}
+    assert {link.cooldown for link in trade_reach(reader, HOME, True).links} == {240}
     assert {link.cooldown for link in prospect_links(reader)} == {240}
     assert {c.cooldown for c in gate_view(reader, HOME).connections} == {240}
-    assert {link.cooldown for link in trade_links(reader, HOME, True, 77)} == {77}  # an explicit value wins
+    assert {link.cooldown for link in trade_reach(reader, HOME, True, cooldown=77).links} == {77}  # explicit wins

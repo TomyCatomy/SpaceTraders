@@ -58,5 +58,6 @@ def _log_round(s, ctx) -> None:
                  expected_per_hour=round(plan.profit_per_hour, 1), source="planner",
                  inputs={"good": plan.good, "buy_market": plan.buy_market, "sell_market": plan.sell_market,
                          "units": plan.units, "seconds": plan.seconds, "fuel_cost": plan.fuel_cost,
+                         "jumps": len(plan.via), "jump_cost": plan.jump_cost,
                          "modes": list(plan.modes)})
     close_outcome(ctx.cache, key, now)

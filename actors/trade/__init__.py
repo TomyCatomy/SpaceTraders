@@ -11,10 +11,14 @@ will still buy and sell, so ships do not herd onto one route or return to one th
 pair with the best profit per hour wins (`modes`); the trips are then valued at the plan's profit per second
 (`TravelState.time_value`, with the plan's fuel price), so the router burns where the round's time is worth the fuel and
 cruises where it is not. With `burn` off: CRUISE only.
-With `cross_system` (default off) the plan also spans the systems our gate links (`systems.py`: the links of the
-home system's gate from the cache, every linked system's cached prices and coordinates): a leg between two systems
-flies to the gate, jumps (`TradePlan.jump_costs`: the ANTIMATTER; its cooldown counted as time) and flies on, and the
-trips pass `allow_jump` to TravelTo (actors/jump/, actors/travel/journey.py).
+With `cross_system` (default off) a good bought in the ship's system may also be sold in one reached from it through
+built jump gates in at most `max_jumps` jumps (`systems.py`: the gates' cached connections, those systems' cached
+prices and coordinates; an unread gate here is fetched once). Both kinds of route rank together by profit per hour: the
+other system's sell price counts `jump_margin` less (stale prices), each jump costs its ANTIMATTER (`jump_costs`) and
+its cooldown as time, and `trade_units` limits the units by the hold and both markets' `tradeVolume`. `TradePlan.via`
+names the gates the sale trip jumps through (actors/jump/, actors/travel/journey.py). Before buying, a destination
+price read since planning lowers the expectation; once bought, the goods are sold there whatever it pays. The next
+round plans from where the ship then is.
 
 1. Ship and credits: read the ship (position, fuel, engine, cargo) and the system's waypoints (STATIC_MAX_AGE), then
    the agent's credits (fresh).
@@ -59,11 +63,11 @@ from actors.trade.quotes import (
     merge_quotes,
 )
 from actors.trade.state import TradeState, recently_idle
-from actors.trade.systems import trade_coords
+from actors.trade.systems import trade_coords, trade_reach
 
 __all__ = [
     "adjusted", "cached_coords", "cached_quotes", "DEFAULT_FUEL_PRICE", "Flow", "fuel_price_of",
     "ledger_flows", "market_quotes", "MAX_BATCHES", "merge_quotes", "NO_TRADE_COOLDOWN", "pending_flows",
-    "plan_trades", "PRICE_STEP", "Quote", "recently_idle", "trade_coords", "trade_job", "trade_units",
+    "plan_trades", "PRICE_STEP", "Quote", "recently_idle", "trade_coords", "trade_job", "trade_reach", "trade_units",
     "TradePlan", "TradeRoute", "TradeState",
 ]
