@@ -47,7 +47,8 @@ async def look_markets(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: 
                        elsewhere: dict[str, float] | None = None) -> Markets:
     """`elsewhere`: system -> what a ship makes there at other work than trading (transports.py)."""
     systems = {s: SystemTrade(s) for s in sorted({look.system, *progress.systems})}
-    pools = [op for op in await hq.operations_of("trade") if op.status not in ENDED]
+    pools = [op for op in await hq.operations_of("trade")  # cross-system pools roam: the operator's to size
+             if op.status not in ENDED and not op.params.get("cross_system")]
     for op in pools:
         systems.setdefault(pool_system(op, look), SystemTrade(pool_system(op, look))).pool = op
     if any(s.symbol in progress.sent and s.system != progress.sent[s.symbol][0] for s in look.ships):

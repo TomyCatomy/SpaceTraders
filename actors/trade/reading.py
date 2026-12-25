@@ -4,6 +4,7 @@ from fractions import Fraction
 
 from actors.trade.impact import adjusted, ledger_flows, pending_flows
 from actors.trade.lean import min_profit_of
+from actors.trade.legs import _leg
 from actors.trade.plan import TradePlan, plan_trades, trade_units
 from actors.trade.quotes import BUYABLE, TradeError
 from actors.trade.rounds import (
@@ -12,24 +13,33 @@ from actors.trade.rounds import (
     _known_quotes,
     _next,
     _see_cargo,
-    _share_of_second_leg,
     _start_selling,
 )
 from actors.trade.state import TradeState
-from actors.trade.systems import trade_coords, trade_links, trade_systems
+from actors.trade.systems import expected_sale, sell_only, trade_coords, trade_reach
 from models.systems.market import TradeGood
 from runtime.actor import Outcome, StepContext
 
 
 def _plans(s: TradeState, ctx: StepContext) -> list[TradePlan]:
     since, reader = ctx.clock.now() - s.price_max_age, getattr(ctx.cache, "reader", None)
-    s.links = trade_links(reader, s.home or s.system, s.cross_system, s.jump_cooldown) or []
-    systems = trade_systems(s.system, s.links)
-    coords = trade_coords(reader, systems, s.coords) if s.cross_system else s.coords
+    reach = trade_reach(reader, s.system, s.cross_system, s.max_jumps, s.jump_cooldown)
+    systems = reach.systems(s.system)
     quotes = adjusted(_known_quotes(s, ctx, since, systems), _flows(s, ctx, since), s.price_step)
-    return plan_trades(quotes, coords, s.location, free_cargo=_free(s), credits=s.spendable, speed=s.speed,
-                       fuel_capacity=s.fuel_capacity, min_profit=min_profit_of(s),
-                       max_batches=s.max_batches, price_step=s.price_step, burn=s.burn, jumps=s.links or None)
+    if reach.links:
+        quotes = sell_only(quotes, s.system, s.jump_margin)
+    plans = plan_trades(quotes, trade_coords(reader, systems, s.coords), s.location, free_cargo=_free(s),
+                        credits=s.spendable, speed=s.speed, fuel_capacity=s.fuel_capacity,
+                        min_profit=min_profit_of(s), max_batches=s.max_batches, price_step=s.price_step, burn=s.burn,
+                        jumps=reach.links or None)
+    return reach.routed(plans)
+
+
+def _see_destination(s: TradeState, ctx: StepContext) -> None:
+    """Before buying for another system: a price read there since planning lowers what the plan expects."""
+    if s.plan.via and not s.selling:
+        s.plan.sell_price = expected_sale(getattr(ctx.cache, "reader", None), s.plan.good, s.plan.sell_market,
+                                          s.plan.sell_price, s.jump_margin)
 
 
 def _flows(s: TradeState, ctx: StepContext, since):
@@ -91,3 +101,13 @@ def _sold(s: TradeState, result) -> None:
 def _see_trade(s: TradeState, result) -> None:
     _see_cargo(s, result.cargo)
     s.credits = result.agent.credits
+
+
+def _share_of_second_leg(s: TradeState, plan: TradePlan) -> float:
+    """The part of the plan's fuel the buy -> sell flight burns (the first leg is flown by now)."""
+    if plan.fuel <= 0:
+        return 0.0
+    if plan.leg_fuel is not None:
+        return plan.leg_fuel[1] / plan.fuel
+    fuel, _, _ = _leg(s.coords, plan.buy_market, plan.sell_market, s.speed, s.fuel_capacity, plan.modes[1])
+    return min(1.0, fuel / plan.fuel)

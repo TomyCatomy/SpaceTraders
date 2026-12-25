@@ -19,7 +19,7 @@ from actors.trade.steps import (
     saw_waypoints,
     sell,
 )
-from actors.trade.systems import trade_coords, trade_links, trade_systems
+from actors.trade.systems import sell_only, trade_coords, trade_reach
 from actors.trade.unload import holds_goods
 from client.errors import is_permanent_error
 from client.scheduler import Priority
@@ -65,7 +65,9 @@ def trade_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> Tr
     Trade with this ship. Params (all optional): `min_profit` (DEFAULT_MIN_PROFIT), 
     `price_max_age` (seconds, default 1 h), `rounds` (1; null: until no route clears min_profit), `burn` (true:
     legs are priced in BURN too and trips may fly it where the round's profit per second pays for the fuel; false:
-    CRUISE only), `cross_system` (false; true: also buy and sell in the systems our gate links, jumping there),
+    CRUISE only), `cross_system` (false; true: what is bought where the ship is may also be sold in a system
+    reached through built jump gates, `max_jumps` (2) of them, `jump_margin` (0.1) off its cached sell price),
+    `max_batches` (MAX_BATCHES transactions per side and round),
     `jump_cooldown` (seconds a jump costs: the observed cooldown, else DEFAULT_JUMP_COOLDOWN),
     `lean_margin` (LEAN_MARGIN; null:
     off: below this the round is lean, lean.py).
@@ -88,19 +90,20 @@ def _known_routes(state: TradeState, ship: ShipInfo, context: JobContext) -> lis
     agent, cached = reader.agent(), reader.ship(ship.symbol)
     credits = None if agent is None else agent.value.credits
     min_profit = lean_profit(credits, state.min_profit, state.lean_margin)
-    links = trade_links(reader, ship.system, state.cross_system, state.jump_cooldown)
-    systems = trade_systems(ship.system, links)
-    return plan_trades([q for system in systems for q in cached_quotes(reader, system, since)],
+    reach = trade_reach(reader, ship.system, state.cross_system, state.max_jumps, state.jump_cooldown)
+    systems = reach.systems(ship.system)
+    quotes = [q for system in systems for q in cached_quotes(reader, system, since)]
+    return plan_trades(sell_only(quotes, ship.system, state.jump_margin) if reach.links else quotes,
                        trade_coords(reader, systems, {}), ship.waypoint,
                        free_cargo=ship.cargo_capacity - ship.cargo_units,
                        credits=credits, speed=DEFAULT_SPEED if cached is None else cached.value.engine.speed,
                        fuel_capacity=ship.fuel_capacity, min_profit=min_profit,
-                       burn=state.burn, jumps=links)
+                       max_batches=state.max_batches, burn=state.burn, jumps=reach.links or None)
 
 
-_PARAMS = ("min_profit", "price_max_age", "rounds", "burn", "cross_system", "jump_cooldown",
-           "lean_margin")
+_PARAMS = ("min_profit", "price_max_age", "rounds", "burn", "cross_system", "max_jumps", "jump_margin",
+           "jump_cooldown", "max_batches", "lean_margin")
 
 
-JOBS.register("trade", trade_job, "buy low, sell high in the ship's system (cross_system: and the systems our gate "
-                                  "links) from known prices (params: " + ", ".join(_PARAMS) + ")", wants_context=True)
+JOBS.register("trade", trade_job, "buy low in the ship's system, sell there (cross_system: or a few jumps away) "
+                                  "from known prices (params: " + ", ".join(_PARAMS) + ")", wants_context=True)

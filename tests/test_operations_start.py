@@ -32,8 +32,9 @@ async def test_kinds_carry_their_schema_roles_and_needs():
         trade = kinds["trade"]
         assert trade["startable"] and trade["run_mode"] == "copies"
         assert trade["params_schema"]["properties"]["min_profit"]["x-live"] is True
-        assert "x-live" not in trade["params_schema"]["properties"]["cross_system"]
-        assert trade["live_params"] == ["burn", "min_profit", "price_max_age"]
+        assert trade["params_schema"]["properties"]["cross_system"]["x-live"]
+        assert trade["live_params"] == ["burn", "cross_system", "jump_cooldown", "jump_margin", "max_batches",
+                                        "max_jumps", "min_profit", "price_max_age"]
         assert trade["roles"]["ship"]["prerequisites"] == {"min_cargo_capacity": 1}
         [need] = trade["needs"]
         assert need["ok"] is False and need["code"] == "no_market_data" and need["fix"]["path"] == "/operations"
@@ -146,7 +147,7 @@ async def test_patch_params_refuses_what_is_not_live():
     async with running_hq(server) as hq:
         seed(hq.cache, server)
         op = (await start(hq, {"kind": "trade", "ships": {"ship": ["SHIP-1"]}})).json()["id"]
-        for params in ({"cross_system": True}, {"nope": 1}, {"min_profit": -5}, {"burn": "maybe"}):
+        for params in ({"max_jumps": 9}, {"nope": 1}, {"min_profit": -5}, {"burn": "maybe"}):
             data = (await hq.http.patch(f"/operations/{op}", json={"params": params})).json()
             assert data["code"] == "bad_params" and SHAPE <= data.keys(), params
         await hq.http.delete(f"/operations/{op}")

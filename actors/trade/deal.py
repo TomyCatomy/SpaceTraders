@@ -28,6 +28,7 @@ class TradePlan(BaseModel):
     fuel_price: int = DEFAULT_FUEL_PRICE  # credits per FUEL unit the plan priced fuel at
     jump_costs: tuple[int, int] = (0, 0)  # ANTIMATTER credits of start -> buy and buy -> sell (cross-system only)
     leg_fuel: tuple[int, int] | None = None  # tank units of start -> buy and buy -> sell (None: plans stored before)
+    via: list[str] = []  # the gates jumped to between buying and selling ([]: one system)
 
     @property
     def jump_cost(self) -> int:
