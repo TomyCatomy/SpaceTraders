@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta
 from typing import Any, Iterable
 
-from actors.jump import JumpLink, known_links, link_between, multi_jump_links, system_of
+from actors.jump import JumpLink, indexed, known_links, link_between, multi_jump_links, system_of
 from actors.prospect.opportunities.cycle import Cycle, route_cycle
 from actors.prospect.opportunities.models import TradeProspect
 from actors.prospect.opportunities.reach import ship_reach, with_reach
@@ -40,7 +40,7 @@ def trade_prospects(reader: Any, now: datetime, ship: ShipSpec, system: str | No
     speed and tank) and `first_cycle_per_hour`; rank "first_cycle" orders by that instead of the repeating rate
     (UnknownShip / NoShipPosition from reach.py for a ship the cache cannot place)."""
     reach = None if at_ship is None else ship_reach(reader, at_ship)
-    links = trade_links(reader) if links is None else links
+    links = indexed(trade_links(reader) if links is None else links)
     systems = _systems(reader, system, links)
     since = None if max_age is None else now - max_age
     quotes = [q for s in systems for q in cached_quotes(reader, s, since)]
@@ -48,10 +48,11 @@ def trade_prospects(reader: Any, now: datetime, ship: ShipSpec, system: str | No
         return []
     flows = ledger_flows(reader, min(q.at for q in quotes)) + pending_flows(running, "")
     quotes = adjusted(quotes, flows, PRICE_STEP)
-    plans = plan_routes(quotes, trade_coords(reader, systems, {}), ship, links)
     coords = trade_coords(reader, systems, {})
+    plans = plan_routes(quotes, coords, ship, links)
     cycles = [(p, route_cycle(p, coords, ship.speed, ship.fuel_capacity, links)) for p in plans]
-    found = [_prospect(p, c, _ages(quotes), links, now) for p, c in cycles if c is not None]
+    ages = _ages(quotes)
+    found = [_prospect(p, c, ages, links, now) for p, c in cycles if c is not None]
     if reach is not None:
         found = with_reach(reader, reach, found, systems, links)
     found.sort(key=first_cycle_key if rank == "first_cycle" else cycle_key)

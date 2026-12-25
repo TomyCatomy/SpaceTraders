@@ -2,6 +2,8 @@
 import logging
 from pathlib import Path
 
+from scripts.common.actions import Action
+from scripts.common.api import HqUnavailable
 from scripts.common.controller import ScriptController
 from scripts.common.runtime import HqRuntime
 from scripts.common.stop_threshold import threshold_actions
@@ -51,9 +53,7 @@ class ExpandController(ScriptController):
         await survey(self.rt.hq, look, self.progress, self.cfg)
         for action in await scrap_extractors(self.rt.hq, look, self.progress, self.cfg):
             await self.apply(action, look.now)  # before trading: it must find the extraction ended
-        actions = []
-        if self.cfg.trade and look.gate_complete:
-            actions = await trade(self.rt.hq, look, self.progress, self.cfg)
+        actions = await self._trade(look)
         await keep_budgets(self.rt.hq, look, self.progress, self.cfg)
         for action in actions:
             await self.apply(action, look.now)
@@ -66,6 +66,20 @@ class ExpandController(ScriptController):
         self.progress.finished_at = (self.progress.finished_at or look.now) if done else None
         self.save()
         return done and not self.stay
+
+    async def _trade(self, look: Look) -> list[Action]:
+        """The trading step's actions. A read HQ did not answer skips the step this tick, undoing what it noted for
+        orders that are now not sent; the rest of the tick goes on."""
+        if not (self.cfg.trade and look.gate_complete):
+            return []
+        progress = self.progress
+        noted = progress.ship_fund, dict(progress.sent), dict(progress.moved)
+        try:
+            return await trade(self.rt.hq, look, progress, self.cfg)
+        except HqUnavailable as error:
+            progress.ship_fund, progress.sent, progress.moved = noted
+            self.log.warning("no trading step this tick: %s", error)
+            return []
 
     def _sample(self, look: Look) -> None:
         samples = self.progress.credits

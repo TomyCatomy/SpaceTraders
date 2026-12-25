@@ -30,8 +30,28 @@ class JumpLink(BaseModel):
         return system_of(self.origin), system_of(self.dest)
 
 
+class LinkIndex(tuple):
+    """Links with their system pairs indexed, for planners that ask `link_between` many times. A tuple, so the index
+    cannot go stale."""
+    by_pair: dict[tuple[str, str], JumpLink]
+
+    def __new__(cls, links: Iterable[JumpLink]) -> "LinkIndex":
+        self = super().__new__(cls, links)
+        self.by_pair = {}
+        for link in self:
+            self.by_pair.setdefault(link.systems, link)  # the first wins, as in a scan
+        return self
+
+
+def indexed(links: Iterable[JumpLink]) -> LinkIndex:
+    """`links` as a LinkIndex (itself if it is one)."""
+    return links if isinstance(links, LinkIndex) else LinkIndex(links)
+
+
 def link_between(links: Iterable[JumpLink], a: str, b: str) -> JumpLink | None:
     """The direct jump from system `a` to system `b`, if any (one jump only: no routes through other systems)."""
+    if isinstance(links, LinkIndex):
+        return links.by_pair.get((a, b))
     return next((link for link in links if link.systems == (a, b)), None)
 
 

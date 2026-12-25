@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 
 from scripts.common.actions import Action
-from scripts.common.api import Result
+from scripts.common.api import HqUnavailable, Result
 from scripts.common.progress import Decision, Record, save_record
 from scripts.common.runtime import HqRuntime
 from scripts.common.waker import NextEvent, Waker, next_event_within
@@ -24,9 +24,19 @@ class ScriptController:
         self.starting(self.rt.clock.now())
         self.save()  # this run counts even if killed before its first look ends
         async with Waker(self.rt, self.tick_seconds, next_event, self.urgent) as waker:
-            while not await self.tick():
+            while not await self._ticked():
                 await waker.wait()
         return self.progress
+
+    async def _ticked(self) -> bool:
+        """`tick`, or False when HQ did not answer one of its reads: what was done is saved, the next tick looks
+        again (commands are never sent twice from here, see `HqClient`)."""
+        try:
+            return await self.tick()
+        except HqUnavailable as error:
+            self.log.warning("HQ did not answer, the rest of this tick is skipped: %s", error)
+            self.save()
+            return False
 
     def starting(self, now: datetime) -> None:
         self.progress.started_at = self.progress.started_at or now

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Iterable, Iterator, Mapping
 
+from actors.jump import indexed
 from actors.trade.deal import TradePlan, _trade_plan, trade_units
 from actors.trade.legs import Leg, Links, round_options
 from actors.trade.quotes import BUYABLE, MAX_BATCHES, PRICE_STEP, ROUND_OVERHEAD_SECONDS, Quote, fuel_price_of
@@ -44,7 +45,7 @@ def plan_trades(quotes: Iterable[Quote], coords: Mapping[str, tuple[int, int]], 
         by_good.setdefault(q.good, []).append(q)
     pricer = _RoutePricer(coords, start, free_cargo, math.inf if credits is None else credits, speed,
                           fuel_capacity, fuel_price_of(quotes) if fuel_price is None else fuel_price, min_profit,
-                          max_batches, price_step, burn, jumps)
+                          max_batches, price_step, burn, None if jumps is None else indexed(jumps))
     plans = [p for good, offers in sorted(by_good.items()) for p in pricer.routes(good, offers)]
     plans.sort(key=lambda p: (-p.profit_per_hour, -p.profit, p.good, p.buy_market, p.sell_market))
     return plans

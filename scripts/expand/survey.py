@@ -1,4 +1,6 @@
 """What the claimed systems hold, for the report: markets, shipyards, rocks and the trade routes to them."""
+import logging
+
 from scripts.common.api import HqUnavailable
 from scripts.expand.config import ExpandConfig
 from scripts.expand.hq import ExpandHq
@@ -6,6 +8,7 @@ from scripts.expand.look import Look
 from scripts.expand.progress import ExpandProgress, Found
 
 ROUTES = 10
+log = logging.getLogger("expand")
 
 
 def note_systems(look: Look, progress: ExpandProgress) -> list[str]:
@@ -32,11 +35,20 @@ async def survey(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: Expand
         for system, found in progress.systems.items():
             if found.reached:
                 await _read(hq, system, found)
+    except HqUnavailable as error:
+        log.warning("the systems were not read, tried again next tick: %s", error)
+        return
+    await _routes(hq, progress)
+    progress.surveyed_at = look.now
+
+
+async def _routes(hq: ExpandHq, progress: ExpandProgress) -> None:
+    """The costliest read of HQ: unanswered, the last routes are kept until the next survey, not asked every tick."""
+    try:
         progress.routes = [f"{r.description} ({r.credits_per_hour:,.0f}/h per ship)"
                            for r in await hq.inter_routes(ROUTES)]
-    except HqUnavailable:
-        return  # tried again next tick
-    progress.surveyed_at = look.now
+    except HqUnavailable as error:
+        log.warning("the routes between systems were not read: %s", error)
 
 
 async def _read(hq: ExpandHq, system: str, found: Found) -> None:
