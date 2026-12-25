@@ -5,6 +5,7 @@ from fractions import Fraction
 from actors.trade.impact import adjusted, ledger_flows, pending_flows
 from actors.trade.lean import min_profit_of
 from actors.trade.legs import _leg
+from actors.trade.lookahead import best_first_trade
 from actors.trade.plan import TradePlan, plan_trades, trade_units
 from actors.trade.quotes import BUYABLE, TradeError
 from actors.trade.rounds import (
@@ -17,12 +18,15 @@ from actors.trade.rounds import (
 )
 from actors.trade.state import TradeState
 from actors.trade.systems import expected_sale, sell_only, trade_coords, trade_reach
+from actors.trade.universe import Universe
 from models.systems.market import TradeGood
 from runtime.actor import Outcome, StepContext
 
 
-def _plans(s: TradeState, ctx: StepContext) -> list[TradePlan]:
+async def _plans(s: TradeState, ctx: StepContext) -> list[TradePlan]:
     since, reader = ctx.clock.now() - s.price_max_age, getattr(ctx.cache, "reader", None)
+    if s.cross_system and s.lookahead > 1 and reader is not None:
+        return await _looked_ahead(s, ctx, since, reader)
     reach = trade_reach(reader, s.system, s.cross_system, s.max_jumps, s.jump_cooldown)
     systems = reach.systems(s.system)
     quotes = adjusted(_known_quotes(s, ctx, since, systems), _flows(s, ctx, since), s.price_step)
@@ -33,6 +37,20 @@ def _plans(s: TradeState, ctx: StepContext) -> list[TradePlan]:
                         min_profit=min_profit_of(s), max_batches=s.max_batches, price_step=s.price_step, burn=s.burn,
                         jumps=reach.links or None)
     return reach.routed(plans)
+
+
+async def _looked_ahead(s: TradeState, ctx: StepContext, since, reader) -> list[TradePlan]:
+    """With cross_system: the first trade of the best sequence of `lookahead` trades (lookahead.py)."""
+    flows = _flows(s, ctx, since)
+
+    def known(system: str):
+        return adjusted(_known_quotes(s, ctx, since, [system]), flows, s.price_step)
+
+    universe = Universe(reader, s.system, known, s.coords or {}, s.jump_margin, s.max_jumps, s.jump_cooldown,
+                        free_cargo=_free(s), credits=s.spendable, speed=s.speed, fuel_capacity=s.fuel_capacity,
+                        min_profit=min_profit_of(s), max_batches=s.max_batches, price_step=s.price_step, burn=s.burn)
+    best = await best_first_trade(universe, s.location, s.lookahead)
+    return [] if best is None else [best]
 
 
 def _see_destination(s: TradeState, ctx: StepContext) -> None:

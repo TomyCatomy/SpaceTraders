@@ -33,8 +33,8 @@ async def test_kinds_carry_their_schema_roles_and_needs():
         assert trade["startable"] and trade["run_mode"] == "copies"
         assert trade["params_schema"]["properties"]["min_profit"]["x-live"] is True
         assert trade["params_schema"]["properties"]["cross_system"]["x-live"]
-        assert trade["live_params"] == ["burn", "cross_system", "jump_cooldown", "jump_margin", "max_batches",
-                                        "max_jumps", "min_profit", "price_max_age"]
+        assert trade["live_params"] == ["burn", "cross_system", "jump_cooldown", "jump_margin", "lookahead",
+                                        "max_batches", "max_jumps", "min_profit", "price_max_age"]
         assert trade["roles"]["ship"]["prerequisites"] == {"min_cargo_capacity": 1}
         [need] = trade["needs"]
         assert need["ok"] is False and need["code"] == "no_market_data" and need["fix"]["path"] == "/operations"

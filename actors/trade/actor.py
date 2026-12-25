@@ -67,6 +67,7 @@ def trade_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> Tr
     legs are priced in BURN too and trips may fly it where the round's profit per second pays for the fuel; false:
     CRUISE only), `cross_system` (false; true: what is bought where the ship is may also be sold in a system
     reached through built jump gates, `max_jumps` (2) of them, `jump_margin` (0.1) off its cached sell price),
+    `lookahead` (5: with cross_system the trade is chosen by the sequence of trades it starts, lookahead.py),
     `max_batches` (MAX_BATCHES transactions per side and round),
     `jump_cooldown` (seconds a jump costs: the observed cooldown, else DEFAULT_JUMP_COOLDOWN),
     `lean_margin` (LEAN_MARGIN; null:
@@ -102,7 +103,7 @@ def _known_routes(state: TradeState, ship: ShipInfo, context: JobContext) -> lis
 
 
 _PARAMS = ("min_profit", "price_max_age", "rounds", "burn", "cross_system", "max_jumps", "jump_margin",
-           "jump_cooldown", "max_batches", "lean_margin")
+           "lookahead", "jump_cooldown", "max_batches", "lean_margin")
 
 
 JOBS.register("trade", trade_job, "buy low in the ship's system, sell there (cross_system: or a few jumps away) "

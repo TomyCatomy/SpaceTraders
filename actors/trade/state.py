@@ -6,6 +6,7 @@ from typing import ClassVar, Literal
 
 from actors.trade.history import RoundRecord, RoundStart
 from actors.trade.lean import LEAN_MARGIN
+from actors.trade.lookahead import LOOKAHEAD
 from actors.trade.plan import TradePlan
 from actors.trade.quotes import DEFAULT_MIN_PROFIT, DEFAULT_SPEED, MAX_BATCHES, PRICE_MAX_AGE, PRICE_STEP, Quote
 from actors.trade.systems import JUMP_MARGIN, MAX_JUMPS
@@ -59,6 +60,7 @@ class TradeState(BaseState):
     cargo: dict[str, int] = {}
     coords: dict[str, tuple[int, int]] | None = None
     quotes: dict[str, dict[str, Quote]] = {}  # market -> good -> prices this actor read (overlay on the cache)
+    lookahead: int = LOOKAHEAD  # cross_system: choose by the sequence of this many trades it starts (1: by itself)
     asked_gates: list[str] = []  # gates this actor read, to find the way out of a system (cross_system)
 
     # This round.

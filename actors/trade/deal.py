@@ -38,7 +38,7 @@ class TradePlan(BaseModel):
 def trade_units(buy_price: int, buy_volume: int, sell_price: int, sell_volume: int, cap: int, budget: float,
                 max_batches: int = MAX_BATCHES, price_step: float = PRICE_STEP) -> tuple[int, int, int]:
     """
-    (units, cost, revenue) of the most units worth trading, unit by unit while the next one still earns something:
+    (units, cost, revenue) of the most units worth trading, taken while the next one still earns something:
     the k-th transaction of `buy_volume` units costs `ceil(buy_price * (1 + price_step * k))` per unit and the k-th
     of `sell_volume` units pays `floor(sell_price * (1 - price_step * k))`. At most `cap` units (free hold), at most
     `max_batches` transactions per side, and a total cost within `budget`.
@@ -46,12 +46,15 @@ def trade_units(buy_price: int, buy_volume: int, sell_price: int, sell_volume: i
     step = Fraction(str(price_step))
     cap = min(cap, max_batches * buy_volume, max_batches * sell_volume)
     units = cost = revenue = 0
-    while units < cap:
+    while units < cap:  # one run of equally priced units at a time
         pay = math.ceil(buy_price * (1 + step * (units // buy_volume)))
         get = math.floor(sell_price * (1 - step * (units // sell_volume)))
-        if get <= pay or cost + pay > budget:
+        run = min(cap, (units // buy_volume + 1) * buy_volume, (units // sell_volume + 1) * sell_volume) - units
+        if budget != math.inf and pay > 0:
+            run = min(run, int((budget - cost) // pay))
+        if get <= pay or run <= 0:
             break
-        units, cost, revenue = units + 1, cost + pay, revenue + get
+        units, cost, revenue = units + run, cost + run * pay, revenue + run * get
     return units, cost, revenue
 
 

@@ -88,7 +88,8 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   pays; `history`: each round's plan next to its outcome; the `trade` job; `cross_system` (off by default, live): what is bought where the ship is may
   also be sold up to `max_jumps` (2) jumps away (`systems.py` `trade_reach`), the sell price `jump_margin` (0.1) less,
   ranked per hour with the home routes, each jump priced at its ANTIMATTER and its cooldown as time
-  (`plan_trades(jumps=)`, `TradePlan.via`); expand leaves such pools' size alone), `dispatcher/` (`DispatcherActor`, a persistent actor assigning jobs to idle
+  (`plan_trades(jumps=)`, `TradePlan.via`), and the trade is chosen by the best sequence of `lookahead` (5) trades it
+  starts (`lookahead.py` beam search over `universe.py`); expand leaves such pools' size alone), `dispatcher/` (`DispatcherActor`, a persistent actor assigning jobs to idle
   ships per policy, and `Dispatcher`, the long-running object implementing `DispatcherControl`, with the manual
   allocation commands over `MultiShipControl` and the pool views; ships taken out of pools are `held` from it; `lending.py`: lends idle pool ships and `lendable()` copies (a trade round with an empty
   hold), never a pool's last running copy, to actors that ask (`ship_request`), recorded in `DispatcherState.loans`

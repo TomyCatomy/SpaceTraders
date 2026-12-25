@@ -93,11 +93,18 @@ def test_a_route_elsewhere_is_taken_only_when_it_beats_the_home_one_after_the_ma
 
 async def test_two_jumps_are_flown_one_at_a_time_and_it_is_crash_safe():
     server, store = three_systems(), StateStore.in_memory()
-    final, _ = await run_actor(server, store, order(max_jumps=2), cache=deep_cache)
+    final, _ = await run_actor(server, store, order(max_jumps=2, lookahead=1), cache=deep_cache)
     assert final.status is Status.DONE, final.last_error
     assert server.jumps == [("SHIP-1", G1, G2), ("SHIP-1", G2, G3)] and server.ships["SHIP-1"].location == N1
     assert final.sold == 30 and final.profit > 10_000
-    await assert_crash_safe(three_systems, lambda: order(max_jumps=2), cache=deep_cache)
+    await assert_crash_safe(three_systems, lambda: order(max_jumps=2, lookahead=1), cache=deep_cache)
+
+
+async def test_looking_ahead_avoids_the_system_with_nothing_to_buy():
+    # X1-DEEP pays 900 for COPPER and sells nothing; X1-NB pays 500 and has IRON that sells at home.
+    final, _ = await run_actor(three_systems(), StateStore.in_memory(), order(), cache=deep_cache)
+    assert final.status is Status.DONE, final.last_error
+    assert [(r.good, r.sell_market) for r in final.history] == [("COPPER", M1)]
 
 
 async def test_the_goods_are_sold_even_when_the_destination_price_collapsed():

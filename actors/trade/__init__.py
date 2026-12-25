@@ -18,7 +18,9 @@ other system's sell price counts `jump_margin` less (stale prices), each jump co
 its cooldown as time, and `trade_units` limits the units by the hold and both markets' `tradeVolume`. `TradePlan.via`
 names the gates the sale trip jumps through (actors/jump/, actors/travel/journey.py). Before buying, a destination
 price read since planning lowers the expectation; once bought, the goods are sold there whatever it pays. The next
-round plans from where the ship then is.
+round plans from where the ship then is, so with `cross_system` a trade is chosen by the sequence of up to `lookahead`
+(default 5) trades it starts, per hour (`lookahead.py`: a beam search over `universe.py`'s routes per system), and only
+that first trade is carried out.
 
 1. Ship and credits: read the ship (position, fuel, engine, cargo) and the system's waypoints (STATIC_MAX_AGE), then
    the agent's credits (fresh).

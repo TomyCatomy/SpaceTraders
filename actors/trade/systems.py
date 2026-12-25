@@ -10,7 +10,7 @@ no ship of ours there to see them move; the default 10 % is two transactions of 
 import math
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import Any
+from typing import Any, Callable
 
 from actors.jump import JumpLink, cached_links, system_of
 from actors.trade.quotes import Quote, cached_coords
@@ -34,23 +34,24 @@ class Reach:
 
 
 def trade_reach(reader: Any, here: str, cross_system: bool, max_jumps: int = MAX_JUMPS,
-                cooldown: int | None = None) -> Reach:
+                cooldown: int | None = None, links_of: Callable = cached_links) -> Reach:
     """The fewest (then cheapest in ANTIMATTER) jumps from `here` to every system within `max_jumps`; empty without
     cross-system, a cache, or a built link known from here."""
     paths: dict[str, list[JumpLink]] = {here: []}
     if cross_system and reader is not None and hasattr(reader, "jump_gate"):
         frontier = [here]
         for _ in range(max_jumps):
-            frontier = _extend(reader, paths, frontier, cooldown)
+            frontier = _extend(reader, paths, frontier, cooldown, links_of)
     del paths[here]
     return Reach([_joined(p) for p in paths.values()], {s: [link.dest for link in p] for s, p in paths.items()})
 
 
-def _extend(reader: Any, paths: dict[str, list[JumpLink]], frontier: list[str], cooldown: int | None) -> list[str]:
+def _extend(reader: Any, paths: dict[str, list[JumpLink]], frontier: list[str], cooldown: int | None,
+            links_of: Callable) -> list[str]:
     """Add the systems one jump beyond `frontier` to `paths`; they are the next frontier."""
     found: dict[str, list[JumpLink]] = {}
     for start in frontier:
-        for link in cached_links(reader, start, cooldown):
+        for link in links_of(reader, start, cooldown):
             origin, dest = link.systems
             path = [*paths[start], link]
             if origin == start and dest not in paths and (dest not in found or _cost(path) < _cost(found[dest])):
@@ -83,11 +84,16 @@ def remaining_via(via: list[str], here: str) -> list[str]:
     return via if done is None else via[done + 1:]
 
 
+def discounted(quotes: list[Quote], margin: float) -> list[Quote]:
+    """`quotes` with `margin` less to get when selling."""
+    keep = 1 - Fraction(str(margin))
+    return [q.model_copy(update={"sell_price": math.floor(q.sell_price * keep)}) for q in quotes]
+
+
 def sell_only(quotes: list[Quote], here: str, margin: float) -> list[Quote]:
     """`quotes` with those of other systems fit only for selling, at `margin` less."""
-    keep = 1 - Fraction(str(margin))
     return [q if system_of(q.market) == here else
-            q.model_copy(update={"listing": "IMPORT", "sell_price": math.floor(q.sell_price * keep)}) for q in quotes]
+            discounted([q], margin)[0].model_copy(update={"listing": "IMPORT"}) for q in quotes]
 
 
 def expected_sale(reader: Any, good: str, market: str, planned: int, margin: float) -> int:

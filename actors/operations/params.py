@@ -24,6 +24,8 @@ class TradeParams(_Params):
     max_jumps: int = _live(default=2, ge=1, le=3, description="jumps between buying and selling (cross_system)")
     jump_margin: float = _live(default=0.1, ge=0, lt=1, description="share of another system's cached sell price not "
                                "counted on (cross_system)")
+    lookahead: int = _live(default=5, ge=1, le=8, description="cross_system: choose each trade by the sequence of this "
+                           "many trades it starts, per hour (1: by itself)")
     jump_cooldown: int | None = _live(default=None, ge=0, description="seconds a jump is assumed to cost")
     max_batches: int = _live(default=3, ge=1, le=20, description="most tradeVolume transactions per side and round")
 

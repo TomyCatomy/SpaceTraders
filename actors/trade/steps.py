@@ -70,7 +70,7 @@ async def plan(s: TradeState, ctx: StepContext) -> Outcome:
     if s.replans > MAX_REPLANS:
         return _stop(s, ctx, f"gave up after {MAX_REPLANS} vanished margins; last: {s.reason}")
     refresh_cash(s, ctx)
-    plans = _plans(s, ctx)
+    plans = await _plans(s, ctx)
     cleared = unload(s, ctx, plans[0].good if plans else None)
     if cleared is not None:
         return cleared
