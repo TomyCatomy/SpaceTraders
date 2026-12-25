@@ -93,6 +93,8 @@ and staying observable.
   `is_permanent(error)`.
 - Other failures retry with exponential backoff (2s, 4s, ... up to 60s) and mark the node `FAILED` after
   `max_failures`.
+- **Outages never fail an actor.** Transient transport errors (`is_transient_error`: timeouts including the pool's,
+  connection and proxy errors, 429, 502-504) are counted apart (`outages`) and retried for as long as they last.
   A failed sub-actor is handed back to its parent; `finished_sub()` raises `ChildFailed`, which fails the parent
   immediately unless it passes `allow_failed=True` and handles the failure. To decide, the parent reads the failed
   node's `error_code` (the API error code, or `None`) and `failed_permanently` (failed at once on a permanent error,

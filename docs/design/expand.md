@@ -28,6 +28,11 @@ built gates only, probe prices (at most 60,000, or `max_probe_price`, and under 
 probes it wants per system. An old `--config` with `max_systems` loads and is ignored. It is done when nothing has
 been left to claim for 15 min. An exploration stopped by hand is not started again.
 
+**A failed exploration is taken over** (`actors/explore/inherit.py`): the running or next one (after a restart too)
+takes the claimed systems, gates and probes of every FAILED exploration not taken over yet, cancels the legs, trips
+and purchases left running for them (and its own purchases under way) and reads the probes where they are. A probe
+another actor holds by then is left to it; one stopped by hand (CANCELLED) is not taken over.
+
 ## Trading in every system (`markets/`)
 
 Once the gate is complete, each tick, for the home system and every claimed one:

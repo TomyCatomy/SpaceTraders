@@ -117,11 +117,12 @@ async def _scheduler(rate_limited: bool, clock: Clock,
 @asynccontextmanager
 async def _api(settings: HQSettings, scheduler: ApiScheduler | None,
                transport: httpx.AsyncBaseTransport | None) -> AsyncIterator[Client]:
-    async with httpx.AsyncClient(base_url=settings.game_url, transport=transport,
-                                 limits=httpx.Limits(max_connections=10)) as http:
-        internal = InternalClient(http, scheduler)
+    internal = InternalClient.to(settings.game_url, scheduler, transport)
+    try:
         internal.set_auth_token(settings.agent_token)
         yield Client(internal, Agent(internal), Contracts(internal), Fleet(internal), Systems(internal))
+    finally:
+        await internal.aclose()
 
 
 async def _checked_agent(api: Client):

@@ -75,6 +75,18 @@ PERMANENT_ERROR_CODES: frozenset[int] = frozenset({
 })
 
 
+#: Answers that say the server (or a proxy on the way) is busy or down, not that the request is wrong.
+TRANSIENT_STATUSES: frozenset[int] = frozenset({429, 502, 503, 504})
+
+
+def is_transient_error(error: BaseException) -> bool:
+    """A failure of the way to the server (timeout, connection, proxy, busy server), which passes on its own: retried
+    for as long as it lasts, never counted against an actor."""
+    if isinstance(error, (httpx.TimeoutException, httpx.NetworkError, httpx.ProxyError, httpx.RemoteProtocolError)):
+        return True
+    return isinstance(error, httpx.HTTPStatusError) and error.response.status_code in TRANSIENT_STATUSES
+
+
 def error_code(error: BaseException) -> int | None:
     """The SpaceTraders error code of a failed request (`{"error": {"code": ...}}`), if there is one."""
     if not isinstance(error, httpx.HTTPStatusError):

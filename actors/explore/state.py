@@ -101,9 +101,10 @@ class ExploreState(ExploreMembers, BaseState):
     balance: bool = True  # give each system exactly the probes that takes: move spare ones, park the rest
     handover: bool = True  # bought probes are held by the dispatcher until claimed (needs a running Dispatcher)
     poll: timedelta = POLL
-
     systems: dict[str, SystemRec] = {}
     fleet: dict[str, ProbeRec] = {}
+    inherited: list[str] = []  # failed explorations taken over (`inherit.py`)
+    looked: bool = False  # ... looked for since the last load or failed step
     gates: dict[str, GateRec] = {}
     to_map: list[str] = []
     neighbour_todo: list[str] = []
@@ -120,8 +121,7 @@ class ExploreState(ExploreMembers, BaseState):
     @model_validator(mode="before")
     @classmethod
     def _from_older_store(cls, data):
-        """A stored or given `max_probes` of None (no cap, once) takes the default. One stored before probes per system
-        were sized (no `reread_age`, nor `probe_refresh`): its cap of 4 an order goes, its running order is marked."""
+        """No `max_probes`, or a state from before probes per system were sized (no `reread_age`): updated."""
         if isinstance(data, dict) and data.get("max_probes", 0) is None:
             data = {key: value for key, value in data.items() if key != "max_probes"}
         if not isinstance(data, dict) or "status" not in data or {"probe_refresh", "reread_age"} & data.keys():
