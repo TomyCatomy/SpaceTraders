@@ -62,6 +62,7 @@ class ScoutProbeState(BaseState):
     shipyard_reads: int = 0  # successful shipyard reads
     last_ships_priced: int | None = None  # ship types with prices in the last shipyard read
     last_problem: str | None = None
+    errand: bool = False  # sent after a wanted market (actors/scout/errand.py): raised priority
 
     @model_validator(mode="before")
     @classmethod

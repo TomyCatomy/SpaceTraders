@@ -26,7 +26,7 @@ python -m scripts.startup --symbol NEW1 --faction COSMIC --token-file tokens/NEW
 
 - After the gate: `python -m scripts.expand --db startup-NEW1.db --token-file tokens/NEW1.token` (or `--hq URL` of a
   running HQ) explores through the jump gates and trades inside each system it finds (`docs/design/expand.md`).
-- HQ (FastAPI + uvicorn): `python -m hq`. Env: `HQ_GAME_URL` (the official API), `HQ_HOST` (127.0.0.1), `HQ_PORT` (8000), `HQ_DB` (`state.db`; HQ resumes every unfinished actor in it, so one process per database), `HQ_CORS_ORIGINS`, `HQ_INITIAL_POLICY` (JSON; only when no dispatcher is stored), `HQ_ENV_FILE` (`.env`), `HQ_GAME_URL` (game API base URL), `HQ_EVENTS_HEARTBEAT` (15 s), `HQ_EVENTS_QUEUE` (1000), `HQ_BACKGROUND_SHARE` (0.5: share of contested API slots for exploring and scouting), `SPACETRADERS_AGENT_TOKEN` (else from the env file; HQ never registers an agent). Docs at `/docs`. **No authentication**: never bind beyond localhost.
+- HQ (FastAPI + uvicorn): `python -m hq`. Env: `HQ_GAME_URL` (the official API), `HQ_HOST` (127.0.0.1), `HQ_PORT` (8000), `HQ_DB` (`state.db`; HQ resumes every unfinished actor in it, so one process per database), `HQ_CORS_ORIGINS`, `HQ_INITIAL_POLICY` (JSON; only when no dispatcher is stored), `HQ_ENV_FILE` (`.env`), `HQ_GAME_URL` (game API base URL), `HQ_EVENTS_HEARTBEAT` (15 s), `HQ_EVENTS_QUEUE` (1000), `HQ_BACKGROUND_SHARE` (0.5: share of contested API slots for exploring and scouting), `SPACETRADERS_AGENT_TOKEN` (else from the env file; HQ never registers an agent), `HQ_TIMED_READS_PER_MINUTE` (10; 0 off), `HQ_TIMED_READ_LEAD` (60), `HQ_TIMED_MAX_ERRANDS` (20). Docs at `/docs`. **No authentication**: never bind beyond localhost.
 - MCP server (`mcp_server/`, usage `docs/mcp.md`): `python -m mcp_server` (stdio) or `--http` (`127.0.0.1:8765/mcp`; `--host`/`--port`, `MCP_HOST`/`MCP_PORT`). Calls a running HQ over HTTP (`HQ_URL`, default `http://127.0.0.1:8000`); nothing in it imports `hq`/`runtime`/`actors`; no authentication, keep on localhost. Tools in `mcp_server/tools/` (one module per group, `register(mcp, hq)`), `views.py`, `compact.py`; tests `tests/test_mcp_*.py` (helpers `tests/support/mcp.py`).
 - CI (`.github/workflows/ci.yml`): `ruff check .` and `pytest --crash-full` on pushes to `master` and PRs. Tests use `httpx.MockTransport`, no network. `scripts/live_smoke.py` runs against the real API with the agent token from `.env`.
 
@@ -98,7 +98,7 @@ may import each other's `_private` names; code outside a package imports from it
 
 - `models/type_aliases.py` is empty.
 - Steps write what action responses show back into the cache with `runtime/writeback.py` (`note_response(ctx, ship,
-  result)` after the call; `note_ship` for reconcile GETs). A cached ship's `fetched_at` is its stalest part
+  result)` after the call; `note_ship` for reconcile GETs, `note_bought` for a bought ship). A cached ship's `fetched_at` is its stalest part
   (nav/fuel/cargo/cooldown), and a ship never read in full gets no write-back. New action steps should do the same.
 - Market prices (`tradeGoods`: price, `tradeVolume`) are only returned while one of the agent's ships is at the
   waypoint; `exports`/`imports`/`exchange` are always there. The FakeServer does the same, and can drift prices with
@@ -118,7 +118,7 @@ may import each other's `_private` names; code outside a package imports from it
   (`escape_cargo` units; `TravelState.escape` CARGO_FUEL), or with `drift_escape` 1 fuel to DRIFT out: never sell,
   jettison or transfer FUEL (`keep`). An 80-fuel tank takes one whole FUEL unit and wastes the rest
   (`pour_units`); whether the live API allows `fromCargo` refuels away from a marketplace is unchecked.
-- Cache tables have no migrations: after changing `runtime/cache_tables/`, delete `state.cache.db` (it is rebuilt from the API). A cached `FetchMarket` answer is the latest read as returned (price-less unless a ship was there); last known prices are in `CacheReader.market()`/`prices()` with their own `prices_at`. List fetches are served only from complete list snapshots, never from item rows; call `invalidate_list` after changing a list's membership (buying a ship).
+- Cache tables have no migrations: after changing `runtime/cache_tables/`, delete `state.cache.db` (it is rebuilt from the API). A cached `FetchMarket` answer is the latest read as returned (price-less unless a ship was there); last known prices are in `CacheReader.market()`/`prices()` with their own `prices_at`. List fetches are served only from complete list snapshots, never from item rows; after changing a list's membership either add to the snapshot (a purchase: `note_bought`, which also covers a fleet read in flight) or `invalidate_list` it (a scrap). Don't invalidate where the change can be applied: the fleet is ~30 requests per full list at 600 ships.
 - `FakeClock.sleep` jumps the shared time forward for every sleeper, so parallel actors in tests interleave step by
   step rather than in real time order; an outcome that depends on timing between parallel actors is not stable under
   crash replay (see `MiningWorld` in `tests/test_mining_lines.py`).

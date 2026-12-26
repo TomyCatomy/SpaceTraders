@@ -4,7 +4,8 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from scripts.common.api import HqClient, HqUnavailable
+from scripts.common.api import HqUnavailable
+from scripts.common.haul.wanted_hq import WantedHq
 
 
 class Good(BaseModel):
@@ -102,7 +103,7 @@ class Run(BaseModel):
     last_error: str | None = None
 
 
-class HaulHq(HqClient):
+class HaulHq(WantedHq):
     async def ships(self) -> list[Vessel]:
         return await self._get("/fleet/ships", list[Vessel])
 

@@ -6,11 +6,19 @@ from sqlalchemy import delete, or_
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
+from models.fleet.ship import Ship
 from models.systems.market import Market
 from models.systems.shipyard import Shipyard
 from runtime.cache.keys import SHIPS_LIST_KEY
 from runtime.cache.reader import CacheReader
-from runtime.cache.store_fleet import _store_agent, _store_contract, _store_ship, _store_snapshot
+from runtime.cache.store_fleet import (
+    _join_read_since,
+    _join_snapshot,
+    _store_agent,
+    _store_contract,
+    _store_ship,
+    _store_snapshot,
+)
 from runtime.cache.store_markets import _store_market, _store_shipyard
 from runtime.cache.store_supply import _store_supply_chain
 from runtime.cache.store_systems import _store_construction, _store_jump_gate, _store_waypoints
@@ -59,12 +67,18 @@ class _SqlCacheBase:
         """
         Drop the list snapshot `key` and every filtered snapshot of the same base query (`waypoints_list_key(s)`
         drops the system's filtered ones too), so the next list fetch asks the API. Call it after an action that
-        changes a list's membership, e.g. `invalidate_list(SHIPS_LIST_KEY)` after buying a ship. Item rows stay.
+        changes a list's membership in a way that cannot be applied to it (a ship scrapped). Item rows stay.
         """
         self.fleet_changes += key == SHIPS_LIST_KEY
         with Session(self.engine) as session, session.begin():
             session.execute(delete(ListSnapshotRow).where(or_(ListSnapshotRow.key == key,
                                                               ListSnapshotRow.base == key)))
+
+    def note_bought(self, ship: Ship, at: datetime) -> None:
+        """A ship just bought, whole: stored, and added to the complete fleet list if there is one."""
+        with Session(self.engine) as session, session.begin():
+            _store_ship(session, ship, at)
+            _join_snapshot(session, SHIPS_LIST_KEY, [ship.symbol])
 
     def forget_ship(self, symbol: str) -> None:
         """Drop a ship that is gone (scrapped) and the fleet list snapshots."""
@@ -90,6 +104,7 @@ def _store_ships(session: Session, request: Any, ships: list, at: datetime) -> N
         _store_ship(session, ship, at)
     if request.complete:
         _store_snapshot(session, SHIPS_LIST_KEY, SHIPS_LIST_KEY, request)
+        _join_read_since(session, SHIPS_LIST_KEY, at)
 
 
 def _store_contracts(session: Session, request: Any, contracts: list, at: datetime) -> None:

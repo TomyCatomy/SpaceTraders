@@ -1,19 +1,26 @@
 """BuyShips' steps: one API call or sub-actor each."""
+from datetime import timedelta
+
 from actors.buy_ships.budget import ask_for_price, bought
 from actors.buy_ships.choose import _see_cache
 from actors.buy_ships.fleet_view import _see_fleet, _see_purchase
 from actors.buy_ships.plan import _skip, pick_presence, remaining
-from actors.buy_ships.rounds import _after_purchase, _learn_cached, _learn_offers, _next
+from actors.buy_ships.rounds import _learn_cached, _learn_offers, _next, _nudge_dispatchers
 from actors.buy_ships.state import BuyPhase, BuyShipsError, BuyShipsState, system_of
 from actors.fetch import FetchAgentState, FetchShipsState, FetchShipyardState, FetchWaypointsState
 from actors.travel import STATIC_MAX_AGE, TravelState
 from runtime.actor import Call, Outcome, StepContext
 from runtime.state import finished_sub
-from runtime.writeback import note_response, note_ship
+from runtime.writeback import note_bought, note_response
+
+FLEET_MAX_AGE = timedelta(minutes=10)  # how old a cached fleet list a new order may start from
 
 
 async def fetch_ships(s: BuyShipsState, ctx: StepContext) -> Outcome:
-    return Call(FetchShipsState(), then=BuyPhase.SAW_SHIPS)
+    # A new order may start from the cached list (purchases join it). A re-listing (after a failed purchase, which
+    # may have sold us a ship unseen) asks the server.
+    max_age = FLEET_MAX_AGE if s.before is None else None
+    return Call(FetchShipsState(max_age=max_age), then=BuyPhase.SAW_SHIPS)
 
 
 async def saw_ships(s: BuyShipsState, ctx: StepContext) -> Outcome:
@@ -111,11 +118,11 @@ async def saw_credits(s: BuyShipsState, ctx: StepContext) -> Outcome:
 
 async def buy(s: BuyShipsState, ctx: StepContext) -> Outcome:
     result = await ctx.api.fleet.purchase_ship(s.target_type, s.location)
-    note_ship(ctx, result.ship)  # the new ship, whole
+    note_bought(ctx, result.ship)  # the new ship, whole: it joins the cached fleet list
     note_response(ctx, None, result)  # the agent's credits
     _see_purchase(s, result)
     bought(s, ctx, result.transaction.price)
-    _after_purchase(ctx)
+    _nudge_dispatchers(ctx)  # to put it to work
     return _next(s)
 
 

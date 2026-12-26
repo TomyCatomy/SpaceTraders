@@ -7,7 +7,9 @@ reaches the first shipyard soonest, satellites first on a tie) and claims it fro
 `BUY_SHIPS_LEASE`, so only one BuyShips runs at a time (two would count each other's ships). A `local` order (with
 `system`) claims only `local_lease(system)` and counts only the ships new in that system, so one runs per system.
 
-1. SHIPS: list every ship, fresh. The first listing records which ships existed before the order (`before`).
+1. SHIPS: list every ship. The first listing, which records the ships that existed before the order (`before`), may
+   come from the cache (at most FLEET_MAX_AGE, 10 minutes, old: purchases join the cached list, so it lacks only
+   ships bought outside this process or with a lost response). A later one (after a failed purchase) is fresh.
    With neither `shipyard` nor `system` (`anywhere`, the default), the cheapest known source first (below).
 2. The system (default: the presence ship's, else the agent's headquarters'), its shipyards
    (`FetchWaypoints(traits=SHIPYARD)`) and what each sells (`FetchShipyard`, one per step), with STATIC_MAX_AGE.
@@ -27,12 +29,13 @@ the fleet: `_owned` counts the ships of each ordered type among the ships listed
 not in `before` (with `fleet_target`: among all ships, so `order` is the fleet size wanted). A ship's type comes from
 the purchase response when we saw it, else from its spec signature (frame, reactor, engine, mounts, modules) matched
 against the specs the shipyard showed (`signatures`; a type is only bought after its shipyard was read with specs).
-After a failed or interrupted purchase, reconcile goes back to SHIPS: the re-listing shows a ship the server sold us
-unseen, so it is counted and not bought again (its price in `spent` is then the last quote, marked `estimated`).
+After a failed or interrupted purchase, reconcile goes back to SHIPS: the fresh re-listing shows a ship
+the server sold us unseen, so it is counted and not bought again (its price in `spent` is then the last quote, marked
+`estimated`).
 Ships bought meanwhile by someone else (another process, a human) count too if they match.
 
-After each purchase the cache's ship list snapshot is invalidated (`SqlFetchCache.invalidate_list(SHIPS_LIST_KEY)`)
-and a running dispatcher actor is nudged, so it lists the fleet again and can put the new ships to work at once.
+After each purchase the new ship joins the cache's ship list snapshot (`SqlFetchCache.note_bought`; no reload) and
+a running dispatcher actor is nudged, so it lists the fleet again and can put the new ships to work at once.
 
 Another system: with `allow_jump` the presence ship's trip to a shipyard in another system goes through the gates
 (TravelTo `allow_jump`: our gate, one jump, on to the shipyard), e.g. `ship` = one ship sent ahead and `shipyard` in

@@ -4,7 +4,7 @@ from actors.explore.leg_state import LegPhase, ScoutLegState
 from actors.explore.leg_yards import at_yard, read_yard
 from actors.explore.state import MAX_FAILURES, ExploreError
 from actors.fetch import FetchShipState, FetchWaypointsState
-from actors.scout import ScoutProbeState, idle_markets, system_shares
+from actors.scout import ScoutProbeState, errand_priority, idle_markets, system_shares
 from actors.travel import STATIC_MAX_AGE, TravelState
 from client.errors import is_permanent_error
 from client.scheduler import Priority
@@ -102,6 +102,10 @@ class ScoutLeg(Actor[ScoutLegState]):
         LegPhase.READ_YARD: read_yard,
     }
     priority = Priority.BACKGROUND
+
+    @classmethod
+    def priority_for(cls, state: ScoutLegState) -> int:
+        return errand_priority(state, cls.priority)
 
     @staticmethod
     def is_permanent(error: Exception) -> bool:

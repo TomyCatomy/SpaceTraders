@@ -88,8 +88,14 @@ def _note(ctx: StepContext, method: str, value: Any, now: datetime) -> None:
 
 
 def note_ship(ctx: StepContext, ship: Any) -> None:
-    """A full ship made known directly: a reconcile GET, or the ship a purchase returns."""
+    """A full ship made known directly: a reconcile GET."""
     if (note := _method(ctx, "note_ship")) is not None:
+        note(ship, ctx.clock.now())
+
+
+def note_bought(ctx: StepContext, ship: Any) -> None:
+    """The ship a purchase returns: it joins the cached fleet list, which therefore stays usable."""
+    if (note := _method(ctx, "note_bought")) is not None:
         note(ship, ctx.clock.now())
 
 
