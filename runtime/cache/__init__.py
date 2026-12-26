@@ -24,7 +24,8 @@ which single-item fetches also write: the cache cannot know whether other items 
 `max_count`) records no snapshot. An unfiltered snapshot also answers a filtered query when the filter can be
 evaluated on the cached items (waypoint `traits`). The answer's `fetched_at` is the snapshot's; its items are the
 newest cached copies (at least that new). `invalidate_list(key)` drops a snapshot after an action that changes
-membership (buying a ship).
+membership (scrapping a ship). A purchase does not: `note_bought` adds the ship to the fleet's snapshot (which keeps
+its `fetched_at`), and a fleet read that was in flight adds it to what it stores.
 
 Write-back: actors also hand the cache what their action responses show (`note_*` below; called through
 runtime/writeback.py, which skips a cache without them), so a later `max_age` fetch is answered without a request:

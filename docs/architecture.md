@@ -376,7 +376,8 @@ Behaviour:
   answers the unfiltered query. If several snapshots answer, the newest wins; a snapshot with a member whose row is
   gone is a miss. A list answer's items are the newest cached copies (at least as new as the snapshot's
   `fetched_at`). `SqlFetchCache.invalidate_list(key)` drops a snapshot and its filtered variants: call it after an
-  action that changes membership (e.g. `invalidate_list(SHIPS_LIST_KEY)` after buying a ship).
+  action that changes membership in a way that cannot be applied to the snapshot (a scrap). A purchase adds the ship to
+  it instead (`note_bought`), as does a fleet read that was in flight when the ship was bought.
 - **Price-less market reads.** The API includes `tradeGoods` only while one of our ships is at the market. Every read
   updates the listings (`market_goods.listing`, goods no longer listed are dropped) but only a read with trade goods
   updates prices, so a price-less read never erases known prices. A market read older than the stored one (a retry)
@@ -570,8 +571,8 @@ initial policy; it nudges the actor whenever an actor that held a lease finishes
   handover machinery: a job or a hold, never idle; `then` is checked before it starts); `contract`, `trade`, `scout`, `survey`, `buy_ships`, `explore` and
   live with their actors.
 - The dispatcher refuses to be cancelled (pause it or set `enabled: false`) and to start a second dispatcher. It does
-  not change fleet membership; whatever buys ships should `invalidate_list` the cache's ship list and may call
-  `dispatcher.rescan()`.
+  not change fleet membership; whatever buys ships should `note_bought` each into the cache's ship list and may call
+  `dispatcher.rescan(fresh=False)`.
 - **Lending** (`lending.py`): a running top-level actor may ask for ships after a step with `ship_request()` (a
   `ShipRequest`: count, system, minimum cargo; default None). The Dispatcher watches STEP events and lends what fits:
   idle pool ships (their copy ended, or waits for its rerun) first, then ships whose copy is `lendable()` (default
@@ -1039,7 +1040,7 @@ one order runs at a time (two would count each other's ships).
   the actor) compare credits, the fleet and the shipyard prices (each purchase raises them in the FakeServer). Ships
   bought meanwhile by anyone else count too if they match an ordered type. A modified ship (mounts changed) no longer
   matches its type's signature.
-- **After each purchase** the cache's ship list is invalidated (`SqlFetchCache.invalidate_list(SHIPS_LIST_KEY)`) and
+- **After each purchase** the ship joins the cache's ship list (`SqlFetchCache.note_bought`, no reload) and
   every running dispatcher actor is nudged (found in `supervisor.snapshot()` by kind), so it rescans and can give the
   new ships jobs at once rather than when the order finishes.
 - **The `buy_ships` job** (params `order` = fleet size wanted per type, `system` (none: anywhere), `max_total_price` (per run),
@@ -1655,8 +1656,7 @@ Then add a crash-replay test with `assert_crash_safe`.
 - **Cache updates from actors:** actors that learn a ship's state as a side effect (NavigateTo's nav and fuel,
   refuel and trade responses) could write it to `cache.ships` (and market transactions to `market_goods`), so
   observers see current positions without extra GETs. Today only fetch actors fill the cache.
-- **Invalidate on membership changes:** `BuyShips` calls `invalidate_list(SHIPS_LIST_KEY)` after each purchase; a
-  scrapping actor should too. Snapshots of other lists (contracts) will need the same.
+- **Membership changes:** `BuyShips` adds each ship it buys to the ship list; scrapping invalidates it. Snapshots of other lists (contracts) will need the same.
 - **More cached reads:** jump gates, systems (coordinates), contracts; cache pruning (markets of systems
   we left) and a price history table if trade planning needs trends rather than the last price.
 - **Route planning:** `TravelTo` plans CRUISE and DRIFT, and BURN (twice the fuel, about twice as fast) when the trip

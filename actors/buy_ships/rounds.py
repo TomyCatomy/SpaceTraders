@@ -6,7 +6,6 @@ from actors.jump import jump_path
 from actors.travel import TravelState
 from models.systems.shipyard import ShipyardShip
 from runtime.actor import Call, Outcome, StepContext
-from runtime.cache import SHIPS_LIST_KEY
 
 _SKIPPED = object()  # `_next_for` skipped the type: look at the next one
 
@@ -103,16 +102,8 @@ def _learn_cached_prices(s: BuyShipsState, ship_type: str, prices: list) -> None
             s.prices_seen.setdefault(price.shipyard, {}).setdefault(ship_type, price.purchase_price)
 
 
-def _after_purchase(ctx: StepContext) -> None:
-    """The fleet changed: drop the cache's ship list and wake a running dispatcher to list it again."""
-    invalidate = getattr(ctx.cache, "invalidate_list", None)
-    if invalidate is not None:
-        invalidate(SHIPS_LIST_KEY)
-    if ctx.supervisor is not None:
-        _nudge_dispatchers(ctx.supervisor)
-
-
-def _nudge_dispatchers(supervisor) -> None:
-    for state in supervisor.snapshot():
+def _nudge_dispatchers(ctx: StepContext) -> None:
+    """The fleet grew: wake a running dispatcher to list it again (the cached list has the new ship)."""
+    for state in ctx.supervisor.snapshot() if ctx.supervisor is not None else ():
         if state.get("kind") == "dispatcher":
-            supervisor.nudge(state["actor_id"])
+            ctx.supervisor.nudge(state["actor_id"])
