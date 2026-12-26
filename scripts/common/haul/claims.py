@@ -6,7 +6,7 @@ claims what it will trade, whatever the market in that system: no other purchase
 aboard counts its revenue there for less."""
 from datetime import datetime, timedelta
 
-from scripts.haul.model import Leg, system_of
+from scripts.common.haul.model import Leg, system_of
 
 Key = tuple[str, str, str]  # system, good, "B" or "S"
 Claims = dict[str, tuple[str, datetime]]  # "system good side" -> (the ship, until when)

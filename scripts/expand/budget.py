@@ -1,8 +1,9 @@
 """The two budgets of the exploring run, both filled after the fuel and trading budgets.
 
-The piggy bank ("ships", the startup run's ship fund taken over) holds the price of the trade ship, or of the hauler's
-jumps, that `markets/acquire.py` wants now (`ExpandProgress.ship_fund`); only purchases of the trader type and the
-jumps of ships with a hold draw from it, and it is removed while nothing is wanted.
+The piggy bank ("ships", the startup run's ship fund taken over) holds the price of the next freighter
+(`freighters.py`, `ExpandProgress.freighter_fund`) and of the small trader or the haulers' jumps `markets/acquire.py`
+wants (`ship_fund`); only those purchases and the jumps of ships with a hold draw from it, and it is removed while
+nothing is wanted.
 The expansion budget is filled after it and takes everything left: there is no cap on exploring. Its probes and jumps
 draw from it, and what trading and contracts need beyond their own budget comes out of it too. No jump needs a budget of
 its own: it may draw from any of them (runtime/budget/specs.py)."""
@@ -23,10 +24,14 @@ EARNING = [{"kind": k, "main_first": True, "jumps": True} for k in ("CONTRACT", 
 ROUTES = [{"kind": "SHIP"}, {"kind": "JUMP"}, *EARNING]
 
 
-def fund_body(target: int, cfg: ExpandConfig) -> dict:
-    routes = [{"kind": "SHIP", "key_prefix": f"ship:{cfg.trader_type}:"},
-              {"kind": "JUMP", "key_prefix": "jump:hauler:"}]
-    return {"target": target, "priority": FUND_PRIORITY, "funding": ship_fund.FUNDING, "routes": routes}
+def fund_body(target: int, cfg: ExpandConfig, freighter: int = 0) -> dict:
+    """`target`: the small trader's or the jumps' savings; `freighter`: the freighter's, which jumps only draw from
+    while jumps are saved for too (the haulers' own would drain it)."""
+    routes = [{"kind": "SHIP", "key_prefix": f"ship:{cfg.freighter_type}:"}] if freighter else []
+    if target or not freighter:
+        routes += [{"kind": "SHIP", "key_prefix": f"ship:{cfg.trader_type}:"},
+                   {"kind": "JUMP", "key_prefix": "jump:hauler:"}]
+    return {"target": target + freighter, "priority": FUND_PRIORITY, "funding": ship_fund.FUNDING, "routes": routes}
 
 
 def expansion_body(target: int) -> dict:
@@ -48,7 +53,7 @@ async def keep_budgets(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: 
     """Before the tick's purchases are ordered, so they find their money. Never before the gate: the ship fund is
     the startup run's until then."""
     if look.gate_complete:
-        await _set(hq, ship_fund.NAME, fund_body(progress.ship_fund, cfg))
+        await _set(hq, ship_fund.NAME, fund_body(progress.ship_fund, cfg, progress.freighter_fund))
         await _set(hq, NAME, expansion_body(look.credits))
 
 

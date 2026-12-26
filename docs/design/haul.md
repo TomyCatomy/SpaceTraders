@@ -1,7 +1,9 @@
 # Haul: inter-system trading with the freighters
 
-`python -m scripts.haul --hq http://127.0.0.1:8000 --report haul.json [--config haul-config.json]`, a pure client of
-HQ (code: `scripts/haul/`). It needs no HQ change.
+A pure client of HQ (code: `scripts/common/haul/`); it needs no HQ change. `scripts.expand` runs it beside itself
+(`expand.md`); on its own: `python -m scripts.haul --hq http://127.0.0.1:8000 --report haul.json
+[--config haul-config.json]`. Only one hauls on a report at a time (`service.py`): a lock, and a standing by while
+someone else writes it.
 
 ## Why
 

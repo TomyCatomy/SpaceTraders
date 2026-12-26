@@ -1,8 +1,8 @@
 """Filling a hold for one (buy market, sell market) pair, tranche by tranche, best margin first."""
 from dataclasses import dataclass
 
-from scripts.haul.impact import Impact
-from scripts.haul.model import Lot, Quote
+from scripts.common.haul.impact import Impact
+from scripts.common.haul.model import Lot, Quote
 
 
 @dataclass

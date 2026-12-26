@@ -1,7 +1,7 @@
 """`HqClient`: what the script reads (`reads.py`, `history.py`, `computed_reads.py`) and each command as its HQ request.
 A command whose reply is lost is never sent again here: the caller records the attempt, and its next look shows whether
 it ran."""
-from typing import Any
+from typing import Any, Self
 
 import httpx
 
@@ -13,6 +13,13 @@ from scripts.common.api.results import ErrorKind, Result
 
 
 class HqClient(HqComputedReads):
+    @classmethod
+    def sharing(cls, other: "HqClient") -> Self:
+        """A client of this kind on `other`'s connection (which `other` closes)."""
+        shared = cls.__new__(cls)
+        shared._http = other._http
+        return shared
+
     def events(self, types: list[str]) -> HqEvents:
         return HqEvents(self._http, types)
 
@@ -25,7 +32,11 @@ class HqClient(HqComputedReads):
                           error_kind=ErrorKind.UNAVAILABLE)
         if response.is_success:
             return Result(ok=True)
-        data = response.json()
+        try:
+            data = response.json()
+        except ValueError:  # a crashed request answers plain text
+            return Result(ok=False, error=f"HQ answered {response.status_code}: {response.text[:200]}",
+                          error_kind=ErrorKind.UNAVAILABLE)
         return Result(ok=False, error=data.get("error"), error_kind=data.get("error_kind"))
 
     async def rescan(self) -> None:

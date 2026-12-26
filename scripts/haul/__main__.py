@@ -10,11 +10,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from scripts.common.cli import stop_on_signals
-from scripts.haul.config import HaulConfig
-from scripts.haul.controller import HaulController
-from scripts.haul.fleet import give_back
-from scripts.haul.hq import HaulHq
-from scripts.haul.record import load, save
+from scripts.common.haul.config import HaulConfig
+from scripts.common.haul.fleet import give_back
+from scripts.common.haul.hq import HaulHq
+from scripts.common.haul.record import load, save
+from scripts.common.haul.service import HaulService, lock
 
 log = logging.getLogger("haul")
 
@@ -58,10 +58,14 @@ async def release(hq: HaulHq, args: argparse.Namespace) -> None:
 async def run(args: argparse.Namespace) -> None:
     hq = HaulHq(args.hq)
     try:
-        if args.release:
-            await release(hq, args)
+        if not args.release:
+            service = HaulService(hq, args.report, settings(args.config), lambda: datetime.now(UTC))
+            await service.run(asyncio.Event())
+        elif handle := lock(args.report):
+            with handle:
+                await release(hq, args)
         else:
-            await HaulController(hq, args.report, settings(args.config)).run(asyncio.sleep)
+            print(f"haul: another hauler runs on {args.report}: stop it first", file=sys.stderr)
     finally:
         await hq.close()
 

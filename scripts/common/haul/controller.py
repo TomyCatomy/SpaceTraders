@@ -4,15 +4,14 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
-from scripts.common.api import HqUnavailable
-from scripts.haul.config import HaulConfig
-from scripts.haul.dispatch import Dispatch
-from scripts.haul.fleet import give_back, haulers, take
-from scripts.haul.hq import HaulHq
-from scripts.haul.look import Look
-from scripts.haul.model import system_of
-from scripts.haul.record import load, save
-from scripts.haul.settle import settle
+from scripts.common.haul.config import HaulConfig
+from scripts.common.haul.dispatch import Dispatch
+from scripts.common.haul.fleet import give_back, haulers, take
+from scripts.common.haul.hq import HaulHq
+from scripts.common.haul.look import Look
+from scripts.common.haul.model import system_of
+from scripts.common.haul.record import load, save
+from scripts.common.haul.settle import settle
 
 log = logging.getLogger("haul")
 
@@ -44,6 +43,7 @@ class HaulController:
                 free.append(ship)
             else:
                 self.state.notes[ship.symbol] = why
+        save(self.state, self.path, self.now())  # what was taken survives a stop in the middle of the tick
         if mine:
             homes = {system_of(s.location.waypoint) for s in mine}
             await self.look.refresh(homes, self.now(), cfg)
@@ -61,12 +61,3 @@ class HaulController:
                 failed = f"{run.status.lower()}: {run.last_error}"
             await settle(self.hq, self.state, ship, failed, self.now(), cfg)
             log.info("%s finished its %s leg%s", ship, leg.side, f" ({failed})" if failed else "")
-
-    async def run(self, sleep) -> None:
-        while True:
-            try:
-                if not await self.tick():
-                    return
-            except HqUnavailable as error:
-                log.warning("%s; looking again", error)
-            await sleep(self.settings().tick_seconds)

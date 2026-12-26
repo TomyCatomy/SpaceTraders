@@ -86,5 +86,14 @@ class ScrapShip(BaseModel):
     ship: str
 
 
+class BuyShips(BaseModel):
+    """`POST /ships/buy`: HQ picks the yard (price plus the way to `deliver_to`) and brings each ship there."""
+    ship_type: str
+    count: int = 1
+    delivery: bool = False
+    deliver_to: str | None = None
+    max_price: int | None = None
+
+
 class SetTradingSettings(BaseModel):
     min_stop_profit: int

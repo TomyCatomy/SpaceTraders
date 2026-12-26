@@ -6,9 +6,9 @@ from pathlib import Path
 from harness.fake_server import FakeServer
 from hq.launch import HQSettings, Wiring, launched_hq
 from runtime.store import StateStore
-from scripts.haul.config import HaulConfig
-from scripts.haul.controller import HaulController
-from scripts.haul.hq import HaulHq
+from scripts.common.haul.config import HaulConfig
+from scripts.common.haul.controller import HaulController
+from scripts.common.haul.hq import HaulHq
 from support.explore import gate, market, world
 from support.hq import on_loop
 from support.startup import FAKE_URL, InProcessHQ

@@ -1,12 +1,16 @@
 """Which ships are hauled with, and getting them (and giving them back) without fighting another controller."""
 from scripts.common.api import RemoveMembers
-from scripts.haul.config import HaulConfig
-from scripts.haul.hq import HaulHq, Vessel
+from scripts.common.haul.config import HaulConfig
+from scripts.common.haul.hq import HaulHq, Vessel
+
+
+def haulable(symbol: str, role: str, capacity: int, cfg: HaulConfig) -> bool:
+    """Whether hauling takes this ship: a big hold, not the command ship, not excluded."""
+    return capacity >= cfg.min_cargo and role != "COMMAND" and symbol not in cfg.exclude
 
 
 def haulers(ships: list[Vessel], cfg: HaulConfig) -> list[Vessel]:
-    found = [s for s in ships if s.cargo.capacity >= cfg.min_cargo and s.registration_role != "COMMAND"
-             and s.symbol not in cfg.exclude]
+    found = [s for s in ships if haulable(s.symbol, s.registration_role, s.cargo.capacity, cfg)]
     return sorted(found, key=lambda s: s.symbol)[:cfg.max_ships]
 
 

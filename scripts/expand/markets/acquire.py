@@ -1,4 +1,5 @@
-"""More traders for the systems that want them: idle haulers first (`idle.py`, several at once), else one bought, only
+"""More traders for the systems that want them: idle haulers first (`idle.py`, several at once), else (`buy_traders`,
+off by default) one bought, only
 for a system's first or one its completed rounds ask for, only if it earns its cost back soon enough
 (`depth.repays`) and jumping an idle one there is not cheaper. Price estimates alone buy nothing."""
 from scripts.common.actions import Action, wait
@@ -23,6 +24,8 @@ async def acquire(hq: ExpandHq, markets: Markets, progress: ExpandProgress, cfg:
     progress.ship_fund = 0
     if sends := await send_idle(hq, markets, progress, cfg):
         return sends
+    if not cfg.buy_traders:
+        return []
     since = progress.since(KEY, markets.look.now)
     recent = since is not None and since < cfg.retry_seconds  # still saved for, not ordered again
     wanting = [t for t in markets.systems.values() if _buys(t, progress)]

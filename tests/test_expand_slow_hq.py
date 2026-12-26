@@ -35,7 +35,7 @@ class SlowRoutes(InProcessHQ):
 
 async def test_timed_out_route_reads_are_logged_and_the_run_still_trades(tmp_path, caplog):
     server, store, asked = rich_neighbour(), StateStore.in_memory(), {}
-    run = options(tmp_path, settle_seconds=10_000_000.0)
+    run = options(tmp_path, settle_seconds=10_000_000.0, buy_traders=True)
     hook = hooks(server, store)
     hook.hq_serving, hook.hq_transport = serving(store), lambda app: SlowRoutes(app, asked)
 

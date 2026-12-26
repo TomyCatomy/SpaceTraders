@@ -1,4 +1,5 @@
 """`run_expand`: reach HQ (a running one, or one started on the run's database) and let the controller drive."""
+import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -15,6 +16,7 @@ from scripts.common.tokens import read_token
 from scripts.common.waker import NextEvent, next_event_within
 from scripts.expand.config import ExpandConfig
 from scripts.expand.controller import ExpandController
+from scripts.expand.haul import hauling
 from scripts.expand.hq import ExpandHq
 from scripts.expand.progress import ExpandProgress
 
@@ -46,6 +48,7 @@ class ExpandHooks:
     hq_transport: Callable[[Any], httpx.AsyncBaseTransport] | None = None  # for the started HQ's app
     client_transport: httpx.AsyncBaseTransport | None = None  # for `hq_url`
     hq_serving: Callable[[str], Awaitable[None]] | None = None
+    haul_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
 
 
 async def run_expand(options: ExpandOptions, hooks: ExpandHooks | None = None) -> ExpandProgress:
@@ -64,7 +67,8 @@ async def run_expand(options: ExpandOptions, hooks: ExpandHooks | None = None) -
         progress.db = str(options.db) if options.db else None
         rt = HqRuntime(hq, hooks.clock or SystemClock(), symbol)
         controller = ExpandController(rt, progress, options.config, options.report, options.stay)
-        return await controller.run(hooks.next_event)
+        async with hauling(hq, options.report, options.config, rt.clock, hooks.haul_sleep):
+            return await controller.run(hooks.next_event)
 
 
 @asynccontextmanager

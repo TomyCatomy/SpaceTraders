@@ -36,6 +36,15 @@ class SystemMarket(BaseModel):
     surplus_since: datetime | None = None  # since when the pool has had more ships than it keeps
 
 
+class FreighterPlan(BaseModel):
+    """Where the next freighter would be bought for, as last ranked."""
+    system: str
+    market: str
+    rate: float  # credits/h it is taken to make there (a floor: hauling earns more)
+    jumps: int
+    at: datetime
+
+
 class ExpandProgress(Record):
     phase: str = ExpandPhase.WAIT_GATE
     operation_id: str | None = None  # the exploration this script started or adopted
@@ -52,4 +61,6 @@ class ExpandProgress(Record):
     moved: dict[str, datetime] = {}  # ship -> when it was last sent to another system
     reset_at: datetime | None = None  # the next server reset: ships must pay back before it
     freed: list[str] = []  # the ended extraction's transports that have not sold their hold yet (scrap.py)
-    ship_fund: int = 0  # what is saved for the next trader (budget.py)
+    ship_fund: int = 0  # what is saved for the next trader or the jumps (budget.py)
+    freighter_fund: int = 0  # what is saved for the next freighter
+    freighter: FreighterPlan | None = None

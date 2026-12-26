@@ -14,6 +14,7 @@ Like it, it is a pure client of HQ's HTTP API; what both need is in `scripts/com
 - HQ must run this code: an older one cannot move the claim limit or finish a delivery to a new pool.
 - The same command again resumes: the record is `--report` (`expand.json`, with `expand.md` next to it) and the
   exploration itself is in HQ's database.
+- A fresh run needs no `--config` and no other process: it buys the freighters and hauls with them itself.
 
 ## What it decides
 
@@ -50,9 +51,12 @@ Once the gate is complete, each tick, for the home system and every claimed one:
   one tick, the best paying places first (`station`), counting those already on their way. One goes only if, over
   `move_stay_hours` less the jumps' time, it earns `move_margin` times their price more than it would where it is
   (where its own pool wants it), and was not jumped within `min_dwell`;
-- without an idle one, a ship is bought (`buy_ships` with delivery picks the yard where price plus the way there is
-  lowest) only for a system with none, or one its completed rounds ask more for, only if it repays in time (the rule
-  under "The budgets") and the piggy bank and the expansion budget cover it. Price estimates alone buy nothing.
+- with `buy_traders` (default false, see below), without an idle one a `trader_type` ship is bought (`buy_ships` with
+  delivery picks the yard where price plus the way there is lowest) only for a system with none, or one its completed
+  rounds ask more for, only if it repays in time (the rule under "The budgets") and the piggy bank and the expansion
+  budget cover it. Price estimates alone buy nothing.
+
+While hauling is on, the pools get none of its ships (below): it and they never compete for one.
 
 **Extraction ends after the gate** (`scrap_extractors`, default true; `scrap.py`): the home extraction is stopped, its
 transports are left to trading (each first sells what it holds, `sell_cargo`), and the mining and siphon drones and
@@ -69,6 +73,27 @@ Taking over from the startup run: its ship fund budget becomes the piggy bank
 (below), the trading budget is kept at a load
 of every pool's ships, its feeds of the gate's makers are wound down (their haulers then trade), its rules run
 on (its extraction too, with `scrap_extractors` false).
+
+## Freighters (`freighters.py`) and hauling (`haul.py`)
+
+No small traders are bought (`buy_traders` false): the request limit (120/min) is what binds, shuttles spent most of
+it, and live a 490-hold freighter made 140,000-450,000 an hour against a shuttle's 43,000. The small haulers we own
+still trade and move as above.
+
+- Once the gate is complete, bulk freighters are bought one after another until `freighters` (5) are owned (0: none);
+  every ship hauling would take counts.
+- The next one is meant for the system where one more ship earns most by its routes there (the 20 best quoted systems
+  and home): both markets' `tradeVolume` and our price moves are counted (`markets/depth.py`), and ships already there
+  take the best routes first. It is delivered to that route's purchase market. Ranked again every `retry_seconds`.
+- It is bought only if price plus jumps is earned back before the server reset at that rate (the `ln(x + 2)^2` rule is
+  for small traders: a freighter takes 10-30 h). The rate is inside one system, so below what hauling makes.
+- Its price (plus 5%) is saved in the piggy bank, which fills before the expansion budget: exploring gets only what is
+  left beyond it meanwhile (jumps may borrow from it, `budget.md`). Nothing is saved until a shipyard's price is known.
+- **Hauling** (`haul.md`) runs as a task of the same process, on the same HQ, its record in `haul.json` next to
+  `--report`. `--config` `haul: false` switches it off (it then only gives back the ships it held, which the pools
+  trade with like any hauler); `haul_config` overrides `HaulConfig` fields.
+- Never two haulers (`common/haul/service.py`): a lock next to `haul.json`, and a `haul.json` someone else writes,
+  make the run's own one stand by; it takes over once the other stops.
 
 ## Probes per system
 
@@ -112,10 +137,10 @@ A held ship or a disabled rule is left alone; `--config` `command_choice: false`
 Funding order: fuel (10), trading (3), the piggy bank (2), budgets set by hand (1 unless given), expansion (0).
 Jumps need no budget of their own: a jump draws from any budget with routes (`budget.md`).
 
-- **Piggy bank** ("ships", the startup run's ship fund taken over): the price, plus 5%, of the trade ship (or the
-  haulers' jumps) `markets/` wants now. Only purchases of
-  `trader_type` (claims `ship:TYPE:..`) and jumps of ships with a hold (`jump:hauler:..`) draw from it; it is removed
-  while nothing is wanted.
+- **Piggy bank** ("ships", the startup run's ship fund taken over): the price, plus 5%, of the next freighter, and
+  of the trade ship (or the haulers' jumps) `markets/` wants now. Only those purchases (claims `ship:TYPE:..`) and jumps
+  of ships with a hold (`jump:hauler:..`, not while only a freighter is saved for) draw from it; it is removed while
+  nothing is wanted.
 - **Expansion**: target all the credits, so it takes whatever is left. It pays ships and jumps (probes included), and
   what trading and contracts need beyond their own budget, ahead of exploring.
 

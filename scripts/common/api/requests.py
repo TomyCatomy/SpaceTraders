@@ -89,5 +89,10 @@ def _(command: c.ScrapShip) -> Request:
 
 
 @request_of.register
+def _(command: c.BuyShips) -> Request:
+    return "POST", "/ships/buy", _json(command, exclude_none=True)
+
+
+@request_of.register
 def _(command: c.SetTradingSettings) -> Request:
     return "PUT", "/settings/trading", _json(command)

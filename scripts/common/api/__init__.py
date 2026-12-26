@@ -19,6 +19,7 @@ from scripts.common.api.commands import (
     AddMembers,
     BuyDetail,
     BuyEntry,
+    BuyShips,
     MoveMembers,
     RemoveMembers,
     ScrapShip,
@@ -48,7 +49,8 @@ from scripts.common.api.results import ErrorKind, Result
 from scripts.common.api.views import AgentRead, DispatcherView, ShipInfo
 
 __all__ = [
-    "AddMembers", "AddRule", "AgentRead", "Batch", "BuyDetail", "BuyEntry", "Construction", "Contract", "DeleteRule",
+    "AddMembers", "AddRule", "AgentRead", "Batch", "BuyDetail", "BuyEntry", "BuyShips", "Construction", "Contract",
+    "DeleteRule",
     "DispatcherView", "Do", "ErrorKind", "HqClient", "HqUnavailable", "Join", "LedgerEntry",
     "LedgerGroup", "Market", "MarketReads", "PricePoint", "Match", "MoveMembers",
     "OrderRules", "Outcome", "Policy", "Price", "RemoveMembers", "Result", "Rule", "SetAutomation", "SetExtractionSale",

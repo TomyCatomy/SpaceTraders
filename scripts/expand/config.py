@@ -1,8 +1,9 @@
 """What the expand script decides with: measuring windows and estimates; no cap on how far it goes."""
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
 from scripts.common.command import CommandSettings
+from scripts.common.haul import HaulConfig
 from scripts.common.stop_threshold import UsageSettings
 
 # Keys of the removed pause rules and system cap: a run's old --config still loads.
@@ -27,7 +28,10 @@ class ExpandConfig(CommandSettings, UsageSettings):
     survey_every: float = 1800.0  # what the systems hold is read again this often
     rescan_seconds: float = 600.0  # the dispatcher's rescan period, if the database has no dispatcher yet
     trade: bool = True  # trade inside every system with markets (markets/)
-    trader_type: str = "SHIP_LIGHT_SHUTTLE"  # what is bought to trade: the best cargo per credit seen live
+    # Shuttles spent most of the request budget (the binding limit), so no small traders are bought: the ones we own
+    # still trade and move. Freighters are bought instead (freighters.py) and hauled with.
+    buy_traders: bool = False
+    trader_type: str = "SHIP_LIGHT_SHUTTLE"  # the small trader `buy_traders` buys
     trader_cargo: int = 40  # the route quote's ship while we own no hauler to copy it from
     trader_fuel: int = 300
     trader_speed: int = 9
@@ -42,8 +46,21 @@ class ExpandConfig(CommandSettings, UsageSettings):
     move_margin: float = 3.0  # ... this many times what its jumps cost
     min_dwell: float = 3600.0  # seconds a jumped ship stays before it is jumped again
 
+    freighters: int = 5  # bulk freighters to own (0: buy none), bought one after another as the piggy bank fills
+    freighter_type: str = "SHIP_BULK_FREIGHTER"
+    freighter_cargo: int = 490  # its spec, to judge a system before we own one
+    freighter_fuel: int = 4_000
+    freighter_speed: int = 60
+    freighter_max_price: int = 5_000_000  # live: 4.0-4.3M
+    haul: bool = True  # trade the freighters between systems (scripts/common/haul/), beside this script
+    haul_config: dict[str, Any] = field(default_factory=dict)  # HaulConfig fields to override
+
     scrap_extractors: bool = True  # after the gate: end extraction and scrap the mining drones and surveyors
     command_choice: bool = True  # pick contracts or trading for the command ship (command.py)
+
+    def haul_settings(self) -> HaulConfig:
+        enabled = self.haul and self.haul_config.get("enabled", True)
+        return HaulConfig.from_dict({**self.haul_config, "enabled": enabled})
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -54,4 +71,6 @@ class ExpandConfig(CommandSettings, UsageSettings):
         unknown = sorted(set(values) - {f.name for f in fields(cls)})
         if unknown:
             raise ValueError(f"unknown config keys {unknown}")
-        return cls(**values)
+        config = cls(**values)
+        config.haul_settings()  # a bad `haul_config` fails the start, not the hauling
+        return config

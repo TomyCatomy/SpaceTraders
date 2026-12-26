@@ -4,6 +4,7 @@ from datetime import timedelta
 from scripts.common.api import ShipInfo
 from scripts.common.api.game import TradeRound
 from scripts.common.earning import floor_rate, measure
+from scripts.common.haul import haulable
 from scripts.expand.config import ExpandConfig
 from scripts.expand.hq import ExpandHq, Operation
 from scripts.expand.look import ENDED, Look
@@ -15,10 +16,13 @@ _TOOLS = ("MOUNT_MINING_LASER", "MOUNT_GAS_SIPHON", "MOUNT_SURVEYOR")
 POOL, TO = "expand:trade:", "expand:to:"
 
 
-def haulers(look: Look) -> list[ShipInfo]:
-    """Cargo ships that could trade: not the command ship, a probe or an extractor."""
+def haulers(look: Look, cfg: ExpandConfig) -> list[ShipInfo]:
+    """Cargo ships the pools could trade with: not the command ship, a probe, an extractor, or (while hauling is on)
+    a ship it takes: the two never compete for one."""
+    haul = cfg.haul_settings()
     return [s for s in look.ships if s.role != "COMMAND" and s.cargo_capacity > 0 and s.fuel_capacity > 0
-            and not any(m.startswith(_TOOLS) for m in s.mounts)]
+            and not any(m.startswith(_TOOLS) for m in s.mounts)
+            and not (haul.enabled and haulable(s.symbol, s.role, s.cargo_capacity, haul))]
 
 
 def _there(ship: ShipInfo, progress: ExpandProgress, look: Look, cfg: ExpandConfig) -> bool:
@@ -53,7 +57,7 @@ async def look_markets(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: 
         systems.setdefault(pool_system(op, look), SystemTrade(pool_system(op, look))).pool = op
     if any(s.symbol in progress.sent and s.system != progress.sent[s.symbol][0] for s in look.ships):
         await hq.rescan()
-    for ship in haulers(look):
+    for ship in haulers(look, cfg):
         if ship.symbol not in look.leased | look.held and ship.system in systems and _there(ship, progress, look, cfg):
             systems[ship.system].spare.append(ship.symbol)
     command = next((s.symbol for s in look.ships if s.role == "COMMAND"), None)
@@ -66,7 +70,7 @@ async def look_markets(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: 
 
 async def _rates(hq: ExpandHq, systems: dict[str, SystemTrade], progress: ExpandProgress, look: Look,
                  cfg: ExpandConfig, elsewhere: dict[str, float]) -> None:
-    ship = next(iter(haulers(look)), None)
+    ship = next(iter(haulers(look, cfg)), None)
     speed = None if ship is None else await hq.ship_speed(ship.symbol)
     speed = speed or cfg.trader_speed
     hold, tank = (ship.cargo_capacity, ship.fuel_capacity) if ship else (cfg.trader_cargo, cfg.trader_fuel)

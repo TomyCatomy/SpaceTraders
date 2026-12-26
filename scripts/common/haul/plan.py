@@ -1,10 +1,10 @@
 """Ranking legs: purchases by what (buy, sell) pairs earn per hour and per request, sales of cargo aboard alike."""
-from scripts.haul.config import HaulConfig
-from scripts.haul.deal import fill
-from scripts.haul.impact import Impact
-from scripts.haul.model import BUYS_FROM, SELLS_TO, Flow, Leg, Lot, Quote, Ship, system_of
-from scripts.haul.pairs import by_good, pairs
-from scripts.haul.universe import Universe
+from scripts.common.haul.config import HaulConfig
+from scripts.common.haul.deal import fill
+from scripts.common.haul.impact import Impact
+from scripts.common.haul.model import BUYS_FROM, SELLS_TO, Flow, Leg, Lot, Quote, Ship, system_of
+from scripts.common.haul.pairs import by_good, pairs
+from scripts.common.haul.universe import Universe
 
 BEST_PAIRS, SELL_MARKETS = 400, 80
 

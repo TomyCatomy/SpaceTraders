@@ -1,7 +1,7 @@
 """A leg as the actor HQ runs: travel through the gates, then buy with a price ceiling, or sell there."""
 from typing import Any
 
-from scripts.haul.model import Leg
+from scripts.common.haul.model import Leg
 
 
 def _travel(ship: str, dest: str, via: tuple[str, ...]) -> dict[str, Any]:

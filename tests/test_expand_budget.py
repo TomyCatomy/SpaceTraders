@@ -25,7 +25,7 @@ from scripts.expand.markets.look import Markets, SystemTrade
 from scripts.expand.progress import SystemMarket
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
-CFG = ExpandConfig()
+CFG = ExpandConfig(buy_traders=True)  # off by default: freighters are bought instead
 
 
 class Hq:
@@ -150,7 +150,7 @@ def test_the_piggy_bank_is_filled_before_exploring_and_only_traders_draw_from_it
 async def test_it_takes_over_hqs_fund_saves_in_it_and_buys_the_trader(tmp_path):
     server, store = rich_neighbour(), StateStore.in_memory()
     server.credits = 100_000
-    run = options(tmp_path, settle_seconds=10_000_000.0)
+    run = options(tmp_path, settle_seconds=10_000_000.0, buy_traders=True)
 
     def saving() -> bool:
         fund = load_specs(store.engine).get("ships")

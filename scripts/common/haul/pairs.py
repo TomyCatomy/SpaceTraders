@@ -1,7 +1,7 @@
 """The (buy market, sell market) pairs worth pricing, and the goods each can carry."""
-from scripts.haul.config import HaulConfig
-from scripts.haul.model import Quote, system_of
-from scripts.haul.universe import Universe
+from scripts.common.haul.config import HaulConfig
+from scripts.common.haul.model import Quote, system_of
+from scripts.common.haul.universe import Universe
 
 PER_GOOD = 25  # cheapest sources and dearest buyers of each good looked at
 

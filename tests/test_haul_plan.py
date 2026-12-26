@@ -5,12 +5,12 @@ import actors.sell  # noqa: F401 - registers sell_cargo
 from actors.sequence import SequenceActor
 from client.scheduler import Priority
 from runtime.state import state_from_dict
-from scripts.haul.config import HaulConfig
-from scripts.haul.impact import Impact
-from scripts.haul.model import Flow, Quote, Ship
-from scripts.haul.orders import buy_order, sell_order
-from scripts.haul.plan import Planner
-from scripts.haul.universe import Universe
+from scripts.common.haul.config import HaulConfig
+from scripts.common.haul.impact import Impact
+from scripts.common.haul.model import Flow, Quote, Ship
+from scripts.common.haul.orders import buy_order, sell_order
+from scripts.common.haul.plan import Planner
+from scripts.common.haul.universe import Universe
 
 CFG = HaulConfig(age_haircut=0.0, min_profit=1_000, half_life=3600.0)
 NOW = 100_000.0

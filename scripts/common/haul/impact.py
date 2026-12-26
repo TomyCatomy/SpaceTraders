@@ -6,8 +6,8 @@ the price expected at `when` is the read one with the move at `at` taken out and
 trades of other ships count as flows too: that keeps the ships off each other's markets."""
 from collections.abc import Iterable
 
-from scripts.haul.config import HaulConfig
-from scripts.haul.model import Flow, Quote
+from scripts.common.haul.config import HaulConfig
+from scripts.common.haul.model import Flow, Quote
 
 MAX_MOVE = 0.6
 

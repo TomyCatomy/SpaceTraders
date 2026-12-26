@@ -11,6 +11,7 @@ from scripts.expand.budget import keep_budgets, remove_budgets
 from scripts.expand.command import command_ship
 from scripts.expand.config import ExpandConfig
 from scripts.expand.decide import decide, idle_since
+from scripts.expand.freighters import freighters
 from scripts.expand.look import Look, observe
 from scripts.expand.markets import trade
 from scripts.expand.money import measure
@@ -73,11 +74,12 @@ class ExpandController(ScriptController):
         if not (self.cfg.trade and look.gate_complete):
             return []
         progress = self.progress
-        noted = progress.ship_fund, dict(progress.sent), dict(progress.moved)
+        noted = progress.ship_fund, progress.freighter_fund, dict(progress.sent), dict(progress.moved)
         try:
-            return await trade(self.rt.hq, look, progress, self.cfg)
+            actions = await trade(self.rt.hq, look, progress, self.cfg)
+            return actions + await freighters(self.rt.hq, look, progress, self.cfg)
         except HqUnavailable as error:
-            progress.ship_fund, progress.sent, progress.moved = noted
+            progress.ship_fund, progress.freighter_fund, progress.sent, progress.moved = noted
             self.log.warning("no trading step this tick: %s", error)
             return []
 

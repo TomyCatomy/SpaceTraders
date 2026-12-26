@@ -141,6 +141,6 @@ class HaulHq(HqClient):
     async def _post(self, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         try:
             response = await self._http.post(path, json=body)
-        except Exception as error:  # a lost reply: the next look shows whether it ran
+            return response.status_code, response.json()
+        except Exception as error:  # a lost or unreadable reply: the next look shows whether it ran
             raise HqUnavailable(f"POST {path}: {type(error).__name__}") from error
-        return response.status_code, response.json()

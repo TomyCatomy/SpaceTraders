@@ -1,8 +1,8 @@
 """The known markets, waypoints and jump gates, and the time a ship needs between two waypoints."""
 import math
 
-from scripts.haul.config import HaulConfig
-from scripts.haul.model import Quote, system_of
+from scripts.common.haul.config import HaulConfig
+from scripts.common.haul.model import Quote, system_of
 
 BURN_FACTOR, JUMP_OVERHEAD = 12.5, 20
 

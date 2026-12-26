@@ -1,9 +1,9 @@
 """A finished leg: what the ledger says it made, and what the ship is left with."""
 from datetime import datetime, timedelta
 
-from scripts.haul.config import HaulConfig
-from scripts.haul.hq import HaulHq
-from scripts.haul.record import Haul, State
+from scripts.common.haul.config import HaulConfig
+from scripts.common.haul.hq import HaulHq
+from scripts.common.haul.record import Haul, State
 
 SKIP = ("FUEL",)  # ANTIMATTER is cargo like any good (a jump buys its own, as ledger kind JUMP)
 

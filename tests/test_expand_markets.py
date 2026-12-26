@@ -17,7 +17,7 @@ def trades(store) -> list:
 
 async def test_it_trades_inside_a_discovered_system_and_a_kill_buys_nothing_twice(tmp_path):
     server, store = rich_neighbour(), StateStore.in_memory()
-    run = options(tmp_path, settle_seconds=10_000_000.0)
+    run = options(tmp_path, settle_seconds=10_000_000.0, buy_traders=True)
     hook = hooks(server, store)
     hook.hq_serving = serving(store)
     before = len(server.ships)
