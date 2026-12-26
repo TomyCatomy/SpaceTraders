@@ -11,6 +11,7 @@ from scripts.common.haul.hq import HaulHq
 from scripts.common.haul.look import Look
 from scripts.common.haul.model import system_of
 from scripts.common.haul.record import load, save
+from scripts.common.haul.sale import Sale
 from scripts.common.haul.settle import settle
 
 log = logging.getLogger("haul")
@@ -27,8 +28,10 @@ class HaulController:
         """One look. False: switched off and every ship given back."""
         cfg = self.settings()
         ships = await self.hq.ships()
-        await self._finished(cfg)
         mine = haulers(ships, cfg)
+        if mine:
+            await self.look.refresh({system_of(s.location.waypoint) for s in mine}, self.now(), cfg)
+        await self._finished(cfg)
         if not cfg.enabled:
             for symbol in await give_back(self.hq, mine, self.state.taken, set(self.state.legs)):
                 log.info("%s released", symbol)
@@ -45,8 +48,6 @@ class HaulController:
                 self.state.notes[ship.symbol] = why
         save(self.state, self.path, self.now())  # what was taken survives a stop in the middle of the tick
         if mine:
-            homes = {system_of(s.location.waypoint) for s in mine}
-            await self.look.refresh(homes, self.now(), cfg)
             await Dispatch(self.hq, self.state, self.look, cfg, self.now()).run(free)
         save(self.state, self.path, self.now())
         return True
@@ -59,5 +60,13 @@ class HaulController:
             failed = "its actor is gone" if run is None else None
             if run is not None and run.status != "DONE":
                 failed = f"{run.status.lower()}: {run.last_error}"
-            await settle(self.hq, self.state, ship, failed, self.now(), cfg)
-            log.info("%s finished its %s leg%s", ship, leg.side, f" ({failed})" if failed else "")
+            _, wrong = await settle(self.hq, self.state, ship, failed, self.now(), cfg)
+            log.info("%s finished its %s order%s", ship, leg.side, f" ({failed})" if failed else "")
+            if leg.side == "sell":
+                await Sale(self.hq, self.state, self.look, cfg, self.now()).follow(ship, leg, wrong)
+            save(self.state, self.path, self.now())  # an order just started is not lost by a stop
+
+    def pause(self) -> float:
+        """Seconds to the next tick: short while a sale waits on each transaction."""
+        cfg = self.settings()
+        return cfg.sale_tick_seconds if any(leg.stage for leg in self.state.legs.values()) else cfg.tick_seconds

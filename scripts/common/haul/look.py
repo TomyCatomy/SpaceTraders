@@ -3,8 +3,9 @@ from datetime import UTC, datetime, timedelta
 
 from scripts.common.haul.config import HaulConfig
 from scripts.common.haul.hq import HaulHq
+from scripts.common.haul.impact import Impact
 from scripts.common.haul.model import Flow, Quote
-from scripts.common.haul.settle import SKIP
+from scripts.common.haul.record import SKIP
 from scripts.common.haul.universe import Universe
 
 GATE_AGE = 3600.0
@@ -27,7 +28,7 @@ class Look:
         unread = [s for s, at in self._read.items() if not at]
         oldest = sorted((s for s, at in self._read.items() if at), key=self._read.get)
         for system in unread + oldest[:cfg.refresh_per_tick]:
-            await self._markets(system, stamp)
+            await self.read(system, stamp)
         await self._trades(now)
 
     async def _map(self, homes: set[str], cfg: HaulConfig) -> None:
@@ -50,7 +51,8 @@ class Look:
                     seen.add(c.system)
                     todo.append(c.system)
 
-    async def _markets(self, system: str, stamp: float) -> None:
+    async def read(self, system: str, stamp: float) -> None:
+        """The system's markets as HQ has them now."""
         for read in await self.hq.market_reads_full(system):
             if read.prices_at is None or not read.market.tradeGoods:
                 continue
@@ -75,3 +77,7 @@ class Look:
 
     def flows(self) -> list[Flow]:
         return list(self._flows.values())
+
+    def impact(self, cfg: HaulConfig, planned: list[Flow] = []) -> Impact:
+        """Prices as moved by our trades made (and `planned`)."""
+        return Impact(cfg, self.flows() + planned)

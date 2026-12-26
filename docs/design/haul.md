@@ -18,7 +18,8 @@ Meanwhile about 160 disjoint (market, good) pairs across systems were each worth
 
 ## What it does
 
-- A free freighter with cargo sells it where `revenue - ship_value x seconds - request_cost x requests` is highest.
+- A free freighter with cargo sells it where `revenue - ship_value x seconds - request_cost x requests` is highest,
+  among the markets "Selling: the floor" allows.
 - An empty one takes the (buy market, sell market) pair with the highest `(profit - request_cost x requests) /
   seconds`, reposition included, up to `max_jumps` (4) away, the hold filled with several goods, tranche by tranche.
 - Prices move with our trades (buying 7-12 % per `tradeVolume`, selling 4 %) and recover with a 75 min half-life,
@@ -28,11 +29,44 @@ Meanwhile about 160 disjoint (market, good) pairs across systems were each worth
   30 % less where another ship has the claim.
 - Prices up to 6 h old are used, less 1 % of the margin per hour: untraded prices moved 0 % at the median and 5 % at
   the 90th percentile over 5-8 h.
-- Each leg is a `sequence` actor: `travel` (through the gates) then `acquire_buy` with a price ceiling, or
-  `sell_cargo`. HQ finishes it without the script. Legs ask for the `AHEAD` request priority, as large-hold trade
+- Each order is a `sequence` actor, which HQ finishes without the script. A purchase: `travel` (through the gates),
+  then `acquire_buy` with a price ceiling (`stop_above`: the last planned transaction's price x 1.07, checked on a
+  fresh read before every transaction). A sale: `travel` and `fetch_market`, then one order a transaction. Orders ask for the `AHEAD` request priority, as large-hold trade
   actors do (an HQ without that option runs them at normal priority).
 - It takes ships with a hold of `min_cargo` (200) or more: removes them from their trade pool (after the round) and
   holds them, so `scripts.expand` and the dispatcher's rules leave them alone.
+
+## Selling: the floor
+
+Code: `floor.py` (pure), `sale.py`. Scripts only: HQ needs no change (`sell_cargo` is posted with its plan and a `limit`
+of one transaction, `planned: true`, followed by `fetch_market`).
+
+- Nothing is sold before the price is read on arrival, and each further transaction waits for the read after the last
+  one. While a sale is under way the script ticks every `sale_tick_seconds` (5 s).
+- A unit is sold if the price is at least `min(max(sale_keep x paid, sale_alt_share x net), gross)`: `net` is the most
+  another market nets a unit (jumps, ship time and requests off), `gross` the best price known elsewhere. So it keeps
+  60 % of the cost while anyone may pay more, moves on for a clearly better market, and never refuses a price nobody
+  else is known to beat. The buy market counts only when no other market can be reached.
+- Below the floor the market is given up (`refused`, one of `tries`) and the rest stays aboard, the haul still open.
+  After `sale_tries` (2), or with no market left to try, there is no floor and whatever pays most takes the goods, so
+  nothing is stranded or goes round in a loop. A failed sale order counts as a try too.
+- Choosing the market: never the one the goods were bought at while another takes them; markets paying under
+  `sale_keep` of the cost are passed over; the planned market is left only for one paying `planned_share` (0.9) of it
+  or more. Prices older than `price_age` are used only when there are no others.
+
+Why (live, 2026-12-26 00:40-13:20, 183 hauls, net 17.6M, 38 losses of -6.1M):
+
+- RELIC_TECH: quoted 47,623, 11,827 on arrival, then 1. 18 units sold for 213k, 36 for 36 credits (-1.72M).
+- Six hauls ended where they began (-838k): the sale's ranking charged 400 credits a second of travel and ignored what
+  the goods cost, so a modest load was dumped on its exporter.
+
+Replayed through this code: the six round trips are prevented (about +950k by cached quotes, four turned profitable);
+RELIC is refused at its first transaction and goes back to its exporter (about +700k, still a loss); no profitable haul
+loses a sale. Not helped: 2 ANTIMATTER loads (-2.0M, fixed before), 18 sales above the floor (-1.34M) and 11 purchases
+that bought nothing after the price passed the ceiling (-205k, jumps only).
+
+Open: most of the rest is a quote that was wrong on arrival (AI_MAINFRAMES 44k quoted, 24k then 16k; -545k) or a thin
+margin eaten by jumps. Typical moves match the model (sales: median 2 %, p90 5 % a `tradeVolume`), the tail does not.
 
 ## Backtest
 

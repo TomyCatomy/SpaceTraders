@@ -4,9 +4,16 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
+from scripts.common.haul.hq import Detail
 from scripts.common.progress import save_record
 
 KEPT = 2000
+SKIP = ("FUEL",)  # ANTIMATTER is cargo like any good (a jump buys its own, as ledger kind JUMP)
+
+
+def cargo_of(detail: Detail | None) -> dict[str, int]:
+    """What is aboard to sell."""
+    return {} if detail is None else {i.symbol: i.units for i in detail.cargo.inventory if i.symbol not in SKIP}
 
 
 class Running(BaseModel):
@@ -21,6 +28,7 @@ class Running(BaseModel):
     cost: int = 0  # what a purchase leg plans to spend
     started_at: datetime
     flows: list[tuple[str, str, str, int, float]] = []  # planned trades: market, good, side, units, when
+    stage: str = ""  # of a sale: "look" (the way and a price read), then "lot" (a transaction); "": a whole order
 
 
 class Haul(BaseModel):
@@ -33,6 +41,10 @@ class Haul(BaseModel):
     requests: int
     started_at: datetime
     finished_at: datetime
+    paid: dict[str, int] = {}  # good -> what a unit cost
+    planned: str | None = None  # the sale market planned when it was bought
+    refused: list[str] = []  # markets given up: their price was under the floor
+    tries: int = 0  # ... and failed sales: at `sale_tries` there is no floor
 
 
 class State(BaseModel):

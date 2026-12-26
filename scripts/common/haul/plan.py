@@ -50,15 +50,17 @@ class Planner:
     def sales_of(self, ship: Ship, cargo: dict[str, int], avoid: set[str] = frozenset()) -> list[Leg]:
         """Where to sell what is aboard, best first: most revenue, less the ship's time and requests (no minimum:
         the goods are bought)."""
-        markets = sorted({q.market for good in cargo for q in self._dearest(good)} - set(avoid))
-        found = [leg for market in markets if (leg := self._sale(ship, market, cargo))]
+        markets = sorted({q.market for good in cargo for q in self.dearest(good)} - set(avoid))
+        found = [leg for market in markets if (leg := self.sale(ship, market, cargo))]
         return sorted(found, key=lambda leg: -leg.score)
 
-    def _dearest(self, good: str) -> list[Quote]:
-        offers = [q for goods in self.universe.quotes.values() if (q := goods.get(good))]
+    def dearest(self, good: str) -> list[Quote]:
+        """The best payers of `good` quoted within `price_age`; with none, however old the quote."""
+        known = [q for goods in self.universe.quotes.values() if (q := goods.get(good))]
+        offers = [q for q in known if q.at >= self.now - self.cfg.price_age] or known
         return sorted(offers, key=lambda q: -q.sell)[:SELL_MARKETS]
 
-    def _sale(self, ship: Ship, market: str, cargo: dict[str, int]) -> Leg | None:
+    def sale(self, ship: Ship, market: str, cargo: dict[str, int]) -> Leg | None:
         way = self.universe.travel(ship.waypoint, market, ship.speed, self.cfg)
         if way is None:
             return None

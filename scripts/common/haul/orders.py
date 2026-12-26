@@ -1,7 +1,8 @@
-"""A leg as the actor HQ runs: travel through the gates, then buy with a price ceiling, or sell there."""
+"""A leg as the actors HQ runs: travel through the gates, then buy with a price ceiling; or travel and read the market,
+then one sale transaction an order, the market read after each (`sale.py` decides on the next)."""
 from typing import Any
 
-from scripts.common.haul.model import Leg
+from scripts.common.haul.model import Leg, system_of
 
 
 def _travel(ship: str, dest: str, via: tuple[str, ...]) -> dict[str, Any]:
@@ -19,6 +20,17 @@ def buy_order(ship: str, leg: Leg) -> dict[str, Any]:
     return _sequence(ship, [_travel(ship, leg.buy, leg.via_buy), *buys])
 
 
+def _read(market: str) -> dict[str, Any]:
+    return {"kind": "fetch_market", "system": system_of(market), "waypoint": market}
+
+
 def sell_order(ship: str, leg: Leg) -> dict[str, Any]:
-    sell = {"kind": "sell_cargo", "ship": ship, "markets": [leg.sell], "burn": True}
-    return _sequence(ship, [_travel(ship, leg.sell, leg.via_sell), sell])
+    """The way there and a fresh price: nothing is sold before it is seen."""
+    return _sequence(ship, [_travel(ship, leg.sell, leg.via_sell), _read(leg.sell)])
+
+
+def lot_order(ship: str, market: str, lots: dict[str, int]) -> dict[str, Any]:
+    """One transaction of each good (`lots`: units, at most its tradeVolume): a `sell_cargo` given its plan."""
+    sell = {"kind": "sell_cargo", "ship": ship, "planned": True, "plan": dict.fromkeys(lots, market),
+            "limit": lots, "burn": True}
+    return _sequence(ship, [sell, _read(market)])

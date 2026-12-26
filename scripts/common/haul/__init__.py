@@ -5,12 +5,14 @@ HQ's HTTP API (design and backtest: docs/design/haul.md). `python -m scripts.hau
 
 Each tick an idle freighter gets one leg: with goods aboard a sale (the market paying best per hour, jumps included),
 else a purchase at the market whose (buy, sell) pair earns most per hour, filled with several goods. Both legs are
-plain `sequence` actors (travel through the gates, then `acquire_buy` with a price ceiling, or `sell_cargo`), so HQ
-finishes them without the script, and a restarted script carries on from what the ships hold. The ships are held, so
+plain `sequence` actors, so HQ finishes each without the script and a restarted script carries on from what the ships
+hold: a purchase is the way through the gates and `acquire_buy` with a price ceiling; a sale is the way and a market
+read, then one `sell_cargo` transaction an order while the price is at or above a floor (`floor.py`,
+`sale.py`). The ships are held, so
 no other automation takes them.
 
-Submodules: `config`, `model`, `impact`, `claims`, `universe`, `pairs`, `deal`, `plan` (pure); `hq`, `look`, `orders`,
-`fleet`, `controller`, `dispatch`, `settle`, `record`, `service`.
+Submodules: `config`, `model`, `impact`, `claims`, `universe`, `pairs`, `deal`, `plan`,
+`floor` (pure); `hq`, `look`, `orders`, `fleet`, `controller`, `dispatch`, `sale`, `settle`, `record`, `service`.
 """
 from scripts.common.haul.config import HaulConfig
 from scripts.common.haul.controller import HaulController

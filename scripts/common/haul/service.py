@@ -83,7 +83,7 @@ class HaulService:
             if not await self._tick(controller):
                 return False
             written = _written(self.report)
-            await self._pause(stop, self.settings().tick_seconds)
+            await self._pause(stop, controller.pause())
         return True
 
     async def _tick(self, controller: HaulController) -> bool:

@@ -4,14 +4,13 @@ from datetime import datetime
 
 from scripts.common.haul.claims import claim, claimed, prune
 from scripts.common.haul.config import HaulConfig
+from scripts.common.haul.floor import candidates, final
 from scripts.common.haul.hq import Detail, HaulHq, Vessel
-from scripts.common.haul.impact import Impact
 from scripts.common.haul.look import Look
 from scripts.common.haul.model import Flow, Leg, Ship
 from scripts.common.haul.orders import buy_order, sell_order
 from scripts.common.haul.plan import Planner
-from scripts.common.haul.record import Running, State
-from scripts.common.haul.settle import SKIP
+from scripts.common.haul.record import Running, State, cargo_of
 
 log = logging.getLogger("haul")
 
@@ -24,7 +23,7 @@ class Dispatch:
         self.state.avoid = {k: at for k, at in self.state.avoid.items() if at > self.now}
         prune(self.state.claims, self.now)
         read = [(vessel, await self.hq.detail(vessel.symbol)) for vessel in free]
-        for vessel, detail in sorted(read, key=lambda r: not _cargo(r[1])):  # sales first: their goods are bought
+        for vessel, detail in sorted(read, key=lambda r: not cargo_of(r[1])):  # sales first: their goods are bought
             await self._ship(vessel, detail)
 
     async def _ship(self, vessel: Vessel, detail: Detail | None) -> None:
@@ -33,19 +32,30 @@ class Dispatch:
             self.state.notes[symbol] = "HQ has not read the ship"
             return
         ship = Ship(symbol, detail.nav.waypointSymbol, vessel.cargo.capacity, detail.engine.speed)
-        cargo = _cargo(detail)
+        cargo = cargo_of(detail)
         avoid = {k.split(" ", 1)[1] for k in self.state.avoid if k.startswith(symbol + " ")}
         if cargo:
-            legs = self._planner(claimed(self.state.claims, but=symbol)).sales_of(ship, cargo, avoid)
-            await self._start(ship, "sell", legs, sell_order)
+            await self._start(ship, "sell", self._sales(ship, cargo, avoid), sell_order)
             return
-        self.state.open.pop(symbol, None)
+        if (haul := self.state.open.pop(symbol, None)) is not None:
+            self.state.finish(haul)  # its goods are gone
         legs = self._planner(claimed(self.state.claims)).purchases(ship, await self._funds())
         await self._start(ship, "buy", [leg for leg in legs if leg.buy not in avoid], buy_order)
 
+    def _sales(self, ship: Ship, cargo: dict[str, int], avoid: set[str]) -> list[Leg]:
+        """Where the goods aboard may go: not to a market given up, unless there is no other (then for good)."""
+        planner = self._planner(claimed(self.state.claims, but=ship.symbol))
+        haul = self.state.open.get(ship.symbol)
+        given_up = set(haul.refused) if haul and not final(haul, self.cfg) else set()
+        legs = planner.sales_of(ship, cargo, avoid | given_up)
+        if not legs and given_up:
+            haul.tries = self.cfg.sale_tries
+            legs = planner.sales_of(ship, cargo, avoid)
+        return candidates(legs, haul, self.cfg)
+
     def _planner(self, taken: frozenset) -> Planner:
         planned = [Flow(*f, planned=True) for leg in self.state.legs.values() for f in leg.flows]
-        impact = Impact(self.cfg, self.look.flows() + planned)
+        impact = self.look.impact(self.cfg, planned)
         return Planner(self.look.universe, impact, self.cfg, self.now.timestamp(), taken)
 
     async def _funds(self) -> float:
@@ -73,10 +83,6 @@ class Dispatch:
                        goods=[lot.good for lot in leg.lots],
                        expected=haul.expected if haul else leg.profit if side == "buy" else 0,
                        requests=leg.requests if side == "sell" else max(8, leg.requests // 2),
+                       stage="look" if side == "sell" else "",
                        cost=sum(lot.cost for lot in leg.lots), started_at=self.now,
                        flows=[(f.market, f.good, f.side, f.units, f.at) for f in leg.flows])
-
-
-def _cargo(detail: Detail | None) -> dict[str, int]:
-    """What is aboard to sell."""
-    return {} if detail is None else {i.symbol: i.units for i in detail.cargo.inventory if i.symbol not in SKIP}
