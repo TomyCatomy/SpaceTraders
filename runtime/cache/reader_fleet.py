@@ -29,6 +29,13 @@ class _FleetReader:
             row = session.get(ShipRow, symbol)
             return None if row is None else Cached(Ship.model_validate_json(row.data), row.fetched_at)
 
+    def ship_written_back(self, symbol: str) -> Cached[Ship] | None:
+        """The ship with every write-back applied, dated by its last full read (`fetched_at` is that of its stalest
+        part, which an action that never touches a part, e.g. a probe's cargo, leaves old)."""
+        with Session(self.engine) as session:
+            row = session.get(ShipRow, symbol)
+            return None if row is None else Cached(Ship.model_validate_json(row.data), row.read_at)
+
     def ships(self, system: str | None = None, waypoint: str | None = None) -> list[Cached[Ship]]:
         """Cached ships, optionally only those last seen in `system` / at (or flying to) `waypoint`."""
         query = select(ShipRow).order_by(ShipRow.symbol)

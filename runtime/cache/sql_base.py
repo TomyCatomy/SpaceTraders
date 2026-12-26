@@ -98,7 +98,8 @@ def _store_contracts(session: Session, request: Any, contracts: list, at: dateti
 
 
 _READS: dict[str, Callable[[_SqlCacheBase, Any], Any]] = {
-    "fetch_ship": lambda cache, request: cache.reader.ship(request.ship),
+    "fetch_ship": lambda cache, request: (cache.reader.ship_written_back(request.ship) if request.written_back
+                                          else cache.reader.ship(request.ship)),
     "fetch_ships": lambda cache, request: cache.reader.fleet(),
     "fetch_waypoints": lambda cache, request: cache.reader.waypoints(request.system, request.traits),
     "fetch_agent": lambda cache, request: cache.reader.agent(cache.agent_symbol),

@@ -67,6 +67,7 @@ class TravelState(TradingTrip):
     fuel: int | None = None
     fuel_capacity: int | None = None
     speed: int | None = None
+    written_back: bool = False  # the plan comes from the cached ship (look.py), not from a read
     flight_mode: str | None = None
     cargo_room: int = 0  # free units in the hold
     cargo_fuel: int = 0  # FUEL units in the hold
@@ -129,9 +130,10 @@ class TravelState(TradingTrip):
             self.cargo_fuel = done.cargo_fuel
 
     def step_failed(self, failed: BaseState) -> Outcome:
-        """Replan around a hop that failed for lack of fuel or after its retries, at most MAX_HOP_FAILURES times."""
-        recoverable = failed.status is Status.FAILED and (failed.error_code == INSUFFICIENT_FUEL
-                                                           or not failed.failed_permanently)
+        """Replan around a hop that failed for lack of fuel or after its retries, or any hop planned from the cached
+        ship (it may have been wrong), at most MAX_HOP_FAILURES times."""
+        recoverable = failed.status is Status.FAILED and (self.written_back or failed.error_code == INSUFFICIENT_FUEL
+                                                          or not failed.failed_permanently)
         if not recoverable or self.hop_failures >= MAX_HOP_FAILURES:
             raise ChildFailed(f"hop to {failed.dest} failed: {failed.last_error}")
         self.hop_failures += 1

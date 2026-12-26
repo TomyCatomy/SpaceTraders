@@ -4,6 +4,7 @@ from actors.jump import system_of
 from actors.routing import distance
 from actors.sequence import sequence_done_step, sequence_next
 from actors.travel.journey import JourneyState
+from actors.travel.look import fetch_ship, usable
 from actors.travel.plan import _plan, _price_fuel, _see_ship
 from actors.travel.state import STATIC_MAX_AGE, NoRouteError, TravelPhase, TravelState
 from actors.travel.trading import opted_in, stopped, unloaded
@@ -16,12 +17,12 @@ _TRIP_OPTIONS = ("keep_escape_fuel", "drift_escape", "allow_drift", "allow_burn"
                  "fuel_price", "trade")  # passed on to both legs of a Journey
 
 
-async def fetch_ship(s: TravelState, ctx: StepContext) -> Outcome:
-    return Call(FetchShipState(ship=s.ship), then=TravelPhase.WAYPOINTS)
-
-
 async def fetch_waypoints(s: TravelState, ctx: StepContext) -> Outcome:
-    _see_ship(s, finished_sub(s, FetchShipState).result)
+    fetched = finished_sub(s, FetchShipState)
+    if fetched.from_cache and not usable(s.dest, fetched.result.nav):
+        return Call(FetchShipState(ship=s.ship), then=TravelPhase.WAYPOINTS)
+    s.written_back = fetched.from_cache
+    _see_ship(s, fetched.result)
     s.trade = s.trade or opted_in(ctx, s.ship)
     if not s.dest.startswith(f"{s.system}-"):
         return _journey(s)
@@ -76,6 +77,7 @@ async def replan(s: TravelState, ctx: StepContext) -> Outcome:
 
 async def replanned(s: TravelState, ctx: StepContext) -> Outcome:
     _see_ship(s, finished_sub(s, FetchShipState).result)
+    s.written_back = False
     s.replans += 1
     return _plan(s)
 
@@ -113,6 +115,7 @@ class TravelTo(Actor[TravelState]):
             return
         ship = await ctx.api.fleet.get_ship(s.ship)
         note_ship(ctx, ship)
+        s.written_back = False
         _see_ship(s, ship)
         if s.location not in {s.origin, *(h.waypoint for h in s.hops)}:
             s.replans += 1  # off the planned route (counted for observability; the replan is the same either way)

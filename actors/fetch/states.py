@@ -59,6 +59,7 @@ class FetchListState(FetchState):
 class FetchShipState(FetchState):
     kind: Literal["fetch_ship"] = "fetch_ship"
     ship: str
+    written_back: bool = False  # `max_age` counts from the last full read: newer action responses are written back
     result: Ship | None = None
 
 
