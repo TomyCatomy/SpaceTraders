@@ -1,5 +1,6 @@
 """ScoutProbe: one probe parks at or rotates through its markets and re-reads them once per refresh."""
 from actors.fetch import FetchMarketState, FetchShipState, FetchShipyardState, FetchWaypointsState
+from actors.scout import errand
 from actors.scout.assign import MAX_FAILURES_IN_ROW, ScoutError, _is_marketplace
 from actors.scout.here import here_done, here_due, here_shipyard_done, located, read_here, read_here_shipyard
 from actors.scout.probe_state import ProbePhase, ScoutProbeState
@@ -30,7 +31,10 @@ async def travel(s: ScoutProbeState, ctx: StepContext) -> Outcome:
         return Call(FetchWaypointsState(system=s.system, max_age=STATIC_MAX_AGE), then=ProbePhase.DISCOVERED)
     if s.position is None:  # not known (just started, or after a failed trip): no leaving before reading it
         return Call(FetchShipState(ship=s.ship), then=ProbePhase.LOCATED)
-    if (s.current is None or s.current in s.skipped) and not due_now(s, ctx):
+    held = errand.take(s, ctx)
+    if held is not None:
+        return held
+    if not s.errand and (s.current is None or s.current in s.skipped) and not due_now(s, ctx):
         return ProbePhase.TRAVEL  # nothing is due: asleep until the next round
     _begin(s, ctx)
     if s.current == s.position:
@@ -60,11 +64,15 @@ async def arrived(s: ScoutProbeState, ctx: StepContext) -> Outcome:
         s.position = None  # read the ship again before the next trip
         return _failed(s, ctx, "trip to", trip)
     s.arrived, s.position = True, s.current
+    if errand.elsewhere(s, ctx) or errand.arrived_at_errand(s, ctx):
+        return ProbePhase.TRAVEL  # off to the errand, or waiting there for its timed read
     return ProbePhase.READ
 
 
 async def read(s: ScoutProbeState, ctx: StepContext) -> Outcome:
     _begin(s, ctx)
+    if errand.elsewhere(s, ctx):
+        return ProbePhase.TRAVEL
     return Call(FetchMarketState(system=s.system, waypoint=s.current, max_age=None), then=ProbePhase.READ_DONE)
 
 
@@ -115,6 +123,10 @@ class ScoutProbe(Actor[ScoutProbeState]):
         ProbePhase.SHIPYARD_DONE: shipyard_done,
     }
     priority = Priority.BACKGROUND
+
+    @classmethod
+    def priority_for(cls, state: ScoutProbeState) -> int:
+        return errand.priority(state, cls.priority)
 
     @staticmethod
     def is_permanent(error: Exception) -> bool:

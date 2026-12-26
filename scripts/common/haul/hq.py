@@ -138,6 +138,18 @@ class HaulHq(HqClient):
     async def release(self, ships: list[str]) -> bool:
         return (await self._post("/fleet/ships/release", {"ships": ships}))[0] < 300
 
+    async def want_reads(self, owner: str, reads: list[dict[str, Any]]) -> bool:
+        """Replace `owner`'s timed reads. False: this HQ has no such route."""
+        try:
+            response = await self._http.put(f"/scouting/wanted/{owner}", json={"reads": reads})
+        except Exception as error:
+            raise HqUnavailable(f"PUT /scouting/wanted: {type(error).__name__}") from error
+        if response.status_code in (404, 405):
+            return False
+        if response.status_code >= 300:
+            raise HqUnavailable(f"PUT /scouting/wanted: {response.status_code}")
+        return True
+
     async def _post(self, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         try:
             response = await self._http.post(path, json=body)

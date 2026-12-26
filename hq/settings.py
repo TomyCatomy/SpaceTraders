@@ -42,6 +42,10 @@ class HQSettings:
     - HQ_BACKGROUND_SHARE (0.5): share of contested API slots that BACKGROUND work (exploring, scouting) gets while
       income requests also wait, with MOVEMENT ahead of INCOME and overdue requests served whatever their priority;
       0: strict priority, which can starve a class (client/scheduler/request_queue.py).
+    - HQ_TIMED_READS_PER_MINUTE (10): most timed market reads a minute (`PUT /scouting/wanted`); 0: off, and no
+      probe is sent on an errand.
+    - HQ_TIMED_READ_LEAD (60): seconds before the wanted moment the read is made.
+    - HQ_TIMED_MAX_ERRANDS (20): most probes away on errands at once.
     - SPACETRADERS_AGENT_TOKEN: required. HQ never registers a new agent.
     """
     host: str = "127.0.0.1"
@@ -54,6 +58,9 @@ class HQSettings:
     events_queue_size: int = 1000
     game_url: str = API_BASE_URL
     background_share: float = 0.5
+    timed_per_minute: int = 10
+    timed_lead: float = 60.0
+    timed_max_errands: int = 20
 
     @classmethod
     def from_env(cls, environ: dict[str, str] | None = None) -> "HQSettings":
@@ -69,4 +76,7 @@ class HQSettings:
                    events_heartbeat_seconds=float(env.get("HQ_EVENTS_HEARTBEAT", "15")),
                    events_queue_size=int(env.get("HQ_EVENTS_QUEUE", "1000")),
                    game_url=env.get("HQ_GAME_URL") or API_BASE_URL,
-                   background_share=float(env.get("HQ_BACKGROUND_SHARE") or "0.5"))
+                   background_share=float(env.get("HQ_BACKGROUND_SHARE") or "0.5"),
+                   timed_per_minute=int(env.get("HQ_TIMED_READS_PER_MINUTE") or "10"),
+                   timed_lead=float(env.get("HQ_TIMED_READ_LEAD") or "60"),
+                   timed_max_errands=int(env.get("HQ_TIMED_MAX_ERRANDS") or "20"))

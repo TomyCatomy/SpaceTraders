@@ -70,8 +70,12 @@ The `scout` job (`scout_job`, for the dispatcher) runs single balanced probes in
 docstring.
 
 Both run at BACKGROUND priority: each refresh is one request that waits behind income and movement requests.
+
+Errands (`errand.py`): a client may want a market fresh by a set time (`actors/timed_reads/`). A probe sent after one
+goes there at MOVEMENT priority (leaving out reads on the way), holds until HQ's timed read is made, and resumes.
 """
 from actors.scout.assign import DEFAULT_REFRESH, MAX_FAILURES_IN_ROW, assign_markets
+from actors.scout.errand import priority as errand_priority
 from actors.scout.job import is_probe, scout_job
 from actors.scout.markets import ScoutMarkets
 from actors.scout.markets_state import ScoutMarketsState, ScoutPhase, restart_backoff
@@ -86,7 +90,8 @@ from actors.scout.worth import FUEL_GOODS, has_route, idle_markets, probe_need, 
 __all__ = [
     "DEFAULT_REFRESH", "FUEL_GOODS", "MAX_FAILURES_IN_ROW", "ProbeView", "ScoutMarkets", "ScoutMarketsState",
     "ScoutPhase", "ScoutProbe", "ScoutProbeState", "ScoutingView", "Seat", "all_scouting_probes", "assign_markets",
-    "balanced_shares", "covered_markets", "has_route", "idle_markets", "is_probe", "probe_need", "restart_backoff",
+    "balanced_shares", "covered_markets", "errand_priority", "has_route", "idle_markets", "is_probe", "probe_need",
+    "restart_backoff",
     "rotation_cost", "scout_job", "scouting_probes", "scouting_view", "split_tour", "system_shares", "tour",
     "worth_coords",
 ]

@@ -37,6 +37,11 @@ class HaulConfig:
     sale_tick_seconds: float = 5.0  # ... while a sale is under way (it goes a transaction an order)
     refresh_per_tick: int = 8  # systems whose markets are read again each tick (the oldest first)
     failure_pause: float = 900.0  # a ship's failed pair is not tried again for this long
+    timed_reads: bool = True  # ask HQ to have the likely next markets freshly read at each decision (wanted.py)
+    timed_legs: int = 3  # the best this many next legs' markets are asked for, a decision
+    timed_price_age: float = 48 * 3600.0  # a price this old still ranks a market among them
+    timed_horizon: float = 1800.0  # decisions further ahead are not asked for yet
+    timed_replan: float = 120.0  # a running leg's markets are ranked again this often
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)

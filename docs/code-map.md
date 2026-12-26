@@ -205,6 +205,13 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   by the haul each round. Design notes in the packages' `__init__` docstrings; tests `test_supply_market*.py`,
   `test_market_drop.py`, `test_operations_supply_market.py`, `test_mcp_supply_market.py`.
 
+## `actors/timed_reads/`
+
+"Market X fresh by time T" (`docs/design/haul.md`): `board.py` (the wants by owner, in memory, and probe -> errand),
+`errands.py` (pure: which probe goes, and when it must leave). `hq/timed_reads.py` is the service (reads where a ship
+is, capped a minute; `hq/timed_places.py`, `hq/timed_wake.py`), `hq/routes/wanted.py` the routes;
+`actors/scout/errand.py` is the probe's side. `StepContext.errands` is the board.
+
 ## `actors/scrap/`
 
 - `actors/scrap/` – `ScrapShip` (`scrap_ship`): sell the hold (where possible), travel to a shipyard, `POST

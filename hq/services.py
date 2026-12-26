@@ -16,6 +16,7 @@ import httpx
 import actors
 from actors.dispatcher import Dispatcher, DispatcherPolicy
 from actors.fetch import FetchAgentState
+from actors.timed_reads import Board
 from client.agent import Agent
 from client.client import Client
 from client.contracts import Contracts
@@ -24,6 +25,7 @@ from client.httpx_wrapping.internal_client import InternalClient
 from client.scheduler import ApiScheduler
 from client.systems import Systems
 from hq.settings import HQSettings
+from hq.timed_reads import TimedReads, TimedSettings
 from runtime.actor import StepContext
 from runtime.api_usage import ApiUsageReader, ApiUsageRecorder
 from runtime.budget import Budget
@@ -46,6 +48,7 @@ class HQServices:
     api_usage: ApiUsageReader | None = None  # for /requests*; None: those endpoints answer 404
     budget: Budget | None = None  # for GET /budget and the attention items; None: no budget is wired (503)
     trade_settings: TradeSettings | None = None  # for /settings/trading
+    timed: TimedReads | None = None  # for /scouting/wanted
 
     def __post_init__(self) -> None:
         if self.events is None:
@@ -92,14 +95,17 @@ async def live_services(settings: HQSettings, wiring: Wiring | None = None) -> A
         cache = SqlFetchCache(store.engine, agent_symbol=agent.symbol)
         cache.store(FetchAgentState(result=agent, fetched_at=clock.now()))  # the token check's answer
         budget, trading = Budget(store.engine, clock), TradeSettings(store.engine)
-        context = StepContext(api, clock, cache=cache, budget=budget, trade_settings=trading)
+        context = StepContext(api, clock, cache=cache, budget=budget, trade_settings=trading, errands=Board())
         async with Supervisor(context, store) as supervisor:
             try:
                 dispatcher = await _started_dispatcher(supervisor, settings)
-                yield HQServices(dispatcher=dispatcher, cache=cache.reader, scheduler=scheduler,
-                                 agent_symbol=agent.symbol, clock=clock,
-                                 api_usage=ApiUsageReader(store.engine, recorder), budget=budget,
-                                 trade_settings=trading)
+                limits = TimedSettings.of(settings.timed_per_minute, settings.timed_lead, settings.timed_max_errands)
+                timed = TimedReads(context.errands, api, cache, supervisor, clock, limits)
+                async with timed.running():
+                    yield HQServices(dispatcher=dispatcher, cache=cache.reader, scheduler=scheduler,
+                                     agent_symbol=agent.symbol, clock=clock,
+                                     api_usage=ApiUsageReader(store.engine, recorder), budget=budget,
+                                     trade_settings=trading, timed=timed)
             finally:
                 supervisor.events.close()  # ends the dispatcher's lending task (and any other subscriber)
 

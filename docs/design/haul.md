@@ -112,3 +112,24 @@ sold.
   `min_margin` or lower `price_age`).
 - Off: `{"enabled": false}` in `--config` (read every tick): legs under way finish, then the ships are released and
   the script ends. Or stop the process and run it with `--release`.
+
+## Timed reads of the likely next markets
+
+A price the planner ranks on was, live, a median 26-41 min old for the chosen market (p90 146 min), and about 90 min for
+the markets of the best next legs. So for each leg under way `wanted.py` asks HQ to have those markets freshly read
+when the next decisions fall: the sale when the purchase ends, the next purchase when the sale does. The markets are
+the planner's own best `timed_legs` next legs, ranked with prices up to `timed_price_age` old, no age haircut and no
+profit minimum. The whole set is replaced every tick (`PUT /scouting/wanted/haul`).
+
+HQ (`actors/timed_reads/`, `hq/timed_reads.py`) reads each one `HQ_TIMED_READ_LEAD` (60 s) before the moment, at
+AHEAD priority, wherever one of our ships is, unless it was read within 240 s of the moment already. Where none is, a
+probe of that system is sent: it leaves only as early as it must (at most 240 s to spare), runs at MOVEMENT priority,
+skips reads on the way, holds until the read is made and goes on with its rounds. A market no probe can reach in time
+is left alone, unless its price is too old to use as it is (`required`): then a probe goes anyway.
+
+At most `HQ_TIMED_READS_PER_MINUTE` (10, of about 120 requests) timed reads and `HQ_TIMED_MAX_ERRANDS` (20) probes on
+errands. For five freighters expect about 2 timed reads a minute and a few movement requests more. `GET
+/scouting/wanted` shows what is wanted, whether it is fresh, and the probe sent.
+
+Off: `{"timed_reads": false}` in the script's `--config`, or `HQ_TIMED_READS_PER_MINUTE=0` on HQ. An HQ without the
+route is asked again every 10 minutes and otherwise ignored.

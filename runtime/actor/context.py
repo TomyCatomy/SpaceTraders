@@ -48,6 +48,7 @@ class StepContext:
     cache: "FetchCache | None" = None  # consulted and filled by the fetch actors (actors/fetch.py); None: no cache
     budget: "Budget | None" = None  # the one owner of the credits (runtime/budget/); None: spenders keep local floors
     trade_settings: "TradeSettings | None" = None  # None: the defaults
+    errands: Any = None  # the timed reads' `Board` (actors/timed_reads/); None: no probe is ever sent on an errand
     # Extra wait after `busy_until`. Arrival and cooldown times come from the server's clock but are waited out on
     # ours, which was measured 0.5-1 s ahead; without a margin the next step can reach the server too early.
     wait_margin: timedelta = timedelta(seconds=1)

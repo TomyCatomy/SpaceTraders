@@ -13,6 +13,7 @@ from scripts.common.haul.model import system_of
 from scripts.common.haul.record import load, save
 from scripts.common.haul.sale import Sale
 from scripts.common.haul.settle import settle
+from scripts.common.haul.wanted import Wanted
 
 log = logging.getLogger("haul")
 
@@ -23,6 +24,7 @@ class HaulController:
         self.hq, self.path, self.settings, self.now = hq, path, settings, now
         self.state = load(path, now())
         self.look = Look(hq)
+        self.wanted = Wanted(hq, self.look)
 
     async def tick(self) -> bool:
         """One look. False: switched off and every ship given back."""
@@ -48,7 +50,9 @@ class HaulController:
                 self.state.notes[ship.symbol] = why
         save(self.state, self.path, self.now())  # what was taken survives a stop in the middle of the tick
         if mine:
+            await self.wanted.reread([s.symbol for s in free], self.now())
             await Dispatch(self.hq, self.state, self.look, cfg, self.now()).run(free)
+            await self.wanted.publish(self.state, mine, cfg, self.now())
         save(self.state, self.path, self.now())
         return True
 
