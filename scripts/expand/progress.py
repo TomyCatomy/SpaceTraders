@@ -64,3 +64,5 @@ class ExpandProgress(Record):
     ship_fund: int = 0  # what is saved for the next trader or the jumps (budget.py)
     freighter_fund: int = 0  # what is saved for the next freighter
     freighter: FreighterPlan | None = None
+    claims_open: bool = True  # whether new systems are claimed (tiers/claims.py)
+    tiers: str = ""  # markets and oldest price per tier, as last worked out

@@ -1,5 +1,6 @@
 """`ExpandController`: each tick looks, records what was found, and takes the decisions."""
 import logging
+from datetime import datetime
 from pathlib import Path
 
 from scripts.common.actions import Action
@@ -21,6 +22,7 @@ from scripts.expand.report import summary
 from scripts.expand.route_trade import trading_off
 from scripts.expand.scrap import scrap_extractors
 from scripts.expand.survey import note_systems, survey
+from scripts.expand.tiers import Tiers
 
 
 class ExpandController(ScriptController):
@@ -30,6 +32,7 @@ class ExpandController(ScriptController):
                  stay: bool = False):
         super().__init__(rt, progress, cfg.tick_seconds, report)
         self.cfg, self.stay = cfg, stay  # stay: go on after DONE (HQ runs in this process)
+        self.tiers = Tiers(rt.hq, cfg, report)
 
     async def tick(self) -> bool:
         """One look and its decisions (none when HQ did not answer). True once DONE and not staying."""
@@ -42,6 +45,7 @@ class ExpandController(ScriptController):
             self.progress.reach(news.split(" ")[0], look.now)
         self.progress.money = measure(look, self.cfg)
         self.progress.idle_since = idle_since(look, self.progress)
+        refresh = await self._tiers(look)  # first: `decide` follows its claim rule
         for action in decide(look, self.progress, self.cfg):
             await self.apply(action, look.now)
         if look.gate_complete:  # until then the startup script tunes it
@@ -54,6 +58,8 @@ class ExpandController(ScriptController):
         await survey(self.rt.hq, look, self.progress, self.cfg)
         for action in await scrap_extractors(self.rt.hq, look, self.progress, self.cfg):
             await self.apply(action, look.now)  # before trading: it must find the extraction ended
+        for action in refresh:
+            await self.apply(action, look.now)
         actions = await self._trade(look)
         await keep_budgets(self.rt.hq, look, self.progress, self.cfg)
         for action in actions:
@@ -67,6 +73,21 @@ class ExpandController(ScriptController):
         self.progress.finished_at = (self.progress.finished_at or look.now) if done else None
         self.save()
         return done and not self.stay
+
+    async def _tiers(self, look: Look) -> list[Action]:
+        """The tiers' patch. A read HQ did not answer, or a fault here, must not stop the rest of the tick."""
+        try:
+            return await self.tiers.step(look, self.progress)
+        except HqUnavailable as error:
+            self.log.warning("no tiers this tick: %s", error)
+        except Exception:
+            self.log.exception("the tiers failed this tick")
+        return []
+
+    async def applied(self, action: Action, now: datetime) -> None:
+        if action.key == "tiers":
+            self.tiers.told(action)
+        await super().applied(action, now)
 
     async def _trade(self, look: Look) -> list[Action]:
         """The trading step's actions. A read HQ did not answer skips the step this tick, undoing what it noted for

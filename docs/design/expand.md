@@ -21,8 +21,8 @@ Like it, it is a pure client of HQ's HTTP API; what both need is in `scripts/com
 One `explore` operation. Its first probe is an earlier run's, else an idle one at home, else one taken from home
 scouting while another stays, else bought (once the expansion budget covers it).
 
-**There is no cap.** `max_systems` is set to a number nothing reaches (1,000,000; an exploration with another limit is
-lifted), `max_depth` to 1,000. A running exploration whose `max_depth`, `max_probes`, `max_probe_price`,
+**There is no cap**, only the claim rule ("Refresh tiers and claims"). While it allows claims, `max_systems` is set to a
+number nothing reaches (1,000,000; an exploration with another limit is lifted), `max_depth` to 1,000. A running exploration whose `max_depth`, `max_probes`, `max_probe_price`,
 `probe_time_value` or `reread_age` differ from the config is changed the same way. One probe order holds at most `max_probes` (5). No money formula or payback rule limits the claims: probes and jumps
 ask the budget, and get what the budgets ahead of the expansion budget leave. What still limits it is explore's own:
 built gates only, probe prices (at most 60,000, or `max_probe_price`, and under 3 times the cheapest known) and the
@@ -33,6 +33,38 @@ been left to claim for 15 min. An exploration stopped by hand is not started aga
 takes the claimed systems, gates and probes of every FAILED exploration not taken over yet, cancels the legs, trips
 and purchases left running for them (and its own purchases under way) and reads the probes where they are. A probe
 another actor holds by then is left to it; one stopped by hand (CANCELLED) is not taken over.
+
+## Refresh tiers and claims (`tiers/`, `tier_settings.py`)
+
+Each market has an age its prices may reach, instead of 60 min for all of them:
+
+| Tier | A market is in it when | Target |
+|---|---|---|
+| fast | a shuttle can trade it (a pair inside its system making 2,000 on 40 units) and the system has a shuttle or is among the best unharvested ones (idle + 5 + 10); or a haul leg uses it; or a freighter pair through it makes 150,000; or it was never priced (always read) | 50 min |
+| middle | its best freighter pair makes 60,000 (haul's `min_profit`) | 2 h |
+| slow | every other | 4 h (haul reads prices up to 6 h old) |
+
+The freighter pair value is from last known prices of any age (`freight.py`, a simplified copy of haul's: one 490 hold,
+export or exchange to import or exchange within 4 jumps, a price step per `tradeVolume`, less the jumps), so a newly
+read system promotes its old partner markets at once. A market moves to a faster tier at once, to a slower one only
+after 15 min in it. With under 3 h to the reset (the server's status) only the fast tier is read, under 1 h nothing.
+
+The script reads HQ's cache only (60 systems a tick after the first, which reads them all; no tiers until then),
+works the tiers out every 5 min in a thread (about 0.2 s for 2,800 markets) and sets them on the exploration
+(`market_ages`: the markets not at the default; `market_age_default`; live params, not kept in the operation record).
+The probes then read, each round (50 min apart), only the markets that would otherwise miss their target, the most
+overdue against it first when those do not fit, and sleep a round while none is due; a market not due is not re-read on
+leaving it either. A system gets probes for its markets weighted by how often each is read.
+
+**Claims**: new systems are claimed only while the good systems with no ship (read, no shuttle there or on its way,
+best route 100,000 an hour from prices under an hour old) number under the idle shuttles (no sale in 30 min) plus 5, and
+more than 12 h remain. Else `max_systems` is the number already claimed; claimed systems go on being read.
+
+**Settings** (`TierSettings`): the config's `tiers` object, and over it `tiers.json` next to `--report`, read again every
+tick (a bad file is ignored, the last good one kept). `{"enabled": false}` clears HQ's tiers: every market at
+`reread_age` again, as before. `{"claim_rule": false}`: claim without limit again. A stopped script leaves the last
+tiers on the exploration; `PATCH /operations/{id}` `{"params": {"market_ages": {}, "market_age_default": 0}}` clears
+them.
 
 ## Trading in every system (`markets/`)
 
