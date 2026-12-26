@@ -41,13 +41,17 @@ async def test_travel_with_the_sql_cache_reads_static_data_once():
         first_trip = len(server.calls)
         server.calls.clear()
         server.ships["SHIP-1"].fuel = 100  # enough to reach B2, not A1
+        seen = await make_api(server.transport()).fleet.get_ship("SHIP-1")
+        cache.note_ship(seen, server.clock.now())  # an action would have written the new fuel back
+        server.calls.clear()
 
         back = TravelState(ship="SHIP-1", dest="X1-TEST-A1")  # needs a fuel stop again: markets come from the cache
         supervisor.add(back)
         final = await supervisor.wait(back.actor_id)
     assert final.status is Status.DONE and final.fuel_stations == ["X1-TEST-A1", "X1-TEST-B2", "X1-TEST-G6"]
     assert not any(call.startswith("GET " + WAYPOINTS) for call in server.calls)
-    assert server.calls[0] == "GET " + SHIP and len(server.calls) == first_trip - (len(GATHER) - 1)
+    assert "GET " + SHIP not in server.calls  # the cached ship: what the first trip's actions wrote back
+    assert len(server.calls) == first_trip - len(GATHER)
     # the market at A1 was read with the ship there, so its fuel price is known
     assert [p.market for p in cache.reader.cheapest("FUEL")] == ["X1-TEST-A1"]
 

@@ -9,8 +9,8 @@ from scripts.expand.config import ExpandConfig
 from scripts.expand.hq import ExpandHq, Operation
 from scripts.expand.look import ENDED, Look
 from scripts.expand.markets.busy import busy
-from scripts.expand.markets.depth import ship_values
 from scripts.expand.markets.look_types import Markets, SystemTrade
+from scripts.expand.markets.values import set_values
 from scripts.expand.progress import ExpandProgress
 
 _TOOLS = ("MOUNT_MINING_LASER", "MOUNT_GAS_SIPHON", "MOUNT_SURVEYOR")
@@ -83,9 +83,7 @@ async def _rates(hq: ExpandHq, systems: dict[str, SystemTrade], progress: Expand
             rounds = [r for r in await hq.trade_rounds(s.pool.id, since) if r.ship != s.command]
             s.sizing = measure(rounds, look.now, len(s.members), cfg, elsewhere.get(s.system, 0.0))
             s.ratio = _ratio(rounds, look, cfg)
-        record = progress.markets.get(s.system)
-        routes = await hq.intra_routes(s.system, speed, hold, tank, cfg.price_age) if s.quote else []
-        s.values = ship_values(routes, 1.0 if record is None else record.factor, cfg)
+    await set_values(hq, systems, progress, look.now, cfg, (speed, hold, tank))
 
 
 def _ratio(rounds: list[TradeRound], look: Look, cfg: ExpandConfig) -> float | None:

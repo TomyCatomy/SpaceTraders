@@ -57,6 +57,7 @@ class TravelState(TradingTrip):
     time_value: float | None = None  # credits per second of the ship's time: rank routes by credits (None: by time)
     fuel_price: float | None = None  # credits per FUEL unit for that; None: the cheapest cached, set when planning
     allow_jump: bool = False  # a `dest` in another system: go through the gates (a Journey) instead of failing
+    jumps_next: bool = False  # a Journey's leg to the gate: the jump that follows reads the ship
     via: list[str] = []  # with allow_jump: the gates to jump to in turn (several jumps); []: one jump
 
     # The ship, as last seen. `location` is where it is, or where it is going while `arrival` is in the future.
@@ -67,6 +68,7 @@ class TravelState(TradingTrip):
     fuel: int | None = None
     fuel_capacity: int | None = None
     speed: int | None = None
+    written_back: bool = False  # the plan comes from the cached ship (look.py), not from a read
     flight_mode: str | None = None
     cargo_room: int = 0  # free units in the hold
     cargo_fuel: int = 0  # FUEL units in the hold
@@ -129,9 +131,10 @@ class TravelState(TradingTrip):
             self.cargo_fuel = done.cargo_fuel
 
     def step_failed(self, failed: BaseState) -> Outcome:
-        """Replan around a hop that failed for lack of fuel or after its retries, at most MAX_HOP_FAILURES times."""
-        recoverable = failed.status is Status.FAILED and (failed.error_code == INSUFFICIENT_FUEL
-                                                           or not failed.failed_permanently)
+        """Replan around a hop that failed for lack of fuel or after its retries, or any hop planned from the cached
+        ship (it may have been wrong), at most MAX_HOP_FAILURES times."""
+        recoverable = failed.status is Status.FAILED and (self.written_back or failed.error_code == INSUFFICIENT_FUEL
+                                                          or not failed.failed_permanently)
         if not recoverable or self.hop_failures >= MAX_HOP_FAILURES:
             raise ChildFailed(f"hop to {failed.dest} failed: {failed.last_error}")
         self.hop_failures += 1

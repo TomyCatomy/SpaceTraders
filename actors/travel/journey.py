@@ -58,7 +58,7 @@ class JourneyState(SequenceBase):
         if kind == "jump":
             return JumpState(ship=self.ship, gate=waypoint)
         last = index == len(self.legs) - 1
-        return TravelState(ship=self.ship, dest=waypoint, dock=self.dock and last, **self.trip)
+        return TravelState(ship=self.ship, dest=waypoint, dock=self.dock and last, jumps_next=not last, **self.trip)
 
     def step_done(self, done: BaseState) -> None:
         if isinstance(done, JumpState):

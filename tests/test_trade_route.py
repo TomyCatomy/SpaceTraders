@@ -23,7 +23,8 @@ def seeded_quotes(server: FakeServer, at=T0) -> dict[str, dict[str, Quote]]:
 
 
 def travel_calls(read_waypoints: bool = False) -> list[str]:
-    return ["GET " + SHIP, *(["GET " + WAYPOINTS] if read_waypoints else []), "POST " + SHIP + "/orbit",
+    """A leg's requests: no ship read, TravelTo starts from the cached ship."""
+    return [*(["GET " + WAYPOINTS] if read_waypoints else []), "POST " + SHIP + "/orbit",
             "POST " + SHIP + "/navigate", "POST " + SHIP + "/dock"]
 
 

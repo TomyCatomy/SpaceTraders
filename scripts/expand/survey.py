@@ -38,7 +38,9 @@ async def survey(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: Expand
     except HqUnavailable as error:
         log.warning("the systems were not read, tried again next tick: %s", error)
         return
-    await _routes(hq, progress)
+    if progress.routed_at is None or (look.now - progress.routed_at).total_seconds() >= cfg.survey_every:
+        progress.routed_at = look.now  # asked for again only then, answered or not
+        await _routes(hq, progress)
     progress.surveyed_at = look.now
 
 

@@ -2,7 +2,8 @@
 TravelTo: get a ship to any waypoint of its current system, refuelling on the way when one tank is not enough.
 
 1. Gather, each through a fetch sub-actor (actors/fetch.py; one API call each without a cache): the ship (position,
-   fuel, tank, engine speed, flight mode; always fresh); the system's waypoints (all pages, 20 per request; its traits
+   fuel, tank, engine speed, flight mode; the cached ship with its write-backs, else read, see `look.py`); the
+   system's waypoints (all pages, 20 per request; its traits
    show the marketplaces). Markets are read only as far as the plan needs them, one per `Call` (cursor on the state),
    nearest the destination first: a market sells fuel if FUEL is in its `exports` or `exchange`. Waypoints and
    markets accept cached answers up to STATIC_MAX_AGE old.
