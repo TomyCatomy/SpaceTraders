@@ -75,11 +75,13 @@ class ExpandController(ScriptController):
             return []
         progress = self.progress
         noted = progress.ship_fund, progress.freighter_fund, dict(progress.sent), dict(progress.moved)
+        dried = dict(progress.dried)
         try:
             actions = await trade(self.rt.hq, look, progress, self.cfg)
             return actions + await freighters(self.rt.hq, look, progress, self.cfg)
         except HqUnavailable as error:
             progress.ship_fund, progress.freighter_fund, progress.sent, progress.moved = noted
+            progress.dried = dried
             self.log.warning("no trading step this tick: %s", error)
             return []
 
