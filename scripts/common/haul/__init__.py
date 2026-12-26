@@ -13,6 +13,7 @@ no other automation takes them.
 
 Submodules: `config`, `model`, `impact`, `claims`, `universe`, `pairs`, `deal`, `plan`,
 `route` (further stops in the same systems),
+`chain` (a leg judged by the trades it starts),
 `floor` (pure); `hq`, `look`, `orders`, `fleet`, `controller`, `dispatch`, `sale`, `settle`, `record`, `service`.
 """
 from scripts.common.haul.config import HaulConfig

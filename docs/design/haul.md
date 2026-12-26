@@ -36,6 +36,41 @@ Meanwhile about 160 disjoint (market, good) pairs across systems were each worth
 - It takes ships with a hold of `min_cargo` (200) or more: removes them from their trade pool (after the round) and
   holds them, so `scripts.expand` and the dispatcher's rules leave them alone.
 
+## Options, all off by default
+
+Each is a key of `--config` (read every tick) and leaves today's behaviour when unset.
+
+- **`chain`** (`chain.py`; 1 = off) judges a purchase by the `chain` trades it starts: the best `chain_beam` first legs
+  (and the 4 most profitable) are each continued with the best unused trade from where the last one ends (bought within
+  `chain_reach` jumps), priced at the time the ship gets there. First legs whose chain expects under `chain_min_profit`
+  (50,000) together are dropped; the rest are ranked by the chain's profit (less requests) a second, a chain that runs
+  short counting `chain_gap` s per missing leg. `min_profit` no longer applies; a leg must still expect more than 0.
+  Only the first leg is started: the next is planned afresh. A decision takes 0.2-0.6 s of CPU on 500k price rows.
+- **`max_stops`** (`route.py`; 2 = off, 4 measured best): further markets of the buy and sell systems, a good's two
+  ends at a time, while the leg's score rises. A sale market that does not trade what is left is then no failed try.
+- **`widen_jumps`** (0 = off; 6): where no leg within `max_jumps` scores `widen_score`, look this far.
+
+Replayed on the recorded prices (five freighters, fleet M/h; EARLY = 3 h windows within 01-14 h UTC, LATE within
+11-16.3 h, when fat spreads near the ships were gone; differences under about 8 % are noise):
+
+| 2026-12-26 | EARLY | LATE |
+|---|---|---|
+| today's defaults | 3.26 | 0.58 |
+| `chain` 5, 50k | 2.98 | 0.54 |
+| `chain` 5, a losing first leg allowed | 2.98 | 0.60 |
+| no chain, `min_profit` 1 (the minimum per trip dropped) | 3.05 | 0.68 |
+| `age_haircut` 0.003 and `min_profit` 20000 (old code takes these) | not run | 0.67 |
+| `max_stops` 4, `widen_jumps` 6, `age_haircut` 0.003, `min_profit` 20000 | 3.27 | 1.31 |
+
+So the chain rule is no better than one trip at a time (its 50k floor almost never binds: chains expect hundreds of
+thousands), and nothing here helps while good spreads are plentiful. The last row's gain is in the drained market.
+
+The sim values the real haulers' own trades within 2.5 % of the ledger (164 hauls), but knows nothing of failures,
+request queueing or other agents. A planner that knew the prices it would find on arrival made only 4.5 M/h (EARLY),
+so about 6 M/h is beyond five freighters. Rejected in replay: a buy-quote age limit, a unit-price cap, a haircut per
+jump, ranking by `profit - rate x seconds`, two-leg lookahead, several sale transactions per price read (also unsafe
+in a collapse), more candidate pairs, more than 4 stops.
+
 ## Selling: the floor
 
 Code: `floor.py` (pure), `sale.py`. Scripts only: HQ needs no change (`sell_cargo` is posted with its plan and a `limit`

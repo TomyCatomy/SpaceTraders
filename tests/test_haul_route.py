@@ -13,7 +13,7 @@ from scripts.common.haul.orders import buy_order
 from scripts.common.haul.plan import Planner
 from scripts.common.haul.universe import Universe
 
-CFG = HaulConfig(age_haircut=0.0, min_profit=1_000)
+CFG = HaulConfig(age_haircut=0.0, min_profit=1_000, max_stops=4)
 NOW = 100_000.0
 SHIP = Ship("F1", "X1-H-M", 490, 30)
 
@@ -86,7 +86,7 @@ async def test_goods_of_two_markets_are_bought_and_sold_at_two_without_a_failed_
             actor, refused = await hq.start_leg({"kind": "fetch_market", "system": system, "waypoint": waypoint})
             assert refused is None, refused
             await finished(hq, actor)
-        script = controller(hq, found, tmp_path, lambda: CONFIG)
+        script = controller(hq, found, tmp_path, lambda: replace(CONFIG, max_stops=4))
         await ticking(script, lambda: script.state.hauls)
         sold = {(e.waypoint, e.good) for e in await script.hq.ledger(kind="SELL")}
 

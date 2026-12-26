@@ -1,6 +1,7 @@
 """Ranking legs: purchases by what (buy, sell) pairs earn per hour and per request, sales of cargo aboard alike."""
 from dataclasses import replace
 
+from scripts.common.haul.chain import Chain
 from scripts.common.haul.config import HaulConfig
 from scripts.common.haul.deal import fill
 from scripts.common.haul.impact import Impact
@@ -20,11 +21,14 @@ class Planner:
         self.far = replace(cfg, max_jumps=max(cfg.max_jumps, cfg.widen_jumps))  # the reach of a widened leg
         self.buys = by_good(universe, now - cfg.price_age, BUYS_FROM)
         self.sales = by_good(universe, now - cfg.price_age, SELLS_TO)
+        self.floor = cfg.min_profit if cfg.chain <= 1 else 1  # a chain's minimum is over its legs together
         self.reachable = 0  # pairs the last ship of `purchases` could fly, before the cut to BEST_PAIRS
 
     def purchases(self, ship: Ship, funds: float, avoid: set[tuple[str, str]] = frozenset()) -> list[Leg]:
         """Every worthwhile purchase leg for an empty ship, best first; from farther when nothing near pays well."""
         legs = self._purchases(ship, funds, avoid)
+        if self.cfg.chain > 1:
+            legs = Chain(self).rank(ship, legs, funds)
         if self.far.max_jumps == self.cfg.max_jumps or legs and legs[0].score >= self.cfg.widen_score:
             return legs
         wide = Planner(self.universe, self.impact, replace(self.far, widen_jumps=0), self.now, self.claimed)
@@ -36,7 +40,7 @@ class Planner:
         flown = pairs(self.buys, self.sales, self.cfg, ship.waypoint, self._reaches, ship.capacity, self.claimed)
         self.reachable, found = len(flown), []
         for (buy, sell), goods in flown[:BEST_PAIRS]:
-            if (buy, sell) not in avoid and (leg := self._leg(ship, buy, sell, goods, funds)):
+            if (buy, sell) not in avoid and (leg := self.leg(ship, buy, sell, goods, funds)):
                 found.append(leg)
         found.sort(key=lambda leg: -leg.score)
         if self.cfg.max_stops > 2:
@@ -48,19 +52,21 @@ class Planner:
     def _reaches(self, a: str, b: str) -> bool:
         return self.universe.reaches(a, b, self.cfg)
 
-    def _leg(self, ship: Ship, buy: str, sell: str, goods: list[tuple[Quote, Quote]], funds: float) -> Leg | None:
+    def leg(self, ship: Ship, buy: str, sell: str, goods: list[tuple[Quote, Quote]], funds: float,
+            start: float | None = None) -> Leg | None:
+        """The leg of one buy and one sell market, begun at `start` (now); None: it does not pay."""
         out = self.universe.travel(ship.waypoint, buy, ship.speed, self.cfg)
         way = self.universe.travel(buy, sell, ship.speed, self.cfg)
         if out is None or way is None:
             return None
-        buy_at = self.now + out[0]
+        buy_at = (self.now if start is None else start) + out[0]
         sell_at = buy_at + way[0] + self.cfg.overhead
         lots = fill(goods, self.impact, buy_at, sell_at, ship.capacity, min(funds, self.cfg.max_cost))
         if not lots:
             return None
         fare = self.universe.fare(ship.waypoint, out[1], self.cfg) + self.universe.fare(buy, way[1], self.cfg)
         profit = sum(lot.revenue - lot.cost for lot in lots) - fare
-        if profit < self.cfg.min_profit:
+        if profit < self.floor:
             return None
         flows = [Flow(buy, lot.good, "B", lot.units, buy_at) for lot in lots]
         flows += [Flow(sell, lot.good, "S", lot.units, sell_at) for lot in lots]

@@ -21,6 +21,7 @@ def by_market(offers: dict[str, list[Quote]], side: str, claimed: frozenset) -> 
 class Router:
     def __init__(self, planner):
         self.universe, self.impact, self.cfg, self.now = planner.universe, planner.impact, planner.cfg, planner.now
+        self.floor = planner.floor
         self.sources = by_market(planner.buys, "B", planner.claimed)
         self.sinks = by_market(planner.sales, "S", planner.claimed)
 
@@ -102,7 +103,7 @@ class Router:
             return None
         fare = universe.fare(ship.waypoint, out[1], cfg) + universe.fare(buys[-1], way[1], cfg)
         profit = sum(lot.revenue - lot.cost for lot in lots) - fare
-        if not lots or profit < cfg.min_profit:
+        if not lots or profit < self.floor:
             return None
         batches, jumps = sum(lot.batches for lot in lots), len(out[1]) + len(way[1])
         requests = 10 + 6 * jumps + 2 * batches + 4 * (len(buys) + len(sells) - 2)
