@@ -104,3 +104,31 @@ def test_a_haul_leg_goes_ahead_of_the_small_traders():
         assert SequenceActor.priority_for(state) == Priority.AHEAD
 
     assert SequenceActor.priority_for(state_from_dict({"kind": "sequence", "steps": []})) == Priority.INCOME
+
+
+def crowded() -> Universe:
+    """`universe()` plus more markets than any cut takes, all cheaper or dearer, in a system no gate leads to."""
+    found = universe()
+    for i in range(90):
+        cheap, dear = f"X1-Z-E{i}", f"X1-Z-I{i}"
+        found.coords |= {cheap: (i, 0), dear: (i, 5)}
+        found.set_market(cheap, [Quote(cheap, "IRON", "EXPORT", 10, 5, 100, NOW)])
+        found.set_market(dear, [Quote(dear, "IRON", "IMPORT", 9_100, 9_000, 100, NOW)])
+    return found
+
+
+def test_markets_out_of_a_ships_reach_do_not_crowd_out_those_within_it():
+    planner = Planner(crowded(), Impact(CFG), CFG, NOW)
+
+    legs = planner.purchases(Ship("F1", "X1-H-M", 490, 30), funds=10_000_000)
+
+    assert [(leg.buy, leg.sell) for leg in legs] == [("X1-A-M", "X1-H-M")]
+    assert planner.reachable == 1
+
+
+def test_cargo_aboard_still_finds_a_buyer_when_the_dearest_are_out_of_reach():
+    planner = Planner(crowded(), Impact(CFG), CFG, NOW)
+
+    legs = planner.sales_of(Ship("F1", "X1-A-M", 490, 30), {"IRON": 490})
+
+    assert legs[0].sell == "X1-H-M"

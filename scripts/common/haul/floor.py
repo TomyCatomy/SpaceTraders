@@ -24,7 +24,7 @@ def floors(planner: Planner, ship: Ship, cargo: dict[str, int], haul: Haul) -> d
 
 def _floor(planner: Planner, ship: Ship, good: str, units: int, haul: Haul) -> float:
     cfg = planner.cfg
-    markets = {q.market for q in planner.dearest(good)} - {ship.waypoint, *haul.refused}
+    markets = {q.market for q in planner.dearest(good, ship.waypoint)} - {ship.waypoint, *haul.refused}
     others = _sales(planner, ship, good, units, markets - {haul.buy})
     if not others and haul.buy in markets:  # where it was bought is the only other way out
         others = _sales(planner, ship, good, units, {haul.buy})

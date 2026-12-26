@@ -39,8 +39,12 @@ class Dispatch:
             return
         if (haul := self.state.open.pop(symbol, None)) is not None:
             self.state.finish(haul)  # its goods are gone
-        legs = self._planner(claimed(self.state.claims)).purchases(ship, await self._funds())
-        await self._start(ship, "buy", [leg for leg in legs if leg.buy not in avoid], buy_order)
+        planner = self._planner(claimed(self.state.claims))
+        legs = [leg for leg in planner.purchases(ship, await self._funds()) if leg.buy not in avoid]
+        if not legs:
+            log.info("%s idle at %s: %d trade pairs in reach, none worth a leg", symbol, ship.waypoint,
+                     planner.reachable)
+        await self._start(ship, "buy", legs, buy_order)
 
     def _sales(self, ship: Ship, cargo: dict[str, int], avoid: set[str]) -> list[Leg]:
         """Where the goods aboard may go: not to a market given up, unless there is no other (then for good)."""

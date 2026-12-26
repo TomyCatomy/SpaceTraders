@@ -16,14 +16,19 @@ class Planner:
         self.claimed = claimed  # (system, good, side) other legs have (claims.py)
         self.buys = by_good(universe, now - cfg.price_age, BUYS_FROM)
         self.sales = by_good(universe, now - cfg.price_age, SELLS_TO)
+        self.reachable = 0  # pairs the last ship of `purchases` could fly, before the cut to BEST_PAIRS
 
     def purchases(self, ship: Ship, funds: float, avoid: set[tuple[str, str]] = frozenset()) -> list[Leg]:
         """Every worthwhile purchase leg for an empty ship, best first."""
-        found = []
-        for (buy, sell), goods in pairs(self.buys, self.sales, self.cfg, BEST_PAIRS, ship.capacity, self.claimed):
+        flown = pairs(self.buys, self.sales, self.cfg, ship.waypoint, self._reaches, ship.capacity, self.claimed)
+        self.reachable, found = len(flown), []
+        for (buy, sell), goods in flown[:BEST_PAIRS]:
             if (buy, sell) not in avoid and (leg := self._leg(ship, buy, sell, goods, funds)):
                 found.append(leg)
         return sorted(found, key=lambda leg: -leg.score)
+
+    def _reaches(self, a: str, b: str) -> bool:
+        return self.universe.reaches(a, b, self.cfg)
 
     def _leg(self, ship: Ship, buy: str, sell: str, goods: list[tuple[Quote, Quote]], funds: float) -> Leg | None:
         out = self.universe.travel(ship.waypoint, buy, ship.speed, self.cfg)
@@ -50,13 +55,14 @@ class Planner:
     def sales_of(self, ship: Ship, cargo: dict[str, int], avoid: set[str] = frozenset()) -> list[Leg]:
         """Where to sell what is aboard, best first: most revenue, less the ship's time and requests (no minimum:
         the goods are bought)."""
-        markets = sorted({q.market for good in cargo for q in self.dearest(good)} - set(avoid))
+        markets = sorted({q.market for good in cargo for q in self.dearest(good, ship.waypoint)} - set(avoid))
         found = [leg for market in markets if (leg := self.sale(ship, market, cargo))]
         return sorted(found, key=lambda leg: -leg.score)
 
-    def dearest(self, good: str) -> list[Quote]:
-        """The best payers of `good` quoted within `price_age`; with none, however old the quote."""
-        known = [q for goods in self.universe.quotes.values() if (q := goods.get(good))]
+    def dearest(self, good: str, start: str) -> list[Quote]:
+        """The best payers of `good` in reach of `start` quoted within `price_age`; with none, however old."""
+        quoted = (q for goods in self.universe.quotes.values() if (q := goods.get(good)))
+        known = [q for q in quoted if self._reaches(start, q.market)]
         offers = [q for q in known if q.at >= self.now - self.cfg.price_age] or known
         return sorted(offers, key=lambda q: -q.sell)[:SELL_MARKETS]
 
