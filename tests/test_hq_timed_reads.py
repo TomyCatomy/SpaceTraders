@@ -125,3 +125,15 @@ async def test_a_read_kept_by_the_actors_counts_as_fresh():
         timed.supervisor.add(state)
         await timed.supervisor.wait(state.actor_id)
         assert timed.fresh(want(server, M1, 200)) and not timed.fresh(want(server, M1, 600))
+
+
+async def test_a_read_that_brought_no_prices_is_not_repeated_at_once():
+    async with service() as (timed, server):
+        server.ships["P1"].location = M2  # the cache still has it at M1
+        timed.want("t", [want(server, M1, 30)])
+        await ticked(timed)
+        await ticked(timed)
+        assert server.calls == [market_get(M1)]
+        server.clock.advance(31)
+        await ticked(timed)
+        assert server.calls == [market_get(M1)] * 2

@@ -32,7 +32,7 @@ async def travel(s: ScoutProbeState, ctx: StepContext) -> Outcome:
     if s.position is None:  # not known (just started, or after a failed trip): no leaving before reading it
         return Call(FetchShipState(ship=s.ship), then=ProbePhase.LOCATED)
     held = errand.take(s, ctx)
-    if held is not None:
+    if held is not errand.GO_ON:
         return held
     if not s.errand and (s.current is None or s.current in s.skipped) and not due_now(s, ctx):
         return ProbePhase.TRAVEL  # nothing is due: asleep until the next round

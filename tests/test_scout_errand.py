@@ -74,3 +74,10 @@ def test_priority_is_raised_while_any_probe_of_the_tree_is_on_an_errand():
     assert ScoutLeg.priority_for(leg) == Priority.BACKGROUND
     leg.sub.errand = True
     assert ScoutLeg.priority_for(leg) == ScoutProbe.priority_for(leg.sub) == Priority.MOVEMENT
+
+
+async def test_a_probe_whose_last_round_ends_on_an_errand_is_done(monkeypatch):
+    _, make = arranged(monkeypatch)
+    state = ScoutProbeState(ship="P1", system="X1-TEST", markets=[M3], refresh=REFRESH, max_rounds=1)
+    final, _ = await run_actor(make(), StateStore.in_memory(), state, cache=lambda store: SqlFetchCache(store.engine))
+    assert final.status is Status.DONE and final.rounds == 1

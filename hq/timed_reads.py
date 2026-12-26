@@ -20,6 +20,7 @@ from runtime.clock import Clock
 from runtime.supervisor import Supervisor
 
 log = logging.getLogger("timed_reads")
+RETRY = timedelta(seconds=30)
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,7 @@ class TimedReads:
         self.failed = 0
         self._recent: deque[datetime] = deque()
         self._reading: dict[str, asyncio.Task] = {}
+        self._tried: dict[str, datetime] = {}  # market -> the last timed read of it
         self._asked = asyncio.Event()
 
     def want(self, owner: str, wants: list[Want]) -> None:
@@ -67,8 +69,11 @@ class TimedReads:
                 return
             if now < want.by - self.settings.rules.lead or want.market in self._reading:
                 continue
+            if now - self._tried.get(want.market, now - RETRY) < RETRY:
+                continue  # it brought no prices (the ship had gone?): not again at once
             if ship_present(self.cache.reader, want.market, now):
                 self._recent.append(now)
+                self._tried[want.market] = now
                 self._reading[want.market] = asyncio.create_task(self.read(want.system, want.market))
 
     async def read(self, system: str, market: str) -> None:

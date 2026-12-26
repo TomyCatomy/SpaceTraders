@@ -9,6 +9,7 @@ from client.scheduler import Priority
 from runtime.actor import Outcome, StepContext
 
 HOLD_POLL = timedelta(seconds=15)
+GO_ON: Any = object()  # `take`: nothing to decide here (None already means the probe is done)
 
 
 def priority(state: Any, default: int) -> int:
@@ -42,19 +43,19 @@ def arrived_at_errand(s: ScoutProbeState, ctx: StepContext) -> bool:
 
 
 def take(s: ScoutProbeState, ctx: StepContext) -> Outcome:
-    """Aim at the errand, or hold there; None: go on as usual (towards `current`)."""
+    """Aim at the errand, or hold there; GO_ON: go on as usual (towards `current`)."""
     want = _want(s, ctx)
     if want is None:
         if not s.errand:
-            return None
+            return GO_ON
         s.errand = False
         if s.current != s.position:
             s.current = None  # the way there was not finished: choose again
-            return None
+            return GO_ON
         s.arrived = True
         return move_on(s, ctx)  # the market was read while we held
     s.errand, s.current, s.arrived = True, want.market, False
     if s.position != want.market:
-        return None
+        return GO_ON
     s.arrived, s.busy_until = True, ctx.clock.now() + HOLD_POLL
     return ProbePhase.TRAVEL
