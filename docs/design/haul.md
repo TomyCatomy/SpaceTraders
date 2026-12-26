@@ -36,7 +36,7 @@ sales are valued at the first price read after the ship would arrive, with our o
 
 | window 2026-12-25 13:30-23:30 | net | per ship-hour |
 |---|---|---|
-| what the freighters did (completed trades, jumps off) | 7.1M | 141k |
+| what the freighters did (completed trades, less jump costs) | 7.1M | 141k |
 | this planner | 28.9M | 577k |
 | pessimistic: recovery 4 h, sell impact doubled, buy impact up, unread prices -5 % / -10 %, 30 % slower | 7.1M | 142k |
 
