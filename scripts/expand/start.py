@@ -1,13 +1,13 @@
 """Starting the exploration: which probe goes first (pure)."""
 from scripts.common.actions import Action, wait
 from scripts.common.api import BuyDetail, BuyEntry, StartOperation
+from scripts.expand.claims import UNCAPPED
 from scripts.expand.config import ExpandConfig
 from scripts.expand.look import PROBE, Look
 from scripts.expand.money import numbers, room
 from scripts.expand.progress import ExpandProgress
 
 LABELS = ["expand"]
-UNCAPPED = 1_000_000  # max_systems: explore needs a number (its own default is 30)
 
 
 def seed(look: Look, progress: ExpandProgress) -> tuple[str | None, bool]:
@@ -38,9 +38,9 @@ def start(look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> Action:
     return Action("start", f"start exploring with {who}: {numbers(look, cfg)}", command)
 
 
-def params(cfg: ExpandConfig) -> dict:
+def params(cfg: ExpandConfig, max_systems: int = UNCAPPED) -> dict:
     """Set at the start, and kept on a running exploration (`decide.py`)."""
-    out = {"max_systems": UNCAPPED, "max_depth": cfg.max_depth, "max_probes": cfg.max_probes,
+    out = {"max_systems": max_systems, "max_depth": cfg.max_depth, "max_probes": cfg.max_probes,
            "probe_time_value": cfg.probe_time_value, "reread_age": cfg.reread_age}
     if cfg.max_probe_price is not None:
         out["max_probe_price"] = cfg.max_probe_price

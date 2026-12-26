@@ -64,3 +64,7 @@ class ExpandProgress(Record):
     ship_fund: int = 0  # what is saved for the next trader or the jumps (budget.py)
     freighter_fund: int = 0  # what is saved for the next freighter
     freighter: FreighterPlan | None = None
+    joined: dict[str, datetime] = {}  # trade pool member -> since when it was seen as one (markets/stale.py)
+    dried: dict[str, datetime] = {}  # system -> when an idle ship left its pool: it gets none for a while
+    idle_traders: int = 0  # small traders with no sale lately, and read systems waiting for a ship (claims.py)
+    backlog: int | None = None  # None: not counted yet

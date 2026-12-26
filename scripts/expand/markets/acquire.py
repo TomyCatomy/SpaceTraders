@@ -24,7 +24,7 @@ async def acquire(hq: ExpandHq, markets: Markets, progress: ExpandProgress, cfg:
     progress.ship_fund = 0
     if sends := await send_idle(hq, markets, progress, cfg):
         return sends
-    if not cfg.buy_traders:
+    if not cfg.buy_traders or "buy_ships" in markets.look.running_kinds:  # one order runs at a time
         return []
     since = progress.since(KEY, markets.look.now)
     recent = since is not None and since < cfg.retry_seconds  # still saved for, not ordered again

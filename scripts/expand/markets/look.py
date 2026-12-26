@@ -8,6 +8,7 @@ from scripts.common.haul import haulable
 from scripts.expand.config import ExpandConfig
 from scripts.expand.hq import ExpandHq, Operation
 from scripts.expand.look import ENDED, Look
+from scripts.expand.markets.busy import busy
 from scripts.expand.markets.depth import ship_values
 from scripts.expand.markets.look_types import Markets, SystemTrade
 from scripts.expand.progress import ExpandProgress
@@ -65,7 +66,7 @@ async def look_markets(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: 
         trade.command = command
     await _rates(hq, systems, progress, look, cfg, elsewhere or {})
     await _coming(hq, systems, progress, look, cfg)
-    return Markets(look, systems, _busy(look, pools))
+    return Markets(look, systems, await busy(hq, look, pools))
 
 
 async def _rates(hq: ExpandHq, systems: dict[str, SystemTrade], progress: ExpandProgress, look: Look,
@@ -108,10 +109,3 @@ async def _coming(hq: ExpandHq, systems: dict[str, SystemTrade], progress: Expan
             ships.setdefault(dest, set()).add(ship)
     for s in systems.values():
         s.coming = len(ships.get(s.system, set()) - set(s.members) - set(s.spare))
-
-
-def _busy(look: Look, pools: list[Operation]) -> str | None:
-    """Why no ship is to be bought or fetched now."""
-    if look.incoming or "buy_ships" in look.running_kinds or any(op.status == "starting" for op in pools):
-        return "a bought ship is not delivered yet"
-    return None
