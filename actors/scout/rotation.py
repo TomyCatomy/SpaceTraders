@@ -80,7 +80,10 @@ def move_on(s: ScoutProbeState, ctx: StepContext) -> Outcome:
         if not _next_round(s, ctx):
             return None
         s.current = next_market(s, ctx)
-    s.arrived = s.current is not None and s.current == here
+    if s.current is None:  # nothing due: sleep on a left-out market (code without tiers would just fly there)
+        s.current, s.arrived = s.skipped[0], False
+        return ProbePhase.TRAVEL
+    s.arrived = s.current == here
     return ProbePhase.READ if s.arrived else ProbePhase.TRAVEL
 
 
@@ -101,14 +104,14 @@ def _next_round(s: ScoutProbeState, ctx: StepContext) -> bool:
     return True
 
 
-def due_now(s: ScoutProbeState, ctx: StepContext) -> str | None:
-    """With no market chosen: the next one of the round, else of a round starting now; None (and the probe sleeps a
-    round) while the tiers leave every market for later."""
-    found = next_market(s, ctx)
-    if found is not None or not s.markets:
-        return found
-    s.visited, s.skipped = [], skipped_markets(s, _reader(ctx), ctx.clock.now(), tiers_for(s, ctx))
+def due_now(s: ScoutProbeState, ctx: StepContext) -> bool:
+    """With no market chosen, or one left out: choose the next of the round, else of a round starting now. False while
+    the tiers leave every market for later: the probe sleeps a round (`current` stays a left-out one)."""
     found = next_market(s, ctx)
     if found is None:
+        s.visited, s.skipped = [], skipped_markets(s, _reader(ctx), ctx.clock.now(), tiers_for(s, ctx))
+        found = next_market(s, ctx)
+    s.current = found if found is not None else s.skipped[0]
+    if found is None:
         s.round_started = s.busy_until = ctx.clock.now() + s.refresh
-    return found
+    return found is not None

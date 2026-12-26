@@ -30,10 +30,8 @@ async def travel(s: ScoutProbeState, ctx: StepContext) -> Outcome:
         return Call(FetchWaypointsState(system=s.system, max_age=STATIC_MAX_AGE), then=ProbePhase.DISCOVERED)
     if s.position is None:  # not known (just started, or after a failed trip): no leaving before reading it
         return Call(FetchShipState(ship=s.ship), then=ProbePhase.LOCATED)
-    if s.current is None:
-        s.current = due_now(s, ctx)
-        if s.current is None:
-            return ProbePhase.TRAVEL  # nothing is due: asleep until the next round
+    if (s.current is None or s.current in s.skipped) and not due_now(s, ctx):
+        return ProbePhase.TRAVEL  # nothing is due: asleep until the next round
     _begin(s, ctx)
     if s.current == s.position:
         s.arrived = True
