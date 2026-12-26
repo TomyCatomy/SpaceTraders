@@ -37,6 +37,35 @@ takes the claimed systems, gates and probes of every FAILED exploration not take
 and purchases left running for them (and its own purchases under way) and reads the probes where they are. A probe
 another actor holds by then is left to it; one stopped by hand (CANCELLED) is not taken over.
 
+## Refresh tiers (`tiers/`, `tier_settings.py`)
+
+Each market has an age its prices may reach, instead of 60 min for all of them:
+
+| Tier | A market is in it when | Target |
+|---|---|---|
+| fast | a shuttle can trade it (a pair inside its system making 2,000 on 40 units) and the system has a shuttle or is among the best ones waiting for a ship (idle traders + `claim_spare` + 10); or a haul leg uses it; or a freighter pair through it makes 150,000; or it was never priced (always read) | 50 min |
+| middle | its best freighter pair makes 60,000 (haul's `min_profit`) | 2 h |
+| slow | every other | 4 h (haul reads prices up to 6 h old) |
+
+The freighter pair value is from last known prices of any age (`freight.py`, a simplified copy of haul's: one 490 hold,
+export or exchange to import or exchange within 4 jumps, a price step per `tradeVolume`, less the jumps), so a newly
+read system promotes its old partner markets at once. A market moves to a faster tier at once, to a slower one only
+after 15 min in it. With under 3 h to the reset (the server's status) only the fast tier is read, under 1 h nothing.
+
+The script reads HQ's cache only (60 systems a tick after the first, which reads them all; no tiers until then),
+works the tiers out every 5 min in a thread (about 0.2 s for 2,800 markets) and sets them on the exploration
+(`market_ages`: the markets not at the default; `market_age_default`; live params, not kept in the operation record).
+The probes then read, each round (50 min apart), only the markets that would otherwise miss their target, the most
+overdue against it first when those do not fit, and sleep a round while none is due; a market not due is not re-read on
+leaving it either. A system gets probes for its markets weighted by how often each is read.
+
+**Settings** (`TierSettings`): the config's `tiers` object, and over it `tiers.json` next to `--report`, read again every
+tick (a bad file is ignored, the last good one kept). The same file may set the claim rule's `pause_claims`,
+`claim_backlog_rate`, `claim_spare`, `claim_min_hours` and `idle_seconds` over the config, so they change without a
+restart. `{"enabled": false}` clears HQ's tiers: every market at `reread_age` again, as before; `{"pause_claims":
+false}`: claim without limit again. A stopped script leaves the last tiers on the exploration; `PATCH /operations/{id}`
+`{"params": {"market_ages": {}, "market_age_default": 0}}` clears them.
+
 ## Trading in every system (`markets/`)
 
 Once the gate is complete, each tick, for the home system and every claimed one:

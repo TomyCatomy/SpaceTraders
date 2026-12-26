@@ -44,11 +44,12 @@ async def needs(s: ExploreState, ctx: StepContext, reader: Any) -> dict[str, int
     found: dict[str, int] = {}
     running = [] if ctx.supervisor is None else ctx.supervisor.running()
     scouting = all_scouting_probes(running)  # once: there are hundreds of actors
+    tiers = s.refresh_tiers()
     for system, rec in s.systems.items():
         if not s.balance or not rec.reached:
             continue
         await asyncio.sleep(0)  # over a hundred systems: let requests go out in between
-        need = probe_need(reader, system, s.round_every().total_seconds())
+        need = probe_need(reader, system, s.round_every().total_seconds(), tiers)
         if need is None:
             continue
         found[system] = max(0, need - _outside(s, scouting, system))

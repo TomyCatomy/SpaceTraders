@@ -104,6 +104,10 @@ class ExploreParams(_Params):
     max_depth: int | None = _live(default=None, ge=0)
     reread_age: float | None = _live(default=None, gt=0, description="seconds a market's prices may "
                                      "age (default 3600): sets the probes per system and their rounds")
+    market_ages: dict[str, float] | None = _live(default=None, description="market -> seconds its prices may age "
+                                                 "(refresh tiers; a market not listed: market_age_default)")
+    market_age_default: float | None = _live(default=None, ge=0, description="seconds a market not in market_ages may "
+                                             "age (0: no tiers, every market reread_age)")
     keep_scouting: bool | None = None
     handover: Any = None
     poll: float | None = Field(default=None, gt=0)

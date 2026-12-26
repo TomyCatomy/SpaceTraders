@@ -104,3 +104,20 @@ def test_spare_ships_in_the_system_join_the_pool_together():
     size_pools(markets, progress, CFG)
     actions = manage(markets, progress, CFG)
     assert actions[0].command.ships == ["T-2", "T-3"] and progress.markets["X1-A"].size == 3
+
+
+async def test_each_gate_is_read_once_a_tick_however_many_ships_and_systems_ask():
+    class Counting(Hq):
+        asked: list[str] = []
+
+        async def connections(self, system):
+            self.asked.append(system)
+            return await super().connections(system)
+
+    ships = [ship("T-2", "X1-H"), ship("T-3", "X1-H")]
+    progress = ExpandProgress(agent="A", systems={"X1-A": {"depth": 1}},
+                              markets={"X1-H": SystemMarket(), "X1-A": SystemMarket(size=2)})
+    markets = Markets(Look(NOW, "X1-H", 500_000, ships=ships),
+                      {"X1-H": SystemTrade("X1-H", spare=["T-2", "T-3"]), "X1-A": away((90_000, 60_000))})
+    assert sent(await acquire(Counting(), markets, progress, CFG)) == ["T-2", "T-3"]
+    assert Counting.asked == ["X1-H"]

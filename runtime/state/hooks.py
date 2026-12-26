@@ -1,6 +1,6 @@
 """What a top-level node tells whoever allocates ships (the dispatcher): loans, handovers, ships it may own; and what
 it does about a change from outside."""
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from runtime.state.diversions import DiversionHooks
 from runtime.state.handover import Handed, ShipHandover, Then
@@ -24,6 +24,10 @@ class ShipHooks(DiversionHooks):
 
     def params_changed(self) -> None:
         """Part of the `Supervisor.update` change that set live params: e.g. end a wait that they outdate."""
+
+    def refresh_tiers(self) -> Any:
+        """The age each market's prices may reach, for the probes that scout (actors/scout/tiers.py), or None."""
+        return None
 
     def lendable(self) -> bool:
         """Whether its ship may be lent away now, ending this node at no loss (e.g. nothing aboard to sell)."""

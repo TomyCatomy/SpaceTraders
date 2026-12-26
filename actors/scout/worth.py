@@ -1,8 +1,10 @@
 """Which markets are worth re-reading, and how many probes a system needs for that (pure over the cache)."""
+from datetime import timedelta
 from typing import Any
 
 from actors.scout.assign import _is_marketplace, _is_shipyard
 from actors.scout.plan import probes_for
+from actors.scout.tiers import Tiers
 from models.systems.waypoint import Waypoint
 
 FUEL_GOODS = frozenset({"FUEL", "ANTIMATTER", "HYDROCARBON"})  #: fuel, the gate's antimatter and what fuel is made of
@@ -45,7 +47,7 @@ def worth_coords(reader: Any, waypoints: list[Waypoint]) -> dict[str, tuple[int,
             if _is_marketplace(w) and w.symbol not in idle}
 
 
-def probe_need(reader: Any, system: str, refresh: float) -> int | None:
+def probe_need(reader: Any, system: str, refresh: float, tiers: Tiers | None = None) -> int | None:
     """The probes `system` needs: the fewest that re-read every market worth it within `refresh` seconds; one where
     nothing can be traded inside it; none where the markets trade only fuel. None while its waypoints are not
     cached."""
@@ -57,4 +59,8 @@ def probe_need(reader: Any, system: str, refresh: float) -> int | None:
         return 0
     if not has_route(reader, [w.symbol for w in known.value if _is_marketplace(w)]):
         return 1
+    if tiers is not None:  # a market read every k rounds costs a k-th of a market read every round
+        every = timedelta(seconds=refresh)
+        weights = [1.0 if _listing(reader, m) is None else tiers.weight(m, every) for m in coords]
+        refresh /= sum(weights) / len(weights)
     return probes_for(coords, refresh, 1, len(coords))[0]

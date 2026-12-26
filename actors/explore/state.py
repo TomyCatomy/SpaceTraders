@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, model_validator
 
 from actors.explore.members import ExploreMembers
+from actors.explore.tiered import ExploreTiers
 from runtime.leases import ship_lease
 from runtime.state import BaseState
 
@@ -84,7 +85,7 @@ class GateRec(BaseModel):
     markets: int | None = None  # its marketplaces (claimed first where many); None: not counted
 
 
-class ExploreState(ExploreMembers, BaseState):
+class ExploreState(ExploreTiers, ExploreMembers, BaseState):
     kind: Literal["explore"] = "explore"
     phase: ExplorePhase = ExplorePhase.SHIPS
 
@@ -128,8 +129,7 @@ class ExploreState(ExploreMembers, BaseState):
             return data
         fleet = dict(data.get("fleet") or {})
         if (ship := data.get("buying")) in fleet:
-            rec = fleet[ship]
-            rec = rec if isinstance(rec, dict) else rec.model_dump()
+            rec = fleet[ship] if isinstance(fleet[ship], dict) else fleet[ship].model_dump()
             fleet[ship] = {**rec, "ordering": rec.get("supply") or 1}
         if data.get("max_probes") == 4:
             data = {key: value for key, value in data.items() if key != "max_probes"}
