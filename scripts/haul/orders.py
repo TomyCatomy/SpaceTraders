@@ -9,12 +9,16 @@ def _travel(ship: str, dest: str, via: tuple[str, ...]) -> dict[str, Any]:
             "via": list(via)}
 
 
+def _sequence(ship: str, steps: list[dict[str, Any]]) -> dict[str, Any]:
+    return {"kind": "sequence", "ship": ship, "ahead": True, "steps": steps}  # freighters before the small traders
+
+
 def buy_order(ship: str, leg: Leg) -> dict[str, Any]:
     buys = [{"kind": "acquire_buy", "ship": ship, "good": lot.good, "units": lot.units, "at": leg.buy,
              "stop_above": lot.ceiling, "burn": True} for lot in leg.lots]
-    return {"kind": "sequence", "ship": ship, "steps": [_travel(ship, leg.buy, leg.via_buy), *buys]}
+    return _sequence(ship, [_travel(ship, leg.buy, leg.via_buy), *buys])
 
 
 def sell_order(ship: str, leg: Leg) -> dict[str, Any]:
     sell = {"kind": "sell_cargo", "ship": ship, "markets": [leg.sell], "burn": True}
-    return {"kind": "sequence", "ship": ship, "steps": [_travel(ship, leg.sell, leg.via_sell), sell]}
+    return _sequence(ship, [_travel(ship, leg.sell, leg.via_sell), sell])

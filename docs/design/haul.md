@@ -24,7 +24,8 @@ Meanwhile about 160 disjoint (market, good) pairs across systems were each worth
 - Prices up to 6 h old are used, less 1 % of the margin per hour: untraded prices moved 0 % at the median and 5 % at
   the 90th percentile over 5-8 h.
 - Each leg is a `sequence` actor: `travel` (through the gates) then `acquire_buy` with a price ceiling, or
-  `sell_cargo`. HQ finishes it without the script.
+  `sell_cargo`. HQ finishes it without the script. Legs ask for the `AHEAD` request priority, as large-hold trade
+  actors do (an HQ without that option runs them at normal priority).
 - It takes ships with a hold of `min_cargo` (200) or more: removes them from their trade pool (after the round) and
   holds them, so `scripts.expand` and the dispatcher's rules leave them alone.
 

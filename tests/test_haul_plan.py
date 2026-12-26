@@ -1,9 +1,13 @@
 """The haul planner (pure): price moves and recovery, filling a hold, keeping ships off each other, sales."""
 from dataclasses import replace
 
+from actors.sequence import SequenceActor
+from client.scheduler import Priority
+from runtime.state import state_from_dict
 from scripts.haul.config import HaulConfig
 from scripts.haul.impact import Impact
 from scripts.haul.model import Flow, Quote, Ship
+from scripts.haul.orders import buy_order, sell_order
 from scripts.haul.plan import Planner
 from scripts.haul.universe import Universe
 
@@ -89,3 +93,13 @@ def test_old_prices_and_unknown_config_keys_are_left_out():
         assert "nonsense" in str(error)
     else:
         raise AssertionError("accepted an unknown key")
+
+
+def test_a_haul_leg_goes_ahead_of_the_small_traders():
+    leg = Planner(universe(), Impact(CFG), CFG, NOW).purchases(Ship("F1", "X1-H-M", 490, 30), funds=10_000_000)[0]
+
+    for order in (buy_order("F1", leg), sell_order("F1", leg)):
+        state = state_from_dict(order)
+        assert SequenceActor.priority_for(state) == Priority.AHEAD
+
+    assert SequenceActor.priority_for(state_from_dict({"kind": "sequence", "steps": []})) == Priority.INCOME
