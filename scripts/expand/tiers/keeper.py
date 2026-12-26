@@ -62,7 +62,8 @@ class Tiers:
     async def _compute(self, look: Look, progress: ExpandProgress, cfg: TierSettings) -> None:
         legs = self._legs()
         shuttles = {s.system for s in haulers(look, self.cfg)}
-        best = progress.idle_traders + self.cfg.claim_spare + cfg.candidates_extra
+        spare = self.settings.claims.get("claim_spare", self.cfg.claim_spare)
+        best = progress.idle_traders + spare + cfg.candidates_extra
         used = shuttles | set(progress.waiting[:best])  # systems whose intra pairs a shuttle can use
         hours = hours_left(progress.reset_at, look.now)
         wanted = await asyncio.to_thread(self._work, used, legs, hours, cfg)
