@@ -19,7 +19,7 @@ _TRIP_OPTIONS = ("keep_escape_fuel", "drift_escape", "allow_drift", "allow_burn"
 
 async def fetch_waypoints(s: TravelState, ctx: StepContext) -> Outcome:
     fetched = finished_sub(s, FetchShipState)
-    if fetched.from_cache and not usable(s.dest, fetched.result.nav):
+    if fetched.from_cache and not usable(s, fetched.result.nav):
         return Call(FetchShipState(ship=s.ship), then=TravelPhase.WAYPOINTS)
     s.written_back = fetched.from_cache
     _see_ship(s, fetched.result)
