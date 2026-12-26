@@ -1,6 +1,7 @@
 """The tick's decisions (pure): wait for the gate, start the exploration, bring its params up to date, end."""
 from scripts.common.actions import Action, wait
 from scripts.common.api import StartActor, UpdateOperation
+from scripts.expand.claims import claim_limit, paused
 from scripts.expand.config import ExpandConfig
 from scripts.expand.look import Look
 from scripts.expand.progress import ExpandPhase, ExpandProgress
@@ -47,8 +48,10 @@ def _running(look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> list[Ac
         actions = []
     if op.status in ("starting", "paused") or look.view is None:
         return actions + [wait("explore", f"exploration {op.id} is {op.status}")]
-    if changed := _outdated(op.params, cfg, look, progress):  # one started by hand, or by an earlier script
+    if changed := _outdated(op.params, params(cfg, claim_limit(look, progress, cfg))):
         said = ", ".join(f"{name} {value}" for name, value in changed.items())
+        if "max_systems" in changed and (why := paused(look, progress, cfg)):
+            said += f" (no new claims: {why})"
         command = UpdateOperation(operation_id=op.id, params=changed)
         return actions + [Action("cap", f"set {said} on {op.id}", command)]
     if _idle(look) and progress.idle_since is not None:
@@ -60,13 +63,9 @@ def _running(look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> list[Ac
     return actions + [wait("explore", look.view.waiting or "exploring")]
 
 
-def _outdated(current: dict, cfg: ExpandConfig, look: Look, progress: ExpandProgress) -> dict:
-    """The running exploration's params that differ from those `start` would give it (all live). While claims are
-    paused (tiers/claims.py), `max_systems` is the systems already claimed."""
-    wanted = params(cfg)
-    if not progress.claims_open:
-        claimed = len(look.view.systems)
-        wanted["max_systems"] = min(current.get("max_systems", claimed), claimed) or 1
+def _outdated(current: dict, wanted: dict) -> dict:
+    """The running exploration's params that differ from those wanted now (all live): one started by hand or by an
+    earlier script, or claims paused or resumed."""
     return {name: value for name, value in wanted.items() if current.get(name, value) != value}
 
 

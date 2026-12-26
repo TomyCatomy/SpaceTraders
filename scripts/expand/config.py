@@ -59,6 +59,15 @@ class ExpandConfig(CommandSettings, UsageSettings):
     # over these and is read every tick.
     tiers: dict[str, Any] = field(default_factory=dict)
 
+    release_idle: bool = True  # a pool member with no sale for `idle_seconds` leaves it (markets/stale.py)
+    idle_seconds: float = 1800.0  # ... a small trader without a sale this long counts as idle
+    idle_block_seconds: float = 3600.0  # ... and its system gets no ship in its place this long
+
+    pause_claims: bool = True  # no new systems while ships are what is missing (claims.py); False: always claim
+    claim_backlog_rate: float = 100_000.0  # credits/h of a route that makes a system without a ship wait for one
+    claim_spare: int = 5  # claims pause once this many more systems wait than traders are idle
+    claim_min_hours: float = 12.0  # ... and for good this close to the reset
+
     scrap_extractors: bool = True  # after the gate: end extraction and scrap the mining drones and surveyors
     command_choice: bool = True  # pick contracts or trading for the command ship (command.py)
 

@@ -1,8 +1,9 @@
-"""Each tick: the claim rule's answer for `decide`; every `compute_seconds`: the tiers, told to the exploration when
-they changed. Only HQ's cache is read (no game request)."""
+"""Each tick: the settings file read again; every `compute_seconds`: the tiers, told to the exploration when they
+changed. Only HQ's cache is read (no game request)."""
 import asyncio
 import logging
-from datetime import datetime, timedelta
+from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 
 from scripts.common.actions import Action
@@ -18,7 +19,6 @@ from scripts.expand.look import Look
 from scripts.expand.markets.look import haulers
 from scripts.expand.progress import ExpandProgress
 from scripts.expand.tier_settings import NAME, Settings, TierSettings
-from scripts.expand.tiers.claims import Harvest, harvest
 from scripts.expand.tiers.classes import FAST, MIDDLE, SLOW, Hold, Targets, intra_markets, targets
 from scripts.expand.tiers.freight import pair_values
 
@@ -31,16 +31,20 @@ class Tiers:
         self.settings = Settings(cfg.tiers, None if report is None else report.with_name(NAME))
         self.haul_path = None if report is None else report.with_name(HAUL)
         self.markets = Markets(HaulHq.sharing(hq))
-        self.hold, self.harvest = Hold(), None
+        self.hold = Hold()
         self._computed: datetime | None = None
         self._targets: Targets | None = None
         self._sent: tuple[str, Targets] | None = None  # (exploration, what it was told)
         self._was: TierSettings | None = None
 
+    def configure(self) -> ExpandConfig:
+        """Reads the settings file: the run's config with the file's claim rule settings."""
+        self.settings.read()
+        return replace(self.cfg, **self.settings.claims)
+
     async def step(self, look: Look, progress: ExpandProgress) -> list[Action]:
-        """Sets `progress.claims_open`, and returns the patch of the running exploration's tiers, if it changed."""
-        settings = self.settings.read()
-        await self._claims(look, progress, settings)
+        """The patch of the running exploration's tiers, if they changed."""
+        settings = self.settings.current
         if look.running is None or look.running.status in ("starting", "paused") or not look.gate_complete:
             return []
         if not settings.enabled:
@@ -55,29 +59,21 @@ class Tiers:
             await self._compute(look, progress, settings)
         return self._tell(look, self._targets)
 
-    async def _claims(self, look: Look, progress: ExpandProgress, cfg: TierSettings) -> None:
-        since = look.now - timedelta(seconds=cfg.idle_seconds)
-        sellers = {e.ship for e in await self.hq.ledger(kind="SELL", since=since)}
-        hours = hours_left(progress.reset_at, look.now)
-        self.harvest = harvest(haulers(look, self.cfg), sellers, look, progress, hours, cfg)
-        if progress.claims_open != self.harvest.open:
-            log.info("claims %s: %s", "open" if self.harvest.open else "paused", self.harvest.why(cfg))
-        progress.claims_open = self.harvest.open
-
     async def _compute(self, look: Look, progress: ExpandProgress, cfg: TierSettings) -> None:
         legs = self._legs()
         shuttles = {s.system for s in haulers(look, self.cfg)}
-        wanted = await asyncio.to_thread(self._work, shuttles, self.harvest, legs, look.now, cfg)
+        best = progress.idle_traders + self.cfg.claim_spare + cfg.candidates_extra
+        used = shuttles | set(progress.waiting[:best])  # systems whose intra pairs a shuttle can use
+        hours = hours_left(progress.reset_at, look.now)
+        wanted = await asyncio.to_thread(self._work, used, legs, hours, cfg)
         self._targets = self.hold.apply(wanted, look.now.timestamp(), cfg)
         self._computed, self._was = look.now, cfg
         self._report(self._targets, look.now, progress, cfg)
 
-    def _work(self, shuttles: set[str], found: Harvest, legs: set[str], now: datetime,
-              cfg: TierSettings) -> Targets:
+    def _work(self, systems: set[str], legs: set[str], hours: float, cfg: TierSettings) -> Targets:
         universe = self.markets.universe
         values = pair_values(universe, Impact(HaulConfig()), cfg.cargo, cfg.middle_pair)
-        used = intra_markets(universe, shuttles | found.candidates(cfg), cfg.intra_profit) | legs
-        return targets(values, used, found.hours, cfg)
+        return targets(values, intra_markets(universe, systems, cfg.intra_profit) | legs, hours, cfg)
 
     def _legs(self) -> set[str]:
         """The markets haul's legs under way and unsold hauls use (its record beside the report)."""
@@ -113,4 +109,4 @@ class Tiers:
                 ages[found.tier(market, cfg)].append(now.timestamp() - min(q.at for q in goods.values()))
         progress.tiers = ", ".join(f"{tier} {len(old)} (oldest {max(old, default=0) / 60:.0f} min)"
                                    for tier, old in ages.items())
-        log.info("tiers: %s; claims %s", progress.tiers, "open" if progress.claims_open else "paused")
+        log.info("tiers: %s", progress.tiers)

@@ -1,4 +1,4 @@
-"""The expand script's refresh tiers and claim rule: pair values, classes, hysteresis, settings and the patch HQ
+"""The expand script's refresh tiers: pair values, classes, hysteresis, settings and the patch HQ
 takes."""
 import json
 from datetime import UTC, datetime
@@ -8,18 +8,13 @@ from support.explore import A, H, world
 from support.hq import running_hq
 
 from actors.explore import ExploreState
-from scripts.common.api import ShipInfo
 from scripts.common.haul import HaulConfig
 from scripts.common.haul.impact import Impact
 from scripts.common.haul.model import Quote
 from scripts.common.haul.universe import Universe
-from scripts.expand import ExpandConfig, ExpandProgress
-from scripts.expand.decide import decide
-from scripts.expand.hq import ExploreView, Operation, SystemView
-from scripts.expand.look import Look
-from scripts.expand.progress import Found, SystemMarket
+from scripts.expand import ExpandConfig
 from scripts.expand.tier_settings import NEVER, Settings, TierSettings
-from scripts.expand.tiers import Hold, Targets, harvest, intra_markets, pair_values, targets
+from scripts.expand.tiers import Hold, Targets, intra_markets, pair_values, targets
 
 NOW = datetime(2026, 12, 26, tzinfo=UTC)
 CFG = TierSettings()
@@ -71,46 +66,6 @@ def test_a_market_is_promoted_at_once_and_demoted_only_after_a_while():
     assert hold.apply(Targets(NEVER), 1400, CFG) == Targets(NEVER)
 
 
-def shuttle(name: str, system: str) -> ShipInfo:
-    return ShipInfo(symbol=name, role="HAULER", frame="FRAME_LIGHT_FREIGHTER", system=system,
-                    waypoint=f"{system}-M", nav_status="DOCKED")
-
-
-def claim_case(systems: int, hours: float, shuttles: list[ShipInfo], sellers: set[str]):
-    progress = ExpandProgress(agent="A")
-    for i in range(systems):
-        progress.systems[f"X1-{i}"] = Found(depth=1, read=True)
-        progress.markets[f"X1-{i}"] = SystemMarket(quote=200_000 + i)
-    return harvest(shuttles, sellers, Look(NOW, "X1-H", 0), progress, hours, CFG)
-
-
-def test_claim_only_while_good_systems_do_not_cover_the_idle_shuttles_and_time_remains():
-    idle = [shuttle("S1", "X1-H"), shuttle("S2", "X1-H")]
-    assert claim_case(6, 72, idle, set()).open  # 6 good, 2 idle + 5
-    found = claim_case(7, 72, idle, set())
-    assert not found.open and found.backlog[:2] == ["X1-6", "X1-5"]  # best first
-    assert not claim_case(5, 72, idle, {"S1", "S2"}).open  # nobody idle: 5 spare is enough
-    assert not claim_case(0, 11, idle, set()).open  # too near the reset
-    assert claim_case(8, 72, [shuttle(f"S{i}", "X1-0") for i in range(9)], set()).open
-    assert claim_case(8, 72, idle, set()).backlog[-1] == "X1-0"
-    assert "X1-0" not in claim_case(8, 72, [shuttle("S", "X1-0")], set()).backlog  # it has a ship
-
-
-def running(limit: int, systems: int, progress: ExpandProgress) -> list:
-    view = ExploreView(actor_id="e1", frontier=["X1-9"], probes=[], systems=[
-        SystemView(system=f"X1-{n}", claimed_by="P", depth=n, reached=True) for n in range(systems)])
-    op = Operation(id="e1", kind="explore", status="running", params={"max_systems": limit})
-    look = Look(NOW, "X1-H", 100_000, gate="X1-H-G", gate_complete=True, running=op, operations=[op], view=view)
-    return [a.command.params for a in decide(look, progress, ExpandConfig()) if a.key == "cap"]
-
-
-def test_paused_claims_hold_the_limit_at_what_is_claimed_and_open_ones_lift_it():
-    closed, open_ = ExpandProgress(agent="A", claims_open=False), ExpandProgress(agent="A")
-    assert running(1_000_000, 3, closed)[0]["max_systems"] == 3
-    assert not running(3, 3, closed) or "max_systems" not in running(3, 3, closed)[0]
-    assert running(3, 3, open_)[0]["max_systems"] == 1_000_000
-
-
 def test_the_settings_file_is_read_again_and_a_bad_one_keeps_the_last(tmp_path):
     path = tmp_path / "tiers.json"
     settings = Settings({"slow_age": 10_000}, path)
@@ -120,8 +75,14 @@ def test_the_settings_file_is_read_again_and_a_bad_one_keeps_the_last(tmp_path):
     for bad in ("{", json.dumps({"nope": 1}), json.dumps({"fast_age": 99_999}), json.dumps({"enabled": 1})):
         path.write_text(bad)
         assert settings.read().fast_age == 100
+    path.write_text(json.dumps({"pause_claims": False, "claim_spare": 2}))
+    settings.read()
+    assert settings.claims == {"pause_claims": False, "claim_spare": 2} and settings.current.fast_age == 3000
+    path.write_text(json.dumps({"claim_spare": True}))
+    settings.read()
+    assert settings.claims["claim_spare"] == 2
     path.unlink()
-    assert settings.read().enabled
+    assert settings.read().enabled and not settings.claims
     assert ExpandConfig.from_dict({"tiers": {"slow_age": 9000}}).tiers == {"slow_age": 9000}
     with pytest.raises(ValueError):
         ExpandConfig.from_dict({"tiers": {"nope": 1}})

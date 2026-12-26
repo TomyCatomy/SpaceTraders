@@ -87,7 +87,31 @@ class Gate(BaseModel):
     connections: list[Connection]
 
 
+class Hold(BaseModel):
+    capacity: int
+
+
+class Incoming(BaseModel):
+    cargo: Hold
+
+
+class Order(BaseModel):
+    order: dict[str, int] = {}
+
+
+class Actor(BaseModel):
+    state: Order
+
+
 class ExpandHq(HqClient):
+    async def incoming_holds(self) -> list[int]:
+        """The cargo capacity of each ship being handed over."""
+        return [s.cargo.capacity for s in await self._get("/fleet/ships", list[Incoming], state="incoming")]
+
+    async def ordered_types(self) -> set[str]:
+        """The ship types of the running orders."""
+        return {kind for a in await self._get("/actors", list[Actor], kind="buy_ships") for kind in a.state.order}
+
     async def explorations(self) -> list[ExploreView]:
         return await self._get("/explore", list[ExploreView])
 

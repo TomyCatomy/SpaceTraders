@@ -16,6 +16,8 @@ class SystemTrade:
     values: tuple[float, ...] = ()  # credits/h each ship would add, from current prices (depth.py)
     ratio: float | None = None  # what the pool's recent rounds made of what was planned
     coming: int = 0  # ships on their way here
+    dry: bool = False  # an idle ship left lately: no ship in its place (stale.py)
+    released: bool = False  # ... this tick: the pool has its change
     command: str | None = None  # its place in a pool is its own choice (command.py): not one of the sized ships
 
     @property

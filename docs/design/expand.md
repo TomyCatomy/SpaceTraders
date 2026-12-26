@@ -21,8 +21,11 @@ Like it, it is a pure client of HQ's HTTP API; what both need is in `scripts/com
 One `explore` operation. Its first probe is an earlier run's, else an idle one at home, else one taken from home
 scouting while another stays, else bought (once the expansion budget covers it).
 
-**There is no cap**, only the claim rule ("Refresh tiers and claims"). While it allows claims, `max_systems` is set to a
-number nothing reaches (1,000,000; an exploration with another limit is lifted), `max_depth` to 1,000. A running exploration whose `max_depth`, `max_probes`, `max_probe_price`,
+**Claims pause while ships are what is missing** (`claims.py`, `pause_claims`): when the read systems with a route of
+`claim_backlog_rate` (100,000 /h) and no ship number at least the idle small traders (no sale in `idle_seconds`, not
+held) plus `claim_spare` (5), and in the last `claim_min_hours` (12) before the reset, `max_systems` is held at what is
+claimed. Otherwise **there is no cap**: it is set to a number nothing reaches (1,000,000; an exploration with another
+limit is lifted). `max_depth` is 1,000. A running exploration whose `max_depth`, `max_probes`, `max_probe_price`,
 `probe_time_value` or `reread_age` differ from the config is changed the same way. One probe order holds at most `max_probes` (5). No money formula or payback rule limits the claims: probes and jumps
 ask the budget, and get what the budgets ahead of the expansion budget leave. What still limits it is explore's own:
 built gates only, probe prices (at most 60,000, or `max_probe_price`, and under 3 times the cheapest known) and the
@@ -34,13 +37,13 @@ takes the claimed systems, gates and probes of every FAILED exploration not take
 and purchases left running for them (and its own purchases under way) and reads the probes where they are. A probe
 another actor holds by then is left to it; one stopped by hand (CANCELLED) is not taken over.
 
-## Refresh tiers and claims (`tiers/`, `tier_settings.py`)
+## Refresh tiers (`tiers/`, `tier_settings.py`)
 
 Each market has an age its prices may reach, instead of 60 min for all of them:
 
 | Tier | A market is in it when | Target |
 |---|---|---|
-| fast | a shuttle can trade it (a pair inside its system making 2,000 on 40 units) and the system has a shuttle or is among the best unharvested ones (idle + 5 + 10); or a haul leg uses it; or a freighter pair through it makes 150,000; or it was never priced (always read) | 50 min |
+| fast | a shuttle can trade it (a pair inside its system making 2,000 on 40 units) and the system has a shuttle or is among the best ones waiting for a ship (idle traders + `claim_spare` + 10); or a haul leg uses it; or a freighter pair through it makes 150,000; or it was never priced (always read) | 50 min |
 | middle | its best freighter pair makes 60,000 (haul's `min_profit`) | 2 h |
 | slow | every other | 4 h (haul reads prices up to 6 h old) |
 
@@ -56,15 +59,12 @@ The probes then read, each round (50 min apart), only the markets that would oth
 overdue against it first when those do not fit, and sleep a round while none is due; a market not due is not re-read on
 leaving it either. A system gets probes for its markets weighted by how often each is read.
 
-**Claims**: new systems are claimed only while the good systems with no ship (read, no shuttle there or on its way,
-best route 100,000 an hour from prices under an hour old) number under the idle shuttles (no sale in 30 min) plus 5, and
-more than 12 h remain. Else `max_systems` is the number already claimed; claimed systems go on being read.
-
 **Settings** (`TierSettings`): the config's `tiers` object, and over it `tiers.json` next to `--report`, read again every
-tick (a bad file is ignored, the last good one kept). `{"enabled": false}` clears HQ's tiers: every market at
-`reread_age` again, as before. `{"claim_rule": false}`: claim without limit again. A stopped script leaves the last
-tiers on the exploration; `PATCH /operations/{id}` `{"params": {"market_ages": {}, "market_age_default": 0}}` clears
-them.
+tick (a bad file is ignored, the last good one kept). The same file may set the claim rule's `pause_claims`,
+`claim_backlog_rate`, `claim_spare`, `claim_min_hours` and `idle_seconds` over the config, so they change without a
+restart. `{"enabled": false}` clears HQ's tiers: every market at `reread_age` again, as before; `{"pause_claims":
+false}`: claim without limit again. A stopped script leaves the last tiers on the exploration; `PATCH /operations/{id}`
+`{"params": {"market_ages": {}, "market_age_default": 0}}` clears them.
 
 ## Trading in every system (`markets/`)
 
@@ -79,10 +79,13 @@ Once the gate is complete, each tick, for the home system and every claimed one:
   the completed rounds all pay well), and shrinks one ship at a time only after `shrink_seconds` of having more than
   both the prices and the rounds keep. A system with no paying route for an hour empties its pool (never home's);
 - spare haulers in the system join a pool that is short, all at once; surplus ones leave after their round;
+- a member with an empty hold and no sale for `idle_seconds` (30 min) is released (`markets/stale.py`, `release_idle`)
+  so it can be moved, and its system gets no ship in its place for `idle_block_seconds` (1 h);
 - idle haulers (not held, not leased, hold empty; `markets/idle.py`) jump to every system short of ships, several in
   one tick, the best paying places first (`station`), counting those already on their way. One goes only if, over
   `move_stay_hours` less the jumps' time, it earns `move_margin` times their price more than it would where it is
-  (where its own pool wants it), and was not jumped within `min_dwell`;
+  (where its own pool wants it), and was not jumped within `min_dwell`. Only a cargo ship being bought or handed over
+  makes the others wait (`markets/busy.py`): probe orders do not;
 - with `buy_traders` (default false, see below), without an idle one a `trader_type` ship is bought (`buy_ships` with
   delivery picks the yard where price plus the way there is lowest) only for a system with none, or one its completed
   rounds ask more for, only if it repays in time (the rule under "The budgets") and the piggy bank and the expansion

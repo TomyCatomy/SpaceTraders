@@ -23,9 +23,10 @@ def manage(markets: Markets, progress: ExpandProgress, cfg: ExpandConfig) -> lis
 
 def target(trade: SystemTrade, record: SystemMarket) -> int:
     """The ships the pool should have (resize.py); with no say yet, what it has (a new system: one)."""
-    if record.size is not None:
-        return record.size
-    return len(trade.members) or (1 if trade.quote > 0 else 0)
+    size = record.size
+    if size is None:
+        size = len(trade.members) or (1 if trade.quote > 0 else 0)
+    return min(size, len(trade.members)) if trade.dry else size
 
 
 def _move(trade: SystemTrade, record: SystemMarket, markets: Markets, progress: ExpandProgress,
@@ -33,7 +34,7 @@ def _move(trade: SystemTrade, record: SystemMarket, markets: Markets, progress: 
     wanted, system = target(trade, record), trade.system
     key = f"pool:{system}"
     since = progress.since(key, markets.look.now)
-    if since is not None and since < cfg.tick_seconds:
+    if trade.released or (since is not None and since < cfg.tick_seconds):
         return []
     if trade.spare and len(trade.members) < wanted:
         return [_join(key, trade, trade.spare[:wanted - len(trade.members)])]

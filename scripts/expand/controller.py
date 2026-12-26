@@ -36,6 +36,7 @@ class ExpandController(ScriptController):
 
     async def tick(self) -> bool:
         """One look and its decisions (none when HQ did not answer). True once DONE and not staying."""
+        self.cfg = self.tiers.configure()  # `tiers.json` may change the claim rule
         look = await observe(self.rt, self.cfg)
         if look is None:
             return False
@@ -45,7 +46,6 @@ class ExpandController(ScriptController):
             self.progress.reach(news.split(" ")[0], look.now)
         self.progress.money = measure(look, self.cfg)
         self.progress.idle_since = idle_since(look, self.progress)
-        refresh = await self._tiers(look)  # first: `decide` follows its claim rule
         for action in decide(look, self.progress, self.cfg):
             await self.apply(action, look.now)
         if look.gate_complete:  # until then the startup script tunes it
@@ -58,9 +58,9 @@ class ExpandController(ScriptController):
         await survey(self.rt.hq, look, self.progress, self.cfg)
         for action in await scrap_extractors(self.rt.hq, look, self.progress, self.cfg):
             await self.apply(action, look.now)  # before trading: it must find the extraction ended
-        for action in refresh:
-            await self.apply(action, look.now)
         actions = await self._trade(look)
+        for action in await self._tiers(look):  # after trading: it counted the systems waiting for a ship
+            await self.apply(action, look.now)
         await keep_budgets(self.rt.hq, look, self.progress, self.cfg)
         for action in actions:
             await self.apply(action, look.now)
@@ -96,11 +96,13 @@ class ExpandController(ScriptController):
             return []
         progress = self.progress
         noted = progress.ship_fund, progress.freighter_fund, dict(progress.sent), dict(progress.moved)
+        dried = dict(progress.dried)
         try:
             actions = await trade(self.rt.hq, look, progress, self.cfg)
             return actions + await freighters(self.rt.hq, look, progress, self.cfg)
         except HqUnavailable as error:
             progress.ship_fund, progress.freighter_fund, progress.sent, progress.moved = noted
+            progress.dried = dried
             self.log.warning("no trading step this tick: %s", error)
             return []
 
