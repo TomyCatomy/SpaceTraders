@@ -38,7 +38,6 @@ class ExploreView(BaseModel):
     credits: int | None
     spent: int
     bought: int
-    credit_reserve: int
     waiting: str | None
     problems: list[str]
 
@@ -50,7 +49,7 @@ def explore_view(state: ExploreState, reader: Any) -> ExploreView:
         probes=[ProbeView(ship=p.ship, system=p.system, role=p.role, step=p.step.value, target=p.target,
                           supply=p.supply, note=p.note) for p in sorted(state.fleet.values(), key=lambda p: p.ship)],
         frontier=frontier(state), credits=state.credits, spent=state.spent, bought=state.bought,
-        credit_reserve=state.credit_reserve, waiting=state.waiting, problems=state.problems)
+        waiting=state.waiting, problems=state.problems)
 
 
 def _system(state: ExploreState, rec, reader: Any) -> SystemView:

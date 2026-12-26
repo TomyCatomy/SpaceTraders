@@ -1,4 +1,6 @@
 """The fetch steps: served from the cache when fresh enough, else one GET."""
+from datetime import datetime
+
 from actors.fetch.states import (
     FetchAgentState,
     FetchConstructionState,
@@ -14,6 +16,7 @@ from actors.fetch.states import (
     FetchWaypointsState,
 )
 from runtime.actor import Outcome, StepContext
+from runtime.cache import SHIPS_LIST_KEY
 
 
 def _from_cache(s: FetchState, ctx: StepContext) -> bool:
@@ -31,9 +34,10 @@ def _from_cache(s: FetchState, ctx: StepContext) -> bool:
     return True
 
 
-def _fetched(s: FetchState, ctx: StepContext) -> Outcome:
-    """`s.result` was just read from the API: timestamp it and hand it to the cache. Ends the fetch."""
-    s.fetched_at, s.from_cache = ctx.clock.now(), False
+def _fetched(s: FetchState, ctx: StepContext, at: datetime | None = None) -> Outcome:
+    """`s.result` was just read from the API: timestamp it (`at`, default now) and hand it to the cache. Ends
+    the fetch."""
+    s.fetched_at, s.from_cache = at or ctx.clock.now(), False
     if ctx.cache is not None:
         ctx.cache.store(s)
     return None
@@ -58,9 +62,18 @@ async def fetch_waypoints(s: FetchWaypointsState, ctx: StepContext) -> Outcome:
 async def fetch_ships(s: FetchShipsState, ctx: StepContext) -> Outcome:
     if _from_cache(s, ctx):
         return None
+    # Dated from before the first page: what an action writes back while the pages are read is newer and is kept.
+    started, changes = ctx.clock.now(), _fleet_changes(ctx)
     items, total = await ctx.api.fleet.get_ships_with_total(s._count(), limit=20)
     s._read(items, total)
-    return _fetched(s, ctx)
+    _fetched(s, ctx, started)
+    if _fleet_changes(ctx) != changes:  # a ship was bought or scrapped meanwhile: the list may lack it
+        ctx.cache.invalidate_list(SHIPS_LIST_KEY)
+    return None
+
+
+def _fleet_changes(ctx: StepContext) -> int:
+    return getattr(ctx.cache, "fleet_changes", 0)
 
 
 async def fetch_market(s: FetchMarketState, ctx: StepContext) -> Outcome:

@@ -87,7 +87,8 @@ def contract_job(ship: ShipInfo, params: dict[str, Any]) -> ContractPlanState | 
 def _travel(params: dict[str, Any]) -> dict[str, Any]:
     """The plan's travel settings from job params: `burn` (default true) and `time_value` (CONTRACT_TIME_VALUE)."""
     value = params.get("time_value", CONTRACT_TIME_VALUE)
-    return dict(burn=bool(params.get("burn", True)), time_value=None if value is None else float(value))
+    return dict(route_trade=bool(params.get("route_trade", False)), burn=bool(params.get("burn", True)),
+                time_value=None if value is None else float(value))
 
 
 JOBS.register("contract", contract_job,

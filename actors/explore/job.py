@@ -6,16 +6,16 @@ from actors.explore.state import EXPLORE_LEASE, ExploreState
 from actors.jobs import JOBS, JobContext, ShipInfo
 from actors.scout import is_probe
 
-_PARAMS = ("credit_reserve", "max_probe_price", "probes_per_system", "max_probes", "max_systems", "max_depth",
-           "keep_scouting", "handover")
+_PARAMS = ("probe_time_value", "max_probe_price", "probes_per_system", "max_probes", "max_systems", "max_depth",
+           "reread_age", "keep_scouting", "handover")
 
 
 def explore_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> ExploreState | None:
     """
     Explore with this probe (and `params["probes"]`, more of ours): see `ExploreState` for the params
-    (`credit_reserve` 500,000, `max_probe_price`, `probes_per_system`, `max_probes`, `max_systems`, `max_depth`,
-    `keep_scouting`; `poll` in seconds). Takes only probes, and declines while another Explore runs (its lease) or
-    without a cache reader. Better started by hand (`POST /operations` with kind `explore`) than by a rule:
+    (`probe_time_value`, `max_probe_price`, `probes_per_system`, `max_probes`, `max_systems`, `max_depth`,
+    `reread_age`, `keep_scouting`; `poll` in seconds). Takes only probes, and declines while another Explore runs (its
+    lease) or without a cache reader. Better started by hand (`POST /operations` with kind `explore`) than by a rule:
     a rule would start it on the first idle probe.
     """
     if not is_probe(ship) or EXPLORE_LEASE in context.leases or getattr(context.cache, "reader", None) is None:
@@ -27,5 +27,6 @@ def explore_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> 
 
 
 JOBS.register("explore", explore_job, "explore the systems our gates lead to with probes, buying more at normal "
-                                      "prices (params: probes, credit_reserve, max_probe_price, probes_per_system, "
-                                      "max_probes, max_systems, max_depth, keep_scouting, poll)", wants_context=True)
+                                      "prices (params: probes, max_probe_price, probes_per_system, "
+                                      "max_probes, max_systems, max_depth, reread_age, keep_scouting, poll)",
+              wants_context=True)

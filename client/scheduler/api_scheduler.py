@@ -56,7 +56,7 @@ class ApiScheduler(_SchedulerBase):
             await self._queue.has_work.wait()
             if await self._held_back():
                 continue  # re-check: the pause or the queue may have changed while waiting
-            item = self._queue.pop_live()  # the best request at the moment the slot opened
+            item = self._queue.pop_live(self._clock.now())  # the best request at the moment the slot opened
             if item is not None:
                 self._dispatch(item)
                 await asyncio.sleep(0)  # let the request start now, before a (fake) clock sleep moves time on

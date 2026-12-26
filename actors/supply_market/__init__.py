@@ -25,6 +25,7 @@ round, from the cache:
   is bought, what is aboard is sold) and the plan ends DONE with a `reason`.
 - `max_total_loss`: the top-level actor's ledger net, less the cost of units bought and not yet sold, as a loss; above
   it the haul stops the same way.
+`wind_down` (live) stops the buying the same way: what is aboard is sold and the plan ends DONE.
 `max_unit_price`, `max_loss_per_unit` and `max_total_loss` are live (`PATCH /operations/{id}`): the haul reads them from
 its plan every round. The operation ends DONE when `units` are sold; `sold`, `reason`, `earned` and `lots` (every sale:
 units, price per unit, when: the market's price as our selling moves it, `sale_lots()` while the haul runs) are on the

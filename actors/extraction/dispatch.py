@@ -4,14 +4,15 @@ from datetime import datetime, timedelta
 from actors.cyclical import CyclicalState
 from actors.deliver import DeliverContractState
 from actors.extract import MINE, ExtractCargoState
-from actors.extraction.departure import coords_of, departs_for
+from actors.extraction.departure import departs_for
 from actors.extraction.diversion import free, kept_goods, lapse, learn_delivery, reserve, reserve_held
-from actors.extraction.legs import extractor_leg, store_leg, surveyor_leg, transport_leg
+from actors.extraction.legs import extractor_leg, sell_off_leg, surveyor_leg, transport_leg
 from actors.extraction.rates import add_sample, sample_of
 from actors.extraction.sale import sale_choice
 from actors.extraction.site import SURVEY_VALIDITY, TRANSPORT, SiteSpec
 from actors.extraction.stand import SiteRole, SiteStandState
 from actors.extraction.state import MAX_FAILURES, ExtractionState
+from actors.extraction.trips import coords_of
 from actors.holdroom import max_recent, recent_yields
 from actors.market_drop import SellAtMarketState
 from actors.sell import SellCargoState
@@ -93,19 +94,20 @@ def _sold_at(s: ExtractionState, ship: str, location: str | None) -> None:
 
 
 def due_legs(s: ExtractionState, ctx: StepContext) -> list[CyclicalState]:
-    """New legs for the ships whose last one ended: extractors and stores always, surveyors when the site's
-    surveys run low, transports when a site holds enough to fill them."""
+    """New legs for the ships whose last one ended: transports when a site holds enough to fill them or has none
+    (departure.py), extractors always, surveyors when the site's surveys run low, former stores one sale."""
     for ship in [t for t in s.transports if t not in s.legs]:
         s.heading.pop(ship, None)
     lapse(s, ctx)
-    now, out = ctx.clock.now(), []
+    now = ctx.clock.now()
+    out = _transport_legs(s, ctx, now)  # first: an extractor's sale choice asks which transports are coming
+    for ship in [x for x in s.selling_off if x not in s.legs]:
+        out.append(sell_off_leg(s, ship))
+        s.selling_off = [x for x in s.selling_off if x != ship]
     for site in s.sites:
         out += [_extractor_leg(s, ctx, site, e) for e in site.extractors if _free(s, e, now)]
-        if site.store and _free(s, site.store, now):
-            out.append(store_leg(s, site.store, site))
         if site.surveyor and site.mode == MINE and _free(s, site.surveyor, now) and _surveys_low(ctx, site, now):
             out.append(surveyor_leg(s, site.surveyor, site))
-    out += _transport_legs(s, ctx, now)
     s.legs.update({leg.ship: leg.actor_id for leg in out})
     return out
 

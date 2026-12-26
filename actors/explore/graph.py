@@ -51,13 +51,13 @@ def candidates(s: ExploreState, origin: str) -> dict[str, list[str]]:
 
 
 def frontier(s: ExploreState) -> list[str]:
-    """The unclaimed systems the claimed ones lead to (within the limits), sorted; no more than `max_systems` leaves
-    room for."""
+    """The unclaimed systems the claimed ones lead to (within the limits), most markets first; no more than
+    `max_systems` leaves room for."""
     found: set[str] = set()
     for system, rec in s.systems.items():
         if rec.reached:
             found |= {other for other in candidates(s, system) if other in _links(s, system)}
-    return sorted(found)[:slots(s)]
+    return sorted(found, key=lambda system: (-_markets(s, system), system))[:slots(s)]
 
 
 def open_neighbours(s: ExploreState, system: str) -> int:
@@ -65,9 +65,17 @@ def open_neighbours(s: ExploreState, system: str) -> int:
     return len(set(candidates(s, system)) & set(_links(s, system)))
 
 
-def nearest(paths: dict[str, list[str]]) -> str | None:
-    """The system with the fewest jumps (then the first by name)."""
-    return min(paths, key=lambda system: (len(paths[system]), system)) if paths else None
+def _markets(s: ExploreState, system: str) -> int:
+    gate = s.gates.get(system)
+    return 0 if gate is None or gate.markets is None else gate.markets
+
+
+def best(s: ExploreState, paths: dict[str, list[str]]) -> str | None:
+    """The system with the most markets per jump to it (then the fewest jumps, then the first by name)."""
+    def rank(system: str) -> tuple[float, int, str]:
+        jumps = len(paths[system])
+        return -_markets(s, system) / max(1, jumps), jumps, system
+    return min(paths, key=rank) if paths else None
 
 
 def gates_of(s: ExploreState, path: list[str]) -> list[str]:

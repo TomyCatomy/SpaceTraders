@@ -2,7 +2,7 @@ import random
 import string
 
 import httpx
-from httpx import HTTPStatusError, Limits
+from httpx import HTTPStatusError
 
 from client.agent import Agent
 from client.contracts import Contracts
@@ -34,8 +34,7 @@ class Client:
         :param scheduler: Shared rate-limit scheduler. The limit is per IP, so pass the same scheduler to every
             client in the process. Without one, requests are not throttled.
         """
-        internal_client = InternalClient(httpx.AsyncClient(base_url=API_BASE_URL, limits=Limits(max_connections=10),
-                                                           transport=transport), scheduler)
+        internal_client = InternalClient.to(API_BASE_URL, scheduler, transport)
         client = Client(internal_client, Agent(internal_client), Contracts(internal_client), Fleet(internal_client),
                         Systems(internal_client))
         if not await client.is_valid_auth_token(auth_token):

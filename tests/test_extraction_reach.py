@@ -110,7 +110,7 @@ async def test_moving_extractors_to_a_far_site_and_the_site_they_left_goes():
         await control.move_extractors(state.actor_id, ["M1"], FAR, "MINE", drift=True)
         await wait_until(lambda: supervisor.get(state.actor_id).site_of(NEAR) is None)
         now = supervisor.get(state.actor_id)
-        assert now.site_of(FAR).extractors == ["M1"] and now.site_of(FAR).drift and "ST1" in now.released
+        assert now.site_of(FAR).extractors == ["M1"] and now.site_of(FAR).drift
         await wait_until(lambda: server.snapshot()["ships"]["M1"][1] == FAR)
         await supervisor.cancel(state.actor_id)
 
@@ -118,7 +118,7 @@ async def test_moving_extractors_to_a_far_site_and_the_site_they_left_goes():
 def moving() -> ExtractionState:
     """M1 is to move from NEAR to the far site before its first cycle; the far site is made with its drift."""
     s = near_state()
-    s.sites = [s.sites[0], SiteSpec(waypoint=FAR, extractors=[], store=None, want_store=False, drift=True)]
+    s.sites = [s.sites[0], SiteSpec(waypoint=FAR, extractors=[], drift=True)]
     s.leaving = {"M1": FAR}
     return s
 

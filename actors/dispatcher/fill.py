@@ -67,13 +67,15 @@ def fill_target(s: DispatcherState, supervisor: Supervisor, idle: dict[str, Ship
 
 def _idle_fit(s: DispatcherState, supervisor: Supervisor, state: BaseState, role: str,
               idle: dict[str, ShipInfo]) -> str | None:
-    """An idle ship the role takes: in a system the operation already works in first, then by name."""
+    """An idle ship the role takes (none that a `hold` rule protects): in a system the operation already works in
+    first, then by name."""
     here = {s.ships[m.ship].system for m in state.members() if m.ship in s.ships}
     ordered = sorted(idle.values(), key=lambda ship: (ship.system not in here, ship.symbol))
-    return next((ship.symbol for ship in ordered if can_take(s, supervisor, state, role, ship.symbol)), None)
+    free = (ship for ship in ordered if not s.policy.holds(ship))
+    return next((ship.symbol for ship in free if can_take(s, supervisor, state, role, ship.symbol)), None)
 
 
 def _purchase(target: Target, operation: str, role: str, count: int) -> BuyShipsState:
     buy = target.buy
-    return BuyShipsState(order={buy.ship_type: count}, credit_reserve=buy.credit_reserve, max_unit_price=buy.max_price,
+    return BuyShipsState(order={buy.ship_type: count}, max_unit_price=buy.max_price,
                          shipyard=buy.shipyard, system=buy.system, then=HandActor(actor=operation, role=role))

@@ -22,7 +22,7 @@ def _cycle(s: ExtractionState, ship: str, **parts) -> CyclicalState:
 
 def _stand(s: ExtractionState, ship: str, site: SiteSpec, role: SiteRole) -> SiteStandState:
     return SiteStandState(ship=ship, at=site.waypoint, role=role, supplier=s.actor_id, burn=s.burn,
-                          time_value=s.time_value)
+                          time_value=s.time_value, drift_escape=site.drift)
 
 
 def _trip(s: ExtractionState, ship: str, site: SiteSpec) -> TravelState:
@@ -45,11 +45,6 @@ def extractor_leg(s: ExtractionState, ship: str, site: SiteSpec, choice: SaleCho
     return _cycle(s, ship, init=_trip(s, ship, site), task=SequenceState(ship=ship, steps=steps))
 
 
-def store_leg(s: ExtractionState, ship: str, site: SiteSpec) -> CyclicalState:
-    """Park at the site in orbit and stand by (STORE) until released."""
-    return _cycle(s, ship, init=_trip(s, ship, site), task=_stand(s, ship, site, SiteRole.STORE))
-
-
 def surveyor_leg(s: ExtractionState, ship: str, site: SiteSpec) -> CyclicalState:
     """Survey the site until `site.surveys` valid surveys are cached."""
     survey = SurveyState(ship=ship, waypoint=site.waypoint, target_valid=site.surveys, min_validity=SURVEY_VALIDITY,
@@ -65,3 +60,9 @@ def transport_leg(s: ExtractionState, ship: str, site: SiteSpec, divert: Diversi
     leg = _cycle(s, ship, start=_stand(s, ship, site, SiteRole.TAKE), task=task)
     leg.prepare = Prepare.RESET  # no init or reset: the stand-by flies to the site itself
     return leg
+
+
+def sell_off_leg(s: ExtractionState, ship: str) -> CyclicalState:
+    """One sale of everything aboard, for a former store; what no market buys stays aboard."""
+    sell = SellCargoState(ship=ship, route=True, jettison_unsold=False, burn=s.burn, time_value=s.time_value)
+    return _cycle(s, ship, task=sell)

@@ -33,7 +33,7 @@ class OrderRules(BaseModel):
 
 
 class SetAutomation(BaseModel):
-    """Change `enabled` and / or `rescan_seconds` (null: only on events); the other policy fields stay."""
+    """Change `enabled`, `rescan_seconds` (null: only on events) and / or `fleet_max_age_seconds`; the rest stays."""
     type: Literal["set_automation"] = "set_automation"
     changes: dict[str, Any] = Field(min_length=1)
 

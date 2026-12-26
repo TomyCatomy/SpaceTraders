@@ -27,7 +27,8 @@ async def test_the_kind_is_listed_with_its_roles_params_and_live_params():
         kinds = {k["kind"]: k for k in (await hq.http.get("/operations/kinds")).json()}
         kind = kinds["supply_market"]
         assert kind["startable"] and kind["limits"] == [] and set(kind["roles"]) == {"command", "buyer"}
-        assert kind["live_params"] == ["max_loss_per_unit", "max_total_loss", "max_unit_price"]
+        assert kind["live_params"] == [
+            "max_loss_per_unit", "max_total_loss", "max_unit_price", "route_trade", "wind_down"]
         assert {"market", "good", "units", "source", "max_loss_per_unit", "max_total_loss"} <= set(
             kind["params_schema"]["properties"])
 

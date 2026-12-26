@@ -1,4 +1,4 @@
-"""Explore's rules: wait for the first read, never share a target, keep the credit floor, skip outliers."""
+"""Explore's rules: wait for the first read, never share a target, buy what the credits cover, skip outliers."""
 from support.explore import A, B, C, H, chain, explore, fan, gate, market, world
 from test_explore_basic import jumps_into, new_probes, state
 
@@ -12,14 +12,14 @@ def first_jump(server) -> int:
     return next(i for i, call in enumerate(server.calls) if call.endswith("/jump"))
 
 
-async def test_onward_probes_leave_only_once_the_first_read_is_complete():
+async def test_probes_the_first_read_does_not_need_leave_at_once_and_the_system_is_still_read():
     server = fan(markets={H: 3})
     final, _ = await explore(server, state())
     assert final.status is Status.DONE, final.last_error
-    before = server.calls[:first_jump(server)]
-    for symbol in (market(H), market(H) + "2", market(H) + "3"):
-        assert f"GET /systems/{H}/waypoints/{symbol}/market" in before, symbol
-    assert f"GET /systems/{H}/waypoints/{market(H)}/shipyard" in before
+    reads = [f"GET /systems/{H}/waypoints/{symbol}/market" for symbol in (market(H), market(H) + "2", market(H) + "3")]
+    assert all(read in server.calls for read in reads)
+    assert first_jump(server) < max(server.calls.index(read) for read in reads)  # one probe maps it, the rest go
+    assert f"GET /systems/{H}/waypoints/{market(H)}/shipyard" in server.calls
 
 
 async def test_two_probes_never_target_the_same_system():
@@ -44,18 +44,17 @@ def test_claims_in_one_round_go_to_different_systems():
     assert candidates(s, H) == {}
 
 
-async def test_the_credit_floor_stops_purchases():
-    server = fan(credits=510_000)  # a probe (20,000) would leave 490,000: below the floor
+async def test_too_few_credits_stop_purchases():
+    server = fan(credits=10_000)  # a probe costs 20,000
     final, _ = await explore(server, state())
     assert final.status is Status.DONE and final.bought == 0 and new_probes(server) == []
-    assert server.credits == 510_000 and server.jumps == [] and set(final.systems) == {H}
+    assert server.credits == 10_000 and server.jumps == [] and set(final.systems) == {H}
 
 
-async def test_the_floor_allows_what_fits_above_it():
-    server = fan(credits=535_000)  # one probe (-> 515,000), not a second (-> 495,000)
+async def test_only_what_the_credits_cover_is_bought():
+    server = fan(credits=35_000)  # one probe (-> 15,000), not a second
     final, _ = await explore(server, state())
     assert final.bought == 1 and len(new_probes(server)) == 1
-    assert final.credits is not None and server.credits >= 500_000
 
 
 async def test_a_yard_asking_several_times_the_usual_price_is_skipped():
@@ -66,11 +65,11 @@ async def test_a_yard_asking_several_times_the_usual_price_is_skipped():
     assert set(final.systems) == {H, A, B, C}
 
 
-async def test_a_price_over_max_probe_price_is_never_paid():
+async def test_a_price_over_max_probe_price_is_paid_where_no_yard_is_cheaper():
     server = fan(yards={H: 90_000})
     final, _ = await explore(server, state(max_probe_price=60_000))
-    assert final.bought == 0 and new_probes(server) == []  # P1 walks instead: jumps are all it pays for
-    assert server.credits == 2_000_000 - 5_000 * len(server.jumps)
+    assert final.status is Status.DONE, final.last_error
+    assert final.bought and final.spent >= 90_000 * final.bought
 
 
 async def test_an_unbuilt_gate_is_skipped_but_a_built_one_beyond_is_not_reached_through_it():

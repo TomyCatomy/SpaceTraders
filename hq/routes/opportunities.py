@@ -16,7 +16,9 @@ from actors.prospect.opportunities import (
     TradeList,
     UnknownShip,
     fleet_spec,
+    trade_prospects,
 )
+from actors.prospect.score import ShipSpec
 from hq.deps import Cache, Services
 from hq.errors import HQError
 
@@ -77,7 +79,7 @@ def all_prospects(view: View, system: str | None = None,
 
 
 @router.get("/prospects/trade", response_model=TradeList)
-def trade_prospects(view: View, system: str | None = None, kind: Literal["intra", "inter"] | None = None,
+def trade_routes(view: View, system: str | None = None, kind: Literal["intra", "inter"] | None = None,
                     limit: Limit = 50, ship: ShipArg = None, rank: Rank = "cycle") -> TradeList:
     """Trade routes within each known system and between systems linked by built gates (paths of up to `max_jumps`
     jumps), net of ANTIMATTER at the cached jump prices and with each jump's `cooldown` counted as time, sized by the
@@ -106,3 +108,15 @@ def ship_prospects(view: View, system: str | None = None, kind: str | None = Non
     outliers (over `factor` x the median, or under the median / `factor`); widest spread first. `system`: the types
     sold there."""
     return view.ships(system, kind, factor)
+
+
+@router.get("/systems/{system}/trade-rate")
+async def trade_rate(hq: Services, cache: Cache, system: str, speed: Annotated[int, Query(gt=0)],
+                     cargo: Annotated[int, Query(gt=0)], fuel_capacity: Annotated[int, Query(ge=0)],
+                     max_age: Annotated[float, Query(gt=0)] = 3600) -> dict[str, float]:
+    """The credits per hour of the best route within `system` for a ship of this spec, from prices at most `max_age`
+    seconds old, moved by our trades and the running top-level trade actors' plans; 0: no route pays."""
+    routes = trade_prospects(cache, hq.clock.now(), ShipSpec(speed=speed, cargo=cargo, fuel_capacity=fuel_capacity),
+                             system=system, max_age=timedelta(seconds=max_age), kind="intra", links=[],
+                             running=hq.dispatcher.running_states())
+    return {"credits_per_hour": routes[0].credits_per_hour if routes else 0.0}

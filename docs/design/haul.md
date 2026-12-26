@@ -1,0 +1,114 @@
+# Haul: inter-system trading with the freighters
+
+A pure client of HQ (code: `scripts/common/haul/`); it needs no HQ change. `scripts.expand` runs it beside itself
+(`expand.md`); on its own: `python -m scripts.haul --hq http://127.0.0.1:8000 --report haul.json
+[--config haul-config.json]`. Only one hauls on a report at a time (`service.py`): a lock, and a standing by while
+someone else writes it.
+
+## Why
+
+Measured on the live run (2026-12-25, agent CLBR2212), for the five 490-unit freighters:
+
+- 140,000-450,000 credits per ship-hour, against 43,000 for the shuttles, so they are the ships worth steering.
+- About 60 % of their trade rounds earned under 20,000, using 50-80 % of their transactions.
+- Idle gaps over 10 min added up to 2.5-8 h of 11-13 h.
+- Their pools trade inside one system (or, `cross_system`, buy only where the ship already is).
+
+Meanwhile about 160 disjoint (market, good) pairs across systems were each worth 300,000-600,000 for 10-15 minutes.
+
+## What it does
+
+- A free freighter with cargo sells it where `revenue - ship_value x seconds - request_cost x requests` is highest,
+  among the markets "Selling: the floor" allows.
+- An empty one takes the (buy market, sell market) pair with the highest `(profit - request_cost x requests) /
+  seconds`, reposition included, up to `max_jumps` (4) away, the hold filled with several goods, tranche by tranche.
+- Prices move with our trades (buying 7-12 % per `tradeVolume`, selling 4 %) and recover with a 75 min half-life,
+  fitted from our ledger and price history. Trades made and planned by every ship count.
+- **Claims** (`claims.py`): one ship per (system, good, side) until `claim_hold` (1 h) after its trade. The price
+  model alone did not keep ships apart (below). A purchase never uses a claimed good; a sale of cargo aboard counts
+  30 % less where another ship has the claim.
+- Prices up to 6 h old are used, less 1 % of the margin per hour: untraded prices moved 0 % at the median and 5 % at
+  the 90th percentile over 5-8 h.
+- Each order is a `sequence` actor, which HQ finishes without the script. A purchase: `travel` (through the gates),
+  then `acquire_buy` with a price ceiling (`stop_above`: the last planned transaction's price x 1.07, checked on a
+  fresh read before every transaction). A sale: `travel` and `fetch_market`, then one order a transaction. Orders ask for the `AHEAD` request priority, as large-hold trade
+  actors do (an HQ without that option runs them at normal priority).
+- It takes ships with a hold of `min_cargo` (200) or more: removes them from their trade pool (after the round) and
+  holds them, so `scripts.expand` and the dispatcher's rules leave them alone.
+
+## Selling: the floor
+
+Code: `floor.py` (pure), `sale.py`. Scripts only: HQ needs no change (`sell_cargo` is posted with its plan and a `limit`
+of one transaction, `planned: true`, followed by `fetch_market`).
+
+- Nothing is sold before the price is read on arrival, and each further transaction waits for the read after the last
+  one. While a sale is under way the script ticks every `sale_tick_seconds` (5 s).
+- A unit is sold if the price is at least `min(max(sale_keep x paid, sale_alt_share x net), gross)`: `net` is the most
+  another market nets a unit (jumps, ship time and requests off), `gross` the best price known elsewhere. So it keeps
+  60 % of the cost while anyone may pay more, moves on for a clearly better market, and never refuses a price nobody
+  else is known to beat. The buy market counts only when no other market can be reached.
+- Below the floor the market is given up (`refused`, one of `tries`) and the rest stays aboard, the haul still open.
+  After `sale_tries` (2), or with no market left to try, there is no floor and whatever pays most takes the goods, so
+  nothing is stranded or goes round in a loop. A failed sale order counts as a try too.
+- Choosing the market: never the one the goods were bought at while another takes them; markets paying under
+  `sale_keep` of the cost are passed over; the planned market is left only for one paying `planned_share` (0.9) of it
+  or more. Prices older than `price_age` are used only when there are no others.
+
+Why (live, 2026-12-26 00:40-13:20, 183 hauls, net 17.6M, 38 losses of -6.1M):
+
+- RELIC_TECH: quoted 47,623, 11,827 on arrival, then 1. 18 units sold for 213k, 36 for 36 credits (-1.72M).
+- Six hauls ended where they began (-838k): the sale's ranking charged 400 credits a second of travel and ignored what
+  the goods cost, so a modest load was dumped on its exporter.
+
+Replayed through this code: the six round trips are prevented (about +950k by cached quotes, four turned profitable);
+RELIC is refused at its first transaction and goes back to its exporter (about +700k, still a loss); no profitable haul
+loses a sale. Not helped: 2 ANTIMATTER loads (-2.0M, fixed before), 18 sales above the floor (-1.34M) and 11 purchases
+that bought nothing after the price passed the ceiling (-205k, jumps only).
+
+Open: most of the rest is a quote that was wrong on arrival (AI_MAINFRAMES 44k quoted, 24k then 16k; -545k) or a thin
+margin eaten by jumps. Typical moves match the model (sales: median 2 %, p90 5 % a `tradeVolume`), the tail does not.
+
+## Backtest
+
+Five freighters replayed over the recorded price history. Decisions use only reads at or before their time; buys and
+sales are valued at the first price read after the ship would arrive, with our own price moves applied on top.
+
+| window 2026-12-25 13:30-23:30 | net | per ship-hour |
+|---|---|---|
+| what the freighters did (completed trades, less jump costs) | 7.1M | 141k |
+| this planner | 28.9M | 577k |
+| pessimistic: recovery 4 h, sell impact doubled, buy impact up, unread prices -5 % / -10 %, 30 % slower | 7.1M | 142k |
+
+- Other windows: 11:00-23:30, 38.5M simulated against 16.7M actual; 24th 18:00 to 25th 04:00, 26.5M simulated.
+- Jumps are where the value is: `max_jumps` 1 gave 1.4M, 2 gave 10.1M, 4 gave 28.9M.
+- A two-leg lookahead did not help; ignoring price impact lost 13 %.
+
+What the simulation cannot show: 25-35 % of fills had no later read (valued at the earlier one), markets other agents
+trade may move more, and it has no queueing for requests, budget waits or failures. Treat 4x as an upper bound and the
+pessimistic row (no gain, no loss) as the floor; the live report is the test.
+
+## First live hauls, and the claims (2026-12-26)
+
+The first 12 hauls netted 1.6M, 0.57 of plan; the five LAB_INSTRUMENTS ones made -92k to +30k against 1.2M planned.
+
+- Three freighters sold into X1-SU32-A11C within 7 minutes (230 units, tradeVolume 49): 5,606 to 3,250, where the model
+  (2 % a tradeVolume, trades counted per market) expected a few percent. Three bought at X1-HC65's two exporters.
+- LAB_INSTRUMENTS purchases moved 10-20 % per 40-60 units, against an assumed 5.5-7 %.
+- One buy quote was 1.7 h old and 22 % low: the ceiling held (60 of 300 units, then none), the jumps were still paid.
+
+Replayed with the price response seen live (sell 8 %, buy 9-15 % per tradeVolume, half-life 2 h), five freighters
+made 2.8M in 10 h without the claims and the larger steps and 7.9M with them (15 h window: 6.0M, 12.2M). In the mild
+price model they cost about 28 % (28.1M to 20.3M). The table above is from the earlier, mild model: read its
+absolute numbers as optimistic. Stale quotes remain unprotected beyond the ceiling.
+
+ANTIMATTER is cargo like any good. It was first skipped as jump fuel, so two loads bought to trade (1.9M) were never
+sold.
+
+## Running, watching, switching off
+
+- `haul.md` (next to `--report`): hauls, losses, net, net / expected, per ship-hour over 1 h, 6 h and all.
+- Judge it after about 2 h: per ship-hour well above 300,000 and net / expected above 0.6 is working; net / expected
+  under 0.4 or repeated "traded nothing" notes mean the price model is too optimistic (raise `age_haircut`,
+  `min_margin` or lower `price_age`).
+- Off: `{"enabled": false}` in `--config` (read every tick): legs under way finish, then the ships are released and
+  the script ends. Or stop the process and run it with `--release`.

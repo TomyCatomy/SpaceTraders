@@ -41,8 +41,8 @@ def note_response(ctx: StepContext, ship: str | None, response: Any) -> None:
     _note(ctx, "note_transaction", transaction if isinstance(transaction, Transaction) else None, now)
     _note(ctx, "note_contract", getattr(response, "contract", None), now)
     _note(ctx, "note_construction", getattr(response, "construction", None), now)
-    _note(ctx, "note_ledger", ledger_entries(ship, response, ledger_holder(ctx, ship), operation_of(ctx, ship)) or None,
-          now)
+    entries = ledger_entries(ship, response, ledger_holder(ctx, ship), operation_of(ctx, ship), source_of(ctx))
+    _note(ctx, "note_ledger", entries or None, now)
 
 
 def ledger_holder(ctx: StepContext, ship: str | None) -> tuple[str, str] | None:
@@ -68,6 +68,14 @@ def operation_of(ctx: StepContext, ship: str | None = None) -> str | None:
     return _root(supervisor, state).actor_id if state is not None else None
 
 
+def source_of(ctx: StepContext) -> str | None:
+    """The kind of the actor whose step is running: the innermost sub-actor of the running top-level one."""
+    state = ctx.supervisor.get(current_actor.get() or "") if ctx.supervisor is not None else None
+    while state is not None and state.sub is not None and not state.sub.finished:
+        state = state.sub
+    return state.kind if state is not None else None
+
+
 def _root(supervisor, state):
     while state.parent_id and (parent := supervisor.get(state.parent_id)) is not None:
         state = parent
@@ -83,6 +91,12 @@ def note_ship(ctx: StepContext, ship: Any) -> None:
     """A full ship made known directly: a reconcile GET, or the ship a purchase returns."""
     if (note := _method(ctx, "note_ship")) is not None:
         note(ship, ctx.clock.now())
+
+
+def note_scrapped(ctx: StepContext, ship: str) -> None:
+    """A ship that no longer exists: forgotten, and the fleet list with it."""
+    if (forget := _method(ctx, "forget_ship")) is not None:
+        forget(ship)
 
 
 def note_contract(ctx: StepContext, contract: Any) -> None:

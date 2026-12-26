@@ -24,7 +24,7 @@ class _SchedulerBase:
 
     def __init__(self, rate: float = 2.0, burst: float = 2.0, pool: float = 30.0, pool_period: float = 60.0,
                  clock: Clock | None = None, max_retries: int = 5, initial_pool: float = 0.0,
-                 sync_margin: float = 0.1):
+                 sync_margin: float = 0.1, background_share: float = 0.0):
         """
         The server allows `rate` requests per second plus a separate burst pool of 30 requests per 60 seconds
         (`X-RateLimit-Limit-Burst`). We model that as two buckets: the per-second bucket is used first, and the pool
@@ -43,12 +43,13 @@ class _SchedulerBase:
         :param max_retries: How many times a request answered with 429 is requeued before the 429 is returned.
         :param initial_pool: Pool tokens assumed at start. Pass `pool` when no other client used the API recently.
         :param sync_margin: Seconds added to server-reported times before relying on them (latency, clock jitter).
+        :param background_share: Share of contested slots BACKGROUND requests get (request_queue.py); 0: strict.
         """
         self._clock = clock or RealClock()
         self._buckets = Buckets(rate, burst, pool, pool_period, initial_pool, self._clock)
         self._server = ServerClock(timedelta(seconds=sync_margin))
         self._sends = RecentSends()
-        self._queue = RequestQueue()
+        self._queue = RequestQueue(background_share)
         self._max_retries = max_retries
         self._responded = asyncio.Event()  # until the first response, one request at a time
         self._task: asyncio.Task | None = None

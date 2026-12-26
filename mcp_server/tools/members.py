@@ -76,7 +76,7 @@ def register(mcp: MCPServer, hq: HQClient) -> None:
 
     @mcp.tool(annotations=READ)
     async def operation_sites(operation_id: str) -> str:
-        """The sites of an extraction operation: ships by role, sale mode, `keep` and the store's `held` stock,
+        """The sites of an extraction operation: ships by role, sale mode, `keep` and the transports' state,
         measured rates, `yields` (source: surveys, assumed gases, or `ledger` = goods its ships actually sold)."""
         return await read(hq, f"/operations/{operation_id}/sites")
 

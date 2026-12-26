@@ -5,7 +5,9 @@ from support.dispatcher import wait_for
 from support.hq import running_hq
 
 from actors.build_gate import BuildGateState
+from actors.contract_plan import ContractPlanState
 from actors.explore import ExploreState
+from actors.extraction import ExtractionState
 from actors.operations import OPERATION_KINDS, Slot, job_params
 from actors.operations.params import live_fields
 from actors.scout import ScoutProbeState
@@ -14,7 +16,8 @@ from actors.trade import TradeState
 from runtime.state.members import AllocationError
 
 STATES = {"trade": TradeState, "scout": ScoutProbeState, "gate": BuildGateState, "explore": ExploreState,
-          "supply_market": SupplyPlanState}
+          "supply_market": SupplyPlanState,
+          "contract": ContractPlanState, "extraction": ExtractionState}
 
 
 @pytest.mark.parametrize("kind", sorted(STATES))
@@ -25,7 +28,7 @@ def test_every_live_param_is_a_field_of_the_state_that_reads_it(kind):
 
 def test_kinds_without_live_params_declare_none():
     assert [k for k, info in OPERATION_KINDS.items() if info.params and not live_fields(info.params)] == [
-        "extraction", "contract", "survey", "station"]
+        "survey", "station"]
 
 
 def test_ships_by_role_become_the_params_of_the_job():

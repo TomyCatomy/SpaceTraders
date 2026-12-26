@@ -3,6 +3,13 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from runtime.control import BuyDetail
+
+
+def stored_detail(detail: dict[str, Any]) -> BuyDetail:
+    """A buy entry as an older run stored it: its `credit_reserve`, gone since, is dropped."""
+    return BuyDetail.model_validate({k: v for k, v in detail.items() if k != "credit_reserve"})
+
 
 class PendingStart(BaseModel):
     """What the dispatcher keeps of an operation with no actor yet (`DispatcherState.starts`, id = the operation id):

@@ -1,11 +1,12 @@
 """Where probes park and when a ship purchase starts: pure decisions over an Observation."""
 import math
+from dataclasses import replace
 
-from actors.buy_ships import BuyShipsState
 from scripts.startup.actions import Action, start, wait
-from scripts.startup.config import PROBE, StartupConfig
-from scripts.startup.fleet import TYPE_CLASS
+from scripts.startup.config import PROBE, SHUTTLE, StartupConfig
+from scripts.startup.fleet import FEEDERS, TYPE_CLASS
 from scripts.startup.observe import Observation
+from scripts.startup.payback import horizon, pays_back
 from scripts.startup.progress import Progress
 from scripts.startup.scouting import scout_count
 
@@ -27,8 +28,15 @@ def park_yards(obs: Observation, cfg: StartupConfig) -> list[str]:
     return sorted(useful, key=rank)[:cfg.parked_probes_max]
 
 
+def watch_markets(obs: Observation, cfg: StartupConfig) -> list[str]:
+    """The gate makers' markets that get a parked probe (prices show only while a ship is there, and the supply
+    pacing reads them): at most `watch_max`, those not already a shipyard with a parked probe."""
+    yards = set(park_yards(obs, cfg))
+    return [m for m in obs.watch if m not in yards][:cfg.watch_max]
+
+
 def probes_wanted(obs: Observation, cfg: StartupConfig) -> int:
-    return len(park_yards(obs, cfg)) + scout_count(obs, cfg)
+    return len(park_yards(obs, cfg)) + len(watch_markets(obs, cfg)) + scout_count(obs, cfg)
 
 
 def probes_base(obs: Observation, cfg: StartupConfig) -> int:
@@ -55,13 +63,26 @@ def fleet_missing(obs: Observation, cfg: StartupConfig) -> list[tuple[str, int]]
 
 
 def purchase_wait(obs: Observation, progress: Progress, cfg: StartupConfig, key: str, ship_type: str,
-                  price: int, reserve: int | None = None) -> Action | None:
-    """Why a purchase of `ship_type` at about `price` cannot start now (a wait), or None: the credits cover the price
-    above the reserve (`contract_reserve`, unless given), the dispatcher scanned the fleet after the last order of
-    this type, and `buy_retry` passed."""
-    reserve = cfg.contract_reserve if reserve is None else reserve
-    if obs.credits is None or obs.credits - reserve < price:
-        return wait(key, f"{ship_type}: credits {obs.credits} - reserve {reserve} < price {price}")
+                  price: int) -> Action | None:
+    """Why a purchase of `ship_type` at about `price` cannot start now (a wait), or None: it pays back in time
+    (payback.py), the credits cover the price and the budget has it free, the dispatcher scanned the fleet after the
+    last order of this type, and `buy_retry` passed. A wait for a ship that pays back keeps it wanted (the ship fund
+    saves for it)."""
+    if not pays_back(price, ship_type, obs, progress, cfg):
+        return wait(key, f"{ship_type}: at {price} it would not pay back in the {horizon(obs, progress, cfg):.1f} h "
+                         "left (before the gate, after it before the server reset)")
+    waiting = _short(obs, progress, cfg, key, ship_type, price)
+    return None if waiting is None else replace(waiting, wants=price)
+
+
+def _short(obs: Observation, progress: Progress, cfg: StartupConfig, key: str, ship_type: str,
+           price: int) -> Action | None:
+    if obs.credits is None or obs.credits < price:
+        return wait(key, f"{ship_type}: credits {obs.credits} < price {price}")
+    room = None if obs.ship_room is None else obs.ship_room()
+    if room is not None and room < price:
+        return wait(key, f"{ship_type}: the budget holds it back: {room} of {obs.credits} credits are free of other "
+                         f"claims, price {price}")
     last = progress.attempts.get(key)
     if last is not None and (obs.scanned_at is None or obs.scanned_at <= last):
         return wait(key, f"{ship_type}: waiting for the dispatcher's fleet scan after the last order")
@@ -75,12 +96,11 @@ def purchase(obs: Observation, progress: Progress, cfg: StartupConfig, ship_type
              reserve: int | None = None) -> Action:
     """
     Grow the fleet to `target` ships of `ship_type` with a BuyShips order (fleet_target) at a shipyard where a probe
-    is parked, never below `contract_reserve`. Waits while another order runs, while no probe is parked at a yard
-    selling the type, while the credits do not cover the known (else estimated) price above the reserve, until the
-    fleet was scanned after the last order of this type (the controller asks for a scan when an order ends), and
-    for `buy_retry` after it. `reserve` replaces `contract_reserve`.
+    is parked. Waits while another order runs, while no probe is parked at a yard selling the type, while the
+    credits do not cover the known (else estimated) price or the budget does not have it free, until the fleet was
+    scanned after the last order of this type (the controller asks for a scan when an order ends), and for
+    `buy_retry` after it.
     """
-    reserve = cfg.contract_reserve if reserve is None else reserve
     key = f"buy:{ship_type}"
     if "buy_ships" in obs.running_kinds():
         return wait("buy", "a ship purchase is running")
@@ -90,10 +110,13 @@ def purchase(obs: Observation, progress: Progress, cfg: StartupConfig, ship_type
         selling = [y for y in sorted(obs.yards) if ship_type in obs.yards[y]]
         return wait(key, f"no probe parked yet at a shipyard selling {ship_type} ({selling or 'none known'})")
     price = obs.prices.get(ship_type) or cfg.price_estimates.get(ship_type, 0)
-    waiting = purchase_wait(obs, progress, cfg, key, ship_type, price, reserve)
+    waiting = purchase_wait(obs, progress, cfg, key, ship_type, price)
     if waiting is not None:
         return waiting
-    state = BuyShipsState(order={ship_type: target}, fleet_target=True, system=obs.system, shipyard=yards[0],
-                          credit_reserve=reserve)
-    return start(key, f"buy {ship_type} up to {target} (have {owned(obs, ship_type)}) at {yards[0]}, price about "
-                      f"{price}, credits {obs.credits}, reserve {reserve}", state)
+    kept = sum(1 for s in obs.classes().get(FEEDERS, []) if obs.ships[s].cargo_capacity > 0) \
+        if ship_type == SHUTTLE else 0  # the order counts the whole fleet, feeders included
+    state = {"kind": "buy_ships", "order": {ship_type: target + kept}, "fleet_target": True, "system": obs.system,
+             "shipyard": yards[0]}
+    action = start(key, f"buy {ship_type} up to {target} (have {owned(obs, ship_type)}) at {yards[0]}, price about "
+                        f"{price}, credits {obs.credits}", state)
+    return replace(action, wants=price)

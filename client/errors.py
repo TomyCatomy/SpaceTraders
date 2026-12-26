@@ -8,6 +8,7 @@ retry usually succeeds or finishes the step.
 """
 import httpx
 
+INSUFFICIENT_CREDITS = 4600  # MarketTradeInsufficientCreditsError
 INSUFFICIENT_FUEL = 4203  # ShipInsufficientFuelError: permanent for the request, but a replan may find a fuel stop
 COOLDOWN_CONFLICT = 4000  # CooldownConflictError (409): the ship's reactor is cooling down; wait and retry
 SURVEY_VERIFICATION = 4220  # ShipSurveyVerificationError: the survey sent with an extract is not a valid survey
@@ -72,6 +73,18 @@ PERMANENT_ERROR_CODES: frozenset[int] = frozenset({
     4700,  # WaypointNoFactionError
     4802,  # ShipConstructionInvalidLocationError
 })
+
+
+#: Answers that say the server (or a proxy on the way) is busy or down, not that the request is wrong.
+TRANSIENT_STATUSES: frozenset[int] = frozenset({429, 502, 503, 504})
+
+
+def is_transient_error(error: BaseException) -> bool:
+    """A failure of the way to the server (timeout, connection, proxy, busy server), which passes on its own: retried
+    for as long as it lasts, never counted against an actor."""
+    if isinstance(error, (httpx.TimeoutException, httpx.NetworkError, httpx.ProxyError, httpx.RemoteProtocolError)):
+        return True
+    return isinstance(error, httpx.HTTPStatusError) and error.response.status_code in TRANSIENT_STATUSES
 
 
 def error_code(error: BaseException) -> int | None:

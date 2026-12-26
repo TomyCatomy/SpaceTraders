@@ -53,6 +53,10 @@ cooldown, orbits, jumps, buys one ANTIMATTER), TravelTo `dest` (docked if `dock`
 fuel options (`keep_escape_fuel`, `allow_burn`, `time_value`, ...), so the fuel and escape rules hold in each system,
 and the second reads the new system's waypoints and markets through the fetch actors. Each leg is crash-safe on its own
 (TravelTo replans from the ship's real position; JumpTo never jumps twice).
+
+With `trade` (opt-in, off by default; also switched on by an operation's `route_trade`, `trading.py`) the trip calls
+actors/along at each market it visits anyway: it sells what it bought there and buys what a later stop pays more for.
+Lots the destination does not take are sold by SellCargo and the trip replans back.
 """
 from actors.travel.actor import TravelTo
 from actors.travel.escape import CARGO, CRUISE, DRIFT, NONE, escapes

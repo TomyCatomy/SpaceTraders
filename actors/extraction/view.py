@@ -17,10 +17,10 @@ def extraction_view(s: ExtractionState) -> dict[str, Any]:
 
 
 def _site(s: ExtractionState, site) -> dict[str, Any]:
-    return {"waypoint": site.waypoint, "mode": site.mode, "store": site.store, "want_store": site.want_store,
-            "surveyor": site.surveyor, "retiring": list(site.retiring), "min_value": site.min_value,
+    return {"waypoint": site.waypoint, "mode": site.mode, "surveyor": site.surveyor,
+            "retiring": list(site.retiring), "min_value": site.min_value,
             "drift": site.drift, "keep": list(site.keep), "prefer_goods": list(site.prefer_goods),
-            "held": dict(s.held.get(site.waypoint, {})), "sell_at": list(site.sell_at), **sale_view(s, site),
+            "sell_at": list(site.sell_at), **sale_view(s, site),
             "extractors": [_ship(s, e) | _rate(s, e) for e in site.extractors],
             **rates(s, site, sum(rate_of(s.rates, e) for e in site.extractors if e not in s.leaving))}
 

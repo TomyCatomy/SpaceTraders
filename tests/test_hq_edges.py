@@ -12,7 +12,7 @@ from hq.routes.fleet import _labelled
 
 STAY = {"kind": "station", "ships": {"ship": ["SHIP-1"]}, "params": {"waypoint": A, "stay": True},
         "title": "Parked", "labels": ["t:1"]}
-CREW = {"extractor": [{"ship": "M1", "site": AST}], "store": [{"ship": "ST1", "site": AST}], "transport": ["T1"]}
+CREW = {"extractor": [{"ship": "M1", "site": AST}], "transport": ["T1"]}
 
 
 def entry(key, ship, at, amount, kind="SELL", good="IRON_ORE", actor="op-1"):
@@ -44,10 +44,10 @@ async def test_an_add_without_a_site_names_the_field_and_lists_the_sites():
         started = await hq.http.post("/operations", json={"kind": "extraction", "ships": CREW})
         op = started.json()["id"]
         await wait_for(lambda: hq.supervisor.get(op).sizing, limit=100_000)
-        response = await hq.http.post(f"/operations/{op}/ships", json={"ships": ["ST2"], "role": "store"})
+        response = await hq.http.post(f"/operations/{op}/ships", json={"ships": ["SV"], "role": "surveyor"})
         data = response.json()
         assert response.status_code == 422 and "give `site`" in data["error"] and AST in data["error"]
-        assert data["fix"][0]["body"] == {"ships": ["ST2"], "role": "store", "site": AST}
+        assert data["fix"][0]["body"] == {"ships": ["SV"], "role": "surveyor", "site": AST}
 
 
 async def test_a_site_without_surveys_yields_what_its_ships_sold():

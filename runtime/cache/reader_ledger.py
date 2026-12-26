@@ -1,19 +1,17 @@
 """CacheReader's ledger layer: credit movements, and earnings summed per ship, per actor and per kind."""
-from collections.abc import Callable
 from datetime import datetime
 
 from pydantic import BaseModel
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
-from runtime.cache.ledger_groups import LedgerGroups, grouped_ledger
+from runtime.cache.ledger_groups import LedgerGroup, LedgerGroups, grouped_ledger
 from runtime.cache.reader_surveys import _SurveyReader
 from runtime.cache_tables import LedgerRow
 
 
 class LedgerEntry(BaseModel):
     at: datetime
-    kind: str  # PURCHASE, SELL, SHIP_PURCHASE, CONTRACT, JUMP
+    kind: str  # PURCHASE, SELL, SHIP_PURCHASE, CONTRACT, JUMP, SCRAP
     amount: int  # + earned, - spent
     ship: str | None
     good: str | None  # trade good, ship type or contract id
@@ -51,11 +49,11 @@ class Earnings(BaseModel):
 class _LedgerReader(_SurveyReader):
     def ledger(self, since: datetime | None = None, limit: int | None = 200) -> list[LedgerEntry]:
         """Credit movements since `since`, newest first."""
-        query = select(LedgerRow).order_by(LedgerRow.at.desc(), LedgerRow.id.desc()).limit(limit)
+        query = select(LedgerRow.__table__).order_by(LedgerRow.at.desc(), LedgerRow.id.desc()).limit(limit)
         if since is not None:
             query = query.where(LedgerRow.at >= since)
-        with Session(self.engine) as session:
-            return [LedgerEntry.model_validate(row, from_attributes=True) for row in session.scalars(query)]
+        with self.engine.connect() as connection:  # plain rows: ORM objects cost as much again
+            return [LedgerEntry.model_validate(row, from_attributes=True) for row in connection.execute(query)]
 
     def ledger_groups(self, group: list[str], since: datetime | None = None,
                       until: datetime | None = None) -> LedgerGroups:
@@ -64,19 +62,16 @@ class _LedgerReader(_SurveyReader):
 
     def earnings(self, since: datetime | None = None) -> Earnings:
         """What was earned and spent since `since` (all time without it), in total and by ship, actor and kind."""
-        entries = self.ledger(since, limit=None)
-        total = Bucket(key=None)
-        for entry in entries:
-            total.add(entry.amount)
-        return Earnings(since=since, total=total, by_ship=_grouped(entries, lambda e: (e.ship, None)),
-                        by_actor=_grouped(entries, lambda e: (e.actor_id, e.actor_kind)),
-                        by_kind=_grouped(entries, lambda e: (e.kind, None)))
+        by_kind = grouped_ledger(self.engine, ["kind"], since)
+        return Earnings(since=since, total=_bucket(None, by_kind.total), by_kind=self._buckets(by_kind, "kind"),
+                        by_ship=self._buckets(grouped_ledger(self.engine, ["ship"], since), "ship"),
+                        by_actor=self._buckets(grouped_ledger(self.engine, ["actor_id", "actor_kind"], since),
+                                               "actor_id", "actor_kind"))
+
+    def _buckets(self, groups: LedgerGroups, key: str, kind: str | None = None) -> list[Bucket]:
+        """One bucket per group (already highest net first)."""
+        return [_bucket(g.keys[key], g, g.keys[kind] if kind else None) for g in groups.rows]
 
 
-def _grouped(entries: list[LedgerEntry], key: Callable[[LedgerEntry], tuple[str | None, str | None]]) -> list[Bucket]:
-    """One bucket per key (with its kind), highest net first."""
-    buckets: dict[str | None, Bucket] = {}
-    for entry in entries:
-        name, kind = key(entry)
-        buckets.setdefault(name, Bucket(key=name, kind=kind)).add(entry.amount)
-    return sorted(buckets.values(), key=lambda b: -b.net)
+def _bucket(key: str | None, group: LedgerGroup, kind: str | None = None) -> Bucket:
+    return Bucket(key=key, kind=kind, earned=group.income, spent=group.spending, net=group.net, entries=group.count)

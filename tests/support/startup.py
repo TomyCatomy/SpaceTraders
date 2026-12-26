@@ -2,9 +2,15 @@
 from datetime import timedelta
 from pathlib import Path
 
+import httpx
+
+import runtime.control
 from harness.fake_server import FakeServer
 from runtime.store import StateStore
 from scripts.startup import RunHooks, StartupConfig, StartupOptions
+from support.hq import on_loop
+from support.idle import next_event_or_idle
+from support.sse import streamed
 
 AGENT = "STARTER"
 A1, M1, Y1, Y2 = "X1-TEST-A1", "X1-TEST-M1", "X1-TEST-Y1", "X1-TEST-Y2"
@@ -63,14 +69,13 @@ def _shipyards(server: FakeServer) -> None:
 
 
 def config(**kwargs) -> StartupConfig:
-    """Thresholds for the small world: its prices, a 300,000 target."""
+    """Thresholds for the small world: its prices."""
     prices = {"SHIP_PROBE": 20_000, "SHIP_MINING_DRONE": 30_000, "SHIP_SURVEYOR": 20_000,
               "SHIP_SIPHON_DRONE": 30_000, "SHIP_LIGHT_SHUTTLE": 60_000}
-    # extraction_wait: the FakeClock's controller ticks are minutes apart (it jumps with every sleeper), so the live
-    # hour would run out between two ticks.
-    # (gate_trickle, gate_stages: off here; tests/test_startup_gate_early.py turns them on)
-    defaults = dict(target_credits=300_000, gate_start_credits=150_000, price_estimates=prices,
-                    extraction_wait=24 * 3600.0, gate_trickle=False, gate_stages=())
+    # (gate_trickle: off here; tests/test_startup_gate_early.py turns it on)
+    defaults = dict(gate_start_credits=150_000, price_estimates=prices,
+                    gate_trickle=False, surveyors=1, miners=2,
+                    )
     return StartupConfig(**{**defaults, **kwargs})
 
 
@@ -82,4 +87,21 @@ def options(tmp: Path, **kwargs) -> StartupOptions:
 
 def hooks(server: FakeServer, store: StateStore) -> RunHooks:
     return RunHooks(transport=server.transport(), base_url=FAKE_URL, clock=server.clock, store=store,
-                    rate_limited=False, idle_seconds=0.05)
+                    rate_limited=False, next_event=next_event_or_idle, hq_transport=InProcessHQ)
+
+
+class InProcessHQ(httpx.ASGITransport):
+    """The run's HQ requests answered in process, all on the event loop (`support.hq.on_loop`): over a socket, or with
+    a route on a worker thread, how far the actors get under the FakeClock would depend on the machine. The endless
+    `GET /events` is streamed (`support.sse`): `ASGITransport` would wait for its end."""
+
+    async def handle_async_request(self, request):
+        with on_loop():
+            if request.url.path == "/events":
+                return await streamed(self.app, request)
+            return await super().handle_async_request(request)
+
+
+def as_runtime(command):
+    """The runtime's own command for one the script sends (the same JSON), to hand it to a dispatcher directly."""
+    return getattr(runtime.control, type(command).__name__).model_validate(command.model_dump(exclude_unset=True))

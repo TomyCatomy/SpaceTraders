@@ -17,11 +17,17 @@ def _live(**kw: Any) -> Any:
 
 class TradeParams(_Params):
     min_profit: int | None = _live(default=None, ge=0, description="least estimated profit per round (kind default)")
-    credit_reserve: int = _live(default=0, ge=0, description="never spend credits below this")
     price_max_age: float | None = _live(default=None, gt=0, description="seconds a cached price may be old")
     burn: bool = _live(default=True, description="price legs in BURN too where it pays")
-    cross_system: bool = Field(default=False, description="also trade with the systems our gate links")
-    jump_cooldown: int | None = Field(default=None, ge=0, description="seconds a jump is assumed to cost")
+    cross_system: bool = _live(default=False, description="also sell, what is bought where the ship is, in systems "
+                                "reached through built jump gates, when that pays more per hour")
+    max_jumps: int = _live(default=2, ge=1, le=3, description="jumps between buying and selling (cross_system)")
+    jump_margin: float = _live(default=0.1, ge=0, lt=1, description="share of another system's cached sell price not "
+                               "counted on (cross_system)")
+    lookahead: int = _live(default=5, ge=1, le=8, description="cross_system: choose each trade by the sequence of this "
+                           "many trades it starts, per hour (1: by itself)")
+    jump_cooldown: int | None = _live(default=None, ge=0, description="seconds a jump is assumed to cost")
+    max_batches: int = _live(default=3, ge=1, le=20, description="most tradeVolume transactions per side and round")
 
 
 class ScoutParams(_Params):
@@ -30,6 +36,7 @@ class ScoutParams(_Params):
 
 
 class ExtractionParams(_Params):
+    route_trade: bool = _live(default=False, description="trade along trips: buy and sell at the markets flown past")
     sites: list[dict[str, Any]] = Field(default=[], description="sites: {waypoint|auto, mode, sale, drift, ...}; "
                                         "their ships come from the roles' entries (`site`)")
     transports: list[str] = []
@@ -43,6 +50,7 @@ class ExtractionParams(_Params):
 
 
 class ContractParams(_Params):
+    route_trade: bool = _live(default=False, description="trade along trips: buy and sell at the markets flown past")
     contract_id: str | None = None
     negotiate: bool = True
     max_unit_price: int | None = None
@@ -55,6 +63,7 @@ class ContractParams(_Params):
 
 
 class SupplyMarketParams(_Params):
+    route_trade: bool = _live(default=False, description="trade along trips: buy and sell at the markets flown past")
     market: str = Field(description="the marketplace waypoint to supply (in the command ship's system)")
     good: str
     units: int = Field(gt=0, description="the total to sell at the market")
@@ -65,6 +74,7 @@ class SupplyMarketParams(_Params):
                                    "the market's sell price by more than this")
     max_total_loss: int | None = _live(default=None, ge=0, description="stop once the operation's ledger loss "
                                        "exceeds this")
+    wind_down: bool = _live(default=False, description="stop: buy no more, sell what is aboard, end")
     buyers: list[str] = []
     borrow: int = Field(default=3, ge=0)
     burn: bool = True
@@ -72,9 +82,10 @@ class SupplyMarketParams(_Params):
 
 
 class GateParams(_Params):
+    route_trade: bool = _live(default=False, description="trade along trips: buy and sell at the markets flown past")
     gate: str | None = Field(default=None, description="the gate waypoint (default: our system's)")
-    credit_reserve: int = _live(default=500_000, ge=0)
     max_unit_price: int | dict[str, int] | None = _live(default=None)
+    max_spend: int | None = _live(default=None, ge=0, description="buy nothing that would take `spent` above this")
     buyers: list[str] = []
     borrow: int = _live(default=3, ge=0)
     burn: bool = True
@@ -84,12 +95,19 @@ class GateParams(_Params):
 
 class ExploreParams(_Params):
     probes: list[str] = []
-    credit_reserve: int = _live(default=500_000, ge=0)
     max_probe_price: int | None = _live(default=None, ge=0)
+    probe_time_value: float | None = _live(default=None, ge=0,
+                                           description="credits a second sooner, choosing a probe's yard")
     probes_per_system: int | None = Field(default=None, ge=1)
-    max_probes: int | None = Field(default=None, ge=1)
-    max_systems: int | None = Field(default=None, ge=1)
-    max_depth: int | None = Field(default=None, ge=0)
+    max_probes: int | None = _live(default=None, ge=1)
+    max_systems: int | None = _live(default=None, ge=1)
+    max_depth: int | None = _live(default=None, ge=0)
+    reread_age: float | None = _live(default=None, gt=0, description="seconds a market's prices may "
+                                     "age (default 3600): sets the probes per system and their rounds")
+    market_ages: dict[str, float] | None = _live(default=None, description="market -> seconds its prices may age "
+                                                 "(refresh tiers; a market not listed: market_age_default)")
+    market_age_default: float | None = _live(default=None, ge=0, description="seconds a market not in market_ages may "
+                                             "age (0: no tiers, every market reread_age)")
     keep_scouting: bool | None = None
     handover: Any = None
     poll: float | None = Field(default=None, gt=0)

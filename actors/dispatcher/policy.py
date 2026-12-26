@@ -27,6 +27,8 @@ class DispatcherPolicy(BaseModel):
     enabled: bool = True  # False: start no jobs (running ones go on)
     rules: list[Rule] = []  # tried in order for each idle ship (a ship's first matching rule decides)
     rescan_seconds: float | None = Field(default=600, gt=0)  # also rescan this often; None: only on events
+    # A scan reuses a cached fleet list this old (action responses keep it current); 0: read the API every time.
+    fleet_max_age_seconds: float = Field(default=120, ge=0)
 
     @model_validator(mode="after")
     def _ids(self) -> Self:

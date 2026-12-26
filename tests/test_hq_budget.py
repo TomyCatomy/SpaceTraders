@@ -15,7 +15,7 @@ async def test_without_a_budget_the_route_answers_503_in_the_uniform_error_shape
 async def test_an_empty_budget_shows_the_credits_and_no_claims():
     async with running_hq(with_budget=True) as hq:
         body = (await hq.http.get("/budget")).json()
-        assert body == {"credits": None, "reserved": 0, "free": None, "working_cash": 0, "claims": []}
+        assert body == {"credits": None, "reserved": 0, "free": None, "claims": []}
 
 
 async def test_claims_come_in_rank_order_with_their_reasons():
@@ -40,3 +40,12 @@ async def test_a_claim_waiting_for_cash_is_an_attention_item_with_a_fix():
         [item] = items
         assert item["subject"] == {"kind": "budget", "id": "ship:a"} and "rank 2" in item["message"]
         assert item["fix"][0]["path"] == "/budget" and item["fix"][0]["method"] == "GET"
+
+
+async def test_a_claim_can_be_cancelled_over_http():
+    async with running_hq(with_budget=True) as hq:
+        hq.budget.ask("ship:a", ClaimKind.SHIP, 10_000, need=4_000)
+        body = (await hq.http.delete("/budget/claims/ship:a")).json()
+        assert body["claims"] == [] and body["reserved"] == 0
+        again = await hq.http.delete("/budget/claims/ship:a")
+        assert again.status_code == 404 and again.json()["code"] == "no_claim"

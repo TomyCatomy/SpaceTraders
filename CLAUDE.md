@@ -18,13 +18,15 @@ pytest --crash-full          # crash-replay tests crash at EVERY request, both m
                              # By default each replay samples at most 8 evenly spread requests per mode
                              # (`tests/harness/sampling.py`); reports expose `expected_scenarios` for the asserts
 pytest tests/test_internal_client.py::test_get_unwraps_data_envelope   # single test
-python -m scripts.startup --symbol NEW1 --faction COSMIC --token-file tokens/NEW1.token --target-credits 1000000
+python -m scripts.startup --symbol NEW1 --faction COSMIC --token-file tokens/NEW1.token
                              # register a new agent (account token: $SPACETRADERS_ACCOUNT_TOKEN or .env) and run it
-                             # to a complete gate + spare cash; run the same command again to resume (--help).
+                             # until the home gate is complete; run the same command again to resume (--help).
                              # --serve-hq [HOST:]PORT also serves HQ's HTTP API on the run (for the MCP server)
 ```
 
-- HQ (FastAPI + uvicorn): `python -m hq`. Env: `HQ_HOST` (127.0.0.1), `HQ_PORT` (8000), `HQ_DB` (`state.db`; HQ resumes every unfinished actor in it, so one process per database), `HQ_CORS_ORIGINS`, `HQ_INITIAL_POLICY` (JSON; only when no dispatcher is stored), `HQ_ENV_FILE` (`.env`), `HQ_EVENTS_HEARTBEAT` (15 s), `HQ_EVENTS_QUEUE` (1000), `SPACETRADERS_AGENT_TOKEN` (else from the env file; HQ never registers an agent). Docs at `/docs`. **No authentication**: never bind beyond localhost.
+- After the gate: `python -m scripts.expand --db startup-NEW1.db --token-file tokens/NEW1.token` (or `--hq URL` of a
+  running HQ) explores through the jump gates and trades inside each system it finds (`docs/design/expand.md`).
+- HQ (FastAPI + uvicorn): `python -m hq`. Env: `HQ_GAME_URL` (the official API), `HQ_HOST` (127.0.0.1), `HQ_PORT` (8000), `HQ_DB` (`state.db`; HQ resumes every unfinished actor in it, so one process per database), `HQ_CORS_ORIGINS`, `HQ_INITIAL_POLICY` (JSON; only when no dispatcher is stored), `HQ_ENV_FILE` (`.env`), `HQ_GAME_URL` (game API base URL), `HQ_EVENTS_HEARTBEAT` (15 s), `HQ_EVENTS_QUEUE` (1000), `HQ_BACKGROUND_SHARE` (0.5: share of contested API slots for exploring and scouting), `SPACETRADERS_AGENT_TOKEN` (else from the env file; HQ never registers an agent). Docs at `/docs`. **No authentication**: never bind beyond localhost.
 - MCP server (`mcp_server/`, usage `docs/mcp.md`): `python -m mcp_server` (stdio) or `--http` (`127.0.0.1:8765/mcp`; `--host`/`--port`, `MCP_HOST`/`MCP_PORT`). Calls a running HQ over HTTP (`HQ_URL`, default `http://127.0.0.1:8000`); nothing in it imports `hq`/`runtime`/`actors`; no authentication, keep on localhost. Tools in `mcp_server/tools/` (one module per group, `register(mcp, hq)`), `views.py`, `compact.py`; tests `tests/test_mcp_*.py` (helpers `tests/support/mcp.py`).
 - CI (`.github/workflows/ci.yml`): `ruff check .` and `pytest --crash-full` on pushes to `master` and PRs. Tests use `httpx.MockTransport`, no network. `scripts/live_smoke.py` runs against the real API with the agent token from `.env`.
 
@@ -45,7 +47,12 @@ may import each other's `_private` names; code outside a package imports from it
 - `runtime/` – actor runtime: state, `Actor`/`ActorRunner`/`Supervisor`, `StateStore`, cache tables and `FetchCache`, write-back, ledger, control commands, events, api_usage; `runtime/budget/` owns the agent's credits.
 - `actors/` – concrete actors: fetch, navigate/travel/jump, contracts, supply, trade, dispatcher, jobs, scout/explore, buy_ships, prospect, construction/build_gate, mining/extraction, `operations/` (read model), `automation/` (rules, targets).
 - `hq/` – FastAPI headquarters HTTP API (routes, SSE events, services, settings); calls the `Dispatcher`; nothing in `runtime/` or `actors/` imports `hq`.
-- `scripts/startup/` – startup script (phases BOOT -> ... -> DONE) running an agent on HQ's runtime in-process.
+- `scripts/common/` (shared: HQ client, serve, decision loop, record, `earning/`) and `scripts/expand/` (`docs/design/expand.md`):
+  scripts share code only through `common/` and never import one another. `common/haul/` (the freighters'
+  inter-system trading, `docs/design/haul.md`) is run by `scripts.expand` and by `python -m scripts.haul`.
+- `scripts/startup/` – startup script (phases BOOT -> ... -> DONE): a pure client of HQ's HTTP API. `scripts/common/serve.py` starts HQ
+  in the same process through `hq/launch.py`; `register.py` (using `client/`) is the one other exception.
+  `tests/test_startup_imports.py` refuses any other import of `actors`, `client`, `hq`, `models` or `runtime`.
 - Tests: shared harness in `tests/harness/` (`FakeServer`, crash injection, `assert_crash_safe`; import as `harness.*`); helpers in `tests/support/<topic>.py` (`support.<topic>`); test files never import each other. Every actor gets a crash-replay test, and `tests/test_step_lint.py` checks its steps.
 
 ### Actor rules

@@ -22,7 +22,6 @@ class BuyShipsOrder(BaseModel):
     deliver_to: str | None = None  # that place (a waypoint); None: from `then`
     time_value: float | None = Field(default=None, ge=0)  # credits per second of ship time; None: the default (20)
     ship: str | None = None  # the presence ship; None: a ship of ours docked at the yard, else an unleased one
-    credit_reserve: int = Field(default=0, ge=0)
     max_price: int | None = Field(default=None, ge=0)  # pay at most this for one ship
     then: Then | list[Then] | None = None
 

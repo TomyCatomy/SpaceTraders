@@ -43,6 +43,7 @@ class NavigateState(BaseState):
     ship_mode: str | None = None  # the ship's flight mode; None: unknown
     cargo_fuel: int | None = None  # FUEL units in the hold; None: unknown (needed only with a cargo fuel target)
     fuel_trade_volume: int | None = None  # most FUEL units per purchase here, once read
+    unpaid: bool = False  # a fuel purchase was refused for lack of credits (4600) and skipped
 
     def claims(self) -> set[str]:
         return {ship_lease(self.ship)}

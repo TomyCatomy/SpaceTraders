@@ -35,5 +35,11 @@ def ship_type_prices(hq: Services, cache: Cache, ship_type: str, system: str | N
     return [ShipPriceView(**asdict(p)) for p in cache.ship_prices(ship_type, system, since)]
 
 
+@router.get("/systems/{system}/ship-prices", response_model=list[ShipPriceView])
+def system_ship_prices(cache: Cache, system: str) -> list[ShipPriceView]:
+    """Every known ship price in `system`, all types, cheapest first."""
+    return [ShipPriceView(**asdict(p)) for p in cache.ship_prices(None, system)]
+
+
 def _view(symbol: str, view) -> ShipyardView:
     return ShipyardView(symbol=symbol, shipyard=view.shipyard, fetched_at=view.fetched_at, prices_at=view.prices_at)

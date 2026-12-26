@@ -13,7 +13,11 @@ from models.fleet.ship import Ship
 from runtime.leases import ship_lease
 from runtime.state import BaseState, Then
 
-BUY_SHIPS_LEASE = "buy_ships"  # held by every BuyShips actor: one order at a time
+BUY_SHIPS_LEASE = "buy_ships"  # one order at a time, except `local` ones: one per system
+
+
+def local_lease(system: str | None) -> str:
+    return f"{BUY_SHIPS_LEASE}:{system}"
 
 
 PRICE_MAX_AGE = timedelta(hours=1)  # cached ship prices younger than this count as known when choosing a shipyard
@@ -80,13 +84,14 @@ class BuyShipsState(_Handing, BaseState):
     order: dict[str, int]  # ship type -> how many to buy (with fleet_target: how many the fleet should have)
     fleet_target: bool = False
     system: str | None = None  # None: the shipyard's system if given, else the presence ship's, else the HQ's
+    # Counts only the ships new in `system` (given) as its own, so orders in other systems may run beside it.
+    local: bool = False
     shipyard: str | None = None  # buy every type here only; None: choose a shipyard per type
     ship: str | None = None  # the presence ship; None: pick an unleased ship of the system
     dock: bool = True  # dock the presence ship at the shipyard
     allow_jump: bool = False  # the presence ship may jump to a shipyard in another system (TravelTo allow_jump)
     max_total_price: int | None = None  # spend at most this much on ships (this run)
     max_unit_price: int | None = None  # pay at most this for one ship
-    credit_reserve: int = 0  # never buy a ship that leaves fewer credits than this
     price_max_age: timedelta = PRICE_MAX_AGE
     # What each ship bought is for (handover.py): one entry for all, or one per ship in purchase order; None: nothing
     # (the dispatcher may give it a job like any new ship).
@@ -124,6 +129,7 @@ class BuyShipsState(_Handing, BaseState):
     credits: int | None = None
     budgeted: bool = False  # `credits` were answered by the budget (budget.py); `budget_note`: why it refuses
     budget_note: str | None = None
+    claim: str | None = None  # the budget claim last asked for
     quotes: dict[str, int] = {}  # type -> last price seen (for a purchase whose response was lost)
 
     # Bookkeeping.
@@ -132,7 +138,7 @@ class BuyShipsState(_Handing, BaseState):
     skipped: dict[str, str] = {}  # type -> why no (more) ships of it are bought
 
     def claims(self) -> set[str]:
-        claims = {BUY_SHIPS_LEASE} | self.handover_claims()
+        claims = {local_lease(self.system) if self.local else BUY_SHIPS_LEASE} | self.handover_claims()
         if self.ship is not None:
             claims.add(ship_lease(self.ship))
         return claims

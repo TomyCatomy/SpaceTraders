@@ -21,6 +21,7 @@ class GateView(BaseModel):
     gate: str | None  # None: no JUMP_GATE among the cached waypoints
     under_construction: bool | None
     connections: list[GateConnection] = []  # [] until the gate was read (FetchJumpGate, e.g. by `prospect`)
+    connections_read: bool = False  # the gate was read: an empty `connections` means it has none
 
 
 def jump_cooldown(reader: Any, origin: str = "", dest: str = "") -> int:
@@ -39,7 +40,7 @@ def gate_view(reader: Any, system: str, cooldown: int | None = None) -> GateView
     connections = [] if cached is None else [_connection(reader, gate.symbol, other, cooldown)
                                              for other in cached.value.connections]
     return GateView(system=system, gate=gate.symbol, under_construction=_building(reader, gate),
-                    connections=connections)
+                    connections=connections, connections_read=cached is not None)
 
 
 def cached_links(reader: Any, system: str, cooldown: int | None = None) -> list[JumpLink]:

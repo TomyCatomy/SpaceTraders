@@ -10,6 +10,10 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
 
 - `models/` – pydantic models for requests and responses, grouped by domain (`agents/{requests,responses}`, `contracts`, `factions`, `fleet`, `systems`). Checked against the official OpenAPI spec (`https://api.spacetraders.io/v2/documentation/json`); some class names differ from the spec's.
 
+## `scripts/haul/`
+
+- `scripts/common/haul/` – inter-system trading with the big-hold ships of a running HQ (`docs/design/haul.md`): a pure HTTP client. Pure planner (`model`, `impact`, `universe`, `pairs`, `deal`, `plan`), then `hq`, `look`, `fleet` (takes freighters out of trade pools and holds them), `dispatch`, `orders` (each leg a `sequence` actor), `settle`, `controller`, `record`, `service` (runs it, never two on one report). `scripts/haul/` is its command line; `scripts/expand/haul.py` runs it beside expand.
+
 ## `runtime/`
 
 - `runtime/` – actor runtime: `state/` (persistent `BaseState` trees), `actor/` (`Actor` base, `ActorRunner`, `Call`, `Spawn`), `store.py` (SQLAlchemy `StateStore`: `actors` and `leases` tables), `db.py` (`RuntimeBase`/`CacheBase`: `runtime` and `cache` schemas; on SQLite the cache is `state.cache.db`, attached), `cache_tables/` (cache tables: ships, systems, waypoints, waypoint traits, markets, market goods with prices, shipyards and their ship types with prices, agents, contracts, `price_history`: every priced read, one point per good, `constructions`: sites as last seen, for views only), `fetch_cache.py` (`FetchCache` hook, set as `StepContext.cache`), `cache/` (`SqlFetchCache(store.engine)`, the persistent `FetchCache`, with `invalidate_list(key)`; `CacheReader` queries such as `cheapest(good)`; write-back `note_*` methods), `writeback.py` (`note_response` / `note_ship` / ...: steps write what action responses show into the cache, if it takes them, including the credits moved into the `ledger` (`ledger.py`: entries per ship and per top-level actor; `CacheReader.earnings`)), `control/` (`Command`s and `DispatcherControl`, the dispatcher's control API; `operations.py`: `StartOperation` (with `replace`: stops the single-ship operation holding a ship; refuses pool / extraction / multi-ship holders), `AddMembers`, `RemoveMembers`, `MoveMembers`, `StopOperation`, `UpdateOperation`; `automation.py`: the rule commands; `allocation.py`: `hold_ships`, `release_ships`; `extraction.py`: `set_extraction_sale`, `remove_extraction_site`; `buying.py`:
@@ -21,11 +25,12 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
 ## `runtime/budget/`
 
 - `runtime/budget/` – the budget, the one owner of the agent's credits (design: `docs/design/budget.md`): `Budget`
-  (`StepContext.budget`, None = off; persistent `budget_claims` table; `ask` / `spent` / `release` / `release_owner` /
+  (`StepContext.budget`, None = off; persistent `budget_requests` table, and `budget_specs` for the budgets beside the
+  default one, HQ `/budget/budgets`; `ask` / `spent` / `release` / `release_owner` /
   `sweep` / `room`), the pure ranking (`ranking.py`: contract goods, then ship purchases by expected payback per credit
-  (`scoring.py`), then the gate; trade working cash unranked and lean), `BudgetTag` (how BuyGood is told to ask),
+  (`scoring.py`), then the gate; trade working cash unranked), `BudgetTag` (how BuyGood is told to ask),
   `budget_view` (HQ `GET /budget`, `waiting_on_cash` attention items). Spenders: BuyGood with a tag (contract goods,
-  gate), BuyShips (`actors/buy_ships/budget.py`), TradeState (`actors/trade/budget.py`); never check your own floor.
+  gate), BuyShips (`actors/buy_ships/budget.py`), TradeState (`actors/trade/budget.py`), JumpTo (`actors/jump/funding.py`); never keep a reserve of your own (money held back is a budget no request is routed to).
   Claims are released at the end of their owner's runner, swept by the dispatcher's PLAN, and lapse after 30 min.
 
 ## `actors/`
@@ -55,7 +60,7 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   DIVERT: `diversion_request()`, served by the dispatcher through `claim_diversion` like loans, the operation does
   every delivery itself: `actors/extraction/diversion.py`, a claim on its state that puts a DeliverContract before its
   sale, lapses with its window or when the plan ends; FulfillContract counts what the operations still owe as
-  pipeline, `ContractState.diverted`), then `Call`s FulfillContract; operations of other systems count too when cached built gate links join them to the plan's system (`xsys.py`: route there and back, 2-way ANTIMATTER in `jump_cost`, cooldowns in the lead; the transport's DeliverContract jumps with `allow_jump` + `via`, delivers and returns to where it started; buyers and sellers stay in the plan's system; ANTIMATTER is not a budget spender); the `contract` job (there is no `mine_contract`
+  pipeline, `ContractState.diverted`), then `Call`s FulfillContract; operations of other systems count too when cached built gate links join them to the plan's system (`xsys.py`: route there and back, 2-way ANTIMATTER in `jump_cost`, cooldowns in the lead; the transport's DeliverContract jumps with `allow_jump` + `via`, delivers and returns to where it started; buyers and sellers stay in the plan's system; each jump's ANTIMATTER is a JUMP budget claim, `actors/jump/funding.py`); the `contract` job (there is no `mine_contract`
   and no miner/hauler role: mining a contract's good is the extraction operations' work); buyers may leave a
   running haul after their batch (`ContractState.leaving` / `gone`); its `burn` (job param, default true) and `time_value` (default `CONTRACT_TIME_VALUE`, 20
   credits/s, a documented constant) are passed into every supplier part and drop-off, so all of the contract's trips
@@ -84,8 +89,11 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   good/buy/sell route from cached prices (moved by our ledger trades since each read and by the other trade actors'
   pending plans: `impact.py`, against herding), each leg priced in CRUISE and (with `burn`, default true) BURN, then buys,
   travels (valued at the plan's profit per second) and sells in rounds; DONE with a `reason` when no route
-  pays; `history`: each round's plan next to its outcome; the `trade` job; `cross_system` (off by default): also the
-  systems our gate links, each jump priced at its ANTIMATTER and its cooldown as time (`plan_trades(jumps=)`)), `dispatcher/` (`DispatcherActor`, a persistent actor assigning jobs to idle
+  pays; `history`: each round's plan next to its outcome; the `trade` job; `cross_system` (off by default, live): what is bought where the ship is may
+  also be sold up to `max_jumps` (2) jumps away (`systems.py` `trade_reach`), the sell price `jump_margin` (0.1) less,
+  ranked per hour with the home routes, each jump priced at its ANTIMATTER and its cooldown as time
+  (`plan_trades(jumps=)`, `TradePlan.via`), and the trade is chosen by the best sequence of `lookahead` (5) trades it
+  starts (`lookahead.py` beam search over `universe.py`); expand leaves such pools' size alone), `dispatcher/` (`DispatcherActor`, a persistent actor assigning jobs to idle
   ships per policy, and `Dispatcher`, the long-running object implementing `DispatcherControl`, with the manual
   allocation commands over `MultiShipControl` and the pool views; ships taken out of pools are `held` from it; `lending.py`: lends idle pool ships and `lendable()` copies (a trade round with an empty
   hold), never a pool's last running copy, to actors that ask (`ship_request`), recorded in `DispatcherState.loans`
@@ -102,14 +110,18 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   and visits where it is first, then never-read shipyards, then never-read markets; the
   `scout` job's probes are `balanced`: after every market each takes its share of `system_shares` (the system's
   closed tour cut into arcs of about equal work, `split.py`, matched to probes keeping what they scout, `shares.py`),
-  computed alike by every probe and by the job for newcomers, so shares follow probes as they come and go, with no
+  computed alike by every probe and by the job for newcomers (a probe with `reread`, exploration's, leaves the
+  least promising trades out of rounds that do not fit it: `lean.py`, `value.py`; with refresh tiers, `tiers.py`, a round
+  reads only the markets due against their own target, the most overdue first when behind, and `probe_need` counts a
+  market read every k-th round as a k-th; the tiers come from the running actor's `refresh_tiers()`, the exploration's
+  `market_ages` / `market_age_default`, `explore/tiered.py`), so shares follow probes as they come and go, with no
   handoff; `CacheReader.first_read(system)` and HQ `/systems/{s}/scouting` show first-read progress and shares),
   `explore/` (`Explore`, kind `explore`, one at a time (lease `explore`): probes expand through the jump gates; claims
-  (one probe per system) live in its state; per probe it spawns `TravelTo` (`allow_jump`, `via`), `BuyShips` (on
-  arrival at a system, at a normal probe price, within `credit_reserve`, `then` hold) and a `ScoutLeg` (balanced
-  `ScoutProbe` rounds until `first_read` is complete: onward probes leave only then); systems without a probe yard are
-  supplied from the nearest one that has it; params `credit_reserve` (500,000), `max_probe_price`, `probes_per_system`,
-  `max_probes`, `max_systems`, `max_depth`, `keep_scouting`; the `explore` job; HQ `GET /explore`),
+  (one probe per system) live in its state; per probe it spawns `TravelTo` (`allow_jump`, `via`), `BuyShips` (small
+  orders from the cheapest priced yard per destination, `purchases.py` and `source.py`, `then` hold) and a `ScoutLeg` (balanced
+  `ScoutProbe` rounds until `first_read` is complete: onward probes leave only then); a new system's probe reads its
+  shipyard price first (`yards.py`); params `max_probe_price`, `probes_per_system`,
+  `max_probes`, `max_systems`, `max_depth`, `keep_scouting`; a new or restarted exploration takes over a FAILED one's systems, gates and probes once, `inherit.py`; the `explore` job; HQ `GET /explore`),
   `buy_ships/` (`BuyShips`: buys an order of
   ship types with a "presence" ship at the shipyard (by default the cheapest known yard per type in ANY known system
   the presence ship can reach, jumping there, several jumps via TravelTo `via`; `delivery` (off by default) ranks by
@@ -126,7 +138,7 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   dock, supply what is aboard, capped at what is still required), `build_gate/` (`BuildGate` + `gate` job: reads the
   site each round and buys each missing material at the cheapest known seller with DirectTradeSuppliers whose BuyGood
   re-reads the market every lot and stops above the round's unit price (`stop_above`: `max_unit_price`, else the known
-  price x 1.25), within `credit_reserve`, at most `units_under(...)` per material less running batches (the rest
+  price x 1.25), within the credits and `max_spend`, at most `units_under(...)` per material less running batches (the rest
   waits); borrows pool ships like contracts; no ship of its own needed via `POST
   /actors`), `stay.py` (`Stay`: hold a ship at a waypoint until cancelled, e.g. a probe at a shipyard; the `stay`
   job), `multi_ship/` (`MultiShipState` pools: an actor template run once on each ship of a changing set
@@ -145,18 +157,20 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   has the good, jettison other yields, until `units` gained or the hold is full). `extract/` (`ExtractCargo`, kind `extract_cargo`: extract (MINE, best
   survey by value) or siphon (SIPHON, `fleet.siphon`) at one site until free room is under one yield, jettisoning
   only goods no market buys). `extraction/` (`Extraction`: extraction sites, one actor over every site's extractors,
-  parked store ship and surveyor, and the transports they share; it does every transfer; transports sell with
+  and surveyor, and the transports they share (no store ships: a site sells directly or by transports; an idle
+  transport waits at an uncovered site; `meanwhile.py`: sell at the market next to the site while no transport is at
+  hand; `legacy.py`: states saved with stores); it does every transfer; transports sell with
   `SellCargo(route=True)`, a per-trip sale route priced with our own impact; `rank_sites` / `survey_candidates`; the
-  `extraction` and `survey_sites` jobs; store and transports from params or pool loans; far sites: trips carry FUEL,
+  `extraction` and `survey_sites` jobs; transports from params or pool loans; far sites: trips carry FUEL,
   a site's `drift` / `SurveyState.one_way` fly there keeping only the fuel to drift out; `access.py`: how each ship
   reaches a site, for the ranking and HQ `extraction-sites?ships=&drift=`; a transport leaves once the site will fill
   it on arrival (`departure.py`, from each extractor's measured `rates.py`); goods worth less than `min_value_share`
   x the site's best are jettisoned; `ExtractionControl` adds, removes (after their cycle) and moves ships of a
   running extraction by role, like MultiShipControl, with `drift` for far sites (`reach.py`: found per ship and site
-  from `access.py` when not given); a site left without extractors winds down (`closing.py`: store and surveyor
+  from `access.py` when not given); a site left without extractors winds down (`closing.py`: surveyor
   released, site dropped, no site left: DONE; `remove_extraction_site`, HQ `DELETE /operations/{id}/sites/{w}`); `sizing.py`: `transports_needed`; `earnings.py`: credits per
   hour per extractor per site; `sale.py`: a site's `sale` mode, chosen per extractor cycle:
-  `transport` (default), `here` (no store or transports: the extractors sell their own cargo at the markets within
+  `transport` (default), `here` (no transports: the extractors sell their own cargo at the markets within
   `SELL_HERE_DISTANCE` (10, `nearby.py`) that buy its goods, `SellCargo(markets=sell_at)`, checked when set:
   `NoSaleMarket`), `auto` (here, or transports once they net 25% more; never extractors travelling), `best` (manual
   only: extractors carry their cargo away; discouraged); job param / `AddMembers` / `MoveMembers` `sale`,
@@ -166,9 +180,9 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   / `backups`; `selling.py`: the steps after extracting, per mode: `SellCargo(only=, hold=, reserve=)` here / best,
   a GIVE stand-by for transports, `ExtractCargo(dump=, hold=, overflow=)`; `setsite.py`: the `SetSite` change;
   `actors/holdroom.py`: `excess_units`, what a hold keeps of its kept goods, capacity less one yield) the modes are
-  transport, here, best, auto, keep (store, else the extractor's hold, else the backup) and jettison; legacy `keep`
-  lists map onto `goods`; `sale.hauls` says whether a site needs transports; `transfers.hold_kept` makes an extractor
-  hold kept goods once the store is full; `diversion.reserve_held`: an extractor delivers a diverted good it holds;
+  transport, here, best, auto, keep (the extractor's hold, else the backup) and jettison; legacy `keep`
+  lists map onto `goods`; `sale.hauls` says whether a site needs transports; `transfers.hold_kept` makes extractors
+  hold their kept goods; `diversion.reserve_held`: an extractor delivers a diverted good it holds;
   `diversion.py`: a contract plan's claim on units of a good (`ExtractionState.diversions`), carried to
   the contract by the transports (or the extractors of a sell-here site) before they sell the rest, lapsing with its
   window or its holder. FakeServer: `add_gas_giant`.
@@ -191,6 +205,13 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   by the haul each round. Design notes in the packages' `__init__` docstrings; tests `test_supply_market*.py`,
   `test_market_drop.py`, `test_operations_supply_market.py`, `test_mcp_supply_market.py`.
 
+## `actors/scrap/`
+
+- `actors/scrap/` – `ScrapShip` (`scrap_ship`): sell the hold (where possible), travel to a shipyard, `POST
+  /my/ships/{ship}/scrap`, record the income (ledger kind SCRAP), drop the ship from the cache and the dispatcher's
+  scan and holds; HQ `POST /fleet/ships/{ship}/scrap` (`hq/routes/scrap.py`). A lost response is recognised by the
+  ship being gone (404). Tests `test_scrap_ship.py`, `test_expand_scrap.py`.
+
 ## `actors/operations/`
 
 - `actors/operations/` – the operation read model (design: `docs/design/operations.md`, step 1): `Operation` records in `DispatcherState.operations` (id = top-level actor id; kind, title, members by role, params, origin, one status enum, lifecycle history; kept by the dispatcher's PLAN step, which also backfills from the stored actors; immutable, pruned), `kinds.py` (operation kinds, roles, limits), `describe.py` (status, params per state kind; members come from `BaseState.members()`), `sync.py` (`note`, `adopt`, `refresh`), `views.py`; HQ `GET /operations`, `/operations/{id}`, `/operations/kinds`. Step 6 adds the start door: `OPERATION_KINDS` (`kinds.py`: roles, params models in `params.py` with `x-live`, `needs.py`,
@@ -203,27 +224,55 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
 - `runtime/outcomes/` – the opportunity log: `OutcomeRow` (`cache_tables/outcomes.py`, table `outcomes`, keyed, idempotent), `note_outcome` / `close_outcome` (duck-typed cache writes; actual = `ledger_net` by `operation_id`, ship and window), `read_outcomes` / `summarize` (`CacheReader.outcomes(now, kind, since, operation_id)`); HQ `GET /opportunities/outcomes`, MCP `outcomes`. Ledger rows carry `operation_id` (`runtime/writeback.py` `operation_of`: the root of the actor whose step runs); `runtime/db.py` `add_missing_columns` adds nullable columns to existing databases.
 - `actors/outcomes/` – `OutcomeLogger` (started by the Dispatcher; follows supervisor events, no step changes): opens / refines / closes `op:<id>` rows from `estimate.py` (contract margin, supply loss cap, gate budget, extraction credits per hour); `purchases.py` logs bought ships. Trade rounds log themselves in `actors/trade/history.py` `_log_round`.
 
+## `runtime/trades/`
+
+- `runtime/trades/` – the trade log (HQ `GET /trades`, MCP `trades`), derived on each read from the ledger, stored nowhere else: a `Trade` per buy lot of a trade actor or route stop (`ledger.source`, the innermost actor kind, written by `runtime/writeback.py` `source_of`; rows without it: trade pools' and jobs' purchases only), sales matched to the newest open lot (`lots.py`), `abandoned` when the cached hold no longer has the goods (`held.py`), `planned`/`buying`/`selling` from running actors (`live.py`), refuels and jumps split among open trades apart from `net` (`costs.py`). **"Trading performance" means completed trades only** (`totals`).
+
 ## `actors/automation/`
 
 - `actors/automation/` – automation (design: `docs/design/operations.md`, "Step 7 as built"): `Rule` (`match`, `do` = one of `join` / `start` / `hold`, `limits`) in `DispatcherPolicy.rules`, and `Target` (ships / per-role counts, optional `buy` with a required `credit_reserve`) in `DispatcherState.targets`. The dispatcher's PLAN (`actors/dispatcher/choose.py`, `fill.py`, `join.py`) fills a target's shortfall from idle ships, then by one purchase, before it tries the rules; a rule's start passes `check_limits` like `POST /operations`; START (`execute.py`) joins or orders. HQ: `/automation`, `/automation/rules*` (CRUD, order, preview), `PATCH /operations/{id}` `target`. There is no whole-policy route: rules are edited one by one.
 
 ## `hq/`
 
-- `hq/` – the headquarters HTTP API (FastAPI): `app.py` (`create_app(services=None, settings=None)`: lifespan and routers), `routes/` (the endpoints, one module per area: health, actors (low-level: `GET /actors`, `/actors/{id}`, `/leases`, `POST /actors` starts a raw actor from a state as JSON; lifecycle is `/operations/{id}`), events, cache (with `/earnings`, `/ledger` (`group=` actor_kind/kind/good/ship/actor_id/hour, repeatable, with `since`, `until`: grouped sums in SQL, `runtime/cache/ledger_groups.py`) and `/price-history`), shipyards (`/shipyards/{waypoint}`, `/ship-types/{type}/prices`), prospects (`/systems/{system}/prospects`, `/systems/{system}/jump-gate`), opportunities (`/prospects`: every kind ranked, `/prospects/trade`, `/prospects/extraction`, `/prospects/ships`; `system`, `kind`, `limit`, `max_age`), scouting (`/systems/{s}/scouting`), extraction (`/systems/{s}/waypoints?type=`, `/surveys`, `/systems/{s}/extraction-sites`, `/systems/{s}/survey-candidates`, `/earnings/rates`: net credits per hour per ship), orders (`POST /ships/buy`, `GET /ships/orders`), explore (`GET /explore`), requests (`/requests`, `/requests/endpoints`, `/requests/summary`: API usage
+- `actors/along/` – trading along a trip (opt-in: `TravelState.trade`, or an operation's `route_trade`, read from the
+  root actor by `actors/travel/trading.py`; extraction: its transports only). At each market TravelTo visits anyway it
+  `Call`s `RouteStop` (`route_stop`): `legs.py` (stops and room per leg, less FUEL and cargo aboard), `plan.py` (greedy
+  deals, ranked two ways, priced with `trade_units`), `stops.py` (a stop must add `min_stop_profit`), `decide.py`
+  (quotes of the last 30 min moved by ledger and pending flows), `steps.py`. Each purchase asks a TRADE claim
+  (unfunded: fly on). Bought lots live on the trip (`lots`); what the destination does not take goes to SellCargo.
+  `min_stop_profit` is `runtime/trade_settings.py` (HQ `GET` / `PUT /settings/trading`, MCP `trading_settings`); the
+  startup script starts it at 1 and moves it towards 70% request use (`scripts/startup/stop_threshold.py`).
+- `scripts/common/` – what the scripts share: the `min_stop_profit` tuning (`stop_threshold.py`), the HQ HTTP client (`api/`), starting HQ in-process (`serve.py`), the
+  decision loop (`controller.py`, `actions.py`, `waker.py`), the durable record (`progress.py`). Scripts never import
+  one another.
+- `scripts/expand/` – the follow-up of the startup script (`docs/design/expand.md`): waits for the home gate, starts
+  one `explore` operation, pauses its claims while ships are missing (`claims.py`), and reports what the systems hold.
+  `tiers/` sets each market's refresh age on the exploration, by shuttle use, haul legs and freighter pair values
+  (`tier_settings.py`; `tiers.json` beside the report, which also re-sets the claim rule live);
+  `markets/` runs one trade pool a system (jumping in traders; buying them only with `buy_traders`), `freighters.py` buys the bulk freighters; `scripts/common/earning/` holds the pool
+  sizing, transport sizing, trading budget and reset read both scripts use.
+- `hq/` – the headquarters HTTP API (FastAPI): `app.py` (`create_app(services=None, settings=None)`: lifespan and routers), `routes/` (the endpoints, one module per area: health, actors (low-level: `GET /actors`, `/actors/{id}`, `/leases`, `POST /actors` starts a raw actor from a state as JSON; lifecycle is `/operations/{id}`), events, cache (with `/earnings`, `/ledger` (`group=` actor_kind/kind/good/ship/actor_id/hour, repeatable, with `since`, `until`: grouped sums in SQL, `runtime/cache/ledger_groups.py`) and `/price-history`), shipyards (`/shipyards/{waypoint}`, `/ship-types/{type}/prices`), prospects (`/systems/{system}/prospects`, `/systems/{system}/jump-gate`), opportunities (`/prospects`: every kind ranked, `/prospects/trade`, `/prospects/extraction`, `/prospects/ships`; `system`, `kind`, `limit`, `max_age`; `/systems/{s}/trade-rate?speed=&cargo=&fuel_capacity=`: one ship spec's best route per hour, for the startup script), budget (`/budget`, `/budget/budgets`, `/budget/room`, `/budget/unit-price?system=&kinds=`: the average price those actor kinds paid), scouting (`/systems/{s}/scouting`), extraction (`/systems/{s}/waypoints?type=`, `/surveys`, `/systems/{s}/extraction-sites`, `/systems/{s}/survey-candidates`, `/earnings/rates`: net credits per hour per ship), orders (`POST /ships/buy`, `GET /ships/orders`), game (cached data whole: `/fleet/details` full ships, `/ship-types/specs`, `/contracts`, `/systems/{s}/prices`, `/goods/{good}/price-now?market=&step=`), estimates (`/systems/{s}/flight-times?ship=&site=`, `/systems/{s}/scout-plan?refresh=`, `/fleet/ships/{ship}/survey-tour`), dispatcher (`GET /dispatcher`: last scan and its time, refused targets, policy, clock), explore (`GET /explore`), requests (`/requests`, `/requests/endpoints`, `/requests/summary`: API usage
 across restarts; `/health`'s `scheduler.recorded`), stalled (`GET /actors/stalled?minutes=`: running actors whose steps
 make no progress (never one that waits by design: a state's `parked()` note puts it under `parked` instead) (`runtime/state/progress.py`: `progress_at`, `idle_steps`, `progress_ignores`, `progress_note()`;
 `runtime/stalled.py`) and ships no actor holds, with where they are; counts in `/health`'s `stalled`), fleet (`/fleet/ships[/{ship}]`: one state per ship, `idle | working | incoming | held`, derived on read by `ship_state()` in `actors/dispatcher/ship_states.py` from the scan, the handover / loan records and the leases, with the operation and role holding it and its backoff; `POST /fleet/ships/hold|release` refuse working and incoming ships with a `code` and `fix` requests), overview (`GET /overview`: credits, net per hour, ships by state, running operations, `attention` items each with a ready-made `fix` request: `hq/overview.py`, `hq/attention.py`), construction (`/systems/{s}/waypoints/{w}/construction`, from the
-  cache)), `deps.py` (dependencies; `CommandResult.error_kind` maps to 404/409/422/503/501), `sse.py` (the `/events` stream), `services.py` (`HQServices`: dispatcher, `CacheReader`, scheduler, clock; `live_services(settings)` wires the real process), `settings.py` (env vars), `schemas.py` (response models), `__main__.py` (uvicorn; `HQServer` ends event streams on the shutdown signal). `GET /events` streams the event bus as Server-Sent Events (snapshot first, `Last-Event-ID` replay from a 1000-event history, heartbeat comments). Operation routes (design step 5; `hq/routes/operation_{lifecycle,ships,sites}.py`): `POST /operations/{id}/pause|resume`, `DELETE /operations/{id}?release=` (stop, ships held), `PATCH` (title, labels), `/operations/{id}/ships` (GET, POST add, `/remove`, `/move`, `DELETE .../{ship}`) and `/sites` (GET, `PATCH|DELETE .../{waypoint}`) over the commands in `runtime/control/operations.py` (`actors/dispatcher/operation_ops.py`, `moves.py`) and the members protocol, never by kind; every `fix` request names them. The routes of the old pool, extraction, policy and job model are gone (design, "Step 9 as built"). HQ calls the `Dispatcher`; nothing in `runtime/` or `actors/` imports `hq`. Tests (`tests/test_hq_*.py`, helpers in `tests/support/hq.py`) pass their own services factory (FakeServer, in-memory store) and call the app over `httpx.ASGITransport` (which buffers whole responses, so the `/events` tests drive the ASGI app directly with `EventStream`).
+  cache)), `deps.py` (dependencies; `CommandResult.error_kind` maps to 404/409/422/503/501), `sse.py` (the `/events` stream), `services.py` (`HQServices`: dispatcher, `CacheReader`, scheduler, clock; `live_services(settings)` wires the real process), `launch.py` (`launched_hq(settings, wiring)`: HQ served inside another program's event loop, the startup script's), `settings.py` (env vars), `schemas.py` (response models), `__main__.py` (uvicorn; `HQServer` ends event streams on the shutdown signal). `GET /events` streams the event bus as Server-Sent Events (snapshot first, `Last-Event-ID` replay from a 1000-event history, heartbeat comments). Operation routes (design step 5; `hq/routes/operation_{lifecycle,ships,sites}.py`): `POST /operations/{id}/pause|resume`, `DELETE /operations/{id}?release=` (stop, ships held), `PATCH` (title, labels), `/operations/{id}/ships` (GET, POST add, `/remove`, `/move`, `DELETE .../{ship}`) and `/sites` (GET, `PATCH|DELETE .../{waypoint}`) over the commands in `runtime/control/operations.py` (`actors/dispatcher/operation_ops.py`, `moves.py`) and the members protocol, never by kind; every `fix` request names them. The routes of the old pool, extraction, policy and job model are gone (design, "Step 9 as built"). HQ calls the `Dispatcher`; nothing in `runtime/` or `actors/` imports `hq`. Tests (`tests/test_hq_*.py`, helpers in `tests/support/hq.py`) pass their own services factory (FakeServer, in-memory store) and call the app over `httpx.ASGITransport` (which buffers whole responses, so the `/events` tests drive the ASGI app directly with `EventStream`).
 
 
 ## `scripts/startup/`
 
 - `scripts/startup/` – the startup script (docstring in its `__init__`; `docs/architecture.md` "Startup script"):
-  registers an agent (token to a 0600 file, never printed) and runs it on HQ's runtime in-process (`runtime.py`)
-  through fixed phases BOOT -> PROBES -> TRADE -> FLEET -> EXTRACTION -> GATE -> EARN -> DONE (TRADE: `trade_ships`
+  registers an agent (token to a 0600 file, never printed) and runs it as a pure client of HQ's HTTP API (`scripts/common/serve.py` starts HQ
+  in the same process through `hq/launch.py`; `register.py`'s use of `client/` is the only other import allowed, `tests/test_startup_imports.py`)
+  through fixed phases BOOT -> PROBES -> PLAN -> TRADE -> FLEET -> EXTRACTION -> GATE -> DONE, the moment the home gate is complete, `finish.py` (PLAN: `plan/` + `phases/plan.py` read the gate's construction site and the supply chain, find each material's maker
+  market and its inputs (`extract` for raw goods no market makes, else `buy`) into `Progress.plan`, waiting `plan_wait`
+  for makers; no schedule yet; the trade pool's and the transports' sizes are measured, `sizing.py`, `haul.py`;
+  TRADE: `trade_ships`
   cargo ships bought one at a time into one trade pool; from there the command ship picks contracts or trading in
-  the pool by measured net per hour, `choice.py`; extraction takes its transport from the pool and BuildGate
-  borrows its buyers from it); a controller (a front end like HQ, not an actor) observes, sets the automation rules
+  the pool by measured net per hour, `choice.py`; from FLEET on, until `surveys_done`, it first makes one survey tour
+  of the `command_surveys` most promising sites (`survey_sites` with `limit`, rule ahead of its contract rule, out of
+  the pool only when empty, `observe_survey.py`, milestone `command_surveyed`); extraction takes its transport from
+  the pool and BuildGate
+  borrows its buyers from it); a controller (a front end of HQ, not an actor; woken by HQ's `GET /events`, `scripts/common/waker.py`, `scripts/common/api/events.py`) observes (`look.py`: each tick a snapshot of plain data asked of HQ's API, `snapshot.py`, reads in `scripts/common/api/`; dispatcher state from `GET /observation`; the ledger, price history, running actors, extraction sites, flight times, survey tour, trade rates and the trading budget come from HQ too; it keeps the `fuel` budget, `fuel_budget.py`), sets the automation rules
   (`rules.py`: AddRule / DeleteRule / OrderRules, a rule equal to a stored one keeps it) and sends operation commands
   (`StartOperation` with buy entries, `AddMembers` incl. `buy`, `RemoveMembers`, `StopOperation`; `StartActor` only for
   reads, fleet purchases and the ship-less gate); every threshold is a
@@ -245,5 +294,6 @@ Domain wrappers (`client/agent.py`, etc.) call `InternalClient` (`client/httpx_w
 - Validates every response against the `Data` envelope (`models/data.py`: `{data, meta}`), then validates `data` into `response_type`. `raise_for_status()` is called first, so errors surface as `httpx.HTTPStatusError`.
 - `get_paginated_list` uses `Meta.total` from page 1, then fetches pages 2..N via a `page` query param. It builds a dynamic `RootModel` list type per call and supports `max_count`.
 - `post_data` wraps the body in `Data(data=...)`, while `post` sends the model as is. Bodies are serialized with `exclude_none=True`.
+- `InternalClient.to(base_url, ...)` sends through `Connection` (`httpx_wrapping/connection.py`), which replaces the connection pool on a `PoolTimeout` (httpcore never frees a proxy tunnel whose TLS handshake failed) and sends the request again.
 
-Rate limiting: `client/scheduler/` defines `ApiScheduler`, a process-wide priority queue with a per-second token bucket plus the server's 30-request burst pool. `InternalClient` routes requests through it when constructed with one (`Client.get_client(..., scheduler=...)`). The API limit is per IP, so share one scheduler per process. Every response's `X-RateLimit-*` headers (and a 429's `error.data`) sync the per-second estimate; the burst pool is not reported, so a new scheduler starts with an empty pool (`initial_pool`) and one request in flight until the first response (measured semantics: `docs/architecture.md`). Request priority comes from the `request_priority` ContextVar, set per actor by the runner (with `request_source`, the top-level actor's kind). `scheduler.add_observer(fn)` reports each sent attempt as a `RequestRecord` (endpoint template, status, latency, queue wait); `live_services` wires `runtime/api_usage/` in, and client/ never imports it.
+Rate limiting: `client/scheduler/` defines `ApiScheduler`, a process-wide priority queue with a per-second token bucket plus the server's 30-request burst pool. `InternalClient` routes requests through it when constructed with one (`Client.get_client(..., scheduler=...)`). The API limit is per IP, so share one scheduler per process. Every response's `X-RateLimit-*` headers (and a 429's `error.data`) sync the per-second estimate; the burst pool is not reported, so a new scheduler starts with an empty pool (`initial_pool`) and one request in flight until the first response (measured semantics: `docs/architecture.md`). Request priority comes from the `request_priority` ContextVar, set per actor by the runner (with `request_source`, the top-level actor's kind; `Actor.priority_for` raises large-hold trades to `AHEAD`, the explore controller's priority). With `background_share` (HQ: `HQ_BACKGROUND_SHARE`, 0.5) BACKGROUND requests get that share of the slots while INCOME ones also wait, MOVEMENT goes ahead of INCOME, and a request waiting over 60 s gets every 4th slot (`request_queue.py`). `scheduler.add_observer(fn)` reports each sent attempt as a `RequestRecord` (endpoint template, status, latency, queue wait); `live_services` wires `runtime/api_usage/` in, and client/ never imports it.

@@ -54,7 +54,7 @@ async def set_site(hq: Services, operation: Known, waypoint: str, body: SiteBody
 
 @router.delete("/{waypoint}", **RESULT)
 async def remove_site(hq: Services, operation: Known, waypoint: str, release: bool = False) -> JSONResponse:
-    """Wind a site down: extractors finish their cycle, the store gives its cargo away, then its extractors, store and
+    """Wind a site down: extractors finish their cycle, then its extractors and
     surveyor are held (idle with `release=true`) and the site is gone; an operation without sites ends."""
     command = RemoveExtractionSite(actor_id=operation["id"], site=waypoint, hold=not release)
     return command_response(await hq.dispatcher.execute(command))
@@ -62,7 +62,7 @@ async def remove_site(hq: Services, operation: Known, waypoint: str, release: bo
 
 def _sold(cache: Cache, site: dict[str, Any], operation_id: str) -> dict[str, Any]:
     """No survey: the goods this site's ships sold (units' shares), else the operation's, per the ledger."""
-    ships = [e["ship"] for e in site.get("extractors", [])] + [s for s in (site.get("store"),) if s]
+    ships = [e["ship"] for e in site.get("extractors", [])]
     for source, sold in (("ledger", sold_goods(cache, ships)), ("ledger (whole operation)",
                                                                 sold_goods(cache, None, operation_id))):
         total = sum(sold.values())

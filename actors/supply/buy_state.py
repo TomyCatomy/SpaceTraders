@@ -34,7 +34,8 @@ class BuyGoodState(AcquireState):
     With a limit it also waits for its turn at the market
     (`trade_lease`), so ships arriving together never buy on the same stale price. Also fails when the good is not
     for sale there, or the hold is full of other goods before anything was bought. Every lot is sized to the agent's
-    credits; short of credits for one unit it WAITS (CREDITS_WAIT), never fails (actors/supply/credits.py).
+    credits; short of credits for one unit it WAITS (CREDITS_WAIT), never fails (actors/supply/credits.py), except
+    that a gate buyer with some of the good aboard ends DONE with that.
     """
     kind: Literal["acquire_buy"] = "acquire_buy"
     phase: BuyPhase = BuyPhase.SHIP

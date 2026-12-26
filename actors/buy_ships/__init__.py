@@ -4,7 +4,8 @@ BuyShips: buy new ships, e.g. `order={"SHIP_MINING_DRONE": 2, "SHIP_LIGHT_HAULER
 Buying needs one of our ships at the shipyard (the "presence" ship; prices and specs are also only shown while one is
 there). `ship` names it; without one the actor picks an unleased ship of the system itself (`PICK`: the one that
 reaches the first shipyard soonest, satellites first on a tie) and claims it from then on. It always claims
-`BUY_SHIPS_LEASE`, so only one BuyShips runs at a time (two would count each other's ships).
+`BUY_SHIPS_LEASE`, so only one BuyShips runs at a time (two would count each other's ships). A `local` order (with
+`system`) claims only `local_lease(system)` and counts only the ships new in that system, so one runs per system.
 
 1. SHIPS: list every ship, fresh. The first listing records which ships existed before the order (`before`).
    With neither `shipyard` nor `system` (`anywhere`, the default), the cheapest known source first (below).
@@ -17,7 +18,7 @@ reaches the first shipyard soonest, satellites first on a tie) and claims it fro
 3. Types are bought in the order's order (its priority when the money runs out): travel the presence ship there
    (`Call(TravelState)`), read the shipyard fresh (price, and the specs of every type it sells), read the agent's
    credits fresh, then buy ONE ship per step and read the shipyard again (the price rises with each purchase).
-   A type is skipped (`skipped`, with the reason) when its next ship would leave less than `credit_reserve`, would
+   A type is skipped (`skipped`, with the reason) when its next ship would cost more than the credits, would
    push `spent` above `max_total_price`, or is not sold in the system / at the shipyard. The actor ends DONE when
    every type is bought or skipped.
 
@@ -73,12 +74,13 @@ from actors.buy_ships.models import DELIVERY_TIME_VALUE, MAX_SOURCE_JUMPS, Leg, 
 from actors.buy_ships.plan import count_types, pick_presence, remaining
 from actors.buy_ships.signatures import offer_signature, ship_signature
 from actors.buy_ships.sources import Sourcing, rank_yards
-from actors.buy_ships.state import BUY_SHIPS_LEASE, SOURCE_MAX_AGE, BuyShipsState, Spot
+from actors.buy_ships.state import BUY_SHIPS_LEASE, SOURCE_MAX_AGE, BuyShipsState, Spot, local_lease
 from actors.buy_ships.view import order_view
 
 __all__ = [
     "BUY_SHIPS_LEASE", "Bought", "BuyShips", "BuyShipsState", "DELIVERY_TIME_VALUE", "Leg", "MAX_SOURCE_JUMPS",
     "SOURCE_MAX_AGE", "Sourcing", "Spot", "Target", "TripMap", "YardCost", "buy_ships_job", "count_types", "delivered",
+    "local_lease",
     "missing_ships", "offer_signature", "order_targets", "order_view", "pick_presence", "rank_yards", "remaining",
     "ship_signature", "then_for", "then_target",
 ]

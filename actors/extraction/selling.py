@@ -52,19 +52,18 @@ def _sell(s: ExtractionState, ship: str, site: SiteSpec, choice: SaleChoice, mod
     here = mode == HERE
     return SellCargoState(ship=ship, markets=list(site.sell_at) if here else [], route=not here,
                           burn=s.burn and not here, time_value=None if here else choice.time_value,
-                          jettison_unsold=True,
+                          jettison_unsold=not choice.meanwhile,
                           keep=["FUEL", *(others if choice.sale == mode else [])],
                           only=None if choice.sale == mode else mine, hold=list(site.keep),
                           reserve=reserve_room(s, ship))
 
 
 def _stand(s: ExtractionState, ship: str, site: SiteSpec, choice: SaleChoice) -> SiteStandState:
-    """Stand by (GIVE) for the goods transports take; the rest of the hold stays (`keep`). Kept goods: with a
-    store they go there (`hold_kept` makes the extractor hold them once it is full), without one the extractor holds
-    them; the units it has no room for are offered only where the good's backup is transport."""
+    """Stand by (GIVE) for the goods transports take; the rest of the hold stays (`keep`). The extractor holds its
+    kept goods; the units it has no room for are offered only where the good's backup is transport."""
     own = [g for g, m in choice.sellers.items() if m != TRANSPORT and g not in site.keep]
     only = None if choice.sale == TRANSPORT else [*_with(choice, TRANSPORT), *_backing(choice, TRANSPORT)]
     return SiteStandState(ship=ship, at=site.waypoint, role=SiteRole.GIVE, supplier=s.actor_id, burn=s.burn,
                           time_value=s.time_value, keep=["FUEL", *own], only=only,
-                          keeping=list(site.keep) if site.store is None else [],
+                          keeping=list(site.keep),
                           give_excess=_backing(choice, TRANSPORT), reserve=reserve_room(s, ship))

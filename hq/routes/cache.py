@@ -1,7 +1,7 @@
 """Read-only views of the cache: our agent, markets, the prices of a good, and the ledger of credits."""
 from dataclasses import asdict
 from datetime import timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
 
@@ -36,9 +36,10 @@ def system_markets(cache: Cache, system: str) -> list[MarketView]:
 
 
 @router.get("/markets", response_model=list[MarketView], tags=["cache"])
-def search_markets(cache: Cache, good: str, system: str | None = None) -> list[MarketView]:
-    """Every cached market (of `system`, else of every cached system) that lists `good` (import, export or exchange)."""
-    views = (cache.market(symbol) for symbol in cache.markets_trading(good, system))
+def search_markets(cache: Cache, good: str, system: str | None = None,
+                   listing: Literal["IMPORT", "EXPORT", "EXCHANGE"] | None = None) -> list[MarketView]:
+    """Every cached market (of `system`, else of every cached system) that lists `good` (as `listing`, else any)."""
+    views = (cache.market(symbol) for symbol in cache.markets_trading(good, system, listing))
     return [MarketView(symbol=v.market.symbol, market=v.market, fetched_at=v.fetched_at, prices_at=v.prices_at)
             for v in views if v is not None]
 

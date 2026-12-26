@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from actors.scout.assign import _is_marketplace
 from actors.scout.peers import scouting_probes, system_shares
+from actors.scout.worth import idle_markets
 from runtime.cache.views import FirstRead
 from runtime.state import BaseState
 
@@ -35,12 +36,13 @@ def scouting_view(system: str, actors: list[BaseState], reader: Any) -> Scouting
     probes = sorted(scouting_probes(actors, system), key=lambda p: p.ship)
     known = reader.waypoints(system) if reader is not None else None
     waypoints = known.value if known is not None else []
-    targets = system_shares(system, waypoints, actors) if waypoints else {}
+    idle = idle_markets(reader, waypoints) if waypoints else set()
+    targets = system_shares(system, waypoints, actors, skip=idle) if waypoints else {}
     scouted = {market for probe in probes for market in probe.markets}
     return ScoutingView(
         system=system, first_read=reader.first_read(system) if reader is not None else None,
         probes=[_probe_view(p, targets.get(p.ship, []) if p.balanced and waypoints else None) for p in probes],
-        unscouted=[w.symbol for w in waypoints if _is_marketplace(w) and w.symbol not in scouted])
+        unscouted=[w.symbol for w in waypoints if _is_marketplace(w) and w.symbol not in scouted | idle])
 
 
 def _probe_view(probe: Any, target: list[str] | None) -> ProbeView:

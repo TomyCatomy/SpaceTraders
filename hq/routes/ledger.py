@@ -7,6 +7,7 @@ from fastapi import APIRouter, Query, Response
 from hq.deps import Cache, Services
 from hq.errors import HQError
 from hq.ledger_query import LedgerFilter, entries, groups
+from hq.price_summary import MarketReads, lowest_prices, market_reads
 from runtime.cache import GROUP_KEYS, LedgerEntry, LedgerGroups, PricePoint
 
 router = APIRouter(tags=["cache"])
@@ -21,15 +22,19 @@ def get_ledger(hq: Services, cache: Cache, response: Response, hours: Hours = No
                group: Annotated[list[str] | None, Query(description=f"sum per these keys: {', '.join(GROUP_KEYS)}")]
                = None, operation_id: Annotated[str | None, Query(description="the operation it was made for")]
                = None, ship: str | None = None, good: str | None = None,
-               kind: Annotated[str | None, Query(description="PURCHASE, SELL, SHIP_PURCHASE, CONTRACT, JUMP")]
-               = None) -> list[LedgerEntry] | LedgerGroups:
-    """Credit movements, newest first, narrowed by `operation_id`, `ship`, `good`, `kind` and the window (`since` /
-    `until` / `hours`). When more than `limit` rows match, the header `X-Cut: true` says so. With `group` (one or more
+               kind: Annotated[str | None, Query(description="PURCHASE, SELL, SHIP_PURCHASE, CONTRACT, JUMP, SCRAP")]
+               = None, waypoint: str | None = None,
+               actor_kind: Annotated[str | None, Query(description="the kind of actor that made it")] = None,
+               offset: Annotated[int, Query(ge=0, description="skip this many of the newest rows (paging)")] = 0
+               ) -> list[LedgerEntry] | LedgerGroups:
+    """Credit movements, newest first, narrowed by `operation_id`, `ship`, `good`, `kind`, `waypoint`, `actor_kind`
+    and the window (`since` / `until` / `hours`). When more than `limit` rows match, the header `X-Cut: true` says so:
+    read the rest with `offset` (and `until` fixed, so new rows do not shift the pages). With `group` (one or more
     keys; repeat the parameter) instead rows of {keys, count, units, income, spending, net}, highest net first, and a
     `total`."""
-    found = LedgerFilter(operation_id, ship, good, kind, since or _since(hq, hours), until)
+    found = LedgerFilter(operation_id, ship, good, kind, since or _since(hq, hours), until, waypoint, actor_kind)
     if not group:
-        rows = entries(cache, found, limit + 1)
+        rows = entries(cache, found, limit + 1, offset)
         response.headers["X-Cut"] = "true" if len(rows) > limit else "false"
         return rows[:limit]
     bad = [key for key in group if key not in GROUP_KEYS]
@@ -42,9 +47,25 @@ def get_ledger(hq: Services, cache: Cache, response: Response, hours: Hours = No
 def price_history(hq: Services, cache: Cache, market: str | None = None, good: str | None = None,
                   system: str | None = None, hours: Hours = None,
                   since: Annotated[datetime | None, Query(description="from this time on")] = None,
-                  limit: Annotated[int, Query(gt=0, le=20000)] = 1000) -> list[PricePoint]:
+                  limit: Annotated[int, Query(gt=0, le=20000)] = 1000,
+                  offset: Annotated[int, Query(ge=0, description="skip this many of the newest (paging)")] = 0
+                  ) -> list[PricePoint]:
     """Every priced market read kept (one point per good and read), oldest first: how prices move and recover."""
-    return cache.price_history(market, good, system, since or _since(hq, hours), limit)
+    return cache.price_history(market, good, system, since or _since(hq, hours), limit, offset)
+
+
+@router.get("/price-history/lows", response_model=dict[str, int])
+def price_lows(cache: Cache, system: str, since: datetime) -> dict[str, int]:
+    """Per good the lowest purchase price any read in `system` showed from `since` on."""
+    return lowest_prices(cache.price_history(system=system, since=since, limit=None))
+
+
+@router.get("/price-history/reads", response_model=list[MarketReads])
+def price_reads(cache: Cache, system: str, since: datetime,
+                last: Annotated[int, Query(gt=0, description="judge each market's last this many reads")]
+                ) -> list[MarketReads]:
+    """Per market of `system` how many reads it has from `since` on, their span and whether they show no change."""
+    return market_reads(cache.price_history(system=system, since=since, limit=None), last)
 
 
 def _since(hq: Services, hours: float | None):

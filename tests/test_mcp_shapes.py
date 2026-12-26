@@ -5,7 +5,7 @@ from support.extraction import AST, seed, world
 from support.hq import running_hq
 from support.mcp import agent_for
 
-SLOT = {"extractor": [{"ship": "M1", "site": AST}], "store": [{"ship": "ST1", "site": AST}], "transport": ["T1"]}
+SLOT = {"extractor": [{"ship": "M1", "site": AST}], "transport": ["T1"]}
 
 
 async def test_start_operation_takes_a_plain_list_with_a_role_as_well_as_role_to_list():
@@ -15,7 +15,7 @@ async def test_start_operation_takes_a_plain_list_with_a_role_as_well_as_role_to
         assert bad["code"] == "bad_arguments" and "role" in bad["error"]
         op = await agent.call("start_operation", kind="extraction", ships=SLOT)
         assert {(m["ship"], m["role"]) for m in await agent.call("operation_ships", operation_id=op["id"])} >= {
-            ("M1", "extractor"), ("ST1", "store"), ("T1", "transport")}
+            ("M1", "extractor"), ("T1", "transport")}
         listed = await agent.call("start_operation", kind="station", ships=["SV"], role="ship",
                                   params={"waypoint": AST, "stay": True})
         assert listed["kind"] == "station"
@@ -27,9 +27,9 @@ async def test_add_ships_takes_role_to_list_too_and_site_names_the_waypoint():
         crew = {"extractor": [{"ship": "M1", "site": AST}]}
         op = (await agent.call("start_operation", kind="extraction", ships=crew))["id"]
         await wait_for(lambda: hq.supervisor.get(op).sizing, limit=100_000)
-        added = await agent.call("add_ships", operation_id=op, ships={"store": [{"ship": "ST1", "site": AST}],
+        added = await agent.call("add_ships", operation_id=op, ships={"surveyor": [{"ship": "SV", "site": AST}],
                                                                        "transport": ["T1"]})
-        assert [a["ok"] for a in added] == [True, True] and {s for a in added for s in a["ships"]} == {"ST1", "T1"}
+        assert [a["ok"] for a in added] == [True, True] and {s for a in added for s in a["ships"]} == {"SV", "T1"}
         by_site = await agent.call("set_site_sale", operation_id=op, site=AST, sale="transport")
         assert by_site["ok"]
         for args, text in (({}, "give `waypoint`"), ({"waypoint": AST, "site": "X1-OTHER-A"}, "differ")):

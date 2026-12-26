@@ -5,6 +5,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from client.client import API_BASE_URL
+
 TOKEN_VARIABLE = "SPACETRADERS_AGENT_TOKEN"
 
 
@@ -29,6 +31,7 @@ class HQSettings:
 
     - HQ_HOST (127.0.0.1): bind address. There is no authentication yet: keep it on localhost.
     - HQ_PORT (8000)
+    - HQ_GAME_URL (the official API): base URL of the game server, e.g. a test server.
     - HQ_DB (state.db): the actor database; the cache goes to state.cache.db next to it. HQ resumes every unfinished
       actor stored there, so give each running process its own database.
     - HQ_CORS_ORIGINS (none): comma-separated origins a browser front end may call the API from.
@@ -36,8 +39,9 @@ class HQSettings:
     - HQ_ENV_FILE (.env): where SPACETRADERS_AGENT_TOKEN is read from when it is not in the environment.
     - HQ_EVENTS_HEARTBEAT (15): seconds between keep-alive comments on an idle `GET /events` stream.
     - HQ_EVENTS_QUEUE (1000): events queued per `GET /events` client before it lags (and must resync).
-    - HQ_WORKING_CASH (0): credits the budget keeps for trading while a ranked claim is not fully funded
-      (docs/design/budget.md).
+    - HQ_BACKGROUND_SHARE (0.5): share of contested API slots that BACKGROUND work (exploring, scouting) gets while
+      income requests also wait, with MOVEMENT ahead of INCOME and overdue requests served whatever their priority;
+      0: strict priority, which can starve a class (client/scheduler/request_queue.py).
     - SPACETRADERS_AGENT_TOKEN: required. HQ never registers a new agent.
     """
     host: str = "127.0.0.1"
@@ -48,7 +52,8 @@ class HQSettings:
     agent_token: str | None = field(default=None, repr=False)
     events_heartbeat_seconds: float = 15.0
     events_queue_size: int = 1000
-    working_cash: int = 0
+    game_url: str = API_BASE_URL
+    background_share: float = 0.5
 
     @classmethod
     def from_env(cls, environ: dict[str, str] | None = None) -> "HQSettings":
@@ -63,4 +68,5 @@ class HQSettings:
                    agent_token=token or None,
                    events_heartbeat_seconds=float(env.get("HQ_EVENTS_HEARTBEAT", "15")),
                    events_queue_size=int(env.get("HQ_EVENTS_QUEUE", "1000")),
-                   working_cash=int(env.get("HQ_WORKING_CASH", "0")))
+                   game_url=env.get("HQ_GAME_URL") or API_BASE_URL,
+                   background_share=float(env.get("HQ_BACKGROUND_SHARE") or "0.5"))

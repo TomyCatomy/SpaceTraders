@@ -3,6 +3,7 @@ import asyncio
 
 from actors.build_gate.plan import plan_batches
 from actors.build_gate.reads import fetch_hold, fetch_market, fetch_waypoints, saw_hold, saw_market, saw_waypoints
+from actors.build_gate.returns import return_idle_loans
 from actors.build_gate.rounds import absorb, cuts, finish, sample, see_site, spawn, take_offered, wait
 from actors.build_gate.state import BuildGateError, BuildGateState, GatePhase
 from actors.fetch import FetchAgentState, FetchConstructionState
@@ -45,6 +46,7 @@ async def saw_credits(s: BuildGateState, ctx: StepContext) -> Outcome:
         s.busy_until = ctx.clock.now()
         return GatePhase.PLAN
     new = plan_batches(s, ctx)
+    return_idle_loans(s, ctx, new)
     return spawn(s, ctx, new) if new else wait(s, ctx)
 
 

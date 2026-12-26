@@ -7,7 +7,7 @@ after a crash holds the same credits. A reservation is freed when its spender en
 runner), when its owner no longer runs (`sweep`, at the dispatcher's plan and after a restart) and when nobody asked
 for LAPSE. The credits are the spender's fresh reading (`credits=`): the budget never calls the API.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 from sqlalchemy import delete, select
@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from runtime import db
 from runtime.actor.current import current_actor
 from runtime.budget import ranking
+from runtime.budget.extras import CANCELLED, BudgetExtras
 from runtime.budget.kinds import LAPSE, ClaimKind
 from runtime.budget.ranking import Claim
 from runtime.budget.table import ClaimRow
@@ -34,13 +35,14 @@ class Grant:
         return self.waiting is None
 
 
-class Budget:
-    def __init__(self, engine: Engine, clock: Clock, working_cash: int = 0):
+class Budget(BudgetExtras):
+    def __init__(self, engine: Engine, clock: Clock):
         db.create_all(engine)
-        self.engine, self.clock, self.working_cash = engine, clock, working_cash
+        self.engine, self.clock = engine, clock
+        self._init_extras()
 
     def ask(self, key: str, kind: ClaimKind, credits: int, need: int, want: int | None = None,
-            minimum: int | None = None, keep: int = 0, score: float | None = None, reason: str = "",
+            minimum: int | None = None, score: float | None = None, reason: str = "",
             owner: str | None = None) -> Grant:
         """Register or refresh claim `key` (it still needs `need`) and make its reservation `want` credits (default
         `need`), or as much as the ranking allows; `waiting` is set unless at least `minimum` (default `want`) is
@@ -48,12 +50,14 @@ class Budget:
         want = need if want is None else min(want, need)
         minimum = want if minimum is None else min(minimum, want)
         now = self.clock.now()
+        if key in self.cancelled:
+            return Grant(0, CANCELLED)
         with Session(self.engine) as session, session.begin():
             self._drop_lapsed(session, now)
-            row = self._upsert(session, key, kind, need, keep, score, reason, owner or current_actor.get(), now)
+            row = self._upsert(session, key, kind, need, score, reason, owner or current_actor.get(), now)
             claims = [_claim(r) for r in session.scalars(select(ClaimRow))]
             me = next(c for c in claims if c.key == key)
-            can = min(ranking.available(claims, me, credits, self.working_cash), want)
+            can = min(self._available(claims, me, credits), want)
             total = max(me.reserved, can) if can >= minimum else me.reserved  # less than `minimum`: no part-grant
             short = want > 0 and total < minimum
             row.waiting = ranking.waiting_reason(claims, me, credits, want) if short else None
@@ -62,9 +66,13 @@ class Budget:
 
     def room(self, key: str, kind: ClaimKind, credits: int) -> int:
         """What claim `key` (made or not) could hold reserved now: a trade actor's cash to plan with."""
+        if key in self.cancelled:
+            return 0
         claims = self.claims()
-        mine = next((c for c in claims if c.key == key), Claim(key, kind, 0, 0, 0, None, self.clock.now()))
-        return ranking.available(claims, mine, credits, self.working_cash)
+        mine = next((c for c in claims if c.key == key), Claim(key, kind, 0, 0, None, self.clock.now()))
+        if self.specs:
+            mine = replace(mine, need=max(mine.need, credits))  # room: as much as it could use
+        return self._available(claims, mine, credits)
 
     def spent(self, key: str, amount: int) -> None:
         """`amount` of the reservation was spent: it no longer holds those credits (they left the account)."""
@@ -100,14 +108,14 @@ class Budget:
     def reserved(self) -> int:
         return sum(c.reserved for c in self.claims())
 
-    def _upsert(self, session: Session, key, kind, need, keep, score, reason, owner, now) -> ClaimRow:
+    def _upsert(self, session: Session, key, kind, need, score, reason, owner, now) -> ClaimRow:
         row = session.get(ClaimRow, key)
         if row is None:
-            row = ClaimRow(key=key, kind=kind.value, need=need, reserved=0, keep=keep, score=score, reason=reason,
+            row = ClaimRow(key=key, kind=kind.value, need=need, reserved=0, score=score, reason=reason,
                            owner=owner, created_at=now, asked_at=now)
             session.add(row)
         else:
-            row.kind, row.need, row.keep, row.score, row.asked_at = kind.value, need, keep, score, now
+            row.kind, row.need, row.score, row.asked_at = kind.value, need, score, now
             row.reason = reason or row.reason
         session.flush()
         return row
@@ -121,6 +129,6 @@ def _aware(moment: datetime) -> datetime:
 
 
 def _claim(row: ClaimRow) -> Claim:
-    return Claim(key=row.key, kind=ClaimKind(row.kind), need=row.need, reserved=row.reserved, keep=row.keep,
+    return Claim(key=row.key, kind=ClaimKind(row.kind), need=row.need, reserved=row.reserved,
                  score=row.score, created_at=_aware(row.created_at), owner=row.owner, reason=row.reason,
                  waiting=row.waiting, asked_at=_aware(row.asked_at))

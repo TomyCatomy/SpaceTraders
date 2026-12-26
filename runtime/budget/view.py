@@ -12,7 +12,6 @@ class ClaimView(BaseModel):
     owner: str | None
     need: int
     reserved: int
-    keep: int
     score: float | None
     reason: str
     waiting: str | None  # why it holds less than it asked for, if it does
@@ -22,7 +21,6 @@ class BudgetView(BaseModel):
     credits: int | None
     reserved: int
     free: int | None
-    working_cash: int
     claims: list[ClaimView]
 
 
@@ -35,12 +33,12 @@ def budget_view(budget: Budget, credits: int | None) -> BudgetView:
         shown.append(_view(claim, rank if ranked_claim else None))
     reserved = sum(c.reserved for c in claims)
     return BudgetView(credits=credits, reserved=reserved, free=None if credits is None else credits - reserved,
-                      working_cash=budget.working_cash, claims=shown)
+                      claims=shown)
 
 
 def _view(c: Claim, rank: int | None) -> ClaimView:
     return ClaimView(rank=rank, key=c.key, kind=c.kind.value, owner=c.owner, need=c.need, reserved=c.reserved,
-                     keep=c.keep, score=c.score, reason=c.reason, waiting=c.waiting)
+                     score=c.score, reason=c.reason, waiting=c.waiting)
 
 
 def waiting_claims(view: BudgetView) -> list[ClaimView]:

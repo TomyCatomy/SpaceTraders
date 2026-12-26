@@ -48,12 +48,13 @@ the tool takes), not pydantic's dump.
 
 - Status: `overview` (start here; `attention` items carry `fix` requests; identical items are listed once with a
   `count`, and fix bodies over 120 characters are cut: `detail=true` has them whole), `budget`, `stalled`.
+- Budgets: `budgets`, `set_budget` (no `routes`: money held back), `delete_budget`, `cancel_funding`.
 - Fleet: `ships` (filters `state`, `operation_id`, `system`), `ship` (with `mounts`: mining laser vs gas siphon),
   `hold_ships`, `release_ships`, `buy_ships`, `ship_orders`.
 - Operations: `operations`, `operation` (params include each extraction site's `drift`), `operation_kinds` (with
   `kind`: the full params schema), `start_operation`, `stop_operation`, `pause_operation`, `resume_operation`,
   `patch_operation` (title, labels, live params, `target`). `start_operation` `ships` is role -> entries, each a ship
-  symbol, `{"ship", "site", "mode"}` or `{"buy": {"type", "count", "site", "mode", "max_price", "credit_reserve",
+  symbol, `{"ship", "site", "mode"}` or `{"buy": {"type", "count", "site", "mode", "max_price",
   ...}}`: `site` and `mode` go inside `buy`. A malformed entry is a short `bad_arguments` error naming the field
   (`ships.extractor.0.buy.type: missing`; the error gives an example `ships` shape). `start_operation` also takes
   `title`, `labels` (stored, listed; `patch_operation` replaces them) and `take`: ships working in a pool leave it
@@ -76,7 +77,8 @@ the tool takes), not pydantic's dump.
   newest entries), `outcomes` (opportunities taken: expected vs actual profit; `kind`, `operation_id`, `since` / `hours`;
   `summary` per kind, rows as short lists under `cols`), `price_history` (market, good, system, hours; newest first, unchanged repeats dropped, `latest_at`),
   `market` (one cached market: imports/exports/exchange, last prices), `markets` (good, optional system, role: who exports /
-  imports it; no system: every cached one), `construction` (a site's materials required / fulfilled / remaining), `api_usage` (requests per
+  imports it; no system: every cached one), `trades` (the trade log, `GET /trades`: each buy lot with its stage, cost,
+  revenue and net; `totals` = completed trades only, which is what "trading performance" means), `construction` (a site's materials required / fulfilled / remaining), `api_usage` (requests per
   minute against the limit, by priority, source and status).
 
 Resources: `hq://operation-kinds`, `hq://overview`.

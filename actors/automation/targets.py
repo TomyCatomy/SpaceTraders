@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Any, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from runtime.state.members import Member
 
@@ -12,10 +12,8 @@ class _Strict(BaseModel):
 
 
 class TargetBuy(_Strict):
-    """Buy what idle ships do not cover. `credit_reserve` is required (the credits a purchase must leave), so a target
-    never spends the agent dry; `max_price` caps one ship's price."""
+    """Buy what idle ships do not cover, as the budget allows; `max_price` caps one ship's price."""
     ship_type: str
-    credit_reserve: int = Field(ge=0)
     max_price: int | None = Field(default=None, ge=0)
     shipyard: str | None = None  # buy there; None: the cheapest known yard (of `system` if given)
     system: str | None = None
@@ -46,6 +44,12 @@ class Target(TargetSpec):
     order: str | None = None  # the open purchase (a BuyShips actor), at most one
     last_error: str | None = None  # the last purchase's failure: the operation is stuck below its target
     retry_at: datetime | None = None  # no new purchase before (after a failed one)
+
+    @field_validator("buy", mode="before")
+    @classmethod
+    def _stored_buy(cls, buy: Any) -> Any:
+        """A target an older run stored may hold `credit_reserve`, gone since: dropped."""
+        return {k: v for k, v in buy.items() if k != "credit_reserve"} if isinstance(buy, dict) else buy
 
     @classmethod
     def of(cls, spec: TargetSpec) -> Self:

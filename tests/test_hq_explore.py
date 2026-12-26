@@ -21,7 +21,7 @@ async def test_post_actors_starts_exploration_and_get_explore_shows_it():
         await until(lambda: any(a["kind"] == "explore" and a["phase"] == "PLAN" and a.get("systems")
                                 and len(a["systems"]) == 2 for a in hq.dispatcher.actors()))
         [view] = (await hq.http.get("/explore")).json()
-        assert sorted(s["system"] for s in view["systems"]) == [A, H] and view["credit_reserve"] == 500_000
+        assert sorted(s["system"] for s in view["systems"]) == [A, H]
         assert {p["ship"] for p in view["probes"]} >= {"P1"} and view["frontier"] == []
         first = next(s for s in view["systems"] if s["system"] == H)
         assert first["claimed_by"] == "P1" and first["reached"] and "first_read_complete" in first
@@ -30,8 +30,8 @@ async def test_post_actors_starts_exploration_and_get_explore_shows_it():
 def test_the_explore_job_takes_probes_and_declines_while_one_runs():
     assert "explore" in JOBS and JOBS.get("explore").factory is explore_job
     context = JobContext(now=fan().clock.now(), cache=_Cached())
-    state = explore_job(probe_info(), {"probes": ["P2", "P1"], "credit_reserve": 700_000, "poll": 60}, context)
-    assert isinstance(state, ExploreState) and state.probes == ["P1", "P2"] and state.credit_reserve == 700_000
+    state = explore_job(probe_info(), {"probes": ["P2", "P1"], "max_probe_price": 70_000, "poll": 60}, context)
+    assert isinstance(state, ExploreState) and state.probes == ["P1", "P2"] and state.max_probe_price == 70_000
     assert state.poll.total_seconds() == 60 and "explore" in state.claims()
     running = JobContext(now=context.now, cache=_Cached(), leases={"explore": ["x"]})
     assert explore_job(probe_info(), {}, running) is None

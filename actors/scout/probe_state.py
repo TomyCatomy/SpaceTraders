@@ -35,6 +35,9 @@ class ScoutProbeState(BaseState):
     markets: list[str]  # the rotation, visited in this order; empty: discover the system's markets (scout job)
     refresh: timedelta = DEFAULT_REFRESH  # a round starts at most this often
     max_rounds: int | None = None  # stop after this many rounds; None: run until cancelled
+    # The age prices may reach: a round that cannot read every market that often leaves the least promising out
+    # (actors/scout/lean.py). None: every market every round.
+    reread: timedelta | None = None
     shipyards: list[str] = []  # markets of the rotation that are also shipyards: read those too (ship prices)
     # Re-cut the system's markets with the system's other balanced probes after every market (actors/scout/peers.py;
     # the scout job's probes). False: scout `markets` as given (ScoutMarkets' probes, an allow-list).
@@ -43,6 +46,8 @@ class ScoutProbeState(BaseState):
     current: str | None = None  # the market being visited (None: not chosen yet)
     visited: list[str] = []  # markets done (read or skipped) this round
     round_started: datetime | None = None  # when the current round began
+    skipped: list[str] = []  # markets this round leaves out (`reread`)
+    pace: float = 1.0  # how much longer than planned the last round took (`reread`)
     rounds: int = 0  # rounds completed
     reads: int = 0  # successful market reads
     arrived: bool = False  # at `current` (a probe whose next market is where it is skips the trip)

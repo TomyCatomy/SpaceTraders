@@ -2,13 +2,14 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Literal
+from typing import ClassVar, Literal
 
-from actors.jump import JumpLink
 from actors.trade.history import RoundRecord, RoundStart
 from actors.trade.lean import LEAN_MARGIN
+from actors.trade.lookahead import LOOKAHEAD
 from actors.trade.plan import TradePlan
 from actors.trade.quotes import DEFAULT_MIN_PROFIT, DEFAULT_SPEED, MAX_BATCHES, PRICE_MAX_AGE, PRICE_STEP, Quote
+from actors.trade.systems import JUMP_MARGIN, MAX_JUMPS
 from runtime.clock import Clock
 from runtime.leases import ship_lease
 from runtime.state import BaseState
@@ -37,19 +38,19 @@ class TradeState(BaseState):
 
     ship: str
     min_profit: int = DEFAULT_MIN_PROFIT  # per round, estimated, fuel included
-    credit_reserve: int = 0  # never spend credits below this, unless the round is lean (lean.py)
-    lean_margin: int | None = LEAN_MARGIN  # lean rounds when credits < reserve + this (lean.py); None: never
+    lean_margin: int | None = LEAN_MARGIN  # lean rounds when credits < this (lean.py); None: never
     price_max_age: timedelta = PRICE_MAX_AGE
     rounds: int | None = 1  # None: trade until no route clears min_profit
     burn: bool = True  # price legs in BURN too and let trips fly it, valued at the plan's profit per second
     max_batches: int = MAX_BATCHES
     price_step: float = PRICE_STEP
-    cross_system: bool = False  # also trade with the systems our gate links (cached prices; trips jump)
+    cross_system: bool = False  # also sell in the systems reachable from the ship's through built gates (jumping)
+    max_jumps: int = MAX_JUMPS  # jumps between buying and selling
+    jump_margin: float = JUMP_MARGIN  # share of another system's sell price not counted on (systems.py)
     jump_cooldown: int | None = None  # seconds a jump costs (None: the observed reactor cooldown, else the default)
 
     # The ship, as last seen. While in transit, `location` is where it is going.
     system: str | None = None
-    home: str | None = None  # the system first seen: its gate's links are the ones planned with
     location: str | None = None
     nav_status: str | None = None
     fuel: int = 0
@@ -59,7 +60,8 @@ class TradeState(BaseState):
     cargo: dict[str, int] = {}
     coords: dict[str, tuple[int, int]] | None = None
     quotes: dict[str, dict[str, Quote]] = {}  # market -> good -> prices this actor read (overlay on the cache)
-    links: list[JumpLink] = []  # the jump links of the latest plan (cross_system)
+    lookahead: int = LOOKAHEAD  # cross_system: choose by the sequence of this many trades it starts (1: by itself)
+    asked_gates: list[str] = []  # gates this actor read, to find the way out of a system (cross_system)
 
     # This round.
     plan: TradePlan | None = None
@@ -75,6 +77,7 @@ class TradeState(BaseState):
 
     rounds_done: int = 0
     reason: str | None = None  # why the actor stopped or last dropped a plan
+    unloaded: list[str] = []  # what was tried to get rid of the cargo found aboard (unload.py)
     ran_out: bool = False  # stopped at PLAN with no paying route (not at its `rounds` limit): a pool runs it again
 
     # Bookkeeping for observability. Lost for a transaction whose response a crash lost; fuel not included.
@@ -93,6 +96,16 @@ class TradeState(BaseState):
     def lendable(self) -> bool:
         """Nothing aboard (as last seen): lending the ship away loses at most a trip to a buy market."""
         return not any(self.cargo.values())
+
+    finishes_tasks: ClassVar[bool] = True
+
+    def stop_after_task(self) -> bool:
+        """A round under way (or goods aboard) is finished, and no other started."""
+        if self.plan is None and self.lendable():
+            return False
+        if self.rounds is None:  # set once, so a replayed removal does not allow another round
+            self.rounds = self.rounds_done + 1
+        return True
 
     def out_of_work(self) -> bool:
         return self.ran_out

@@ -2,13 +2,21 @@
 from typing import Any
 
 from actors.scout.assign import _is_shipyard
+from actors.scout.lean import measure_pace, round_spacing, skipped_markets
 from actors.scout.peers import system_shares
 from actors.scout.probe_state import ProbePhase, ScoutProbeState
+from actors.scout.tiers import Tiers, tiers_of
+from actors.scout.worth import idle_markets
 from runtime.actor import Outcome, StepContext
 
 
 def _reader(ctx: StepContext) -> Any:
     return getattr(ctx.cache, "reader", None)
+
+
+def tiers_for(s: ScoutProbeState, ctx: StepContext) -> Tiers | None:
+    """The refresh tiers, for a probe that may leave markets out (`reread`)."""
+    return None if s.reread is None else tiers_of(ctx.supervisor)
 
 
 def never_read(reader: Any, market: str, shipyard: bool) -> bool:
@@ -27,7 +35,7 @@ def next_market(s: ScoutProbeState, ctx: StepContext) -> str | None:
     """The first market of the rotation not done this round, in this order: the one the probe is at, never-read
     shipyards (no ship prices cached), never-read markets (no prices cached), then the rest in rotation order; None
     when the round is done."""
-    left = [market for market in s.markets if market not in s.visited]
+    left = [market for market in s.markets if market not in s.visited and market not in s.skipped]
     reader = _reader(ctx)
 
     def key(market: str) -> tuple[bool, bool, bool]:
@@ -47,12 +55,13 @@ def recut(s: ScoutProbeState, ctx: StepContext) -> bool:
     if known is None:
         return True
     live = [state for state in ctx.supervisor.running() if state.actor_id != s.actor_id] + [s]
-    share = system_shares(s.system, known.value, live).get(s.ship, [])
+    share = system_shares(s.system, known.value, live, skip=idle_markets(reader, known.value)).get(s.ship, [])
     if not share or set(share) == set(s.markets):
         return bool(share)
     s.markets, s.recuts = share, s.recuts + 1
     s.shipyards = [w.symbol for w in known.value if _is_shipyard(w) and w.symbol in share]
     s.visited = [market for market in s.visited if market in share]
+    s.skipped = skipped_markets(s, reader, ctx.clock.now(), tiers_for(s, ctx))
     return True
 
 
@@ -71,16 +80,35 @@ def move_on(s: ScoutProbeState, ctx: StepContext) -> Outcome:
         if not _next_round(s, ctx):
             return None
         s.current = next_market(s, ctx)
-    s.arrived = s.current == here
+    s.arrived = s.current is not None and s.current == here
     return ProbePhase.READ if s.arrived else ProbePhase.TRAVEL
 
 
 def _next_round(s: ScoutProbeState, ctx: StepContext) -> bool:
-    """Count the round; False after the last one. Else the next one starts once `refresh` has passed."""
+    """Count the round; False after the last one. Else the next one starts once `refresh` has passed (longer after a
+    lean round: `round_spacing`), leaving out what does not fit (`lean.py`)."""
+    reader = _reader(ctx)
+    tiers = tiers_for(s, ctx)
+    spacing = round_spacing(s, reader, tiers)
+    measure_pace(s, reader, ctx.clock.now())
     s.visited, s.rounds = [], s.rounds + 1
     if s.max_rounds is not None and s.rounds >= s.max_rounds:
         return False
-    s.round_started = max(ctx.clock.now(), s.round_started + s.refresh)
+    s.round_started = max(ctx.clock.now(), s.round_started + spacing)
+    s.skipped = skipped_markets(s, reader, s.round_started, tiers)
     if s.round_started > ctx.clock.now():
         s.busy_until = s.round_started
     return True
+
+
+def due_now(s: ScoutProbeState, ctx: StepContext) -> str | None:
+    """With no market chosen: the next one of the round, else of a round starting now; None (and the probe sleeps a
+    round) while the tiers leave every market for later."""
+    found = next_market(s, ctx)
+    if found is not None or not s.markets:
+        return found
+    s.visited, s.skipped = [], skipped_markets(s, _reader(ctx), ctx.clock.now(), tiers_for(s, ctx))
+    found = next_market(s, ctx)
+    if found is None:
+        s.round_started = s.busy_until = ctx.clock.now() + s.refresh
+    return found

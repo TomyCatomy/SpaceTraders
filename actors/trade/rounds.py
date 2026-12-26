@@ -1,11 +1,10 @@
 """How a trade round moves on: what the steps learn and which phase comes next."""
 from datetime import datetime
 
-from actors.trade.lean import terms
-from actors.trade.legs import _leg
-from actors.trade.plan import TradePlan
+from actors.jump import system_of
 from actors.trade.quotes import NO_TRADE_COOLDOWN, Quote, cached_quotes, market_quotes, merge_quotes
 from actors.trade.state import _IDLE, TradePhase, TradeState, _Idle
+from actors.trade.systems import remaining_via
 from actors.travel import TravelState
 from models.fleet.ship import Ship, ShipCargo
 from models.systems.market import Market
@@ -40,7 +39,9 @@ def _travel(s: TradeState, dest: str) -> Outcome:
     router burns where the round's time is worth the fuel, as the plan priced it."""
     s.price = s.trade_volume = s.credits = s.cash = None
     valued = dict(time_value=max(0, s.plan.profit) / s.plan.seconds, fuel_price=s.plan.fuel_price) if s.burn else {}
-    trip = TravelState(ship=s.ship, dest=dest, dock=True, allow_burn=s.burn, allow_jump=s.cross_system, **valued)
+    via = remaining_via(s.plan.via, s.system) if system_of(dest) != s.system else []
+    trip = TravelState(ship=s.ship, dest=dest, dock=True, allow_burn=s.burn, allow_jump=s.cross_system or bool(via),
+                       via=via, **valued)
     return Call(trip, then=TradePhase.ARRIVED)
 
 
@@ -90,12 +91,12 @@ def _next_purchase(s: TradeState) -> Outcome:
 
 
 def _no_purchase(s: TradeState) -> str | None:
-    """Why no unit can be bought now: it would earn nothing, or the credits above the reserve buy none."""
+    """Why no unit can be bought now: it would earn nothing, or the credits buy none."""
     plan = s.plan
     if s.price >= plan.sell_price:
         return f"{plan.good} at {plan.buy_market} costs {s.price}, no less than {plan.sell_price}"
     if _units_to_buy(s) <= 0:
-        return f"{s.spendable} credits buy no {plan.good} at {s.price} above the reserve {terms(s)[0]}"
+        return f"{s.spendable} credits buy no {plan.good} at {s.price}"
     return None
 
 
@@ -113,7 +114,7 @@ def _sell_now(s: TradeState) -> Outcome:
 
 
 def _units_to_buy(s: TradeState) -> int:
-    affordable = max(0, s.spendable - terms(s)[0]) // s.price
+    affordable = max(0, s.spendable) // s.price
     return min(s.trade_volume, s.target_units - s.cargo.get(s.plan.good, 0), _free(s), affordable)
 
 
@@ -124,7 +125,8 @@ def _learn(s: TradeState, market: Market, at: datetime) -> None:
 
 
 def _known_quotes(s: TradeState, ctx: StepContext, since: datetime, systems: list[str]) -> list[Quote]:
-    own = [q for goods in s.quotes.values() for q in goods.values() if q.at >= since]
+    own = [q for goods in s.quotes.values() for q in goods.values()
+           if q.at >= since and system_of(q.market) in systems]
     s.quotes = {m: {g: q for g, q in goods.items() if q.at >= since} for m, goods in s.quotes.items()}
     s.quotes = {m: goods for m, goods in s.quotes.items() if goods}
     reader = getattr(ctx.cache, "reader", None)
@@ -136,13 +138,3 @@ def _stop(s: TradeState, ctx: StepContext, why: str) -> Outcome:
     if s.rounds_done == 0:
         _IDLE[s.ship] = _Idle(ctx.clock.now() + NO_TRADE_COOLDOWN, ctx.clock, why)
     return None
-
-
-def _share_of_second_leg(s: TradeState, plan: TradePlan) -> float:
-    """The part of the plan's fuel the buy -> sell flight burns (the first leg is flown by now)."""
-    if plan.fuel <= 0:
-        return 0.0
-    if plan.leg_fuel is not None:
-        return plan.leg_fuel[1] / plan.fuel
-    fuel, _, _ = _leg(s.coords, plan.buy_market, plan.sell_market, s.speed, s.fuel_capacity, plan.modes[1])
-    return min(1.0, fuel / plan.fuel)

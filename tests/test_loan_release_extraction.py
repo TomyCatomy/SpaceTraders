@@ -1,4 +1,4 @@
-"""An extraction releases the transport it borrowed (paused or running); `transports_wanted` falls, no replacement."""
+"""An extraction releases a transport it borrowed (paused or running); `transports_wanted` falls, no replacement."""
 from typing import Literal
 
 from support.allocation import quiet, start_pool
@@ -26,8 +26,7 @@ class ExtractionLendable(Hold):
 
 
 async def lent_extraction(supervisor, server, *, pause: bool = True):
-    """A dispatcher, a pool of P1..P3, and an extraction (one transport wanted) paused once it holds a store and a
-    transport lent to it."""
+    """A dispatcher, a pool of P1..P3, and an extraction (two transports wanted) paused once it holds both."""
     dispatcher = Dispatcher(supervisor, policy())
     await dispatcher.start()
     await quiet(supervisor, dispatcher)
@@ -35,7 +34,7 @@ async def lent_extraction(supervisor, server, *, pause: bool = True):
                             template=ExtractionLendableState().model_dump(mode="json"))
     await quiet(supervisor, dispatcher)
     started = await dispatcher.execute(StartOperation(
-        kind="extraction", ships={"extractor": [{"ship": "M1", "site": AST}]}, params={"transports_wanted": 1}))
+        kind="extraction", ships={"extractor": [{"ship": "M1", "site": AST}]}, params={"transports_wanted": 2}))
     assert started.ok, started.error
     op = started.actor_id
     await wait_for(lambda: len(supervisor.get(op).borrowed) == 2, limit=200_000)
@@ -57,18 +56,18 @@ async def run_with(test) -> None:
 async def test_a_borrowed_transport_is_released_from_a_paused_extraction_and_is_not_borrowed_again():
     async def body(supervisor, server):
         dispatcher, pool, op = await lent_extraction(supervisor, server)
-        [transport] = supervisor.get(op).transports
+        transport, other = supervisor.get(op).transports
         result = await dispatcher.execute(RemoveMembers(operation_id=op, ships=[transport]))
         assert result.ok, result.error
-        assert supervisor.get(op).transports_wanted == 0
+        assert supervisor.get(op).transports_wanted == 1
         notes = [h["note"] for h in dispatcher.operation(op)["history"] if h["event"] == "released"]
-        assert len(notes) == 1 and "transports_wanted 1 -> 0" in notes[0]
+        assert len(notes) == 1 and "transports_wanted 2 -> 1" in notes[0]
         await supervisor.resume(op)
         await wait_for(lambda: transport not in dispatcher._dispatcher_state().loans, limit=300_000)
         await wait_for(lambda: transport in supervisor.get(pool).ships, limit=100_000)
         state = supervisor.get(op)
         assert transport in supervisor.get(pool).ships and transport not in state.borrowed
-        assert state.transports == [] and len(state.borrowed) == 1 and state.offered == []
+        assert state.transports == [other] and state.borrowed == [other] and state.offered == []
     await run_with(body)
 
 
@@ -76,11 +75,11 @@ async def test_a_transport_on_a_leg_finishes_it_before_going_back_to_its_pool():
     async def body(supervisor, server):
         dispatcher, pool, op = await lent_extraction(supervisor, server, pause=False)
         await wait_for(lambda: any(t in supervisor.get(op).legs for t in supervisor.get(op).transports), limit=200_000)
-        [transport] = supervisor.get(op).transports
+        transport = next(t for t in supervisor.get(op).transports if t in supervisor.get(op).legs)
         result = await dispatcher.execute(RemoveMembers(operation_id=op, ships=[transport]))
         assert result.ok, result.error
-        assert result.finishing == [transport] and supervisor.get(op).transports_wanted == 0
+        assert result.finishing == [transport] and supervisor.get(op).transports_wanted == 1
         await wait_for(lambda: transport not in dispatcher._dispatcher_state().loans, limit=300_000)
         assert transport in supervisor.get(pool).ships and supervisor.get(op).offered == []
-        assert len(supervisor.get(op).borrowed) == 1  # only the store: no replacement transport
+        assert len(supervisor.get(op).borrowed) == 1  # the other one: no replacement
     await run_with(body)

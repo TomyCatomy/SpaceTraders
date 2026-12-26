@@ -44,14 +44,13 @@ class ExtractionMembers:
         for site in self.sites:
             w = site.waypoint
             members += [Member(ship=x, role="extractor", site=w) for x in site.extractors]
-            singles = (("store", site.store), ("surveyor", site.surveyor))
-            members += [Member(ship=x, role=role, site=w) for role, x in singles if x]
+            members += [Member(ship=x, role="surveyor", site=w) for x in [site.surveyor] if x]
             members += [Member(ship=x, role="retiring", site=w) for x in site.retiring]
         return members
 
     def roles(self) -> dict[str, RoleSpec]:
         return {"extractor": RoleSpec(min=1, site=True), "transport": RoleSpec(),
-                "store": RoleSpec(max=1, site=True), "surveyor": RoleSpec(max=1, site=True)}
+                "surveyor": RoleSpec(max=1, site=True)}
 
     def _add_role(self, role: str, ships: list[str], site: str | None, kw: dict[str, Any]):
         reader, now, fleet = kw.get("reader"), kw.get("now"), kw.get("fleet") or {}
@@ -95,7 +94,7 @@ class ExtractionMembers:
         return Removal(removed=change.ships, finishing=change.finishing)
 
     def cut_borrow(self, ships: list[str]):
-        """A borrowed transport taken away lowers `transports_wanted` (a store goes with its site's `want_store`)."""
+        """A borrowed transport taken away lowers `transports_wanted`."""
         return cut_field(self, [x for x in ships if x in self.transports], "transports_wanted")
 
     def move_members(self, ships: list[str], *, site: str | None = None, **kw: Any) -> None:

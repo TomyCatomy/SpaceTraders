@@ -1,76 +1,93 @@
-"""What the controller sees each tick (`Observation`): read from the cache, the dispatcher and the supervisor only."""
+"""What the controller sees each tick (`Observation`); `look.py` fills it."""
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from actors.jobs import ShipInfo
-from models.systems.waypoint import Waypoint
-from runtime.leases import ship_lease
-from runtime.state import BaseState
+from scripts.common.api import RunningActor, ScoutPlan, ShipInfo, SupplyChain, Waypoint
+from scripts.common.earning.haul import Haul
+from scripts.common.earning.sizing import Sizing
 from scripts.startup.cargo import CargoOption
-from scripts.startup.config import StartupConfig
 from scripts.startup.fleet import COMMAND, HAULERS, by_class
 from scripts.startup.income import Income
-from scripts.startup.observe_freeze import Freeze, observe_freeze
-from scripts.startup.observe_gate import observe_gate
-from scripts.startup.observe_trade import observe_trade
-from scripts.startup.progress import Phase
-from scripts.startup.runtime import StartupRuntime
-from scripts.startup.sites import SiteView, crews_of, site_views
+from scripts.startup.observe_freeze import Freeze
+from scripts.startup.plan import Maker
+from scripts.startup.sites import SiteView
 
 
 @dataclass
 class Observation:
     now: datetime
     credits: int | None = None  # the cached agent's
+    ship_room: object = None  # reserve -> what the budget would let a ship purchase keeping it hold now
     agent_at: datetime | None = None  # when the cached agent was read
     system: str | None = None  # the headquarters' system
     hq: str | None = None
     waypoints: list[Waypoint] | None = None  # the home system's complete list, if cached
     yards: dict[str, list[str]] = field(default_factory=dict)  # cached shipyard -> ship types it sells
     prices: dict[str, int] = field(default_factory=dict)  # ship type -> cheapest known price in the system
+    scouting: ScoutPlan | None = None  # HQ's scout plan for the system's markets
     ships: dict[str, ShipInfo] = field(default_factory=dict)  # the dispatcher's last scan
     scanned_at: datetime | None = None  # ... and when it was taken
     leased: set[str] = field(default_factory=set)  # ships some actor holds
-    running: list[BaseState] = field(default_factory=list)  # top-level actors running
+    held: set[str] = field(default_factory=set)  # ships held on purpose: never touched
+    sizing: Sizing | None = None  # what the pool's completed trades say about its size (sizing.py)
+    pool_size: int | None = None  # the size decided from it (Progress.pool_size)
+    haul: Haul | None = None  # what the extraction's transports are worth (haul.py)
+    running: list[RunningActor] = field(default_factory=list)  # top-level actors running
     policy: dict = field(default_factory=dict)  # the dispatcher's current policy (JSON)
-    operations: dict[str, dict] = field(default_factory=dict)  # running operations by id (`Dispatcher.operations()`)
+    operations: dict[str, dict] = field(default_factory=dict)  # running operations by id (`GET /operations`)
+    history: list[dict] = field(default_factory=list)  # ... and with the finished ones (`?finished=true`)
+    feeders: set[str] = field(default_factory=set)  # cargo ships kept for feeding the gate's makers
+    mined: set[str] = field(default_factory=set)  # goods running extraction sites yield
+    traders: dict[str, dict] = field(default_factory=dict)  # raw input -> market -> (sells it, its supply)
+    quotes: dict = field(default_factory=dict)  # (market, good) -> its last known price row (PLAN on)
     incoming: int = 0  # ships being handed over (bought, not yet delivered)
     gate: str | None = None  # the home system's JUMP_GATE
     gate_complete: bool | None = None  # None: not known yet
     surveys: int = 0  # valid surveys cached in the system
+    command_targets: bool = False  # the command ship has sites it could survey (observe_survey.py, FLEET on)
+    command_surveyed: bool = False  # its survey tour has been started (ever)
     refused_surveys: list[str] = field(default_factory=list)  # survey targets refused for good (dispatcher)
+    survey_blocked: dict[str, str] = field(default_factory=dict)  # idle surveyor -> why it gets no tour (no surveys)
     cargo: dict[str, CargoOption] = field(default_factory=dict)  # cargo ship types sold, with their credits/h (TRADE)
     income: Income = field(default_factory=Income)  # measured contract and trade rates (from TRADE on)
     gate_goods: list[str] | None = None  # the gate's materials still missing (None: the site was never read)
     resting: dict[str, int] = field(default_factory=dict)  # gate good -> its lowest recent price (observe_gate.py)
+    gate_progress: float | None = None  # share of all the gate's units delivered
+    gate_needs: dict[str, int] | None = None  # gate good -> units still missing (None: the site was never read)
+    chain: SupplyChain | None = None  # the game's supply chain, if cached (PLAN only)
+    makers: dict[str, list[Maker]] = field(default_factory=dict)  # gate good -> markets exporting it (PLAN only)
+    chain_makers: dict[str, list[Maker]] = field(default_factory=dict)  # ... for every good down the chain (PLAN)
+    watch: list[str] = field(default_factory=list)  # the gate materials' makers (PLAN on)
+    feed_sales: dict = field(default_factory=dict)  # (operation, good) -> units it sold lately (the checks)
+    bought_at: dict[str, datetime] = field(default_factory=dict)  # good -> our latest purchase (the checks)
     freeze: Freeze | None = None  # how many untraded markets stand still (observe_freeze.py)
     sites: dict[str, SiteView] | None = None  # per extraction mode, where its ships can go (in EXTRACTION only)
 
     def classes(self) -> dict[str, list[str]]:
-        return by_class(self.ships)
+        return by_class(self.ships, set() if self.gate_complete else self.feeders)
 
     def free(self, ship_class: str) -> list[str]:
-        return [s for s in self.classes().get(ship_class, []) if s not in self.leased]
+        return [s for s in self.classes().get(ship_class, []) if s not in self.leased and s not in self.held]
 
     def running_kinds(self) -> set[str]:
-        return {state.kind for state in self.running}
+        return {actor.kind for actor in self.running}
 
-    def of_kind(self, kind: str) -> list[BaseState]:
+    def of_kind(self, kind: str) -> list[RunningActor]:
         return [s for s in self.running if s.kind == kind]
 
-    def trade_pool(self) -> BaseState | None:
+    def trade_pool(self) -> RunningActor | None:
         """The running multi-ship actor whose template trades, if any."""
         return next((s for s in self.of_kind("multi_ship") if s.template.kind == "trade"), None)
 
     def pool_members(self) -> list[str]:
-        """The cargo ships the trade pool counts as its own: running in it or lent out (they return), still ours."""
-        pool = self.trade_pool()
-        haulers = set(self.classes().get(HAULERS, []))
-        return [s for s in ([] if pool is None else [*pool.ships, *pool.lent]) if s in haulers]
+        """The trade pool's cargo ships, still ours: running in it, lent out, or borrowed by the gate (mid-loan)."""
+        pool, haulers = self.trade_pool(), set(self.classes().get(HAULERS, []))
+        lent = [] if pool is None else [*pool.lent, *(s for g in self.of_kind("build_gate") for s in g.borrowed)]
+        return [s for s in dict.fromkeys([*(pool.ships if pool else []), *lent]) if s in haulers]
 
     def pending(self, kind: str) -> list[dict]:
         """Operations of `kind` started with only ships to buy: a record, no actor yet (status `starting`)."""
-        running = {state.actor_id for state in self.running}
+        running = {actor.actor_id for actor in self.running}
         return [o for o in self.operations.values()
                 if o["kind"] == kind and o["id"] not in running and o["status"] == "starting"]
 
@@ -86,63 +103,3 @@ class Observation:
 
     def coords(self) -> dict[str, tuple[int, int]]:
         return {w.symbol: (w.x, w.y) for w in self.waypoints or []}
-
-
-def observe(rt: StartupRuntime, cfg: StartupConfig | None = None, phase: Phase | None = None) -> Observation:
-    """What the controller sees; with `cfg` and a `phase` from TRADE on also the income and cargo views."""
-    reader, now = rt.cache.reader, rt.clock.now()
-    obs = Observation(now=now, ships=dict(_dispatcher(rt).ships),
-                      running=[s for s in rt.supervisor.running() if s.parent_id is None],
-                      policy=_dispatcher(rt).policy.model_dump(mode="json"),
-                      operations={op["id"]: op for op in rt.dispatcher.operations()},
-                      incoming=len(rt.dispatcher.fleet_ships(state="incoming")))
-    obs.scanned_at = _dispatcher(rt).scanned_at
-    obs.refused_surveys = list(_dispatcher(rt).refused.get("survey_sites", []))
-    leases = rt.supervisor.leases.snapshot()
-    obs.leased = {s for s in obs.ships if leases.get(ship_lease(s))}
-    agent = reader.agent(rt.agent_symbol)
-    if agent is None:
-        return obs
-    obs.credits, obs.agent_at, obs.hq = agent.value.credits, agent.fetched_at, agent.value.headquarters
-    obs.system = obs.hq.rsplit("-", 1)[0]
-    cached = reader.waypoints(obs.system)
-    obs.waypoints = cached.value if cached is not None else None
-    _shipyards(obs, reader)
-    _gate(obs, reader)
-    obs.surveys = reader.survey_count(system=obs.system, valid_at=now)
-    obs.freeze = observe_freeze(obs, reader, cfg) if cfg is not None else None
-    if cfg is not None and phase is not None and phase.at_least(Phase.TRADE):
-        observe_trade(obs, reader, cfg, phase)
-    if cfg is not None and phase is not None and phase.at_least(Phase.FLEET) and obs.gate_complete is not True:
-        observe_gate(obs, reader, cfg)
-    if cfg is not None and phase is Phase.EXTRACTION:
-        obs.sites = site_views(reader, obs.system, now, cfg, crews_of(obs.classes(), cfg))
-    return obs
-
-
-def _dispatcher(rt: StartupRuntime):
-    """The dispatcher actor's state (its policy and its last scan of the ships)."""
-    return rt.supervisor.get(rt.dispatcher.actor_id)
-
-
-def _shipyards(obs: Observation, reader) -> None:
-    for yard in obs.shipyard_waypoints():
-        view = reader.shipyard(yard)
-        if view is not None:
-            obs.yards[yard] = [t.type for t in view.shipyard.shipTypes]
-    for ship_type in {t for types in obs.yards.values() for t in types}:
-        known = reader.ship_prices(ship_type, system=obs.system)
-        if known:
-            obs.prices[ship_type] = known[0].purchase_price
-
-
-def _gate(obs: Observation, reader) -> None:
-    gate = next((w for w in obs.waypoints or [] if w.type == "JUMP_GATE"), None)
-    if gate is None:
-        return
-    obs.gate = gate.symbol
-    construction = reader.construction(gate.symbol)
-    if construction is not None:
-        obs.gate_complete = construction.value.isComplete
-    elif gate.isUnderConstruction is False:
-        obs.gate_complete = True

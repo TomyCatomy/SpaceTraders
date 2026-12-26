@@ -1,4 +1,6 @@
 """Explore with `keep_scouting`: settled probes scout for good; with a dispatcher, new probes are held, then claimed."""
+from datetime import timedelta
+
 from support.explore import A, B, H, chain, fan, running, until
 
 from actors.explore import ExploreState, ScoutLegState, Step
@@ -37,3 +39,24 @@ async def test_bought_probes_are_held_for_explore_when_a_dispatcher_runs():
         assert len(bought) == 3 and sorted(final.fleet) == ["P1", *bought]
         held = dispatcher._dispatcher_state().held  # the dispatcher never gave them a job of its own
         assert set(bought) <= set(held) and server.jumps and len(server.jumps) == 3
+
+
+async def test_lasting_legs_read_at_the_re_read_age_and_are_restarted_when_it_changes():
+    server = fan()
+    async with running(server) as (supervisor, _):
+        explore = ExploreState(probes=["P1"], handover=False, poll=timedelta(seconds=30))
+        supervisor.add(explore)
+
+        def explore_age() -> timedelta:
+            return supervisor.get(explore.actor_id).target_age()
+
+        def reading_every(seconds: float) -> bool:
+            found = legs(supervisor)
+            return len(found) == 4 and all(x.forever and x.refresh == timedelta(seconds=seconds)
+                                        and x.reread == explore_age() for x in found)
+
+        await until(lambda: reading_every(3000))
+        await supervisor.update(explore.actor_id, lambda s: setattr(s, "reread_age", 7200.0))
+        await until(lambda: reading_every(6000))
+        assert supervisor.get(explore.actor_id).status is Status.RUNNING
+        await supervisor.cancel(explore.actor_id)

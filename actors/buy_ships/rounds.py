@@ -64,8 +64,8 @@ def _via(s: BuyShipsState, yard: str) -> list[str]:
 def _unaffordable(s: BuyShipsState) -> str | None:
     if s.budgeted and s.budget_note is not None:
         return f"costs {s.price}; the budget holds it back: {s.budget_note}"
-    if not s.budgeted and s.credits - s.price < s.credit_reserve:
-        return f"costs {s.price}; the agent has {s.credits}, the reserve is {s.credit_reserve}"
+    if not s.budgeted and s.credits < s.price:
+        return f"costs {s.price}; the agent has {s.credits}"
     if s.max_unit_price is not None and s.price > s.max_unit_price:
         return f"costs {s.price}, above max_unit_price {s.max_unit_price}"
     if s.max_total_price is not None and s.spent + s.price > s.max_total_price:

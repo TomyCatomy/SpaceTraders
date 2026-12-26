@@ -17,7 +17,7 @@ import actors
 from actors.dispatcher import Dispatcher, DispatcherPolicy
 from actors.fetch import FetchAgentState
 from client.agent import Agent
-from client.client import API_BASE_URL, Client
+from client.client import Client
 from client.contracts import Contracts
 from client.fleet import Fleet
 from client.httpx_wrapping.internal_client import InternalClient
@@ -32,6 +32,7 @@ from runtime.clock import Clock, RealClock
 from runtime.events import EventBus
 from runtime.store import StateStore
 from runtime.supervisor import Supervisor
+from runtime.trade_settings import TradeSettings
 
 
 @dataclass
@@ -44,6 +45,7 @@ class HQServices:
     events: EventBus | None = None  # for GET /events; default: the dispatcher's (its supervisor's) bus
     api_usage: ApiUsageReader | None = None  # for /requests*; None: those endpoints answer 404
     budget: Budget | None = None  # for GET /budget and the attention items; None: no budget is wired (503)
+    trade_settings: TradeSettings | None = None  # for /settings/trading
 
     def __post_init__(self) -> None:
         if self.events is None:
@@ -64,33 +66,64 @@ class AgentTokenRejected(RuntimeError):
     pass
 
 
+@dataclass
+class Wiring:
+    """What tests put in place of the real network, database, clock and rate limit."""
+    transport: httpx.AsyncBaseTransport | None = None
+    clock: Clock | None = None
+    store: StateStore | None = None
+    rate_limited: bool = True
+
+
 @asynccontextmanager
-async def live_services(settings: HQSettings) -> AsyncIterator[HQServices]:
+async def live_services(settings: HQSettings, wiring: Wiring | None = None) -> AsyncIterator[HQServices]:
     """The real wiring. Checks the token (one GET /my/agent) and never registers a new agent."""
+    wiring = wiring or Wiring()
     if not settings.agent_token:
         raise AgentTokenRejected("SPACETRADERS_AGENT_TOKEN is not set (environment or HQ_ENV_FILE)")
     import_actor_modules()
-    clock, store = RealClock(), StateStore.sqlite(settings.db_path)
+    clock = wiring.clock or RealClock()
+    store = wiring.store or StateStore.sqlite(settings.db_path)
     recorder = ApiUsageRecorder(store.engine)  # flushed every minute, and once more after the scheduler closed
-    async with recorder.running(), ApiScheduler() as scheduler, _api(settings.agent_token, scheduler) as api:
-        scheduler.add_observer(recorder)
+    async with recorder.running(), _scheduler(wiring.rate_limited, clock, recorder,
+                                                   settings.background_share) as scheduler, \
+            _api(settings, scheduler, wiring.transport) as api:
         agent = await _checked_agent(api)
         cache = SqlFetchCache(store.engine, agent_symbol=agent.symbol)
         cache.store(FetchAgentState(result=agent, fetched_at=clock.now()))  # the token check's answer
-        budget = Budget(store.engine, clock, working_cash=settings.working_cash)
-        async with Supervisor(StepContext(api, clock, cache=cache, budget=budget), store) as supervisor:
-            dispatcher = await _started_dispatcher(supervisor, settings)
-            yield HQServices(dispatcher=dispatcher, cache=cache.reader, scheduler=scheduler,
-                             agent_symbol=agent.symbol, clock=clock,
-                             api_usage=ApiUsageReader(store.engine, recorder), budget=budget)
+        budget, trading = Budget(store.engine, clock), TradeSettings(store.engine)
+        context = StepContext(api, clock, cache=cache, budget=budget, trade_settings=trading)
+        async with Supervisor(context, store) as supervisor:
+            try:
+                dispatcher = await _started_dispatcher(supervisor, settings)
+                yield HQServices(dispatcher=dispatcher, cache=cache.reader, scheduler=scheduler,
+                                 agent_symbol=agent.symbol, clock=clock,
+                                 api_usage=ApiUsageReader(store.engine, recorder), budget=budget,
+                                 trade_settings=trading)
+            finally:
+                supervisor.events.close()  # ends the dispatcher's lending task (and any other subscriber)
 
 
 @asynccontextmanager
-async def _api(token: str, scheduler: ApiScheduler) -> AsyncIterator[Client]:
-    async with httpx.AsyncClient(base_url=API_BASE_URL, limits=httpx.Limits(max_connections=10)) as http:
-        internal = InternalClient(http, scheduler)
-        internal.set_auth_token(token)
+async def _scheduler(rate_limited: bool, clock: Clock, recorder: ApiUsageRecorder,
+                     background_share: float) -> AsyncIterator[ApiScheduler | None]:
+    if not rate_limited:  # tests only
+        yield None
+        return
+    async with ApiScheduler(clock=clock, background_share=background_share) as scheduler:
+        scheduler.add_observer(recorder)
+        yield scheduler
+
+
+@asynccontextmanager
+async def _api(settings: HQSettings, scheduler: ApiScheduler | None,
+               transport: httpx.AsyncBaseTransport | None) -> AsyncIterator[Client]:
+    internal = InternalClient.to(settings.game_url, scheduler, transport)
+    try:
+        internal.set_auth_token(settings.agent_token)
         yield Client(internal, Agent(internal), Contracts(internal), Fleet(internal), Systems(internal))
+    finally:
+        await internal.aclose()
 
 
 async def _checked_agent(api: Client):
