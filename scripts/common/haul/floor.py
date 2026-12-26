@@ -25,7 +25,7 @@ def floors(planner: Planner, ship: Ship, cargo: dict[str, int], haul: Haul) -> d
 def _floor(planner: Planner, ship: Ship, good: str, units: int, haul: Haul) -> float:
     cfg = planner.cfg
     markets = {q.market for q in planner.dearest(good, ship.waypoint)} - {ship.waypoint, *haul.refused}
-    others = _sales(planner, ship, good, units, markets - {haul.buy})
+    others = _sales(planner, ship, good, units, markets - {haul.buy, *haul.also})
     if not others and haul.buy in markets:  # where it was bought is the only other way out
         others = _sales(planner, ship, good, units, {haul.buy})
     net = max((leg.score / units for leg in others), default=0.0)
@@ -45,7 +45,7 @@ def candidates(legs: list[Leg], haul: Haul | None, cfg: HaulConfig) -> list[Leg]
     saved alone does not justify it). On the last try: whatever pays most."""
     if haul is None:
         return legs
-    away = [leg for leg in legs if leg.sell != haul.buy] or legs
+    away = [leg for leg in legs if leg.sell not in (haul.buy, *haul.also)] or legs
     if final(haul, cfg):
         return sorted(away, key=lambda leg: -leg.profit)
     paying = [leg for leg in away if any(

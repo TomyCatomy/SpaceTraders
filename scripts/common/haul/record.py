@@ -28,6 +28,7 @@ class Running(BaseModel):
     cost: int = 0  # what a purchase leg plans to spend
     started_at: datetime
     flows: list[tuple[str, str, str, int, float]] = []  # planned trades: market, good, side, units, when
+    also: list[str] = []  # further buy stops
     stage: str = ""  # of a sale: "look" (the way and a price read), then "lot" (a transaction); "": a whole order
 
 
@@ -44,6 +45,7 @@ class Haul(BaseModel):
     paid: dict[str, int] = {}  # good -> what a unit cost
     planned: str | None = None  # the sale market planned when it was bought
     refused: list[str] = []  # markets given up: their price was under the floor
+    also: list[str] = []  # further markets the goods were bought at
     tries: int = 0  # ... and failed sales: at `sale_tries` there is no floor
 
 

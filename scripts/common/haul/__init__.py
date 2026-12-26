@@ -12,6 +12,7 @@ read, then one `sell_cargo` transaction an order while the price is at or above 
 no other automation takes them.
 
 Submodules: `config`, `model`, `impact`, `claims`, `universe`, `pairs`, `deal`, `plan`,
+`route` (further stops in the same systems),
 `floor` (pure); `hq`, `look`, `orders`, `fleet`, `controller`, `dispatch`, `sale`, `settle`, `record`, `service`.
 """
 from scripts.common.haul.config import HaulConfig

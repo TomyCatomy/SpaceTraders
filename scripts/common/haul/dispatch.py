@@ -79,11 +79,12 @@ class Dispatch:
         self.state.legs[ship.symbol] = self._running(ship, side, leg, actor_id)
         claim(self.state.claims, ship.symbol, leg, self.now, self.cfg.claim_hold)
         log.info("%s %s %s at %s: expects %s in %.0f s", ship.symbol, side, [lot.good for lot in leg.lots],
-                 leg.buy or leg.sell, f"{leg.profit:,}", leg.seconds)
+                 ", ".join([leg.buy, *leg.more]) if leg.buy else leg.sell, f"{leg.profit:,}", leg.seconds)
 
     def _running(self, ship: Ship, side: str, leg: Leg, actor_id: str) -> Running:
         haul = self.state.open.get(ship.symbol)
         return Running(actor_id=actor_id, side=side, buy=leg.buy or (haul and haul.buy), sell=leg.sell,
+                       also=list(leg.more) or (haul.also if haul else []),
                        goods=[lot.good for lot in leg.lots],
                        expected=haul.expected if haul else leg.profit if side == "buy" else 0,
                        requests=leg.requests if side == "sell" else max(8, leg.requests // 2),

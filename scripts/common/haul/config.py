@@ -10,15 +10,21 @@ class HaulConfig:
     max_ships: int = 20
     exclude: tuple[str, ...] = ()  # ship symbols left alone
     max_jumps: int = 4  # jumps in one leg
+    widen_jumps: int = 6  # ... and this many where no leg within `max_jumps` scores `widen_score` (0: never)
+    widen_score: float = 100.0  # credits a second
     price_age: float = 6 * 3600.0  # seconds a price may be old (untraded prices barely move: p90 5 % in 8 h)
-    age_haircut: float = 0.01  # share taken off a margin per hour of price age, each side
+    age_haircut: float = 0.003  # share taken off a margin per hour of price age, each side
     min_margin: float = 0.08  # a tranche must sell this far above its purchase price
-    min_profit: int = 60_000  # a purchase leg must expect this much
+    min_profit: int = 20_000  # a purchase leg must expect this much
     max_batches: int = 6  # tradeVolume transactions per good and side
     request_cost: int = 500  # credits a request is worth elsewhere (they are the binding limit)
     ship_value: float = 400.0  # credits a second of a hauler's time is worth, choosing where to sell
     overhead: float = 60.0  # seconds a leg takes beyond flights and cooldowns (measured 40-75)
     ceiling: float = 1.07  # buy while the price is at most this times the planned last tranche's
+    max_stops: int = 4  # markets a purchase leg may use, both systems together (2: one buy and one sell market)
+    stop_legs: int = 20  # best pairs tried for further stops
+    stop_seconds: float = 40.0  # a further stop takes this long beyond the flight
+    trade_seconds: float = 4.0  # ... and a transaction this long
     max_cost: int = 4_000_000  # most one purchase leg may spend
     cash_share: float = 0.5  # of the credits, at most this much is out in purchases at once
     buy_step_small: float = 0.12  # price move per tradeVolume bought (fitted), tradeVolume <= 20 ...

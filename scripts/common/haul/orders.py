@@ -15,9 +15,13 @@ def _sequence(ship: str, steps: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def buy_order(ship: str, leg: Leg) -> dict[str, Any]:
-    buys = [{"kind": "acquire_buy", "ship": ship, "good": lot.good, "units": lot.units, "at": leg.buy,
-             "stop_above": lot.ceiling, "burn": True} for lot in leg.lots]
-    return _sequence(ship, [_travel(ship, leg.buy, leg.via_buy), *buys])
+    steps = []
+    for market, via in [(leg.buy, leg.via_buy), *((m, ()) for m in leg.more)]:
+        steps.append(_travel(ship, market, via))
+        steps += [{"kind": "acquire_buy", "ship": ship, "good": lot.good, "units": lot.units, "at": market,
+                   "stop_above": lot.ceiling, "burn": True}
+                  for lot in leg.lots if (lot.market or leg.buy) == market]
+    return _sequence(ship, steps)
 
 
 def _read(market: str) -> dict[str, Any]:

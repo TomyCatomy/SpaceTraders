@@ -47,6 +47,7 @@ class Lot:
     revenue: int
     ceiling: int  # pay at most this a unit
     batches: int  # transactions, both sides
+    market: str = ""  # where it is bought, when the leg has several buy stops ("": at `Leg.buy`)
 
 
 @dataclass(frozen=True)
@@ -62,6 +63,7 @@ class Leg:
     requests: int
     score: float = 0.0
     flows: tuple[Flow, ...] = field(default=(), compare=False)
+    more: tuple[str, ...] = ()  # further buy stops after `buy`, in its system, in order
 
     @property
     def per_hour(self) -> float:

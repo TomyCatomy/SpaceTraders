@@ -43,7 +43,9 @@ class Sale:
         if good_enough:
             await self._lot(symbol, leg, good_enough, cargo)
             return
-        haul.tries += 1
+        # A market that does not trade what is left (goods bought for a further stop) is no failed try.
+        if leg.stage == "look" or any(g in quotes for g in cargo):
+            haul.tries += 1
         haul.refused = [*haul.refused, leg.sell]
         offers = ", ".join(f"{g} {quotes[g].sell if g in quotes else 'not traded'} (floor {floor[g]:,.0f})"
                            for g in sorted(cargo))

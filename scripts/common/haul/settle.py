@@ -17,7 +17,7 @@ async def settle(hq: HaulHq, state: State, ship: str, failed: str | None, now: d
     kind = "PURCHASE" if leg.side == "buy" else "SELL"
     trades = [e for e in rows if e.kind == kind and e.good not in SKIP]
     haul = state.open.pop(ship, None) or Haul(ship=ship, buy=leg.buy, sell=leg.sell, goods=leg.goods,
-                                              expected=leg.expected, actual=0, requests=0,
+                                              also=leg.also, expected=leg.expected, actual=0, requests=0,
                                               started_at=leg.started_at, finished_at=now)
     haul.actual, haul.requests, haul.finished_at = haul.actual + money, haul.requests + leg.requests, now
     idle = not trades and leg.stage != "look"  # a look only reads the price
