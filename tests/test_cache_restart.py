@@ -41,6 +41,8 @@ async def test_travel_with_the_sql_cache_reads_static_data_once():
         first_trip = len(server.calls)
         server.calls.clear()
         server.ships["SHIP-1"].fuel = 100  # enough to reach B2, not A1
+        cache.note_ship(await ctx.api.fleet.get_ship("SHIP-1"), server.clock.now())  # an action would write it back
+        server.calls.clear()
 
         back = TravelState(ship="SHIP-1", dest="X1-TEST-A1")  # needs a fuel stop again: markets come from the cache
         supervisor.add(back)
