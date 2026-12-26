@@ -4,6 +4,7 @@ import logging
 import httpx
 from support.expand import hooks, options
 from support.expand_markets import rich_neighbour, serving
+from support.explore import A
 from support.hq import on_loop
 from support.startup import InProcessHQ
 from support.startup_kill import killed_when, trade_pools
@@ -44,7 +45,7 @@ async def test_timed_out_route_reads_are_logged_and_the_run_still_trades(tmp_pat
                           run_expand, run, hook, server)
 
     assert asked["intra"] > SlowRoutes.slow and asked["inter"] >= 1
-    assert "no trading step this tick: GET /prospects/trade: ReadTimeout" in caplog.text
+    assert f"the routes of {A} were not read: GET /prospects/trade: ReadTimeout" in caplog.text
     assert "routes between systems were not read" in caplog.text
     assert len(server.ships_of_frame("FRAME_SHUTTLE")) == 1 and len(trade_pools(store)) == 1
 

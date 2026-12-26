@@ -1,109 +1,48 @@
 """`ExpandHq`: the shared HQ client plus the reads only this script makes, as its own types."""
+import asyncio
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel
+from scripts.common.api import HqClient, HqUnavailable
+from scripts.expand.hq_views import (
+    Actor,
+    Connection,
+    ExploreView,
+    Gate,
+    Hold,
+    Incoming,
+    IntraRoute,
+    IntraRoutes,
+    Leg,
+    Member,
+    Operation,
+    Order,
+    ProbeView,
+    Route,
+    Routes,
+    SystemView,
+)
 
-from scripts.common.api import HqClient
+TRIES = 3  # of a read HQ answers with a 500: its cache snapshot races with a write now and then
+RETRY_SECONDS = 0.5
 
-
-class SystemView(BaseModel):
-    system: str
-    claimed_by: str
-    depth: int
-    reached: bool
-    first_read_complete: bool | None = None
-
-
-class ProbeView(BaseModel):
-    ship: str
-    system: str
-    role: str
-    step: str
-    supply: int = 0
-
-
-class ExploreView(BaseModel):
-    """`GET /explore`."""
-    actor_id: str
-    systems: list[SystemView]
-    probes: list[ProbeView]
-    frontier: list[str]
-    bought: int = 0
-    spent: int = 0
-    waiting: str | None = None
-
-
-class Member(BaseModel):
-    ship: str
-    role: str
-
-
-class Operation(BaseModel):
-    id: str
-    kind: str
-    status: str
-    ships: list[Member] = []
-    params: dict[str, Any] = {}
-    labels: list[str] = []
-
-
-class Route(BaseModel):
-    description: str
-    credits_per_hour: float
-
-
-class Routes(BaseModel):
-    routes: list[Route]
-
-
-class Leg(BaseModel):
-    good: str
-    buy_market: str
-    sell_market: str
-    units: int
-    buy_volume: int
-    sell_volume: int
-    cost: int
-    revenue: int
-    fuel_cost: int
-
-
-class IntraRoute(BaseModel):
-    credits_per_hour: float
-    cycle_seconds: float  # there and back
-    plan: Leg
-
-
-class IntraRoutes(BaseModel):
-    routes: list[IntraRoute]
-
-
-class Connection(BaseModel):
-    gate: str
-
-
-class Gate(BaseModel):
-    connections: list[Connection]
-
-
-class Hold(BaseModel):
-    capacity: int
-
-
-class Incoming(BaseModel):
-    cargo: Hold
-
-
-class Order(BaseModel):
-    order: dict[str, int] = {}
-
-
-class Actor(BaseModel):
-    state: Order
+__all__ = [
+    "Actor", "Connection", "ExpandHq", "ExploreView", "Gate", "Hold", "Incoming", "IntraRoute", "IntraRoutes",
+    "Leg", "Member", "Operation", "Order", "ProbeView", "Route", "Routes", "SystemView",
+]
 
 
 class ExpandHq(HqClient):
+    async def _get(self, path: str, shape: Any, /, **params: Any) -> Any:
+        for _ in range(TRIES - 1):
+            try:
+                return await super()._get(path, shape, **params)
+            except HqUnavailable as error:
+                if not str(error).startswith(f"GET {path}: 500 "):
+                    raise
+                await asyncio.sleep(RETRY_SECONDS)
+        return await super()._get(path, shape, **params)
+
     async def incoming_holds(self) -> list[int]:
         """The cargo capacity of each ship being handed over."""
         return [s.cargo.capacity for s in await self._get("/fleet/ships", list[Incoming], state="incoming")]
@@ -133,9 +72,10 @@ class ExpandHq(HqClient):
 
     async def intra_routes(self, system: str, speed: int, cargo: int, fuel_capacity: int,
                            max_age: float) -> list[IntraRoute]:
-        """`system`'s routes for a ship of this spec, best first, from cached prices."""
+        """`system`'s routes for a ship of this spec, best first, from cached prices. `max_jumps` 1: HQ plans every
+        linked system before it keeps the ones within, and the default of 2 takes twice as long."""
         return (await self._get("/prospects/trade", IntraRoutes, system=system, kind="intra", limit=50, speed=speed,
-                                cargo=cargo, fuel_capacity=fuel_capacity, max_age=max_age)).routes
+                                cargo=cargo, fuel_capacity=fuel_capacity, max_age=max_age, max_jumps=1)).routes
 
     async def ledger_net(self, since: datetime | None = None,
                          without: tuple[str, ...] = ()) -> dict[str, tuple[int, int]]:
