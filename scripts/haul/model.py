@@ -28,6 +28,7 @@ class Flow:
     side: str
     units: int
     at: float
+    planned: bool = False  # not made yet: never part of a price already read
 
 
 @dataclass(frozen=True)

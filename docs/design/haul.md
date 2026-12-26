@@ -19,8 +19,11 @@ Meanwhile about 160 disjoint (market, good) pairs across systems were each worth
 - A free freighter with cargo sells it where `revenue - ship_value x seconds - request_cost x requests` is highest.
 - An empty one takes the (buy market, sell market) pair with the highest `(profit - request_cost x requests) /
   seconds`, reposition included, up to `max_jumps` (4) away, the hold filled with several goods, tranche by tranche.
-- Prices move with our trades (buying 5-10 % per `tradeVolume`, selling 2 %) and recover with a 75 min half-life, all
-  fitted from our ledger and price history. Trades made and planned by every ship count, which keeps ships apart.
+- Prices move with our trades (buying 7-12 % per `tradeVolume`, selling 4 %) and recover with a 75 min half-life,
+  fitted from our ledger and price history. Trades made and planned by every ship count.
+- **Claims** (`claims.py`): one ship per (system, good, side) until `claim_hold` (1 h) after its trade. The price
+  model alone did not keep ships apart (below). A purchase never uses a claimed good; a sale of cargo aboard counts
+  30 % less where another ship has the claim.
 - Prices up to 6 h old are used, less 1 % of the margin per hour: untraded prices moved 0 % at the median and 5 % at
   the 90th percentile over 5-8 h.
 - Each leg is a `sequence` actor: `travel` (through the gates) then `acquire_buy` with a price ceiling, or
@@ -47,6 +50,23 @@ sales are valued at the first price read after the ship would arrive, with our o
 What the simulation cannot show: 25-35 % of fills had no later read (valued at the earlier one), markets other agents
 trade may move more, and it has no queueing for requests, budget waits or failures. Treat 4x as an upper bound and the
 pessimistic row (no gain, no loss) as the floor; the live report is the test.
+
+## First live hauls, and the claims (2026-12-26)
+
+The first 12 hauls netted 1.6M, 0.57 of plan; the five LAB_INSTRUMENTS ones made -92k to +30k against 1.2M planned.
+
+- Three freighters sold into X1-SU32-A11C within 7 minutes (230 units, tradeVolume 49): 5,606 to 3,250, where the model
+  (2 % a tradeVolume, trades counted per market) expected a few percent. Three bought at X1-HC65's two exporters.
+- LAB_INSTRUMENTS purchases moved 10-20 % per 40-60 units, against an assumed 5.5-7 %.
+- One buy quote was 1.7 h old and 22 % low: the ceiling held (60 of 300 units, then none), the jumps were still paid.
+
+Replayed with the price response seen live (sell 8 %, buy 9-15 % per tradeVolume, half-life 2 h), five freighters
+made 2.8M in 10 h without the claims and the larger steps and 7.9M with them (15 h window: 6.0M, 12.2M). In the mild
+price model they cost about 28 % (28.1M to 20.3M). The table above is from the earlier, mild model: read its
+absolute numbers as optimistic. Stale quotes remain unprotected beyond the ceiling.
+
+ANTIMATTER is cargo like any good. It was first skipped as jump fuel, so two loads bought to trade (1.9M) were never
+sold.
 
 ## Running, watching, switching off
 

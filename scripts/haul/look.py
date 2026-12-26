@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from scripts.haul.config import HaulConfig
 from scripts.haul.hq import HaulHq
 from scripts.haul.model import Flow, Quote
+from scripts.haul.settle import SKIP
 from scripts.haul.universe import Universe
 
 GATE_AGE = 3600.0
@@ -64,7 +65,7 @@ class Look:
         since = self._since or now - timedelta(hours=FLOW_HOURS)
         for kind, side in (("PURCHASE", "B"), ("SELL", "S")):
             for e in await self.hq.ledger(kind=kind, since=since - timedelta(minutes=2)):
-                if e.good not in (None, "FUEL", "ANTIMATTER") and e.waypoint:
+                if e.good not in (None, *SKIP) and e.waypoint:
                     at = e.at.replace(tzinfo=e.at.tzinfo or UTC).timestamp()
                     self._flows[(at, e.ship, e.good, e.waypoint, side, e.units)] = Flow(
                         e.waypoint, e.good, side, e.units, at)

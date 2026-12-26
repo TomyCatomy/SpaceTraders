@@ -2,7 +2,7 @@
 from scripts.haul.config import HaulConfig
 from scripts.haul.deal import fill
 from scripts.haul.impact import Impact
-from scripts.haul.model import BUYS_FROM, SELLS_TO, Flow, Leg, Lot, Quote, Ship
+from scripts.haul.model import BUYS_FROM, SELLS_TO, Flow, Leg, Lot, Quote, Ship, system_of
 from scripts.haul.pairs import by_good, pairs
 from scripts.haul.universe import Universe
 
@@ -10,15 +10,17 @@ BEST_PAIRS, SELL_MARKETS = 400, 80
 
 
 class Planner:
-    def __init__(self, universe: Universe, impact: Impact, cfg: HaulConfig, now: float):
+    def __init__(self, universe: Universe, impact: Impact, cfg: HaulConfig, now: float,
+                 claimed: frozenset = frozenset()):
         self.universe, self.impact, self.cfg, self.now = universe, impact, cfg, now
+        self.claimed = claimed  # (system, good, side) other legs have (claims.py)
         self.buys = by_good(universe, now - cfg.price_age, BUYS_FROM)
         self.sales = by_good(universe, now - cfg.price_age, SELLS_TO)
 
     def purchases(self, ship: Ship, funds: float, avoid: set[tuple[str, str]] = frozenset()) -> list[Leg]:
         """Every worthwhile purchase leg for an empty ship, best first."""
         found = []
-        for (buy, sell), goods in pairs(self.buys, self.sales, self.cfg, BEST_PAIRS, ship.capacity):
+        for (buy, sell), goods in pairs(self.buys, self.sales, self.cfg, BEST_PAIRS, ship.capacity, self.claimed):
             if (buy, sell) not in avoid and (leg := self._leg(ship, buy, sell, goods, funds)):
                 found.append(leg)
         return sorted(found, key=lambda leg: -leg.score)
@@ -76,6 +78,8 @@ class Planner:
         seconds = way[0] + self.cfg.overhead
         requests = 6 + 6 * len(way[1]) + sum(lot.batches for lot in lots)
         # Not per second: that would always "sell" straight back where the goods were bought, at a loss.
-        worth = revenue - self.cfg.ship_value * seconds - self.cfg.request_cost * requests
+        taken = sum(lot.revenue for lot in lots if (system_of(market), lot.good, "S") in self.claimed)
+        worth = (revenue - taken * self.cfg.claim_penalty - self.cfg.ship_value * seconds
+                 - self.cfg.request_cost * requests)
         return Leg(None, market, tuple(lots), (), way[1], round(revenue), seconds, requests, worth, tuple(flows))
 

@@ -21,10 +21,12 @@ class HaulConfig:
     ceiling: float = 1.07  # buy while the price is at most this times the planned last tranche's
     max_cost: int = 4_000_000  # most one purchase leg may spend
     cash_share: float = 0.5  # of the credits, at most this much is out in purchases at once
-    buy_step_small: float = 0.10  # price move per tradeVolume bought (fitted), tradeVolume <= 20 ...
-    buy_step_mid: float = 0.07  # ... <= 60 ...
-    buy_step: float = 0.055  # ... and above
-    sell_step: float = 0.02  # price move per tradeVolume sold (fitted)
+    buy_step_small: float = 0.12  # price move per tradeVolume bought (fitted), tradeVolume <= 20 ...
+    buy_step_mid: float = 0.09  # ... <= 60 ...
+    buy_step: float = 0.07  # ... and above
+    sell_step: float = 0.04  # ... sold: median 2 %, but dumps of several holds fell 12 % a tradeVolume
+    claim_hold: float = 3600.0  # seconds after a trade no other purchase uses that good in that system
+    claim_penalty: float = 0.3  # share of a sale not counted on where another ship has the claim
     half_life: float = 4500.0  # seconds a moved price takes to recover half way (fitted)
     jump_price: int = 5_600  # ANTIMATTER, while unknown
     tick_seconds: float = 20.0

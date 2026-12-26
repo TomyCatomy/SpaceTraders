@@ -10,6 +10,7 @@ with goods aboard a sale (the market paying best per hour, jumps included), else
 the gates, then `acquire_buy` with a price ceiling, or `sell_cargo`), so HQ finishes them without the script, and a
 restarted script carries on from what the ships hold. The ships are held, so no other automation takes them.
 
-Submodules: `config`, `model`, `impact`, `universe`, `pairs`, `deal`, `plan` (pure); `hq`, `look`, `orders`, `fleet`,
+Submodules: `config`, `model`, `impact`, `claims`, `universe`, `pairs`, `deal`, `plan` (pure); `hq`, `look`, `orders`,
+`fleet`,
 `controller`, `dispatch`, `settle`, `record`.
 """

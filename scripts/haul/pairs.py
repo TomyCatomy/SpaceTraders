@@ -1,6 +1,6 @@
 """The (buy market, sell market) pairs worth pricing, and the goods each can carry."""
 from scripts.haul.config import HaulConfig
-from scripts.haul.model import Quote
+from scripts.haul.model import Quote, system_of
 from scripts.haul.universe import Universe
 
 PER_GOOD = 25  # cheapest sources and dearest buyers of each good looked at
@@ -17,14 +17,19 @@ def by_good(universe: Universe, since: float, listings: tuple[str, ...]) -> dict
     return found
 
 
+def free(quotes: list[Quote], side: str, claimed: frozenset) -> list[Quote]:
+    """`quotes` whose good is not claimed on `side` in their system."""
+    return [q for q in quotes if (system_of(q.market), q.good, side) not in claimed]
+
+
 def pairs(buys: dict[str, list[Quote]], sales: dict[str, list[Quote]], cfg: HaulConfig, best: int,
-          capacity: int) -> Pairs:
-    """The `best` pairs by a rough bound on what a hold of `capacity` could earn there."""
+          capacity: int, claimed: frozenset = frozenset()) -> Pairs:
+    """The `best` pairs, unclaimed goods only, by a rough bound on what a hold of `capacity` could earn there."""
     goods: dict[tuple[str, str], list[tuple[Quote, Quote]]] = {}
     bound: dict[tuple[str, str], float] = {}
     for good, offers in buys.items():
-        cheap = sorted(offers, key=lambda q: q.buy)[:PER_GOOD]
-        dear = sorted(sales.get(good, []), key=lambda q: -q.sell)[:PER_GOOD]
+        cheap = sorted(free(offers, "B", claimed), key=lambda q: q.buy)[:PER_GOOD]
+        dear = sorted(free(sales.get(good, []), "S", claimed), key=lambda q: -q.sell)[:PER_GOOD]
         for b in cheap:
             for s in dear:
                 if b.market != s.market and s.sell >= b.buy * (1 + cfg.min_margin):

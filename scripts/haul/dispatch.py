@@ -2,8 +2,9 @@
 import logging
 from datetime import datetime
 
+from scripts.haul.claims import claim, claimed, prune
 from scripts.haul.config import HaulConfig
-from scripts.haul.hq import HaulHq, Vessel
+from scripts.haul.hq import Detail, HaulHq, Vessel
 from scripts.haul.impact import Impact
 from scripts.haul.look import Look
 from scripts.haul.model import Flow, Leg, Ship
@@ -21,29 +22,31 @@ class Dispatch:
 
     async def run(self, free: list[Vessel]) -> None:
         self.state.avoid = {k: at for k, at in self.state.avoid.items() if at > self.now}
-        for ship in free:
-            await self._ship(ship)
+        prune(self.state.claims, self.now)
+        read = [(vessel, await self.hq.detail(vessel.symbol)) for vessel in free]
+        for vessel, detail in sorted(read, key=lambda r: not _cargo(r[1])):  # sales first: their goods are bought
+            await self._ship(vessel, detail)
 
-    async def _ship(self, vessel: Vessel) -> None:
-        symbol, detail = vessel.symbol, await self.hq.detail(vessel.symbol)
+    async def _ship(self, vessel: Vessel, detail: Detail | None) -> None:
+        symbol = vessel.symbol
         if detail is None:
             self.state.notes[symbol] = "HQ has not read the ship"
             return
         ship = Ship(symbol, detail.nav.waypointSymbol, vessel.cargo.capacity, detail.engine.speed)
-        cargo = {i.symbol: i.units for i in detail.cargo.inventory if i.symbol not in SKIP}
+        cargo = _cargo(detail)
         avoid = {k.split(" ", 1)[1] for k in self.state.avoid if k.startswith(symbol + " ")}
-        planner = self._planner()
         if cargo:
-            await self._start(ship, "sell", planner.sales_of(ship, cargo, avoid), sell_order)
+            legs = self._planner(claimed(self.state.claims, but=symbol)).sales_of(ship, cargo, avoid)
+            await self._start(ship, "sell", legs, sell_order)
             return
         self.state.open.pop(symbol, None)
-        legs = planner.purchases(ship, await self._funds())
+        legs = self._planner(claimed(self.state.claims)).purchases(ship, await self._funds())
         await self._start(ship, "buy", [leg for leg in legs if leg.buy not in avoid], buy_order)
 
-    def _planner(self) -> Planner:
-        planned = [Flow(*f) for leg in self.state.legs.values() for f in leg.flows]
+    def _planner(self, taken: frozenset) -> Planner:
+        planned = [Flow(*f, planned=True) for leg in self.state.legs.values() for f in leg.flows]
         impact = Impact(self.cfg, self.look.flows() + planned)
-        return Planner(self.look.universe, impact, self.cfg, self.now.timestamp())
+        return Planner(self.look.universe, impact, self.cfg, self.now.timestamp(), taken)
 
     async def _funds(self) -> float:
         read = await self.hq.agent()
@@ -60,6 +63,7 @@ class Dispatch:
             self.state.notes[ship.symbol] = f"HQ refused the {side} leg: {refused}"
             return
         self.state.legs[ship.symbol] = self._running(ship, side, leg, actor_id)
+        claim(self.state.claims, ship.symbol, leg, self.now, self.cfg.claim_hold)
         log.info("%s %s %s at %s: expects %s in %.0f s", ship.symbol, side, [lot.good for lot in leg.lots],
                  leg.buy or leg.sell, f"{leg.profit:,}", leg.seconds)
 
@@ -71,3 +75,8 @@ class Dispatch:
                        requests=leg.requests if side == "sell" else max(8, leg.requests // 2),
                        cost=sum(lot.cost for lot in leg.lots), started_at=self.now,
                        flows=[(f.market, f.good, f.side, f.units, f.at) for f in leg.flows])
+
+
+def _cargo(detail: Detail | None) -> dict[str, int]:
+    """What is aboard to sell."""
+    return {} if detail is None else {i.symbol: i.units for i in detail.cargo.inventory if i.symbol not in SKIP}

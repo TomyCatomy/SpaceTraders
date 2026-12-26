@@ -5,7 +5,7 @@ from scripts.haul.config import HaulConfig
 from scripts.haul.hq import HaulHq
 from scripts.haul.record import Haul, State
 
-SKIP = ("FUEL", "ANTIMATTER")
+SKIP = ("FUEL",)  # ANTIMATTER is cargo like any good (a jump buys its own, as ledger kind JUMP)
 
 
 async def settle(hq: HaulHq, state: State, ship: str, failed: str | None, now: datetime, cfg: HaulConfig) -> None:

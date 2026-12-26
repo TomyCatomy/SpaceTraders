@@ -61,3 +61,18 @@ async def test_a_ship_an_operator_holds_is_neither_hauled_with_nor_released(tmp_
         ship = next(s for s in await hq.ships() if s.symbol == FREIGHTER)
 
     assert ship.state == "held" and not script.state.legs
+
+
+async def test_antimatter_bought_as_cargo_is_sold_like_any_good(tmp_path):
+    """Live, the script did not count ANTIMATTER as cargo: two loads (1.9M) were bought and never sold."""
+    found = server()
+    found.add_good(market(A), "ANTIMATTER", "EXPORT", price=5_000, volume=40)
+    found.add_good(market(H), "ANTIMATTER", "IMPORT", price=7_500, volume=40, sell=7_000)
+    found.ships[FREIGHTER].cargo["ANTIMATTER"] = 80
+    async with haul_hq(found) as hq:
+        script = controller(hq, found, tmp_path)
+        await ticking(script, lambda: script.state.legs)
+        assert (script.state.legs[FREIGHTER].side, script.state.legs[FREIGHTER].goods) == ("sell", ["ANTIMATTER"])
+        await ticking(script, lambda: script.state.hauls)
+
+    assert script.state.hauls[0].actual > 0

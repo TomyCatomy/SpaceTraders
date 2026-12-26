@@ -1,6 +1,7 @@
 """The haul planner (pure): price moves and recovery, filling a hold, keeping ships off each other, sales."""
 from dataclasses import replace
 
+import actors.sell  # noqa: F401 - registers sell_cargo
 from actors.sequence import SequenceActor
 from client.scheduler import Priority
 from runtime.state import state_from_dict
@@ -33,7 +34,7 @@ def test_a_trade_of_ours_moves_the_price_and_it_recovers_by_half_each_half_life(
     impact = Impact(CFG, [Flow("X1-A-M", "IRON", "B", 200, NOW + 10)])
 
     assert impact.buy_price(quote, NOW + 10) > 110
-    assert 105 < impact.buy_price(quote, NOW + 10 + CFG.half_life) < 106
+    assert 106.5 < impact.buy_price(quote, NOW + 10 + CFG.half_life) < 107.5
 
 
 def test_a_price_read_after_our_trade_recovers_from_what_it_showed():

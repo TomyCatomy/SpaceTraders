@@ -41,6 +41,7 @@ class State(BaseModel):
     legs: dict[str, Running] = {}  # ship -> its running leg
     open: dict[str, Haul] = {}  # ship -> bought, not yet sold: the haul so far
     hauls: list[Haul] = []
+    claims: dict[str, tuple[str, datetime]] = {}  # claims.py
     avoid: dict[str, datetime] = {}  # "ship market" -> not tried again before
     notes: dict[str, str] = {}  # ship -> why it waits
 

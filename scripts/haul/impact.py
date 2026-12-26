@@ -37,7 +37,7 @@ class Impact:
     def _move(self, q: Quote, side: str, when: float, seen_only: bool) -> float:
         total = 0.0
         for f in self._flows.get((q.market, q.good, side), ()):
-            if not seen_only or f.at <= when:
+            if not seen_only or (not f.planned and f.at <= when):
                 decay = 0.5 ** (max(0.0, when - f.at) / self.cfg.half_life)
                 total += self.step(side, q.volume) * f.units / max(1, q.volume) * decay
         return min(MAX_MOVE, total)
