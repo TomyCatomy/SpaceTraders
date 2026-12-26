@@ -4,7 +4,16 @@ from datetime import timedelta
 from actors.explore.absorb import absorb
 from actors.explore.decide import decide
 from actors.explore.inherit import inherit
-from actors.explore.mapping import count_markets, next_read, recheck, saw_gate, saw_neighbour, saw_waypoints
+from actors.explore.mapping import (
+    MAP_BATCH,
+    count_markets,
+    next_read,
+    recheck,
+    saw_gate,
+    saw_neighbour,
+    saw_waypoints,
+    unmapped,
+)
 from actors.explore.state import ExploreError, ExplorePhase, ExploreState, ProbeRec, Step, SystemRec
 from actors.fetch import FetchAgentState, FetchShipsState
 from client.errors import is_permanent_error
@@ -52,7 +61,7 @@ async def plan(s: ExploreState, ctx: StepContext) -> Outcome:
     if any(probe not in s.fleet for probe in s.probes):  # probes added while running: read where they are
         s.busy_until = ctx.clock.now()
         return ExplorePhase.SHIPS
-    if s.to_map or s.neighbour_todo:  # newly reached systems: their gates first, so the frontier is known
+    if unmapped(s) and s.map_reads < MAP_BATCH:  # newly reached systems: their gates first, to know the frontier
         return next_read(s, ctx)
     return Call(FetchAgentState(max_age=CREDITS_MAX_AGE), then=ExplorePhase.SAW_CREDITS)
 
@@ -62,7 +71,7 @@ async def saw_credits(s: ExploreState, ctx: StepContext) -> Outcome:
     if absorb(s, ctx):  # something finished since the plan began: take it and plan again
         s.busy_until = ctx.clock.now()
         return ExplorePhase.PLAN
-    s.rechecked = False
+    s.rechecked, s.map_reads = False, 0
     count_markets(s, ctx.cache.reader)
     new = await decide(s, ctx, ctx.cache.reader)
     if new:
@@ -71,12 +80,16 @@ async def saw_credits(s: ExploreState, ctx: StepContext) -> Outcome:
 
 
 def _spawn(s: ExploreState, ctx: StepContext, new: list[BaseState]) -> Outcome:
-    s.busy_until = ctx.clock.now() + s.poll  # decide again then, though no child (a leg for good) has finished
+    # decide again then, though no child (a leg for good) has finished; at once while there is more to map
+    s.busy_until = ctx.clock.now() + (timedelta() if unmapped(s) else s.poll)
     return Spawn(new, then=ExplorePhase.PLAN, wait="any")
 
 
 def _wait(s: ExploreState, ctx: StepContext) -> Outcome:
     """Plan again when a child finishes or after `poll`; DONE when nothing runs and nothing waits."""
+    if unmapped(s):
+        s.busy_until = ctx.clock.now()
+        return ExplorePhase.PLAN
     waiting = running_children(s) or any(p.step in (Step.ARRIVED, Step.READY) for p in s.fleet.values())
     # parked probes (spare now) stay ours and may be wanted later
     waiting = waiting or (s.keep_scouting and any(p.step is Step.SETTLED for p in s.fleet.values()))
@@ -98,7 +111,7 @@ class Explore(Actor[ExploreState]):
         ExplorePhase.PLAN: plan,
         ExplorePhase.SAW_CREDITS: saw_credits,
     }
-    priority = Priority.BACKGROUND
+    priority = Priority.AHEAD  # one request at a time, and every probe waits for its decisions
 
     @staticmethod
     async def reconcile(s: ExploreState, ctx: StepContext) -> None:

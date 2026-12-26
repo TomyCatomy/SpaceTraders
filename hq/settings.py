@@ -39,6 +39,8 @@ class HQSettings:
     - HQ_ENV_FILE (.env): where SPACETRADERS_AGENT_TOKEN is read from when it is not in the environment.
     - HQ_EVENTS_HEARTBEAT (15): seconds between keep-alive comments on an idle `GET /events` stream.
     - HQ_EVENTS_QUEUE (1000): events queued per `GET /events` client before it lags (and must resync).
+    - HQ_BACKGROUND_SHARE (0.5): share of contested API slots that BACKGROUND work (exploring, scouting) gets while
+      income requests also wait; 0: income always first (client/scheduler/request_queue.py).
     - SPACETRADERS_AGENT_TOKEN: required. HQ never registers a new agent.
     """
     host: str = "127.0.0.1"
@@ -50,6 +52,7 @@ class HQSettings:
     events_heartbeat_seconds: float = 15.0
     events_queue_size: int = 1000
     game_url: str = API_BASE_URL
+    background_share: float = 0.5
 
     @classmethod
     def from_env(cls, environ: dict[str, str] | None = None) -> "HQSettings":
@@ -64,4 +67,5 @@ class HQSettings:
                    agent_token=token or None,
                    events_heartbeat_seconds=float(env.get("HQ_EVENTS_HEARTBEAT", "15")),
                    events_queue_size=int(env.get("HQ_EVENTS_QUEUE", "1000")),
-                   game_url=env.get("HQ_GAME_URL") or API_BASE_URL)
+                   game_url=env.get("HQ_GAME_URL") or API_BASE_URL,
+                   background_share=float(env.get("HQ_BACKGROUND_SHARE") or "0.5"))

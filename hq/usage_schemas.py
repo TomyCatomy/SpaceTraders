@@ -21,7 +21,7 @@ class UsageGroupView(_FromAttributes):
 
 class MinuteView(UsageGroupView):
     minute: datetime
-    by_priority: dict[int, int]  # requests per priority (0 critical .. 30 background)
+    by_priority: dict[int, int]  # requests per priority (0 critical, 5 ahead .. 30 background)
 
 
 class RequestSeries(BaseModel):

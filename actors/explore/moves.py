@@ -5,6 +5,7 @@ from actors.buy_ships import local_lease
 from actors.explore.buying import order_for
 from actors.explore.graph import best, candidates, depth_of, gates_of
 from actors.explore.leg import ScoutLegState
+from actors.explore.mapping import unmapped
 from actors.explore.state import ExploreState, ProbeRec, Step, SystemRec
 from actors.explore.yards import beeline
 from actors.travel import TravelState
@@ -52,11 +53,12 @@ def settle(s: ExploreState, p: ProbeRec) -> None:
 
 def send(s: ExploreState, p: ProbeRec) -> list[BaseState]:
     """Claim the unclaimed system the probe was bought for, else the best it can reach, and send it there; settle
-    it if none is left."""
+    it if none is left (with systems still to map, it waits instead: there may be one)."""
     paths = candidates(s, p.system)
     target = p.dest if p.dest in paths else best(s, paths)
     if target is None:
-        settle(s, p)
+        if not unmapped(s):
+            settle(s, p)
         return []
     path = paths[target]
     origin = path[-2] if len(path) > 1 else p.system

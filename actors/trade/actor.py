@@ -25,6 +25,8 @@ from client.errors import is_permanent_error
 from client.scheduler import Priority
 from runtime.actor import Actor, StepContext
 
+FREIGHT_HOLD = 80  # cargo units: haulers and freighters; shuttles and the command frigate hold 40
+
 
 class TradeRoute(Actor[TradeState]):
     State = TradeState
@@ -42,6 +44,10 @@ class TradeRoute(Actor[TradeState]):
         TradePhase.SELL: sell,
     }
     priority = Priority.INCOME
+
+    @classmethod
+    def priority_for(cls, state: TradeState) -> int:
+        return Priority.AHEAD if state.cargo_capacity >= FREIGHT_HOLD else cls.priority
 
     @staticmethod
     def is_permanent(error: Exception) -> bool:
