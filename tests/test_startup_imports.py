@@ -7,7 +7,7 @@ import pytest
 
 BANNED = ("actors", "client", "hq", "models", "runtime")
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
-PACKAGES = ("common", "startup", "expand")
+PACKAGES = ("common", "startup", "expand", "haul")
 ALLOWED = {
     # The launcher starts HQ, in its own process, through HQ's one entry point; then it is an HTTP client like any.
     ("common/serve.py", "hq.launch"),

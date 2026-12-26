@@ -1,0 +1,42 @@
+"""The haul script's settings; the file named by --config is read again every tick."""
+from dataclasses import asdict, dataclass, fields
+from typing import Any
+
+
+@dataclass(frozen=True)
+class HaulConfig:
+    enabled: bool = True  # false: start nothing more and release the ships once their legs end
+    min_cargo: int = 200  # ships with a hold this large are hauled with (not the command ship)
+    max_ships: int = 20
+    exclude: tuple[str, ...] = ()  # ship symbols left alone
+    max_jumps: int = 4  # jumps in one leg
+    price_age: float = 6 * 3600.0  # seconds a price may be old (untraded prices barely move: p90 5 % in 8 h)
+    age_haircut: float = 0.01  # share taken off a margin per hour of price age, each side
+    min_margin: float = 0.08  # a tranche must sell this far above its purchase price
+    min_profit: int = 60_000  # a purchase leg must expect this much
+    max_batches: int = 6  # tradeVolume transactions per good and side
+    request_cost: int = 500  # credits a request is worth elsewhere (they are the binding limit)
+    ship_value: float = 400.0  # credits a second of a hauler's time is worth, choosing where to sell
+    overhead: float = 60.0  # seconds a leg takes beyond flights and cooldowns (measured 40-75)
+    ceiling: float = 1.07  # buy while the price is at most this times the planned last tranche's
+    max_cost: int = 4_000_000  # most one purchase leg may spend
+    cash_share: float = 0.5  # of the credits, at most this much is out in purchases at once
+    buy_step_small: float = 0.10  # price move per tradeVolume bought (fitted), tradeVolume <= 20 ...
+    buy_step_mid: float = 0.07  # ... <= 60 ...
+    buy_step: float = 0.055  # ... and above
+    sell_step: float = 0.02  # price move per tradeVolume sold (fitted)
+    half_life: float = 4500.0  # seconds a moved price takes to recover half way (fitted)
+    jump_price: int = 5_600  # ANTIMATTER, while unknown
+    tick_seconds: float = 20.0
+    refresh_per_tick: int = 8  # systems whose markets are read again each tick (the oldest first)
+    failure_pause: float = 900.0  # a ship's failed pair is not tried again for this long
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, values: dict[str, Any]) -> "HaulConfig":
+        unknown = sorted(set(values) - {f.name for f in fields(cls)})
+        if unknown:
+            raise ValueError(f"unknown config keys {unknown}")
+        return cls(**{k: tuple(v) if k == "exclude" else v for k, v in values.items()})

@@ -1,0 +1,81 @@
+"""Ranking legs: purchases by what (buy, sell) pairs earn per hour and per request, sales of cargo aboard alike."""
+from scripts.haul.config import HaulConfig
+from scripts.haul.deal import fill
+from scripts.haul.impact import Impact
+from scripts.haul.model import BUYS_FROM, SELLS_TO, Flow, Leg, Lot, Quote, Ship
+from scripts.haul.pairs import by_good, pairs
+from scripts.haul.universe import Universe
+
+BEST_PAIRS, SELL_MARKETS = 400, 80
+
+
+class Planner:
+    def __init__(self, universe: Universe, impact: Impact, cfg: HaulConfig, now: float):
+        self.universe, self.impact, self.cfg, self.now = universe, impact, cfg, now
+        self.buys = by_good(universe, now - cfg.price_age, BUYS_FROM)
+        self.sales = by_good(universe, now - cfg.price_age, SELLS_TO)
+
+    def purchases(self, ship: Ship, funds: float, avoid: set[tuple[str, str]] = frozenset()) -> list[Leg]:
+        """Every worthwhile purchase leg for an empty ship, best first."""
+        found = []
+        for (buy, sell), goods in pairs(self.buys, self.sales, self.cfg, BEST_PAIRS, ship.capacity):
+            if (buy, sell) not in avoid and (leg := self._leg(ship, buy, sell, goods, funds)):
+                found.append(leg)
+        return sorted(found, key=lambda leg: -leg.score)
+
+    def _leg(self, ship: Ship, buy: str, sell: str, goods: list[tuple[Quote, Quote]], funds: float) -> Leg | None:
+        out = self.universe.travel(ship.waypoint, buy, ship.speed, self.cfg)
+        way = self.universe.travel(buy, sell, ship.speed, self.cfg)
+        if out is None or way is None:
+            return None
+        buy_at = self.now + out[0]
+        sell_at = buy_at + way[0] + self.cfg.overhead
+        lots = fill(goods, self.impact, buy_at, sell_at, ship.capacity, min(funds, self.cfg.max_cost))
+        if not lots:
+            return None
+        fare = self.universe.fare(ship.waypoint, out[1], self.cfg) + self.universe.fare(buy, way[1], self.cfg)
+        profit = sum(lot.revenue - lot.cost for lot in lots) - fare
+        if profit < self.cfg.min_profit:
+            return None
+        flows = [Flow(buy, lot.good, "B", lot.units, buy_at) for lot in lots]
+        flows += [Flow(sell, lot.good, "S", lot.units, sell_at) for lot in lots]
+        jumps = len(out[1]) + len(way[1])
+        requests = 10 + 6 * jumps + 2 * sum(lot.batches for lot in lots)
+        seconds = out[0] + way[0] + self.cfg.overhead
+        return Leg(buy, sell, tuple(lots), out[1], way[1], profit, seconds, requests,
+                   (profit - self.cfg.request_cost * requests) / seconds, tuple(flows))
+
+    def sales_of(self, ship: Ship, cargo: dict[str, int], avoid: set[str] = frozenset()) -> list[Leg]:
+        """Where to sell what is aboard, best first: most revenue, less the ship's time and requests (no minimum:
+        the goods are bought)."""
+        markets = sorted({q.market for good in cargo for q in self._dearest(good)} - set(avoid))
+        found = [leg for market in markets if (leg := self._sale(ship, market, cargo))]
+        return sorted(found, key=lambda leg: -leg.score)
+
+    def _dearest(self, good: str) -> list[Quote]:
+        offers = [q for goods in self.universe.quotes.values() if (q := goods.get(good))]
+        return sorted(offers, key=lambda q: -q.sell)[:SELL_MARKETS]
+
+    def _sale(self, ship: Ship, market: str, cargo: dict[str, int]) -> Leg | None:
+        way = self.universe.travel(ship.waypoint, market, ship.speed, self.cfg)
+        if way is None:
+            return None
+        at, quotes = self.now + way[0], self.universe.quotes[market]
+        lots, flows = [], []
+        for good, units in sorted(cargo.items()):
+            if (q := quotes.get(good)) is None:
+                continue
+            price, step, got = self.impact.sell_price(q, at), self.impact.step("S", q.volume), 0.0
+            for i in range(0, units, max(1, q.volume)):
+                got += min(q.volume, units - i) * price * (1 - step) ** (i // max(1, q.volume))
+            lots.append(Lot(good, units, 0, round(got), 0, -(-units // max(1, q.volume))))
+            flows.append(Flow(market, good, "S", units, at))
+        if not lots:
+            return None
+        revenue = sum(lot.revenue for lot in lots) - self.universe.fare(ship.waypoint, way[1], self.cfg)
+        seconds = way[0] + self.cfg.overhead
+        requests = 6 + 6 * len(way[1]) + sum(lot.batches for lot in lots)
+        # Not per second: that would always "sell" straight back where the goods were bought, at a loss.
+        worth = revenue - self.cfg.ship_value * seconds - self.cfg.request_cost * requests
+        return Leg(None, market, tuple(lots), (), way[1], round(revenue), seconds, requests, worth, tuple(flows))
+
