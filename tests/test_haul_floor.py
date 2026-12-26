@@ -89,8 +89,8 @@ def test_sales_look_past_prices_older_than_price_age_unless_there_are_no_others(
     cfg = replace(CFG, price_age=100.0)
     stale = planner(100, 900, cfg, far_at=NOW - 1_000)
 
-    assert [q.market for q in stale.dearest("IRON")] == [HERE]
-    assert [q.market for q in planner(100, None, cfg).dearest("IRON")] == [HERE]
+    assert [q.market for q in stale.dearest("IRON", HERE)] == [HERE]
+    assert [q.market for q in planner(100, None, cfg).dearest("IRON", HERE)] == [HERE]
 
 
 def test_the_report_of_an_earlier_version_still_loads():

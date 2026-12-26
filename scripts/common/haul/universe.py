@@ -68,6 +68,10 @@ class Universe:
                    + self.flight(self.gates[there], b, speed))
         return seconds, tuple(self.gates[s] for s in systems)
 
+    def reaches(self, a: str, b: str, cfg: HaulConfig) -> bool:
+        """Whether `travel` knows a way from waypoint `a` to `b` (checked before any list of markets is cut)."""
+        return self.travel(a, b, 1, cfg) is not None
+
     def fare(self, start: str, via: tuple[str, ...], cfg: HaulConfig) -> int:
         """What the jumps from waypoint `start` through `via` cost: ANTIMATTER bought at each gate left."""
         left = [system_of(start), *(system_of(g) for g in via)][:-1]
