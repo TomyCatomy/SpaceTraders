@@ -1,8 +1,9 @@
 """How many probes each claimed system needs, which it has beyond that, and which it lacks (pure)."""
+import asyncio
 from typing import Any
 
 from actors.explore.state import ExploreState, ProbeRec, Step
-from actors.scout import probe_need, scouting_probes
+from actors.scout import ScoutProbeState, all_scouting_probes, probe_need
 from runtime.actor import StepContext
 
 ONWARD_STEPS = (Step.ARRIVED, Step.SCOUTING, Step.READY)
@@ -33,22 +34,24 @@ def holders(s: ExploreState, system: str) -> list[ProbeRec]:
             and (p.target if p.step is Step.TRAVELLING else p.system) == system]
 
 
-def _outside(s: ExploreState, ctx: StepContext, system: str) -> int:
+def _outside(s: ExploreState, probes: list[ScoutProbeState], system: str) -> int:
     """Probes of others that scout `system` (home's scout operation)."""
-    running = scouting_probes(ctx.supervisor.running(), system)
-    return len({a.ship for a in running if a.balanced} - set(s.fleet))
+    return len({a.ship for a in probes if a.system == system and a.balanced} - set(s.fleet))
 
 
-def needs(s: ExploreState, ctx: StepContext, reader: Any) -> dict[str, int]:
+async def needs(s: ExploreState, ctx: StepContext, reader: Any) -> dict[str, int]:
     """Reached system -> the probes of ours it needs (from its waypoints, so also while its first read runs)."""
     found: dict[str, int] = {}
+    running = [] if ctx.supervisor is None else ctx.supervisor.running()
+    scouting = all_scouting_probes(running)  # once: there are hundreds of actors
     for system, rec in s.systems.items():
         if not s.balance or not rec.reached:
             continue
+        await asyncio.sleep(0)  # over a hundred systems: let requests go out in between
         need = probe_need(reader, system, s.round_every().total_seconds())
         if need is None:
             continue
-        found[system] = max(0, need - _outside(s, ctx, system))
+        found[system] = max(0, need - _outside(s, scouting, system))
     return found
 
 

@@ -53,6 +53,6 @@ async def test_a_system_being_read_for_the_first_time_is_sized():
     state.systems = {H: SystemRec(system=H, claimed_by="P1", depth=0, reached=True)}
     state.fleet = {"P1": ProbeRec(ship="P1", system=H, role="stay", step=Step.SCOUTING)}
     ctx = SimpleNamespace(supervisor=SimpleNamespace(running=lambda: []))
-    assert needs(state, ctx, reader)[H] > 1
+    assert (await needs(state, ctx, reader))[H] > 1
     state.reread_age = state.reread_age * 100_000
-    assert needs(state, ctx, reader)[H] == 1
+    assert (await needs(state, ctx, reader))[H] == 1

@@ -26,11 +26,11 @@ and staying observable.
   work and cancelled callers cost nothing.
 - **Background share** (`background_share`; HQ: `HQ_BACKGROUND_SHARE`, default 0.5). Strict priority starved
   exploring when trading filled the whole limit (live: 68% of requests were trading, background waited 183 s on
-  average). While both a BACKGROUND request and an INCOME or MOVEMENT one wait, that share of the slots goes to the
-  background one. CRITICAL, AHEAD (trade actors with a hold of 80 or more, `Actor.priority_for`; the explore controller)
-  and 429 retries are always first; a slot only one side wants goes to it. No cap on any actor: an unused share is used by the rest.
-- Priority comes from the `request_priority` ContextVar, which the runner sets once per actor task, so domain
-  wrappers need no priority parameter. `request_listener` lets the runner show what an actor is waiting on.
+  average). With a share, a free slot goes: to a 429 retry or CRITICAL; every 4th slot, while some request has
+  waited over 60 s, to the oldest of those; then AHEAD (trade actors with a hold of 80 or more, `Actor.priority_for`;
+  the explore controller), then MOVEMENT; then INCOME and BACKGROUND, the share going to BACKGROUND while both wait.
+  So no class starves (live, without the age bound and MOVEMENT's place: a permanently full INCOME queue left ships
+  unmoved for 12 minutes and more). No cap on any actor. 0 is strict priority, which can starve.
 - Two buckets: a per-second bucket (2/s, capacity 2) used first, and the server's extra burst pool (30 requests,
   refilling at 30/60 s) used only when the first is empty: 2.5/s sustained.
 - **Rate-limit headers, as measured live** (2026-12, ~80 probe requests of `GET /my/agent`):

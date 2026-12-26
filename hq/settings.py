@@ -40,7 +40,8 @@ class HQSettings:
     - HQ_EVENTS_HEARTBEAT (15): seconds between keep-alive comments on an idle `GET /events` stream.
     - HQ_EVENTS_QUEUE (1000): events queued per `GET /events` client before it lags (and must resync).
     - HQ_BACKGROUND_SHARE (0.5): share of contested API slots that BACKGROUND work (exploring, scouting) gets while
-      income requests also wait; 0: income always first (client/scheduler/request_queue.py).
+      income requests also wait, with MOVEMENT ahead of INCOME and overdue requests served whatever their priority;
+      0: strict priority, which can starve a class (client/scheduler/request_queue.py).
     - SPACETRADERS_AGENT_TOKEN: required. HQ never registers a new agent.
     """
     host: str = "127.0.0.1"

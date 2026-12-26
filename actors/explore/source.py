@@ -17,7 +17,9 @@ def trip(s: ExploreState, reader: Any, yard: str, dest: str) -> tuple[int, int] 
     """(jump fares, seconds) from the yard of `yard` to `dest`; None if a probe cannot get there."""
     if yard == dest:
         return 0, 0
-    path = reachable(s, yard).get(dest)
+    once = getattr(reader, "once", None)  # a decision's snapshot: one search per yard, until a system is claimed
+    paths = reachable(s, yard) if once is None else once((yard, len(s.systems)), lambda: reachable(s, yard))
+    path = paths.get(dest)
     if path is None:
         return None
     hops = list(zip([yard, *path], path))

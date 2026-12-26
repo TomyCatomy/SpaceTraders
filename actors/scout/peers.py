@@ -17,8 +17,12 @@ from runtime.state import BaseState
 def scouting_probes(actors: Iterable[BaseState], system: str) -> list[ScoutProbeState]:
     """The live probes scouting markets of `system` (discovery jobs, with no markets, are not), also those another
     actor runs as its sub-actor (an exploration leg's)."""
-    return [a for a in _with_subs(actors)
-            if isinstance(a, ScoutProbeState) and not a.finished and a.system == system and a.markets]
+    return [a for a in all_scouting_probes(actors) if a.system == system]
+
+
+def all_scouting_probes(actors: Iterable[BaseState]) -> list[ScoutProbeState]:
+    """`scouting_probes` of every system."""
+    return [a for a in _with_subs(actors) if isinstance(a, ScoutProbeState) and not a.finished and a.markets]
 
 
 def _with_subs(actors: Iterable[BaseState]) -> Iterator[BaseState]:

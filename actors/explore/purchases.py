@@ -1,4 +1,5 @@
 """Who buys what this round: each wanted probe from its cheapest yard, in small orders (marks the buyers)."""
+import asyncio
 from typing import Any
 
 from actors.explore.buying import affordable, price_limit, wanted_now
@@ -57,6 +58,7 @@ async def assign(s: ExploreState, ctx: StepContext, reader: Any, need: dict[str,
     dests = [d for d in destinations(s, need)[-unserved:] if d not in pending] if unserved > 0 else []
     found, left = plan(s, reader, dests, yards, waits), _credits_left(s, yards)
     for system in [*found, *(y for y in yards if y not in found)]:
+        await asyncio.sleep(0)  # `reclaimable` searches the map for every order under way
         taken = reclaimable(s, ctx, reader, system, yards, waits)
         wanted, cap = found.get(system, ([], min((tie for *_, tie in taken), default=None)))
         wanted = [system] * len(taken) + wanted
