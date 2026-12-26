@@ -108,7 +108,8 @@ class _OperationOps(_SiteOps, _Moves):
         values = checked(kind_info(record.kind), command.params)
         for actor_id in actors_to_change(state, self._supervisor.get):
             await self._supervisor.update(actor_id, setter(values))
-        merged = record.model_copy(update={"params": {**record.params, **values}})
+        kept = {k: v for k, v in values.items() if not isinstance(v, dict)}  # a big map stays on the actor only
+        merged = record.model_copy(update={"params": {**record.params, **kept}})
         await self._change_dispatcher(lambda d: d.operations.__setitem__(record.id, merged))
 
 

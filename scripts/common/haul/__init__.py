@@ -18,6 +18,8 @@ from scripts.common.haul.config import HaulConfig
 from scripts.common.haul.controller import HaulController
 from scripts.common.haul.fleet import haulable
 from scripts.common.haul.hq import HaulHq
+from scripts.common.haul.look import Look
+from scripts.common.haul.record import load as load_record
 from scripts.common.haul.service import HaulService
 
-__all__ = ["HaulConfig", "HaulController", "HaulHq", "HaulService", "haulable"]
+__all__ = ["HaulConfig", "HaulController", "HaulHq", "HaulService", "Look", "haulable", "load_record"]

@@ -49,4 +49,4 @@ def test_backlog_and_idle_traders():
     look = Look(NOW, "X1-H", 0, ships=[ship("T-1", "X1-C"), ship("T-2", "X1-C"), ship("T-3", "X1-C")], held={"T-3"})
     state = ExpandProgress(agent="A", systems={s: Found(depth=1, read=s != "X1-D") for s in systems})
     note_demand(Markets(look, systems), state, CFG, {"T-1"})
-    assert (state.backlog, state.idle_traders) == (1, 1)
+    assert (state.backlog, state.idle_traders, state.waiting) == (1, 1, ["X1-A"])

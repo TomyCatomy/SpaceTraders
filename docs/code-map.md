@@ -111,7 +111,10 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   `scout` job's probes are `balanced`: after every market each takes its share of `system_shares` (the system's
   closed tour cut into arcs of about equal work, `split.py`, matched to probes keeping what they scout, `shares.py`),
   computed alike by every probe and by the job for newcomers (a probe with `reread`, exploration's, leaves the
-  least promising trades out of rounds that do not fit it: `lean.py`, `value.py`), so shares follow probes as they come and go, with no
+  least promising trades out of rounds that do not fit it: `lean.py`, `value.py`; with refresh tiers, `tiers.py`, a round
+  reads only the markets due against their own target, the most overdue first when behind, and `probe_need` counts a
+  market read every k-th round as a k-th; the tiers come from the running actor's `refresh_tiers()`, the exploration's
+  `market_ages` / `market_age_default`, `explore/tiered.py`), so shares follow probes as they come and go, with no
   handoff; `CacheReader.first_read(system)` and HQ `/systems/{s}/scouting` show first-read progress and shares),
   `explore/` (`Explore`, kind `explore`, one at a time (lease `explore`): probes expand through the jump gates; claims
   (one probe per system) live in its state; per probe it spawns `TravelTo` (`allow_jump`, `via`), `BuyShips` (small
@@ -244,6 +247,8 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   one another.
 - `scripts/expand/` – the follow-up of the startup script (`docs/design/expand.md`): waits for the home gate, starts
   one `explore` operation, pauses its claims while ships are missing (`claims.py`), and reports what the systems hold.
+  `tiers/` sets each market's refresh age on the exploration, by shuttle use, haul legs and freighter pair values
+  (`tier_settings.py`; `tiers.json` beside the report, which also re-sets the claim rule live);
   `markets/` runs one trade pool a system (jumping in traders; buying them only with `buy_traders`), `freighters.py` buys the bulk freighters; `scripts/common/earning/` holds the pool
   sizing, transport sizing, trading budget and reset read both scripts use.
 - `hq/` – the headquarters HTTP API (FastAPI): `app.py` (`create_app(services=None, settings=None)`: lifespan and routers), `routes/` (the endpoints, one module per area: health, actors (low-level: `GET /actors`, `/actors/{id}`, `/leases`, `POST /actors` starts a raw actor from a state as JSON; lifecycle is `/operations/{id}`), events, cache (with `/earnings`, `/ledger` (`group=` actor_kind/kind/good/ship/actor_id/hour, repeatable, with `since`, `until`: grouped sums in SQL, `runtime/cache/ledger_groups.py`) and `/price-history`), shipyards (`/shipyards/{waypoint}`, `/ship-types/{type}/prices`), prospects (`/systems/{system}/prospects`, `/systems/{system}/jump-gate`), opportunities (`/prospects`: every kind ranked, `/prospects/trade`, `/prospects/extraction`, `/prospects/ships`; `system`, `kind`, `limit`, `max_age`; `/systems/{s}/trade-rate?speed=&cargo=&fuel_capacity=`: one ship spec's best route per hour, for the startup script), budget (`/budget`, `/budget/budgets`, `/budget/room`, `/budget/unit-price?system=&kinds=`: the average price those actor kinds paid), scouting (`/systems/{s}/scouting`), extraction (`/systems/{s}/waypoints?type=`, `/surveys`, `/systems/{s}/extraction-sites`, `/systems/{s}/survey-candidates`, `/earnings/rates`: net credits per hour per ship), orders (`POST /ships/buy`, `GET /ships/orders`), game (cached data whole: `/fleet/details` full ships, `/ship-types/specs`, `/contracts`, `/systems/{s}/prices`, `/goods/{good}/price-now?market=&step=`), estimates (`/systems/{s}/flight-times?ship=&site=`, `/systems/{s}/scout-plan?refresh=`, `/fleet/ships/{ship}/survey-tour`), dispatcher (`GET /dispatcher`: last scan and its time, refused targets, policy, clock), explore (`GET /explore`), requests (`/requests`, `/requests/endpoints`, `/requests/summary`: API usage

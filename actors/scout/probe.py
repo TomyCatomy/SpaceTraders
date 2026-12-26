@@ -3,7 +3,7 @@ from actors.fetch import FetchMarketState, FetchShipState, FetchShipyardState, F
 from actors.scout.assign import MAX_FAILURES_IN_ROW, ScoutError, _is_marketplace
 from actors.scout.here import here_done, here_due, here_shipyard_done, located, read_here, read_here_shipyard
 from actors.scout.probe_state import ProbePhase, ScoutProbeState
-from actors.scout.rotation import move_on, next_market
+from actors.scout.rotation import due_now, move_on
 from actors.travel import STATIC_MAX_AGE, TravelState
 from client.errors import is_permanent_error
 from client.scheduler import Priority
@@ -31,7 +31,9 @@ async def travel(s: ScoutProbeState, ctx: StepContext) -> Outcome:
     if s.position is None:  # not known (just started, or after a failed trip): no leaving before reading it
         return Call(FetchShipState(ship=s.ship), then=ProbePhase.LOCATED)
     if s.current is None:
-        s.current = next_market(s, ctx)
+        s.current = due_now(s, ctx)
+        if s.current is None:
+            return ProbePhase.TRAVEL  # nothing is due: asleep until the next round
     _begin(s, ctx)
     if s.current == s.position:
         s.arrived = True

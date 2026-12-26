@@ -68,3 +68,5 @@ class ExpandProgress(Record):
     dried: dict[str, datetime] = {}  # system -> when an idle ship left its pool: it gets none for a while
     idle_traders: int = 0  # small traders with no sale lately, and read systems waiting for a ship (claims.py)
     backlog: int | None = None  # None: not counted yet
+    waiting: list[str] = []  # ... those systems, best route first (tiers/)
+    tiers: str = ""  # markets and oldest price per tier, as last worked out

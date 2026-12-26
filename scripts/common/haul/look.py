@@ -21,6 +21,15 @@ class Look:
         self._since: datetime | None = None
 
     async def refresh(self, homes: set[str], now: datetime, cfg: HaulConfig) -> None:
+        await self.prices(homes, now, cfg)
+        await self._trades(now)
+
+    def unread(self) -> int:
+        """Systems of the map whose markets were never read."""
+        return sum(1 for at in self._read.values() if not at)
+
+    async def prices(self, homes: set[str], now: datetime, cfg: HaulConfig) -> None:
+        """The map and this tick's markets (no ledger)."""
         stamp = now.timestamp()
         if stamp - self._mapped_at >= GATE_AGE or not homes <= set(self._read):
             await self._map(homes, cfg)
@@ -29,7 +38,6 @@ class Look:
         oldest = sorted((s for s, at in self._read.items() if at), key=self._read.get)
         for system in unread + oldest[:cfg.refresh_per_tick]:
             await self.read(system, stamp)
-        await self._trades(now)
 
     async def _map(self, homes: set[str], cfg: HaulConfig) -> None:
         """Every system reachable from `homes` through built gates, with its waypoints."""

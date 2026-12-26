@@ -5,6 +5,7 @@ from typing import Any
 from scripts.common.command import CommandSettings
 from scripts.common.haul import HaulConfig
 from scripts.common.stop_threshold import UsageSettings
+from scripts.expand.tier_settings import TierSettings
 
 # Keys of the removed pause rules and system cap: a run's old --config still loads.
 RETIRED = ("reserve_seconds", "require_earning", "max_systems", "trader_estimate")
@@ -54,6 +55,9 @@ class ExpandConfig(CommandSettings, UsageSettings):
     freighter_max_price: int = 5_000_000  # live: 4.0-4.3M
     haul: bool = True  # trade the freighters between systems (scripts/common/haul/), beside this script
     haul_config: dict[str, Any] = field(default_factory=dict)  # HaulConfig fields to override
+    # Refresh tiers and the claim rule (tiers/): TierSettings fields to override; `tiers.json` beside the report goes
+    # over these and is read every tick.
+    tiers: dict[str, Any] = field(default_factory=dict)
 
     release_idle: bool = True  # a pool member with no sale for `idle_seconds` leaves it (markets/stale.py)
     idle_seconds: float = 1800.0  # ... a small trader without a sale this long counts as idle
@@ -82,4 +86,5 @@ class ExpandConfig(CommandSettings, UsageSettings):
             raise ValueError(f"unknown config keys {unknown}")
         config = cls(**values)
         config.haul_settings()  # a bad `haul_config` fails the start, not the hauling
+        TierSettings.from_dict(config.tiers)
         return config
