@@ -98,7 +98,7 @@ may import each other's `_private` names; code outside a package imports from it
 
 - `models/type_aliases.py` is empty.
 - Steps write what action responses show back into the cache with `runtime/writeback.py` (`note_response(ctx, ship,
-  result)` after the call; `note_ship` for reconcile GETs). A cached ship's `fetched_at` is its stalest part
+  result)` after the call; `note_ship` for reconcile GETs, `note_bought` for a bought ship). A cached ship's `fetched_at` is its stalest part
   (nav/fuel/cargo/cooldown), and a ship never read in full gets no write-back. New action steps should do the same.
 - Market prices (`tradeGoods`: price, `tradeVolume`) are only returned while one of the agent's ships is at the
   waypoint; `exports`/`imports`/`exchange` are always there. The FakeServer does the same, and can drift prices with
@@ -118,7 +118,7 @@ may import each other's `_private` names; code outside a package imports from it
   (`escape_cargo` units; `TravelState.escape` CARGO_FUEL), or with `drift_escape` 1 fuel to DRIFT out: never sell,
   jettison or transfer FUEL (`keep`). An 80-fuel tank takes one whole FUEL unit and wastes the rest
   (`pour_units`); whether the live API allows `fromCargo` refuels away from a marketplace is unchecked.
-- Cache tables have no migrations: after changing `runtime/cache_tables/`, delete `state.cache.db` (it is rebuilt from the API). A cached `FetchMarket` answer is the latest read as returned (price-less unless a ship was there); last known prices are in `CacheReader.market()`/`prices()` with their own `prices_at`. List fetches are served only from complete list snapshots, never from item rows; call `invalidate_list` after changing a list's membership (buying a ship).
+- Cache tables have no migrations: after changing `runtime/cache_tables/`, delete `state.cache.db` (it is rebuilt from the API). A cached `FetchMarket` answer is the latest read as returned (price-less unless a ship was there); last known prices are in `CacheReader.market()`/`prices()` with their own `prices_at`. List fetches are served only from complete list snapshots, never from item rows; after changing a list's membership either add to the snapshot (a purchase: `note_bought`, which also covers a fleet read in flight) or `invalidate_list` it (a scrap). Don't invalidate where the change can be applied: the fleet is ~30 requests per full list at 600 ships.
 - `FakeClock.sleep` jumps the shared time forward for every sleeper, so parallel actors in tests interleave step by
   step rather than in real time order; an outcome that depends on timing between parallel actors is not stable under
   crash replay (see `MiningWorld` in `tests/test_mining_lines.py`).

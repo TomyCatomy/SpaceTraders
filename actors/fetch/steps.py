@@ -67,7 +67,7 @@ async def fetch_ships(s: FetchShipsState, ctx: StepContext) -> Outcome:
     items, total = await ctx.api.fleet.get_ships_with_total(s._count(), limit=20)
     s._read(items, total)
     _fetched(s, ctx, started)
-    if _fleet_changes(ctx) != changes:  # a ship was bought or scrapped meanwhile: the list may lack it
+    if _fleet_changes(ctx) != changes:  # a ship was scrapped meanwhile: the list may still have it
         ctx.cache.invalidate_list(SHIPS_LIST_KEY)
     return None
 
