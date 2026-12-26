@@ -1,6 +1,7 @@
 """Refresh tiers: a probe reads the markets due against their own target, the most overdue first when behind, and
 sleeps while none is; a system needs fewer probes for markets read less often."""
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from support.scout import world
@@ -8,6 +9,7 @@ from support.scout import world
 from actors.fetch import FetchWaypointsState
 from actors.scout import ScoutProbeState, probe_need
 from actors.scout.lean import round_spacing, skipped_markets
+from actors.scout.rotation import due_now
 from actors.scout.tiers import Tiers
 from harness.crash import assert_crash_safe, run_actor
 from models.systems.market import Market
@@ -114,3 +116,15 @@ async def test_a_probe_sleeps_while_nothing_is_due_and_is_crash_safe(monkeypatch
         assert final.status is Status.DONE and final.rounds == 4 and final.reads <= 9
         assert server.clock.now() - began >= timedelta(hours=hours)
     await assert_crash_safe(world, order, cache=cache)
+
+
+def test_a_probe_with_nothing_due_keeps_a_market_an_older_hq_could_fly_to(monkeypatch):
+    monkeypatch.setattr("actors.scout.rotation.tiers_of", lambda supervisor: Tiers(SLOW, {}))
+    reader = Reader(**dict.fromkeys(NAMES, 1))
+    ctx = SimpleNamespace(cache=SimpleNamespace(reader=reader), supervisor=None, clock=SimpleNamespace(now=lambda: NOW))
+    state = probe()
+    state.skipped = list(NAMES)  # its round left every market for later
+    assert not due_now(state, ctx)
+    assert state.current in state.markets and state.current in state.skipped and state.busy_until == NOW + EVERY
+    reader.ages["M3"] = timedelta(hours=5)
+    assert due_now(state, ctx) and state.current == "M3"
