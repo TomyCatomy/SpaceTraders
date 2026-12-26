@@ -14,15 +14,22 @@ from runtime.actor import Call, Outcome, StepContext
 from runtime.state import finished_sub
 
 RECHECK = timedelta(minutes=30)  #: how often a gate still under construction is looked at again
+MAP_BATCH = 6  #: map reads between two decisions: a long backlog must not keep probes waiting
+
+
+def unmapped(s: ExploreState) -> bool:
+    return bool(s.to_map or s.neighbour_todo)
 
 
 def next_read(s: ExploreState, ctx: StepContext) -> Outcome:
-    """The next map read: a neighbour's waypoints, else a reached system's, else back to planning (at once: with
-    children running a node would otherwise wait for one to finish)."""
-    if s.neighbour_todo:
+    """The next map read: a neighbour's waypoints, else a reached system's; after MAP_BATCH of them, or with none
+    left, back to planning (at once: with children running a node would otherwise wait for one to finish)."""
+    batch_done = s.map_reads >= MAP_BATCH
+    s.map_reads += not batch_done and unmapped(s)
+    if s.neighbour_todo and not batch_done:
         return Call(FetchWaypointsState(system=s.neighbour_todo[0], max_age=STATIC_MAX_AGE),
                     then=ExplorePhase.SAW_NEIGHBOUR)
-    if s.to_map:
+    if s.to_map and not batch_done:
         return Call(FetchWaypointsState(system=s.to_map[0], max_age=STATIC_MAX_AGE), then=ExplorePhase.SAW_WAYPOINTS)
     s.busy_until = ctx.clock.now()
     return ExplorePhase.PLAN

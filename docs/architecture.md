@@ -24,6 +24,11 @@ and staying observable.
 - Callers `submit()` a request and await the response. One dispatcher task waits for a token and then pops the
   **highest-priority request waiting at that moment**. Choosing late means urgent work overtakes queued background
   work and cancelled callers cost nothing.
+- **Background share** (`background_share`; HQ: `HQ_BACKGROUND_SHARE`, default 0.5). Strict priority starved
+  exploring when trading filled the whole limit (live: 68% of requests were trading, background waited 183 s on
+  average). While both a BACKGROUND request and an INCOME or MOVEMENT one wait, that share of the slots goes to the
+  background one. CRITICAL, AHEAD (trade actors with a hold of 80 or more, `Actor.priority_for`; the explore controller)
+  and 429 retries are always first; a slot only one side wants goes to it. No cap on any actor: an unused share is used by the rest.
 - Priority comes from the `request_priority` ContextVar, which the runner sets once per actor task, so domain
   wrappers need no priority parameter. `request_listener` lets the runner show what an actor is waiting on.
 - Two buckets: a per-second bucket (2/s, capacity 2) used first, and the server's extra burst pool (30 requests,

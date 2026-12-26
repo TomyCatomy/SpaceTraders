@@ -85,7 +85,8 @@ async def live_services(settings: HQSettings, wiring: Wiring | None = None) -> A
     clock = wiring.clock or RealClock()
     store = wiring.store or StateStore.sqlite(settings.db_path)
     recorder = ApiUsageRecorder(store.engine)  # flushed every minute, and once more after the scheduler closed
-    async with recorder.running(), _scheduler(wiring.rate_limited, clock, recorder) as scheduler, \
+    async with recorder.running(), _scheduler(wiring.rate_limited, clock, recorder,
+                                                   settings.background_share) as scheduler, \
             _api(settings, scheduler, wiring.transport) as api:
         agent = await _checked_agent(api)
         cache = SqlFetchCache(store.engine, agent_symbol=agent.symbol)
@@ -104,12 +105,12 @@ async def live_services(settings: HQSettings, wiring: Wiring | None = None) -> A
 
 
 @asynccontextmanager
-async def _scheduler(rate_limited: bool, clock: Clock,
-                     recorder: ApiUsageRecorder) -> AsyncIterator[ApiScheduler | None]:
+async def _scheduler(rate_limited: bool, clock: Clock, recorder: ApiUsageRecorder,
+                     background_share: float) -> AsyncIterator[ApiScheduler | None]:
     if not rate_limited:  # tests only
         yield None
         return
-    async with ApiScheduler(clock=clock) as scheduler:
+    async with ApiScheduler(clock=clock, background_share=background_share) as scheduler:
         scheduler.add_observer(recorder)
         yield scheduler
 

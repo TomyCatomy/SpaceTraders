@@ -108,6 +108,7 @@ class ExploreState(ExploreMembers, BaseState):
     gates: dict[str, GateRec] = {}
     to_map: list[str] = []
     neighbour_todo: list[str] = []
+    map_reads: int = 0  # map reads started since the last decision
     fresh: bool = False  # the waypoints read under way asks the server (mapping.py)
     gates_checked: datetime | None = None  # when gates under construction were last queued again
     rechecked: bool = False  # they were queued since the last decision
@@ -117,7 +118,6 @@ class ExploreState(ExploreMembers, BaseState):
     supply_blocked: dict[str, datetime] = {}  # yard system -> no supply order there before this
     waiting: str | None = None  # why something waits (a purchase turn, ...)
     problems: list[str] = []
-
     @model_validator(mode="before")
     @classmethod
     def _from_older_store(cls, data):
