@@ -6,8 +6,8 @@ exploration's probes keep fresh); `pools` sizes each pool from its completed rou
 it (size: `resize`, from current prices and measured rounds); `stale` releases members that sold nothing lately;
 `acquire` gets ships for the systems that want more (idle haulers jumped in, several at once, else one bought where
 price plus the way there is lowest); `takeover` keeps the budgets and ends what the startup run left.
-Submodules: `look`, `look_types`, `busy`, `paths`, `pools`, `resize`, `stale`, `demand`, `acquire`, `idle`, `depth`,
-`takeover`, `transports` (the running extraction's).
+Submodules: `look`, `look_types`, `values`, `busy`, `paths`, `pools`, `resize`, `stale`, `demand`, `acquire`,
+`idle`, `depth`, `takeover`, `transports` (the running extraction's).
 """
 from scripts.common.actions import Action
 from scripts.expand.config import ExpandConfig

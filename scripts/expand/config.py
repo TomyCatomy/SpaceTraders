@@ -68,6 +68,9 @@ class ExpandConfig(CommandSettings, UsageSettings):
     claim_spare: int = 5  # claims pause once this many more systems wait than traders are idle
     claim_min_hours: float = 12.0  # ... and for good this close to the reset
 
+    route_reads: int = 3  # systems whose routes are listed each tick (markets/values.py) ...
+    route_age: float = 1800.0  # ... and again once that old
+
     scrap_extractors: bool = True  # after the gate: end extraction and scrap the mining drones and surveyors
     command_choice: bool = True  # pick contracts or trading for the command ship (command.py)
 

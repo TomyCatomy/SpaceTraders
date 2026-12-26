@@ -34,6 +34,8 @@ class SystemMarket(BaseModel):
     factor: float = 1.0  # measured earnings over planned ones: corrects the estimate from prices
     factor_at: datetime | None = None
     surplus_since: datetime | None = None  # since when the pool has had more ships than it keeps
+    values: tuple[float, ...] = ()  # credits/h each ship would add, as its routes were last read (markets/values.py)
+    valued_at: datetime | None = None
 
 
 class FreighterPlan(BaseModel):
@@ -54,6 +56,7 @@ class ExpandProgress(Record):
     money: dict[str, float] = {}  # the latest measured values (money.py)
     idle_since: datetime | None = None  # since when the exploration has nothing left to do
     surveyed_at: datetime | None = None
+    routed_at: datetime | None = None  # the routes between systems
     markets: dict[str, SystemMarket] = {}
     command_mode: str | None = None  # the command ship's "contract" or "trade" (None: not looked yet)
     command_mode_at: datetime | None = None  # its last change (None: none to hold)

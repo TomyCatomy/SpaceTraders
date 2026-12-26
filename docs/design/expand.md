@@ -74,6 +74,8 @@ Once the gate is complete, each tick, for the home system and every claimed one:
   each further ship would add (`markets/depth.py`): routes sharing no purchase or sale (market, good), each only for
   the rounds its own price impact leaves paying within `recovery_seconds`, dealt to ships like measured rounds and
   multiplied by what the pool's recent rounds made of their plans (a slowly moving factor);
+  HQ takes 20-50 s of CPU to list one system's routes, so a tick reads `route_reads` (3) systems, keeps what they
+  pay for `route_age`, and estimates a system not read yet from its quote (`markets/values.py`);
 - a trade pool there (labels `expand:trade:SYSTEM`; a pool the startup run left is adopted). Its size
   (`markets/resize.py`) grows at once to the ships that each pay well by the prices (plus one per `size_interval` while
   the completed rounds all pay well), and shrinks one ship at a time only after `shrink_seconds` of having more than
