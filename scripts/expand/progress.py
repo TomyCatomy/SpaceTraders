@@ -5,6 +5,7 @@ from enum import StrEnum
 from pydantic import BaseModel
 
 from scripts.common.progress import Record
+from scripts.expand.growth_record import Growth
 
 
 class ExpandPhase(StrEnum):
@@ -38,15 +39,6 @@ class SystemMarket(BaseModel):
     valued_at: datetime | None = None
 
 
-class FreighterPlan(BaseModel):
-    """Where the next freighter would be bought for, as last ranked."""
-    system: str
-    market: str
-    rate: float  # credits/h it is taken to make there (a floor: hauling earns more)
-    jumps: int
-    at: datetime
-
-
 class ExpandProgress(Record):
     phase: str = ExpandPhase.WAIT_GATE
     operation_id: str | None = None  # the exploration this script started or adopted
@@ -66,7 +58,7 @@ class ExpandProgress(Record):
     freed: list[str] = []  # the ended extraction's transports that have not sold their hold yet (scrap.py)
     ship_fund: int = 0  # what is saved for the next trader or the jumps (budget.py)
     freighter_fund: int = 0  # what is saved for the next freighter
-    freighter: FreighterPlan | None = None
+    growth: Growth = Growth()
     joined: dict[str, datetime] = {}  # trade pool member -> since when it was seen as one (markets/stale.py)
     dried: dict[str, datetime] = {}  # system -> when an idle ship left its pool: it gets none for a while
     idle_traders: int = 0  # small traders with no sale lately, and read systems waiting for a ship (claims.py)

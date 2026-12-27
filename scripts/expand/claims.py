@@ -16,6 +16,10 @@ def paused(look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> str | Non
     hours = hours_left(progress.reset_at, look.now)
     if hours <= cfg.claim_min_hours:
         return f"{hours:.0f} h to the reset"
+    if progress.growth.mode == "halt":
+        return f"no ship investment: {progress.growth.reason}"
+    if progress.growth.mode == "explore":  # the freighters need new systems: the ships' backlog does not hold claims
+        return None
     if progress.backlog is not None and progress.backlog >= progress.idle_traders + cfg.claim_spare:
         return f"{progress.backlog} read systems wait for a ship, {progress.idle_traders} traders are idle"
     return None
