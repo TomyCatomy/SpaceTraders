@@ -9,7 +9,7 @@ from scripts.common.haul.plan import Planner
 from scripts.common.haul.trip import planned
 from scripts.common.haul.universe import Universe
 
-CFG = HaulConfig(age_haircut=0.0, min_profit=1_000, price_age=1e9)
+CFG = HaulConfig(age_haircut=0.0, min_profit=1_000, price_age=1e9, chain=1)
 NOW = 100_000.0
 SHIP = Ship("F1", "X1-H-M", 100, 30)
 
