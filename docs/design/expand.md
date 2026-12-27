@@ -73,7 +73,8 @@ through their shares (`HQ_RANKED_READS=0` turns it off: rotation and the tiers a
 
     base   = what one transaction of each good could earn with the best other side within 6 jumps (credits)
     weight = 0.2 .. 1 by the rank of the base score
-    score  = weight x minutes since the last priced read / (1 + jumps to the nearest trading ship / 5)
+    score  = weight x minutes since the last priced read / (1 + jumps to the nearest trading ship / 5) x frequented
+    frequented = 1 + 0.25 x min(1, visits / 3)
 
 A market never read counts as 10,000 min old; one read once that trades fuel only is never scored; near the reset the
 tiers' stop applies. There is no starvation rule: age grows until a market comes first. The weights are in
@@ -99,11 +100,19 @@ A queued entry holds budget while it waits its turn, so the more reads pile onto
 once: measured on the live state, about 200 probes busy with 360 entries, enough for the 32 reads a minute the request
 limit left, but not for many more (`queue_factor` raises it).
 
+**Frequented markets** count up to 1.25x (`actors/market_rank/frequent.py`). `visits` are those of ships with a
+trading hold in the last 6 h, from the ledger's purchases and sales (fuel never counts); one ship's transactions at a
+market less than 10 min apart are one visit. No score is ever lowered, so a market nobody uses still comes first once
+its age is 1.25x what would have done before. Base scores and stations do not change. The settings `frequent_boost`
+(0: off), `frequent_hours`, `frequent_visits` and `frequent_gap` are weights like the others; they and
+`stations_pending` can also be set while HQ runs: `PUT /scouting/ranking/settings` (kept across restarts, over `HQ_RANKING`; `{}` clears them).
+
 **Base scores** are worked out every 12 h and stored. The top 5% of read markets by base score (`station_fraction`)
 each get a probe of their own; one already stationed counts 1.25x, so a newcomer must beat it by that. A stationed
 probe reads only its market, when the ranking queues it. The exploration needs, per system, one probe a station and one
 more for the rest (`needs.py`), and moves spare probes there or buys them under its own rules (price limit, orders,
-`max_spend`); at most 25 stations wait for a probe at a time, which spaces the purchases. A probe is stationed only
+`max_spend`); at most `stations_pending` (100) stations wait for a probe at a time, which spaces the purchases
+(`stations_pending` can also be set while HQ runs, as below). A probe is stationed only
 while another is left to read the system's other markets.
 
 Freighters' wanted reads (`actors/timed_reads/`) are outside the ranking and its count, at AHEAD (the read) and

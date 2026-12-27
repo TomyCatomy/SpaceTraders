@@ -5,7 +5,10 @@ Ranking of the probes' market reads (pure, over what `inputs.py` reads from the 
     base   = what one transaction of each good could earn with the best other side within `base_reach` jumps
              (`base.py`; worked out every `base_hours`, stored; no age in it)
     weight = `weight_floor` .. 1 by the rank of the base score
-    score  = weight x age / (1 + jumps / jump_half)
+    score  = weight x age / (1 + jumps / jump_half) x frequented
+
+- `frequented`: 1 .. 1 + `frequent_boost` by how often our trading ships traded there lately (`frequent.py`); it never
+  lowers a score and leaves base scores and stations alone.
 
 - `age`: minutes since the market's prices were last read; never read (or, at a shipyard, no ship prices): `never_age`.
 - `jumps`: from the nearest trading ship (cargo hold of `trading_cargo` or more) over built gates; none: `unreachable`.
@@ -28,6 +31,7 @@ read it. The **waterline** is the highest score among the reads a probe could se
 """
 from actors.market_rank.assign import Addition, Pick, choose
 from actors.market_rank.base import base_scores, weights_of
+from actors.market_rank.frequent import boost, visits
 from actors.market_rank.inputs import CacheSource, Snapshot
 from actors.market_rank.queues import Probe
 from actors.market_rank.score import Market, jumps_from, scores
@@ -37,5 +41,5 @@ from actors.market_rank.weights import RankWeights
 
 __all__ = [
     "Addition", "CacheSource", "Market", "Pick", "Probe", "RankStore", "RankWeights", "Snapshot", "base_scores",
-    "choose", "floors", "jumps_from", "released", "scores", "select", "weights_of",
+    "boost", "choose", "floors", "jumps_from", "released", "scores", "select", "visits", "weights_of",
 ]
