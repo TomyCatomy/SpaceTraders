@@ -15,7 +15,7 @@ class RankWeights:
     base_reach: int = 6  # jumps within which a base score looks for the other side of a trade
     station_fraction: float = 0.05  # of all markets, by base score: each gets a probe of its own
     station_bonus: float = 1.25  # a market already stationed counts this much more, so stations do not churn
-    stations_pending: int = 25  # stations wanted and not yet filled at most: this spaces the probe purchases
+    stations_pending: int = 100 # stations wanted and not yet filled at most: this spaces the probe purchases
     never_age: float = 10_000.0  # minutes a never-read market counts as old
     min_age: float = 1.0  # minutes: a market read since is not queued
     flight_half: float = 10.0  # minutes of flight at which a market is worth half to the probe choosing

@@ -51,7 +51,8 @@ class Ranker:
 
     def reload(self) -> None:
         """The weights: HQ_RANKING's, under what was set while running."""
-        self.weights = replace(self.defaults, **self.settings.get())
+        found = self.settings.get()  # stored as floats: each back to its weight's type
+        self.weights = replace(self.defaults, **{k: type(getattr(self.defaults, k))(v) for k, v in found.items()})
 
     async def tick(self) -> Addition:
         started, now = time.perf_counter(), self.clock.now()
