@@ -64,12 +64,18 @@ class Leg:
     score: float = 0.0
     flows: tuple[Flow, ...] = field(default=(), compare=False)
     more: tuple[str, ...] = ()  # further buy stops after `buy`, in its system, in order
-    discount: int = 0  # of `profit`, not expected for the age of the buy prices (age.py)
+    discount: int = 0  # of `profit`, not counted on in the choice (age.py, or penalty.py with `penalty_rank`)
+    short: int | None = None  # of `profit`, likely not to come in (penalty.py); None: none fitted
 
     @property
     def value(self) -> int:
         """What the leg is chosen by: `profit` less the discount for old buy prices."""
         return self.profit - self.discount
+
+    @property
+    def corrected(self) -> int:
+        """What is really expected of the leg."""
+        return self.profit - (self.discount if self.short is None else self.short)
 
     @property
     def per_hour(self) -> float:

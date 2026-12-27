@@ -1,5 +1,6 @@
 """The haul script's settings; the file named by --config is read again every tick."""
 from dataclasses import asdict, dataclass, fields
+from datetime import datetime
 from typing import Any
 
 
@@ -64,6 +65,12 @@ class HaulConfig:
     check_profit: int = 400_000  # a purchase leg expecting more than this is big ...
     check_age: float = 3600.0  # ... and its price old beyond this many seconds
     check_wait: float = 180.0  # a ship waits at most this long for the reads
+    penalty: bool = True  # report a purchase less by what such trips fell short (penalty.py) ...
+    penalty_rank: bool = False  # ... and choose by it, in place of `buy_age_loss` (backtest: no gain)
+    penalty_since: str = ""  # only trips finished since this ISO time are fitted ("": any)
+    penalty_window: int = 500  # ... the newest this many of them
+    penalty_min_trips: int = 150  # ... and with fewer there is no penalty (the price-age discount alone)
+    penalty_max: float = 0.5  # the most share of a leg's expected profit not counted on
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -73,4 +80,6 @@ class HaulConfig:
         unknown = sorted(set(values) - {f.name for f in fields(cls)})
         if unknown:
             raise ValueError(f"unknown config keys {unknown}")
+        if values.get("penalty_since") and datetime.fromisoformat(values["penalty_since"]).tzinfo is None:
+            raise ValueError("penalty_since needs a time zone")
         return cls(**{k: tuple(v) if k == "exclude" else v for k, v in values.items()})
