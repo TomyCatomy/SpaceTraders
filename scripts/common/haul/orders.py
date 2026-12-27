@@ -3,6 +3,7 @@ then one sale transaction an order, the market read after each (`sale.py` decide
 import math
 from typing import Any
 
+from scripts.common.haul.budget import tag
 from scripts.common.haul.model import Leg, system_of
 
 
@@ -15,12 +16,13 @@ def _sequence(ship: str, steps: list[dict[str, Any]]) -> dict[str, Any]:
     return {"kind": "sequence", "ship": ship, "ahead": True, "steps": steps}  # freighters before the small traders
 
 
-def buy_order(ship: str, leg: Leg) -> dict[str, Any]:
+def buy_order(ship: str, leg: Leg, tagged: bool = False) -> dict[str, Any]:
+    """`tagged`: each purchase draws from the haul budget."""
     steps = []
     for market, via in [(leg.buy, leg.via_buy), *((m, ()) for m in leg.more)]:
         steps.append(_travel(ship, market, via))
         steps += [{"kind": "acquire_buy", "ship": ship, "good": lot.good, "units": lot.units, "at": market,
-                   "stop_above": lot.ceiling, "burn": True}
+                   "stop_above": lot.ceiling, "burn": True, "budget": tag(ship, lot.good) if tagged else None}
                   for lot in leg.lots if (lot.market or leg.buy) == market]
     return _sequence(ship, steps)
 

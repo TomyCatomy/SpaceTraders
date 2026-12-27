@@ -4,6 +4,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
+from scripts.common.haul.budget import HaulBudget
 from scripts.common.haul.config import HaulConfig
 from scripts.common.haul.dispatch import Dispatch
 from scripts.common.haul.fleet import give_back, haulers, take
@@ -25,6 +26,7 @@ class HaulController:
         self.state = load(path, now())
         self.look = Look(hq)
         self.wanted = Wanted(hq, self.look)
+        self.budget = HaulBudget(hq)
 
     async def tick(self) -> bool:
         """One look. False: switched off and every ship given back."""
@@ -37,6 +39,7 @@ class HaulController:
         if not cfg.enabled:
             for symbol in await give_back(self.hq, mine, self.state.taken, set(self.state.legs)):
                 log.info("%s released", symbol)
+            await self.budget.keep(cfg, len(self.state.legs), self.state)
             save(self.state, self.path, self.now())
             return bool(self.state.legs)
         free = []
@@ -49,9 +52,12 @@ class HaulController:
             else:
                 self.state.notes[ship.symbol] = why
         save(self.state, self.path, self.now())  # what was taken survives a stop in the middle of the tick
+        ours = {s.symbol for s in mine} & (self.state.taken | set(self.state.legs))
+        tagged = await self.budget.keep(cfg, len(ours), self.state)
         if mine:
             await self.wanted.reread([s.symbol for s in free], self.now())
-            await Dispatch(self.hq, self.state, self.look, cfg, self.now()).run(free)
+            await Dispatch(self.hq, self.state, self.look, cfg, self.now(), tagged).run(free)
+            await self.budget.note_waiting(self.state)
             await self.wanted.publish(self.state, mine, cfg, self.now())
         save(self.state, self.path, self.now())
         return True

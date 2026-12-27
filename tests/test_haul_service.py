@@ -18,6 +18,9 @@ class Hq:
         self.looks += 1
         return []
 
+    async def remove_budget(self, name):
+        pass
+
 
 def _service(hq, path, on_sleep=lambda: None, cfg=HaulConfig()) -> HaulService:
     async def sleep(seconds):

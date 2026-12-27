@@ -33,6 +33,9 @@ class HaulConfig:
     trade_seconds: float = 4.0  # ... and a transaction this long
     max_cost: int = 4_000_000  # most one purchase leg may spend
     cash_share: float = 0.5  # of the credits, at most this much is out in purchases at once
+    budget: bool = True  # keep the `haul` budget in HQ that the purchases draw from (budget.py)
+    budget_per_ship: int | None = None  # its size a ship (None: `max_cost`) ...
+    budget_share: float | None = None  # ... and at most this share of the credits (None: `cash_share`)
     buy_step_small: float = 0.12  # price move per tradeVolume bought (fitted), tradeVolume <= 20 ...
     buy_step_mid: float = 0.09  # ... <= 60 ...
     buy_step: float = 0.07  # ... and above

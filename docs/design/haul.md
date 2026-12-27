@@ -196,3 +196,24 @@ errands. For five freighters expect about 2 timed reads a minute and a few movem
 
 Off: `{"timed_reads": false}` in the script's `--config`, or `HQ_TIMED_READS_PER_MINUTE=0` on HQ. An HQ without the
 route is asked again every 10 minutes and otherwise ignored.
+
+## The haul budget
+
+Code: `budget.py`. The freighters' purchases used to reserve nothing: the expansion budget, which takes all the cash
+left, counted it as its own. Now the script keeps a budget `haul` in HQ and every `acquire_buy` of its orders carries a
+budget tag, so its claim (`trade:haul:{buyer}`, kind TRADE) is routed there.
+
+- **Size**, every tick: `min(ships x max_cost, cash_share x credits)`, `ships` being those the script holds or has on a
+  leg. `budget_per_ship` and `budget_share` override the two factors; `{"budget": false}` turns it off. It protects
+  money, it does not cap the planner (`max_cost`, `cash_share` still do).
+- **Order.** Cash fills the targets by `funding`: fuel 10, trading 3, ship fund 2, **haul 1**, expansion 0. So shuttles
+  and contracts, the fuel and the next ship are funded first; expansion gets what is left. `priority` 3 (trading is 2):
+  trading's `TRADE` route takes any key, so a haul claim must try its own budget first. Shuttle claims do not match
+  `trade:haul:` and never enter it.
+- **No new waiting.** What the budget does not cover, the claim asks of trading (after trading's own claims), the
+  default budget and expansion. It can still wait where every budget is spoken for (the `fuel` money is not available
+  to it any more); the report and the log then say "waiting for money" with HQ's reason.
+- Fuel and jumps: refuels never ask the budget; a jump may draw from every budget that has routes.
+- Removed when the script has no ships left (`enabled: false`, after the last leg) or with `--release`. A script that
+  is only stopped leaves it, as it leaves its ships held. If HQ does not take the budget, orders carry no tag.
+- HQ needs no change or restart.

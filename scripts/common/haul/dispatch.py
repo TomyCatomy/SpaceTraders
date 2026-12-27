@@ -2,6 +2,7 @@
 import logging
 from dataclasses import replace
 from datetime import datetime
+from functools import partial
 
 from scripts.common.haul.claims import claim, claimed, prune
 from scripts.common.haul.config import HaulConfig
@@ -19,8 +20,9 @@ log = logging.getLogger("haul")
 
 
 class Dispatch:
-    def __init__(self, hq: HaulHq, state: State, look: Look, cfg: HaulConfig, now: datetime):
+    def __init__(self, hq: HaulHq, state: State, look: Look, cfg: HaulConfig, now: datetime, tagged: bool = False):
         self.hq, self.state, self.look, self.cfg, self.now = hq, state, look, cfg, now
+        self.tagged = tagged  # purchases draw from the haul budget (budget.py)
 
     async def run(self, free: list[Vessel]) -> None:
         self.state.avoid = {k: at for k, at in self.state.avoid.items() if at > self.now}
@@ -58,7 +60,7 @@ class Dispatch:
                 return  # the note says why it holds
             log.info("%s idle at %s: %d trade pairs in reach, none worth a leg", ship.symbol, ship.waypoint,
                      planner.reachable)
-        await self._start(ship, "buy", legs, buy_order)
+        await self._start(ship, "buy", legs, partial(buy_order, tagged=self.tagged))
 
     async def _haul(self, symbol: str, cargo: dict[str, int]) -> Haul:
         """The open haul of the goods aboard (one is opened for goods it has none for), with what they cost."""

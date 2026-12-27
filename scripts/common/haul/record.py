@@ -63,6 +63,7 @@ class State(BaseModel):
     claims: dict[str, tuple[str, datetime]] = {}  # claims.py
     avoid: dict[str, datetime] = {}  # "ship market" -> not tried again before
     notes: dict[str, str] = {}  # ship -> why it waits
+    budget: int = 0  # the size of the `haul` budget last set (budget.py)
 
     def finish(self, haul: Haul) -> None:
         self.hauls = [*self.hauls, haul][-KEPT:]
@@ -81,6 +82,7 @@ def summary(state: State, now: datetime) -> str:
     lines = ["# Haul", "", f"As of {now.isoformat(timespec='seconds')}; since {state.started_at.isoformat()}.", "",
              "| window | hauls | losses | net | net / expected | per ship-hour | per request (est.) |",
              "|---|---|---|---|---|---|---|"]
+    lines[3:3] = [f"Haul budget: {state.budget:,}.", ""]
     ships = {h.ship for h in state.hauls} | set(state.legs)
     for name, hours in (("1 h", 1.0), ("6 h", 6.0), ("all", None)):
         span = (now - state.started_at).total_seconds() / 3600

@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from scripts.common.cli import stop_on_signals
+from scripts.common.haul.budget import HaulBudget
 from scripts.common.haul.config import HaulConfig
 from scripts.common.haul.fleet import give_back
 from scripts.common.haul.hq import HaulHq
@@ -51,6 +52,8 @@ async def release(hq: HaulHq, args: argparse.Namespace) -> None:
     now = datetime.now(UTC)
     state = load(args.report, now)
     released = await give_back(hq, await hq.ships(), state.taken, set(state.legs))
+    await HaulBudget(hq).remove()
+    state.budget = 0
     save(state, args.report, now)
     print(f"haul: released {', '.join(released) or 'nothing'}; still on a leg: {', '.join(state.legs) or 'none'}")
 

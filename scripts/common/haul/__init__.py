@@ -15,7 +15,8 @@ Submodules: `config`, `model`, `impact`, `claims`, `universe`, `pairs`, `deal`, 
 `route` (further stops in the same systems),
 `chain` (a leg judged by the trades it starts),
 `floor` (pure); `wanted` (timed reads of the likely next markets),
-`hq`, `look`, `orders`, `cost`, `fleet`, `controller`, `dispatch`, `sale`, `settle`, `record`, `service`;
+`hq`, `budget` (the freighters' own HQ budget), `claimed`, `look`, `orders`, `cost`, `fleet`, `controller`,
+`dispatch`, `sale`, `settle`, `record`, `service`;
 `trip` (each haul's plan and actuals), `gap` (their difference by cause, `python -m scripts.haul.gap`).
 """
 from scripts.common.haul.config import HaulConfig
