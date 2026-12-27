@@ -1,12 +1,10 @@
 """Keeping the stations filled: which probe stands where, and what the exploration is told it needs."""
-import asyncio
 from collections import defaultdict
 from datetime import datetime
 
 from actors.market_rank import Probe, RankStore, RankWeights, Snapshot, floors, released
-from actors.scout.probe_state import QueuedRead
+from hq.ranking.outbox import Outbox
 from hq.ranking.probes import station
-from runtime.supervisor import Supervisor
 
 
 def _spare(here: list[Probe], market: str, rest: bool) -> Probe | None:
@@ -38,21 +36,12 @@ def moves(stations: list[str], probes: list[Probe], systems: dict[str, str], rea
     return found, floors(wanted, systems, readable)
 
 
-def _posted(p: Probe, market: str | None, now: datetime) -> Probe:
-    """`actors.scout.ranked.post`, on the ranking's copy."""
-    reads = [r for r in p.queue if r.market == p.head]
-    if market is not None and market != p.head:
-        reads.append(QueuedRead(market=market, since=now))
-    return p._replace(station=market, queue=tuple(reads))
-
-
-async def fill(supervisor: Supervisor, store: RankStore, stations: list[str], probes: list[Probe],
-               snapshot: Snapshot, w: RankWeights, now: datetime) -> list[Probe]:
-    """Station and release probes, store the floors; -> the probes as they are now."""
+def fill(outbox: Outbox, store: RankStore, stations: list[str], probes: list[Probe], snapshot: Snapshot,
+         w: RankWeights, now: datetime) -> None:
+    """Post the stationing and releasing of probes, store the floors."""
     systems = {m.symbol: m.system for m in snapshot.markets}
     readable = {m.symbol for m in snapshot.markets if not m.idle}
     changes, floor = moves([m for m in stations if m in systems], probes, systems, readable, w)
     store.save_floor(floor)
-    await asyncio.gather(*(station(supervisor, p.key, m, snapshot.shipyards, now) for p, m in changes))
-    new = {p.ship: m for p, m in changes}
-    return [_posted(p, new[p.ship], now) if p.ship in new else p for p in probes]
+    for probe, market in changes:
+        station(outbox, probe.key, market, snapshot.shipyards, now)

@@ -46,9 +46,9 @@ async def test_the_best_market_gets_its_own_probe_once_another_can_read_the_rest
         assert run.store.floor() == {SYSTEM: 2}
     async with ranking_run(["P1", "P2"], STATION) as run:
         await run.ranker.tick()
+        await run.until_asleep()  # posted: taken when the probes wake
         stationed = [p for p in ("P1", "P2") if run.probe(p).station is not None]
         assert len(stationed) == 1
-        await run.until_asleep()
         probe = run.probe(stationed[0])
         assert probe.position == probe.station == probe.last_market
 

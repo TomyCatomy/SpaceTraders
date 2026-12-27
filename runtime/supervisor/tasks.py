@@ -112,10 +112,12 @@ class _SupervisorTasks(_SupervisorBase):
         # The actor first, then its children: a parent still running while a child is being stopped could restart
         # that child (`wait_all` starts a stored, unfinished child that has no task) and lease its ship again.
         task = self._tasks.pop(actor_id, None)
-        self._runners.pop(actor_id, None)
+        runner = self._runners.pop(actor_id, None)
         if task is not None:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+        if runner is not None:
+            _fail_pending_changes(runner, actor_id)  # `_forget` no longer finds the runner
         for child_id in self._store.children_of(actor_id):
             await self.remove(child_id)
         self.leases.release(actor_id)

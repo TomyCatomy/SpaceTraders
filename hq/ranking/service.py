@@ -1,4 +1,4 @@
-"""The loop: read the cache and rank in a thread, queue the picks, record the waterline."""
+"""The loop: read the cache and rank in a thread, post the picks to the probes, record the waterline."""
 import asyncio
 import logging
 import time
@@ -26,6 +26,7 @@ from actors.market_rank import (
 from actors.scout.tiers import Tiers, tiers_of
 from actors.timed_reads import Board
 from hq.ranking.history import History
+from hq.ranking.outbox import Outbox
 from hq.ranking.probes import probes_of, queue
 from hq.ranking.stationing import fill
 from runtime.actor import StepContext
@@ -35,12 +36,14 @@ from runtime.supervisor import Supervisor
 
 log = logging.getLogger("ranking")
 EVERY = 60.0  # seconds between additions
+SLOW = 30_000  # ms: an addition that takes longer is worth a warning
 
 
 class Ranker:
     def __init__(self, engine, supervisor: Supervisor, clock: Clock, weights: RankWeights = RankWeights(),
                  store: RankStore | None = None, board: Board | None = None):
         self.supervisor, self.clock, self.defaults = supervisor, clock, weights
+        self.outbox = Outbox(supervisor)
         self.settings = RankSettings(engine)
         self.reload()
         self.board = board  # the freighters' wanted reads: theirs, not ranked
@@ -59,18 +62,26 @@ class Ranker:
         self.reload()
         snapshot = await self._off_loop(self.source.read, now, self.weights)
         weight, stations = await self._bases(snapshot, now)
-        probes = probes_of(self.supervisor.running(), snapshot, now)
-        probes = await fill(self.supervisor, self.store, stations, probes, snapshot, self.weights, now)
+        fill(self.outbox, self.store, stations, self._probes(snapshot, now), snapshot, self.weights, now)
+        probes = self._probes(snapshot, now)  # as stationed
         tiers = tiers_of(self.supervisor)
         found = await self._off_loop(self._rank, snapshot, weight, probes, tiers, now)
+        for probe, reads in found.plans:  # never waited for: a probe's step may take minutes
+            queue(self.outbox, probe, reads, snapshot.shipyards)
         spent = int((time.perf_counter() - started) * 1000)
-        await asyncio.gather(*(queue(self.supervisor, p, reads, snapshot.shipyards) for p, reads in found.plans))
         self.history.add(now, found, spent)
-        log.info("ranked in %d ms: queued %d + %d of %d reads (longest queue %d), waterline %.0f (%s), %d unserved, "
-                 "%d/%d stations", spent, found.queued, len(found.picks), found.eligible, found.longest,
-                 found.waterline, found.waterline_market, found.unserved,
-                 sum(p.station is not None for p in probes), len(stations))
+        self._report(spent, found, probes, len(stations))
         return found
+
+    def _probes(self, snapshot: Snapshot, now) -> list[Probe]:
+        return probes_of(self.supervisor.running(), snapshot, now, self.outbox)
+
+    def _report(self, spent: int, found: Addition, probes: list[Probe], stations: int) -> None:
+        log.log(logging.WARNING if spent > SLOW else logging.INFO,
+                "ranked in %d ms: queued %d + %d of %d reads (longest queue %d), waterline %.0f (%s), %d unserved, "
+                "%d/%d stations, %d probes yet to take theirs", spent, found.queued, len(found.picks), found.eligible,
+                found.longest, found.waterline, found.waterline_market, found.unserved,
+                sum(p.station is not None for p in probes), stations, len(self.outbox.pending))
 
     async def _bases(self, snapshot: Snapshot, now) -> tuple[dict[str, float], list[str]]:
         """(the markets' queueing weights, the stations best first): the stored ones, anew after `base_hours`."""
@@ -99,12 +110,13 @@ class Ranker:
 
     async def run(self) -> None:
         while True:
+            started = time.monotonic()
             try:
                 await self.tick()
             except Exception:  # noqa: BLE001 - the next minute tries again
                 log.exception("ranking failed")
             # Real time: a service is no actor, and a test's fake clock must not be moved on by it.
-            await asyncio.sleep(EVERY)
+            await asyncio.sleep(max(1.0, EVERY - (time.monotonic() - started)))  # one a minute, start to start
 
     @asynccontextmanager
     async def running(self) -> AsyncIterator["Ranker"]:

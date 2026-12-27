@@ -77,6 +77,21 @@ async def run_ranked(server: FakeServer, state: BaseState | None = None, store: 
     raise AssertionError(f"the probe did not sleep: {supervisor.get(actor_id)}")
 
 
+class Held(CrashingTransport):
+    """Answers nothing while `held`: the step that asked stays in flight, as one waiting for its API slot."""
+
+    def __init__(self, server: FakeServer):
+        super().__init__(server)
+        self.open, self.waiting = asyncio.Event(), 0
+        self.open.set()
+
+    async def handle_async_request(self, request):
+        self.waiting += 1
+        await self.open.wait()
+        self.waiting -= 1
+        return await super().handle_async_request(request)
+
+
 @dataclass
 class RankingRun:
     server: FakeServer
@@ -85,13 +100,14 @@ class RankingRun:
     store: RankStore
     reader: CacheReader
     ids: dict[str, str]
+    wire: CrashingTransport | None = None
 
     def probe(self, ship: str) -> ScoutProbeState:
         return self.supervisor.get(self.ids[ship])
 
     async def until_asleep(self) -> None:
         for _ in range(2000):
-            if all(_asleep(self.probe(ship)) for ship in self.ids):
+            if not self.ranker.outbox.pending and all(_asleep(self.probe(ship)) for ship in self.ids):
                 return
             await asyncio.sleep(0)
         raise AssertionError("the probes did not sleep")
@@ -112,7 +128,7 @@ async def _fill_cache(client: Client, cache: SqlFetchCache, server: FakeServer) 
 
 
 @asynccontextmanager
-async def ranking_run(ships: list[str], weights: RankWeights) -> AsyncIterator[RankingRun]:
+async def ranking_run(ships: list[str], weights: RankWeights, transport=CrashingTransport) -> AsyncIterator[RankingRun]:
     """A ranked supervisor with sleeping lasting probes `ships` over `world()`'s markets M1-M3, prices 30 min old."""
     server = world()
     for ship in ships[1:]:
@@ -123,7 +139,8 @@ async def ranking_run(ships: list[str], weights: RankWeights) -> AsyncIterator[R
     server.add_good(MARKETS[1], "COPPER", type="IMPORT", price=200)
     store = StateStore.in_memory()
     cache = SqlFetchCache(store.engine)
-    client, ranked = make_api(CrashingTransport(server)), RankStore(store.engine)
+    wire = transport(server)
+    client, ranked = make_api(wire), RankStore(store.engine)
     await _fill_cache(client, cache, server)
     server.clock.advance(1800)
     ctx = StepContext(client, server.clock, cache=cache, ranked=ranked)
@@ -134,6 +151,6 @@ async def ranking_run(ships: list[str], weights: RankWeights) -> AsyncIterator[R
             supervisor.add(probe)
             ids[ship] = probe.actor_id
         ranker = Ranker(store.engine, supervisor, server.clock, weights, ranked)
-        run = RankingRun(server, supervisor, ranker, ranked, cache.reader, ids)
+        run = RankingRun(server, supervisor, ranker, ranked, cache.reader, ids, wire)
         await run.until_asleep()
         yield run

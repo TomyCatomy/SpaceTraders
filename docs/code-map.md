@@ -211,7 +211,9 @@ Ranked market reads (design: `docs/design/expand.md`, "Ranked market reads"): `a
 (`score.py`, `base.py`: base scores, `assign.py`: queueing and waterline, `stations.py`, `frequent.py`: the boost of markets our ships trade at; live settings
 in `runtime/rank_settings.py`), its cache reads
 (`inputs.py`) and stored base scores and probe floors (`store.py`, which is `StepContext.ranked`); `hq/ranking/` the
-minute service, the stations (`stationing.py`) and the waterline history (table `market_ranking`); HQ
+minute service, the stations (`stationing.py`) and the waterline history (table `market_ranking`). A pass never waits
+for a probe: `outbox.py` posts its queue or station (`Supervisor.post`, taken after the step in flight, which may wait
+minutes for a BACKGROUND API slot) and shows later passes the probe with it taken; in memory only; HQ
 `GET /scouting/ranking`. The probe's side is `actors/scout/ranked.py` (`ScoutProbeState.queue`, `station`); the
 exploration's probe need takes the floor in `actors/explore/needs.py`.
 
