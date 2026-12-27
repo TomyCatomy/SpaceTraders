@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
-from hq.deps import Cache, Services
+from hq.deps import Cache, RunningActors, Services
 from hq.errors import HQError
 from hq.trade_reads import cached_holds, trade_rows
 from runtime.trades import STAGES, Trade, TradeTotals, totals, trade_log
@@ -22,7 +22,7 @@ class Trades(BaseModel):
 
 
 @router.get("/trades", response_model=Trades)
-def get_trades(hq: Services, cache: Cache,
+def get_trades(hq: Services, cache: Cache, actors: RunningActors,
                stage: Annotated[str | None, Query(description=f"one of {', '.join(STAGES)}")] = None,
                since: Annotated[datetime | None, Query(description="last movement from this time on")] = None,
                hours: Annotated[float | None, Query(gt=0, description="last movement in the last this many")] = None,
@@ -36,7 +36,7 @@ def get_trades(hq: Services, cache: Cache,
     since = since or (None if hours is None else hq.clock.now() - timedelta(hours=hours))
     if since is not None and since.tzinfo is None:
         raise HQError(422, "since needs a time zone (e.g. a trailing Z)", "bad_params")
-    found = [t for t in trade_log(trade_rows(cache), cached_holds(cache), hq.dispatcher.actors())
+    found = [t for t in trade_log(trade_rows(cache), cached_holds(cache), actors)
              if _matches(t, since, system, operation_id, ship, good)]
     rows = [t for t in found if stage is None or t.stage == stage]
     stages = {name: count for name in STAGES if (count := sum(t.stage == name for t in found))}

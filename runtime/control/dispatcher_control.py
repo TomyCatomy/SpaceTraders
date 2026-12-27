@@ -14,6 +14,10 @@ class DispatcherControl(Protocol):
     def actors(self) -> list[dict[str, Any]]:
         """Live state of every running (incl. paused) top-level actor, JSON-ready (`Supervisor.snapshot()`)."""
 
+    def live_states(self) -> list[Any]:
+        """The live states themselves (spawned actors too): read only, on the event loop (`copy_state` what a
+        thread is to read)."""
+
     def actor(self, actor_id: str) -> dict[str, Any] | None:
         """One top-level actor's state, live if running, else as stored (finished ones too); None if unknown."""
 

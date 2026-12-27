@@ -47,7 +47,7 @@ async def start_operation(hq: Services, body: StartBody) -> Any:
 
 
 @router.get("/operations", response_model=list[OperationItem])
-def list_operations(hq: Services, status: str | None = None, kind: str | None = None, ship: str | None = None,
+async def list_operations(hq: Services, status: str | None = None, kind: str | None = None, ship: str | None = None,
                     finished: bool = False, include: str | None = None) -> list[dict[str, Any]]:
     """Running operations (paused and waiting ones too, oldest first); `finished=true` adds the finished ones
     (history); filters: `status`, `kind` (or an actor kind, e.g. `contract_plan`), `ship` (a member).
@@ -59,7 +59,7 @@ def list_operations(hq: Services, status: str | None = None, kind: str | None = 
 
 
 @router.get("/operations/{operation_id}", response_model=OperationView)
-def get_operation(hq: Services, operation_id: str) -> dict[str, Any]:
+async def get_operation(hq: Services, operation_id: str) -> dict[str, Any]:
     """One operation, running or finished, with its params, history, loans and the actors it spawned."""
     found = hq.dispatcher.operation(operation_id)
     if found is None:

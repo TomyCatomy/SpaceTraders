@@ -16,7 +16,7 @@ RESULT: dict[str, Any] = {"response_model": CommandResult, "responses": COMMAND_
 
 
 @router.get("")
-def list_sites(hq: Services, cache: Cache, operation: Known) -> list[dict[str, Any]]:
+async def list_sites(hq: Services, cache: Cache, operation: Known) -> list[dict[str, Any]]:
     """The sites of a running operation that has them: ships by role, sale mode, measured rates, and `yields`
     (goods with their share: from the valid cached surveys for MINE, the gases for SIPHON; without surveys the goods
     its ships actually sold per the ledger, source `ledger`; `unknown` if none)."""

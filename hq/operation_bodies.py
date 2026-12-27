@@ -11,7 +11,7 @@ from runtime.control import BuyDetail
 from runtime.control.extraction import Sale
 
 
-def known_operation(hq: Services, operation_id: str) -> dict[str, Any]:
+async def known_operation(hq: Services, operation_id: str) -> dict[str, Any]:
     """The operation the path names, or 404 `unknown_operation` (the dispatcher's records, finished ones too)."""
     found = hq.dispatcher.operation(operation_id)
     if found is None:

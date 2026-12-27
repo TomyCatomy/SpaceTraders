@@ -21,7 +21,7 @@ class DispatcherView(BaseModel):
 
 
 @router.get("/dispatcher", response_model=DispatcherView)
-def get_dispatcher(hq: Services) -> DispatcherView:
+async def get_dispatcher(hq: Services) -> DispatcherView:
     state = hq.dispatcher.scan_state()
     return DispatcherView(actor_id=hq.dispatcher.actor_id, now=hq.clock.now(), scanned_at=state.scanned_at,
                           ships=state.ships, refused=state.refused, policy=state.policy)

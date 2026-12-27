@@ -33,7 +33,7 @@ class ApiUsageRecorder:
 
     def pending(self) -> dict[UsageKey, UsageStats]:
         """What is not flushed yet (a copy)."""
-        return {key: UsageStats(**vars(stats)) for key, stats in self._pending.items()}
+        return {key: UsageStats(**vars(stats)) for key, stats in self._pending.copy().items()}
 
     def flush(self) -> int:
         """Write the pending counts; returns how many rows were touched. On a database error they stay pending."""

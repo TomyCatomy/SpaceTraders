@@ -15,7 +15,7 @@ RESULT: dict[str, Any] = {"response_model": CommandResult, "responses": COMMAND_
 
 
 @router.get("/ships", response_model=list[MemberShip])
-def list_members(hq: Services, operation: Known) -> list[dict[str, Any]]:
+async def list_members(hq: Services, operation: Known) -> list[dict[str, Any]]:
     """The operation's members (role, site, lent) with each ship's fleet state and place."""
     out = []
     for member in operation["ships"]:
