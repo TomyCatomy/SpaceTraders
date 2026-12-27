@@ -14,6 +14,7 @@ from actors.fetch.states import (
     FetchState,
     FetchSupplyChainState,
     FetchWaypointsState,
+    FetchWaypointState,
 )
 from runtime.actor import Outcome, StepContext
 from runtime.cache import SHIPS_LIST_KEY
@@ -56,6 +57,11 @@ async def fetch_waypoints(s: FetchWaypointsState, ctx: StepContext) -> Outcome:
     # One call that fetches every page (idempotent GETs, so a crash part-way just repeats them).
     items, total = await ctx.api.systems.list_waypoints_with_total(s.system, s._count(), s.traits, limit=20)
     s._read(items, total)
+    return _fetched(s, ctx)
+
+
+async def fetch_waypoint(s: FetchWaypointState, ctx: StepContext) -> Outcome:
+    s.result = await ctx.api.systems.get_waypoint(s.system, s.waypoint)
     return _fetched(s, ctx)
 
 

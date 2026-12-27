@@ -36,6 +36,7 @@ class ExplorePhase(StrEnum):
     SAW_WAYPOINTS = "SAW_WAYPOINTS"  # map the next reached system: its waypoints (the gate)
     SAW_GATE = "SAW_GATE"  # its gate's connections
     SAW_NEIGHBOUR = "SAW_NEIGHBOUR"  # a neighbour's waypoints: is its gate built?
+    SAW_RECHECK = "SAW_RECHECK"  # a gate known to be under construction: built by now?
     PLAN = "PLAN"  # take finished legs, trips and orders; map what was reached
     SAW_CREDITS = "SAW_CREDITS"  # decide: buy, scout, send on; spawn
 
@@ -87,7 +88,6 @@ class GateRec(BaseModel):
 class ExploreState(ExploreTiers, ExploreMembers, BaseState):
     kind: Literal["explore"] = "explore"
     phase: ExplorePhase = ExplorePhase.SHIPS
-
     probes: list[str] = []  # the probes it starts with (any system; the first in each system stays there)
     max_probe_price: int = DEFAULT_MAX_PROBE_PRICE
     max_spend: int | None = None  # order no probe that would take `spent` above this
@@ -112,7 +112,7 @@ class ExploreState(ExploreTiers, ExploreMembers, BaseState):
     map_reads: int = 0  # map reads started since the last decision
     fresh: bool = False  # the waypoints read under way asks the server (mapping.py)
     gates_checked: datetime | None = None  # when gates under construction were last queued again
-    rechecked: bool = False  # they were queued since the last decision
+    rechecked: bool = False  # ... since the last decision
     credits: int | None = None
     spent: int = 0
     bought: int = 0

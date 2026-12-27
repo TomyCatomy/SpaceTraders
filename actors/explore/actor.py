@@ -11,6 +11,7 @@ from actors.explore.mapping import (
     recheck,
     saw_gate,
     saw_neighbour,
+    saw_recheck,
     saw_waypoints,
     unmapped,
 )
@@ -106,6 +107,7 @@ class Explore(Actor[ExploreState]):
         ExplorePhase.SHIPS: fetch_ships,
         ExplorePhase.SAW_SHIPS: saw_ships,
         ExplorePhase.SAW_WAYPOINTS: saw_waypoints,
+        ExplorePhase.SAW_RECHECK: saw_recheck,
         ExplorePhase.SAW_GATE: saw_gate,
         ExplorePhase.SAW_NEIGHBOUR: saw_neighbour,
         ExplorePhase.PLAN: plan,
