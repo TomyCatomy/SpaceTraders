@@ -7,7 +7,8 @@ from support.ranking import MARKETS, ranking_run
 
 from actors.explore.needs import needs
 from actors.explore.state import ExploreState, SystemRec
-from actors.market_rank import RankWeights
+from actors.market_rank import Probe, RankWeights, choose
+from actors.scout.probe_state import QueuedRead
 from hq.ranking import Ranker
 from hq.settings import HQSettings
 from runtime.actor import StepContext
@@ -16,25 +17,26 @@ SYSTEM = "X1-TEST"
 STATION = RankWeights(station_fraction=0.25, weight_floor=0.2)
 
 
-async def test_a_tick_queues_reads_on_idle_probes_and_records_the_waterline():
-    async with ranking_run(["P1"], RankWeights()) as run:
+TWO = RankWeights(queue_factor=1, rate_per_minute=2)
+
+
+async def test_a_tick_fills_a_queue_up_to_the_limit_and_records_the_waterline():
+    async with ranking_run(["P1"], TWO) as run:
         found = await run.ranker.tick()
-        [pick] = found.picks
-        assert found.waterline > 0 and found.waterline_market != pick.market
+        assert len(found.picks) == 2 == found.longest and found.waterline > 0
+        assert found.waterline_market not in {k.market for k in found.picks}
         await run.until_asleep()
         state = run.probe("P1")
-        assert (state.reads, state.queued, state.last_market) == (1, None, pick.market)
+        assert (state.reads, state.queue) == (2, []) and state.last_market in {k.market for k in found.picks}
         [row] = run.ranker.history.since(run.server.clock.now() - timedelta(hours=1))
-        assert (row.added, row.waterline) == (1, found.waterline)
+        assert (row.added, row.waterline) == (2, found.waterline)
 
 
-async def test_a_queued_read_is_stored_with_the_probe_and_counts_as_queued():
-    async with ranking_run(["P1"], RankWeights()) as run:
+async def test_queued_reads_count_and_a_paused_probe_is_given_none():
+    async with ranking_run(["P1"], TWO) as run:
         await run.supervisor.pause(run.ids["P1"])
-        await run.supervisor.update(run.ids["P1"], lambda s: setattr(s, "queued", MARKETS[2]))
-        assert run.probe("P1").queued == MARKETS[2]
         found = await run.ranker.tick()
-        assert (found.queued, found.picks) == (1, [])
+        assert (found.picks, found.eligible) == ([], 0) and run.probe("P1").queue == []
 
 
 async def test_the_best_market_gets_its_own_probe_once_another_can_read_the_rest():
@@ -49,6 +51,15 @@ async def test_the_best_market_gets_its_own_probe_once_another_can_read_the_rest
         await run.until_asleep()
         probe = run.probe(stationed[0])
         assert probe.position == probe.station == probe.last_market
+
+
+async def test_a_queued_market_read_by_someone_else_is_dropped():
+    async with ranking_run(["P1"], TWO) as run:
+        [read] = [QueuedRead(market=MARKETS[2], since=run.server.clock.now() - timedelta(hours=2))]
+        found = choose([Probe("a", "P1", SYSTEM, None, (read,), None, True, 9, None)], {MARKETS[2]: 5.0},
+                       {MARKETS[2]: SYSTEM}, {}, RankWeights(queue_factor=0),
+                       {MARKETS[2]: run.server.clock.now()}, run.server.clock.now())
+        assert [reads for _, reads in found.plans] == [[]]
 
 
 async def test_base_scores_are_kept_until_base_hours_pass():

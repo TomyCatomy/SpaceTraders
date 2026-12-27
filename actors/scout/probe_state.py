@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any, ClassVar, Literal
 
-from pydantic import model_validator
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from actors.scout.assign import DEFAULT_REFRESH
 from runtime.leases import ship_lease
@@ -23,6 +23,13 @@ class ProbePhase(StrEnum):
     READ_DONE = "READ_DONE"  # take the read; then the shipyard, if there is one, else move on
     SHIPYARD = "SHIPYARD"  # read the shipyard at the current market
     SHIPYARD_DONE = "SHIPYARD_DONE"  # take the read, move on, wait for the next round
+
+
+class QueuedRead(BaseModel):
+    """A "get there and read" the ranking put on a probe's queue."""
+    model_config = ConfigDict(frozen=True)
+    market: str
+    since: datetime | None = None  # when it was queued: read since (by anyone), it is dropped
 
 
 class ScoutProbeState(BaseState):
@@ -63,9 +70,19 @@ class ScoutProbeState(BaseState):
     last_ships_priced: int | None = None  # ship types with prices in the last shipyard read
     last_problem: str | None = None
     errand: bool = False  # sent after a wanted market (actors/scout/errand.py): raised priority
-    queued: str | None = None  # the read the ranking gave it (actors/scout/ranked.py)
+    queue: list[QueuedRead] = []  # the reads the ranking gave it, the next first (actors/scout/ranked.py)
     station: str | None = None  # the market it stands at, the only one the ranking gives it
-    avoid: str | None = None  # the queued read that just failed: not given again until another succeeded
+    avoid: str | None = None  # the queued read that just failed: not given again until another succeeded, or
+    avoid_until: datetime | None = None  # this time
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_single_read(cls, data: Any) -> Any:
+        """A state stored with the one read the ranking gave it (`queued`): a queue of that."""
+        if not isinstance(data, dict) or "queued" not in data:
+            return data
+        rest = {key: value for key, value in data.items() if key != "queued"}
+        return {**rest, "queue": [{"market": data["queued"]}]} if data["queued"] else rest
 
     @model_validator(mode="before")
     @classmethod
@@ -78,6 +95,9 @@ class ScoutProbeState(BaseState):
         cursor = min(int(data.get("cursor", 0)), len(markets) - 1)
         return {**data, "current": markets[cursor], "visited": markets[:cursor],
                 "balanced": data.get("parent_id") is None}
+
+    def queued_markets(self) -> list[str]:
+        return [read.market for read in self.queue]
 
     def claims(self) -> set[str]:
         return {ship_lease(self.ship)}

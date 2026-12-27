@@ -49,16 +49,17 @@ class Ranker:
         started, now = time.perf_counter(), self.clock.now()
         snapshot = await self._off_loop(self.source.read, now)
         weight, stations = await self._bases(snapshot, now)
-        probes = probes_of(self.supervisor.running(), snapshot)
-        probes = await fill(self.supervisor, self.store, stations, probes, snapshot, self.weights)
+        probes = probes_of(self.supervisor.running(), snapshot, now)
+        probes = await fill(self.supervisor, self.store, stations, probes, snapshot, self.weights, now)
         tiers = tiers_of(self.supervisor)
         found = await self._off_loop(self._rank, snapshot, weight, probes, tiers, now)
         spent = int((time.perf_counter() - started) * 1000)
-        await asyncio.gather(*(queue(self.supervisor, k, k.market in snapshot.shipyards) for k in found.picks))
+        await asyncio.gather(*(queue(self.supervisor, p, reads, snapshot.shipyards) for p, reads in found.plans))
         self.history.add(now, found, spent)
-        log.info("ranked in %d ms: queued %d + %d of %d reads, waterline %.0f (%s), %d unserved, %d/%d stations",
-                 spent, found.queued, len(found.picks), found.eligible, found.waterline, found.waterline_market,
-                 found.unserved, sum(p.station is not None for p in probes), len(stations))
+        log.info("ranked in %d ms: queued %d + %d of %d reads (longest queue %d), waterline %.0f (%s), %d unserved, "
+                 "%d/%d stations", spent, found.queued, len(found.picks), found.eligible, found.longest,
+                 found.waterline, found.waterline_market, found.unserved,
+                 sum(p.station is not None for p in probes), len(stations))
         return found
 
     async def _bases(self, snapshot: Snapshot, now) -> tuple[dict[str, float], list[str]]:
@@ -83,7 +84,8 @@ class Ranker:
         for want in [] if self.board is None else self.board.wants(now):
             score.pop(want.market, None)
         systems = {m.symbol: m.system for m in snapshot.markets}
-        return choose(probes, score, systems, snapshot.coords, self.weights)
+        read_at = {m.symbol: m.read_at for m in snapshot.markets}
+        return choose(probes, score, systems, snapshot.coords, self.weights, read_at, now)
 
     async def run(self) -> None:
         while True:

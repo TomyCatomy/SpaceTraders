@@ -211,7 +211,7 @@ Ranked market reads (design: `docs/design/expand.md`, "Ranked market reads"): `a
 (`score.py`, `base.py`: base scores, `assign.py`: queueing and waterline, `stations.py`), its cache reads
 (`inputs.py`) and stored base scores and probe floors (`store.py`, which is `StepContext.ranked`); `hq/ranking/` the
 minute service, the stations (`stationing.py`) and the waterline history (table `market_ranking`); HQ
-`GET /scouting/ranking`. The probe's side is `actors/scout/ranked.py` (`ScoutProbeState.queued`, `station`); the
+`GET /scouting/ranking`. The probe's side is `actors/scout/ranked.py` (`ScoutProbeState.queue`, `station`); the
 exploration's probe need takes the floor in `actors/explore/needs.py`.
 
 ## `actors/timed_reads/`
