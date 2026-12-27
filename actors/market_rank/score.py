@@ -41,6 +41,9 @@ def scores(markets: Iterable[Market], weight: dict[str, float], jumps: dict[str,
         if m.idle or age < w.min_age or (stopped and m.read_at is not None):
             continue
         away = jumps.get(m.system, w.unreachable)
-        score = weight.get(m.symbol, w.weight_floor) * age / (1 + away / w.jump_half)
+        value = weight.get(m.symbol, w.weight_floor)
+        if m.read_at is None:
+            value = max(value, w.never_weight)
+        score = value * age / (1 + away / w.jump_half)
         found[m.symbol] = score * boost((visits or {}).get(m.symbol, 0), w)
     return found

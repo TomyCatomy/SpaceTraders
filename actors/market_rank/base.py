@@ -3,10 +3,12 @@ The base score of a market (pure, no age, no distance): what one transaction of 
 the best other side within `reach` jumps (margin times the smaller trade volume), from last known prices. Fuel goods
 never count.
 """
+from bisect import bisect_left
 from collections import defaultdict
 from collections.abc import Iterable
 
 from actors.market_rank.score import jumps_from
+from actors.market_rank.weights import RankWeights
 from actors.scout.worth import FUEL_GOODS
 
 Goods = dict[str, list[tuple[str, str, object]]]  # market -> (good, listing, price or None)
@@ -53,9 +55,19 @@ def base_scores(goods: Goods, systems: dict[str, str], links: dict[str, list[str
     return {market: found.get(market, 0.0) for market in systems}
 
 
-def weights_of(base: dict[str, float], floor: float) -> dict[str, float]:
-    """Market -> its queueing weight: `floor` to 1 by the rank of its base score (equal scores, equal weights)."""
-    order = sorted(base.values())
-    rank = {value: i for i, value in enumerate(order)}
-    top = max(1, rank[order[-1]]) if order else 1
-    return {m: floor + (1 - floor) * rank[value] / top for m, value in base.items()}
+def curve(rank: float, w: RankWeights) -> float:
+    """The weight at `rank` (0 .. 1, the share of markets below): `weight_floor` at 0, `weight_mid` at
+    `weight_mid_rank`, 1 at the top, exponential in between."""
+    if rank <= w.weight_mid_rank:
+        return w.weight_floor * (w.weight_mid / w.weight_floor) ** (rank / w.weight_mid_rank)
+    return w.weight_mid ** ((1 - rank) / (1 - w.weight_mid_rank))
+
+
+def weights_of(base: dict[str, float], w: RankWeights) -> dict[str, float]:
+    """Market -> its queueing weight by the rank of its base score among the markets something can be earned at (equal
+    scores, equal weights); the others (0) are not ranked and have the floor."""
+    order = sorted(v for v in base.values() if v > 0)
+    def rank(value: float) -> float:
+        return 1.0 if value == order[-1] else bisect_left(order, value) / bisect_left(order, order[-1])
+
+    return {m: curve(rank(v), w) if v > 0 else w.weight_floor for m, v in base.items()}

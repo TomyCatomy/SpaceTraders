@@ -45,7 +45,7 @@ def test_base_score_pairs_a_good_across_jumps_and_ignores_fuel():
     systems = {"A-1": "A", "B-1": "B", "C-1": "C"}
     found = base_scores(goods, systems, {"A": ["B"], "B": ["A", "C"], "C": ["B"]}, set(), 1)
     assert found == {"A-1": 2000, "B-1": 2000, "C-1": 0}  # C is two jumps from the only source
-    assert weights_of(found, 0.2) == {"A-1": 1.0, "B-1": 1.0, "C-1": 0.2}
+    assert weights_of(found, W) == {"A-1": 1.0, "B-1": 1.0, "C-1": W.weight_floor}
 
 
 def test_stations_are_the_top_fraction_and_an_incumbent_needs_beating_by_the_bonus():

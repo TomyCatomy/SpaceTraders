@@ -4,7 +4,9 @@ Ranking of the probes' market reads (pure, over what `inputs.py` reads from the 
 
     base   = what one transaction of each good could earn with the best other side within `base_reach` jumps
              (`base.py`; worked out every `base_hours`, stored; no age in it)
-    weight = `weight_floor` .. 1 by the rank of the base score
+    weight = by the rank of the base score among the markets something is earned at: `weight_floor` (0.025) the
+             worst (and every other market), `weight_mid` (0.1) above 70% of them, 1 the best; exponential between.
+             A never-read market has `never_weight` at least.
     score  = weight x age / (1 + jumps / jump_half) x frequented
 
 - `frequented`: 1 .. 1 + `frequent_boost` by how often our trading ships traded there lately (`frequent.py`); it never

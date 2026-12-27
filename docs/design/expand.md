@@ -72,7 +72,8 @@ On a real run HQ ranks the probes' reads, and the lasting probes read what the r
 through their shares (`HQ_RANKED_READS=0` turns it off: rotation and the tiers above, as before).
 
     base   = what one transaction of each good could earn with the best other side within 6 jumps (credits)
-    weight = 0.2 .. 1 by the rank of the base score
+    weight = by the rank of the base score among the markets something is earned at: 0.025 the worst, 0.1 above
+             70% of them, 1 the best (exponential in between); the other markets 0.025, a never-read one at least 0.2
     score  = weight x minutes since the last priced read / (1 + jumps to the nearest trading ship / 5) x frequented
     frequented = 1 + 0.25 x min(1, visits / 3)
 
@@ -84,6 +85,12 @@ Once a minute: each idle probe's best read in its system (the flight counted: a 
 the highest scoring up to `360 - reads queued`. A probe holds one read (`ScoutProbeState.queued`): it can only be at
 one market, so fewer than 360 are queued when fewer probes are idle. The **waterline** is the highest score among
 the reads a probe could serve that are left unqueued (`GET /scouting/ranking`, the `ranking` log, the report here).
+
+The weights ask for the best market to be read 40x as often as the worst, and 10x as often as the 70th percentile
+(`weight_floor`, `weight_mid`, `weight_mid_rank`, `never_weight`; all settable while running, as below). Reads follow
+the weights only where reads compete: a system's probe cannot read another system's markets, so a probe alone in a
+quiet system still reads its low-weight ones. In a replay of live data the best 1% of markets were read about 20x as
+often as the worst 5% with few stations filled, and about 35x (10x the 70th percentile) with all of them filled.
 
 **Frequented markets** count up to 1.25x (`actors/market_rank/frequent.py`). `visits` are those of ships with a
 trading hold in the last 6 h, from the ledger's purchases and sales (fuel never counts); one ship's transactions at a

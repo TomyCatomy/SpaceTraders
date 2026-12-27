@@ -80,7 +80,7 @@ class Ranker:
             stations = set(select(base, stations, self.weights))
             await self._off_loop(self.store.save_bases, base, stations, now)
         ordered = sorted(stations, key=lambda m: (-base[m], m))
-        return weights_of(base, self.weights.weight_floor), ordered
+        return weights_of(base, self.weights), ordered
 
     async def _off_loop(self, work, *args):
         return await asyncio.to_thread(work, *args) if self._threaded else work(*args)
