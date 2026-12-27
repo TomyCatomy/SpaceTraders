@@ -9,6 +9,7 @@ from models.systems.market import Market, TradeGood
 from models.systems.shipyard import Shipyard
 from runtime.cache.keys import _LISTINGS
 from runtime.cache.store_fleet import _older
+from runtime.cache.store_trade_records import _append, _market_record, _shipyard_record
 from runtime.cache.views import GoodPrice
 from runtime.cache_tables import (
     MarketGoodRow,
@@ -45,6 +46,7 @@ def _store_market(session: Session, system: str, market: Market, at: datetime) -
     Listings always come from this read; prices only if it has trade goods, else the known ones are kept. A read
     older than the one stored (a retried step) changes nothing.
     """
+    _append(session, [_market_record(t) for t in market.transactions or []])
     row = _fresh_row(session, MarketRow, market.symbol, at)
     if row is None:
         return
@@ -95,6 +97,7 @@ def _store_shipyard(session: Session, system: str, shipyard: Shipyard, at: datet
     Ship types always come from this read; prices and specs only if it has `ships`, else the known ones are kept. A
     read older than the one stored (a retried step) changes nothing.
     """
+    _append(session, [_shipyard_record(t) for t in shipyard.transactions or []])
     row = _fresh_row(session, ShipyardRow, shipyard.symbol, at)
     if row is None:
         return

@@ -1,4 +1,4 @@
-"""Read-only ledger views: credit movements (filtered, grouped) and the price history of markets."""
+"""Read-only history views: credit movements (filtered, grouped), market price history and trade records."""
 from datetime import datetime, timedelta
 from typing import Annotated
 
@@ -8,7 +8,7 @@ from hq.deps import Cache, Services
 from hq.errors import HQError
 from hq.ledger_query import LedgerFilter, entries, groups
 from hq.price_summary import MarketReads, lowest_prices, market_reads
-from runtime.cache import GROUP_KEYS, LedgerEntry, LedgerGroups, PricePoint
+from runtime.cache import GROUP_KEYS, LedgerEntry, LedgerGroups, PricePoint, TradeRecord
 
 router = APIRouter(tags=["cache"])
 Hours = Annotated[float | None, Query(gt=0, description="only the last this many hours (default: all time)")]
@@ -66,6 +66,21 @@ def price_reads(cache: Cache, system: str, since: datetime,
                 ) -> list[MarketReads]:
     """Per market of `system` how many reads it has from `since` on, their span and whether they show no change."""
     return market_reads(cache.price_history(system=system, since=since, limit=None), last)
+
+
+@router.get("/trade-records", response_model=list[TradeRecord])
+def trade_records(hq: Services, cache: Cache, response: Response, agent: str | None = None, ship: str | None = None,
+                  system: str | None = None, hours: Hours = None,
+                  since: Annotated[datetime | None, Query(description="traded from this time on")] = None,
+                  limit: Annotated[int, Query(gt=0, le=20000)] = 500) -> list[TradeRecord]:
+    """Every agent's transactions that market and shipyard reads have listed, newest first: who trades where. Only
+    what our reads saw (a place lists its latest few). `X-Cut: true` says more than `limit` matched."""
+    since = since or _since(hq, hours)
+    if since is not None and since.tzinfo is None:
+        raise HQError(422, "since needs a time zone (e.g. a trailing Z)", "bad_params")
+    rows = cache.trade_records(agent, ship, system, since, limit + 1)
+    response.headers["X-Cut"] = "true" if len(rows) > limit else "false"
+    return rows[:limit]
 
 
 def _since(hq: Services, hours: float | None):

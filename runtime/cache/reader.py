@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from models.systems.shipyard import Shipyard, ShipyardShip
 from runtime.cache.keys import _SHIPYARD_SHIPS
-from runtime.cache.reader_outcomes import _OutcomeReader
+from runtime.cache.reader_trade_records import _TradeRecordReader
 from runtime.cache.views import FirstRead, ShipPrice, ShipyardView
 from runtime.cache_tables import (
     ShipyardRow,
@@ -14,7 +14,7 @@ from runtime.cache_tables import (
 )
 
 
-class CacheReader(_OutcomeReader):
+class CacheReader(_TradeRecordReader):
     """Read-only queries over the cache tables. Cheap to construct; every call opens its own session."""
 
     def shipyard(self, waypoint: str) -> ShipyardView | None:

@@ -63,16 +63,22 @@ history, not a copy of game data: deleting `state.cache.db` loses it.
 Price history (`price_history` table): every priced market read also adds one point per good (a replayed read
 writes the same points); `CacheReader.price_history(market, good, system, since)` lists them, to see how a market
 recovers after we trade it. History too: deleting `state.cache.db` loses it.
+
+Trade records (`trade_records` table): the transactions market and shipyard reads list, every agent's, appended
+by the same stores (one INSERT-or-ignore per read; seeded once from the cached reads);
+`CacheReader.trade_records(agent, ship, system, since)`. History too.
 """
 from runtime.cache.keys import SHIPS_LIST_KEY, waypoints_list_key
 from runtime.cache.ledger_groups import GROUP_KEYS, LedgerGroup, LedgerGroups
 from runtime.cache.reader import CacheReader
 from runtime.cache.reader_history import PricePoint
 from runtime.cache.reader_ledger import Bucket, Earnings, LedgerEntry
+from runtime.cache.reader_trade_records import TradeRecord
 from runtime.cache.sql_cache import SqlFetchCache
 from runtime.cache.views import FirstRead, GoodPrice, system_of
 
 __all__ = [
     "Bucket", "CacheReader", "Earnings", "FirstRead", "GROUP_KEYS", "GoodPrice", "LedgerEntry",
-    "LedgerGroup", "LedgerGroups", "PricePoint", "SHIPS_LIST_KEY", "SqlFetchCache", "system_of", "waypoints_list_key",
+    "LedgerGroup", "LedgerGroups", "PricePoint", "SHIPS_LIST_KEY", "SqlFetchCache", "system_of", "TradeRecord",
+    "waypoints_list_key",
 ]

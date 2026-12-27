@@ -25,9 +25,11 @@ from runtime.cache_tables.systems import (
     WaypointRow,
     WaypointTraitRow,
 )
+from runtime.cache_tables.trade_records import TradeRecordRow
 
 __all__ = [
     "AgentRow", "ConstructionRow", "ContractRow", "JumpCooldownRow", "JumpGateRow", "LedgerRow", "ListSnapshotRow",
     "MarketGoodRow", "MarketRow", "OutcomeRow", "PriceHistoryRow", "ShipRow", "ShipyardRow", "ShipyardShipRow",
-    "SurveyDepositRow", "SupplyChainRow", "SurveyRow", "UTCDateTime", "WaypointRow", "WaypointTraitRow",
+    "SurveyDepositRow", "SupplyChainRow", "SurveyRow", "TradeRecordRow", "UTCDateTime", "WaypointRow",
+    "WaypointTraitRow",
 ]

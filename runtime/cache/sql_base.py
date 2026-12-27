@@ -22,6 +22,7 @@ from runtime.cache.store_fleet import (
 from runtime.cache.store_markets import _store_market, _store_shipyard
 from runtime.cache.store_supply import _store_supply_chain
 from runtime.cache.store_systems import _store_construction, _store_jump_gate, _store_waypoints
+from runtime.cache.store_trade_records import seed_trade_records
 from runtime.cache_tables import (
     ListSnapshotRow,
     MarketRow,
@@ -39,6 +40,7 @@ class _SqlCacheBase:
         self.agent_symbol = agent_symbol
         self.reader = CacheReader(engine)
         self.fleet_changes = 0  # times the fleet's membership changed (a fleet read in flight checks it)
+        seed_trade_records(engine)
 
     def lookup(self, request: Any) -> tuple[Any, datetime] | None:
         if request.kind in ("fetch_market", "fetch_shipyard"):
