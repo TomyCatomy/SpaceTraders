@@ -13,6 +13,7 @@ from scripts.common.haul.hq import HaulHq
 from scripts.common.haul.look import Look
 from scripts.common.haul.model import system_of
 from scripts.common.haul.record import load, save
+from scripts.common.haul.refit import fit
 from scripts.common.haul.sale import Sale
 from scripts.common.haul.settle import settle
 from scripts.common.haul.wanted import Wanted
@@ -38,6 +39,7 @@ class HaulController:
         if mine:
             await self.look.refresh({system_of(s.location.waypoint) for s in mine}, self.now(), cfg)
         await self._finished(cfg)
+        self._refit(cfg)
         if not cfg.enabled:
             for symbol in await give_back(self.hq, mine, self.state.taken, set(self.state.legs)):
                 log.info("%s released", symbol)
@@ -79,6 +81,13 @@ class HaulController:
             if leg.side == "sell":
                 await Sale(self.hq, self.state, self.look, cfg, self.now()).follow(ship, leg, wrong)
             save(self.state, self.path, self.now())  # an order just started is not lost by a stop
+
+    def _refit(self, cfg: HaulConfig) -> None:
+        """Fit the shortfall penalty on the finished trips, this tick's included."""
+        found = fit(self.state.hauls, cfg)
+        if (found is None) != (self.state.penalty is None):
+            log.info("shortfall penalty %s", "off" if found is None else f"on: {found}")
+        self.state.penalty = found
 
     def pause(self) -> float:
         """Seconds to the next tick: short while a sale waits on each transaction, or a ship on a price read."""

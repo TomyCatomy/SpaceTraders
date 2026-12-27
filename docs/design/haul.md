@@ -248,6 +248,24 @@ before the ship arrives and nothing is bought. Trips over 400k on a price over 1
   it, and not at all where HQ takes no asks; then it flies the best leg on what it knows. Works with `timed_reads`
   off. Live that was about 5 asks an hour (42 of 275 trips in 8.7 h). `check_reads: false` turns it off.
 
+## The shortfall penalty (2026-12-27)
+
+Trips made 0.82 of expected (436 trips, 10:37-21:00 UTC), from the price step refit on: before it the too steep buy
+steps had hidden about 10 % of units not bought. All of the shortfall was on the 34 % of trips where another agent
+traded the good at the buy or sale market between our price read and our trade (0.53 of expected; the others 1.00);
+the planned margin of units not bought is 18 % of expected, the sale price 6 %, and the buy price is 6 % better than
+planned. What was known when choosing hardly says who will get there first (recent trades of others, our own past
+there, supply and goods added nothing out of sample), but the leg's duration, size and buy price age do:
+`penalty.py` is a line in them, `refit.py` fits it every tick on the newest `penalty_window` finished trips
+(at least `penalty_min_trips`, since `penalty_since`), weighted by expected profit, slopes not negative and bounded,
+the share within 0 and `penalty_max`. It lowers the expectation reported (`discounted`, "net / corrected" in the
+report); `expected` stays the planner's raw figure, which the next fit needs. Out of sample (fit before 16:09, 191
+trips after): actual / expected 0.80 raw, 0.86 with the age discount alone, 0.94 corrected.
+
+`penalty_rank` (off) also chooses legs by it, in place of the age discount. Replaying 191 purchase decisions it
+changed 19 % of them for no estimated gain (-1 % per ship-hour, -3 % per request), so it is off: a model of the loss
+says little about which other leg would have done better. `penalty: false` turns everything off.
+
 ## Timed reads of the likely next markets
 
 A price the planner ranks on was, live, a median 26-41 min old for the chosen market (p90 146 min), and about 90 min for

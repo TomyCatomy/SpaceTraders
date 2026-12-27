@@ -28,7 +28,7 @@ class LegPlan(BaseModel):
     jump_cost: int
     fuel_cost: int = 0  # the planner does not model fuel
     seconds: int
-    discounted: int | None = None  # of a purchase: its expected profit less the discount for old buy prices
+    discounted: int | None = None  # of a purchase: its expected profit less the likely shortfall
 
 
 class Deal(BaseModel):
@@ -76,4 +76,4 @@ def planned(leg: Leg, universe: Universe, now: float) -> LegPlan:
             arrive_age=None if bought is None else round(arrive[lot.good] - bought.at))
     fare = sum(lot.revenue - lot.cost for lot in leg.lots) - leg.profit
     return LegPlan(goods=goods, jumps=len(leg.via_buy) + len(leg.via_sell), jump_cost=fare, seconds=round(leg.seconds),
-                   discounted=leg.value if leg.buy else None)
+                   discounted=leg.corrected if leg.buy else None)

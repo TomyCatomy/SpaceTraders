@@ -14,7 +14,8 @@ no other automation takes them.
 Submodules: `config`, `model`, `impact`, `claims`, `universe`, `pairs`, `deal`, `plan`,
 `route` (further stops in the same systems),
 `chain` (a leg judged by the trades it starts),
-`floor` (pure); `wanted` (timed reads of the likely next markets),
+`floor`, `penalty` (the expected shortfall of a leg), `refit` (it, from finished trips) (pure);
+`wanted` (timed reads of the likely next markets),
 `hq`, `budget` (the freighters' own HQ budget), `claimed`, `look`, `orders`, `cost`, `fleet`, `controller`,
 `dispatch`, `sale`, `settle`, `carry` (goods a trip could not sell), `record`, `service`;
 `trip` (each haul's plan and actuals), `gap` (their difference by cause, `python -m scripts.haul.gap`).

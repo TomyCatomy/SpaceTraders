@@ -99,7 +99,8 @@ class Dispatch:
     def _planner(self, taken: frozenset, without: frozenset = frozenset()) -> Planner:
         planned = [Flow(*f, planned=True) for leg in self.state.legs.values() for f in leg.flows]
         impact = self.look.impact(self.cfg, planned)
-        return Planner(self.look.universe, impact, self.cfg, self.now.timestamp(), taken, without)
+        return Planner(self.look.universe, impact, self.cfg, self.now.timestamp(), taken, without,
+                       self.state.penalty)
 
     async def _funds(self) -> float:
         read = await self.hq.agent()
@@ -119,7 +120,7 @@ class Dispatch:
         self.state.legs[ship.symbol] = self._running(ship, side, leg, actor_id)
         self.checks.done(ship.symbol)
         claim(self.state.claims, ship.symbol, leg, self.now, self.cfg.claim_hold)
-        aged = f" ({leg.value:,} by price age)" if leg.discount else ""
+        aged = f" ({leg.corrected:,} corrected)" if leg.corrected != leg.profit else ""
         log.info("%s %s %s at %s: expects %s%s in %.0f s", ship.symbol, side, [lot.good for lot in leg.lots],
                  ", ".join([leg.buy, *leg.more]) if leg.buy else leg.sell, f"{leg.profit:,}", aged, leg.seconds)
 
@@ -140,4 +141,4 @@ class Dispatch:
 def _discounted(haul: Haul | None, side: str, leg: Leg) -> int | None:
     """The haul's expected profit less the discounts: what was aboard already, plus a purchase."""
     before = haul and (haul.expected if haul.discounted is None else haul.discounted)
-    return (before or 0) + (leg.value if side == "buy" else 0)
+    return (before or 0) + (leg.corrected if side == "buy" else 0)

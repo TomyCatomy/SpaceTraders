@@ -8,6 +8,7 @@ from scripts.common.haul.deal import fill
 from scripts.common.haul.impact import Impact
 from scripts.common.haul.model import BUYS_FROM, SELLS_TO, Flow, Leg, Lot, Quote, Ship, system_of
 from scripts.common.haul.pairs import by_good, pairs
+from scripts.common.haul.penalty import Penalty, weighted_age
 from scripts.common.haul.route import Router
 from scripts.common.haul.universe import Universe
 
@@ -16,7 +17,8 @@ BEST_PAIRS, SELL_MARKETS = 400, 80
 
 class Planner:
     def __init__(self, universe: Universe, impact: Impact, cfg: HaulConfig, now: float,
-                 claimed: frozenset = frozenset(), without: frozenset = frozenset()):
+                 claimed: frozenset = frozenset(), without: frozenset = frozenset(), penalty: Penalty | None = None):
+        self.penalty = penalty
         self.universe, self.impact, self.cfg, self.now = universe, impact, cfg, now
         self.claimed = claimed  # (system, good, side) other legs have (claims.py)
         self.far = replace(cfg, max_jumps=max(cfg.max_jumps, cfg.widen_jumps))  # the reach of a widened leg
@@ -34,7 +36,7 @@ class Planner:
         if self.far.max_jumps == self.cfg.max_jumps or legs and legs[0].score >= self.cfg.widen_score:
             return legs
         far = replace(self.far, widen_jumps=0)
-        wide = Planner(self.universe, self.impact, far, self.now, self.claimed, self.without)
+        wide = Planner(self.universe, self.impact, far, self.now, self.claimed, self.without, self.penalty)
         found = wide._purchases(ship, funds, avoid)
         if self.cfg.chain > 1:  # the chain's minimum holds for widened legs too
             found = Chain(wide).rank(ship, found, funds)
@@ -72,16 +74,27 @@ class Planner:
         fare = self.universe.fare(ship.waypoint, out[1], self.cfg) + self.universe.fare(buy, way[1], self.cfg)
         profit = sum(lot.revenue - lot.cost for lot in lots) - fare
         ahead = 0.0 if start is None else start - self.now  # a follow-on is planned afresh when its turn comes
-        off = discount(self.cfg, lots, {b.good: b.at for b, _ in goods}, buy_at - ahead)
+        read_at = {b.good: b.at for b, _ in goods}
+        seconds = out[0] + way[0] + self.cfg.overhead
+        short = self._short(lots, read_at, buy_at - ahead, profit, seconds)
+        ranked = short is not None and self.cfg.penalty_rank
+        off = short if ranked else discount(self.cfg, lots, read_at, buy_at - ahead)
         if profit - off < self.floor:
             return None
         flows = [Flow(buy, lot.good, "B", lot.units, buy_at) for lot in lots]
         flows += [Flow(sell, lot.good, "S", lot.units, sell_at) for lot in lots]
         jumps = len(out[1]) + len(way[1])
         requests = 10 + 6 * jumps + 2 * sum(lot.batches for lot in lots)
-        seconds = out[0] + way[0] + self.cfg.overhead
         return Leg(buy, sell, tuple(lots), out[1], way[1], profit, seconds, requests,
-                   (profit - off - self.cfg.request_cost * requests) / seconds, tuple(flows), discount=off)
+                   (profit - off - self.cfg.request_cost * requests) / seconds, tuple(flows), discount=off, short=short)
+
+    def _short(self, lots: list[Lot], read_at: dict[str, float], arrive: float, profit: int,
+               seconds: float) -> int | None:
+        """What a leg like this is likely to fall short of `profit` (penalty.py)."""
+        if self.penalty is None:
+            return None
+        age = weighted_age([(lot.cost, arrive - read_at[lot.good]) for lot in lots])
+        return round(max(0, profit) * self.penalty.share(seconds, profit, age))
 
     def sales_of(self, ship: Ship, cargo: dict[str, int], avoid: set[str] = frozenset(),
                  least: dict[str, float] = {}) -> list[Leg]:

@@ -5,6 +5,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from scripts.common.haul.hq import Detail
+from scripts.common.haul.penalty import Penalty
 from scripts.common.haul.trip import Actual, LegPlan
 from scripts.common.progress import save_record
 
@@ -27,7 +28,7 @@ class Running(BaseModel):
     expected: int  # the haul's expected profit, as planned when it was bought
     requests: int
     cost: int = 0  # what a purchase leg plans to spend
-    discounted: int | None = None  # `expected` less the discount for old buy prices
+    discounted: int | None = None  # `expected` less the likely shortfall
     started_at: datetime
     flows: list[tuple[str, str, str, int, float]] = []  # planned trades: market, good, side, units, when
     also: list[str] = []  # further buy stops
@@ -49,7 +50,7 @@ class Haul(BaseModel):
     sell: str
     goods: list[str]
     expected: int
-    discounted: int | None = None  # ... less the discount for old buy prices
+    discounted: int | None = None  # ... less the likely shortfall (penalty.py, else age.py)
     actual: int  # the ledger of both legs: sales less purchases and jumps
     requests: int
     started_at: datetime
@@ -77,6 +78,7 @@ class State(BaseModel):
     notes: dict[str, str] = {}  # ship -> why it waits
     budget: int = 0  # the size of the `haul` budget last set (budget.py)
     checks: dict[str, Check] = {}  # ship -> what it waits to have read (check.py)
+    penalty: Penalty | None = None  # last fitted on `hauls` (refit.py)
 
     def finish(self, haul: Haul) -> None:
         self.hauls = [*self.hauls, haul][-KEPT:]
@@ -99,9 +101,10 @@ def save(state: State, path: Path, now: datetime) -> None:
 
 def summary(state: State, now: datetime) -> str:
     lines = ["# Haul", "", f"As of {now.isoformat(timespec='seconds')}; since {state.started_at.isoformat()}.", "",
-             "| window | hauls | losses | net | net / expected | per ship-hour | per request (est.) |",
-             "|---|---|---|---|---|---|---|"]
-    lines[3:3] = [f"Haul budget: {state.budget:,}.", ""]
+             "| window | hauls | losses | net | net / expected | net / corrected | per ship-hour "
+             "| per request (est.) |",
+             "|---|---|---|---|---|---|---|---|"]
+    lines[3:3] = [f"Haul budget: {state.budget:,}.", "", f"Shortfall penalty: {state.penalty or 'none'}.", ""]
     ships = {h.ship for h in state.hauls} | set(state.legs)
     for name, hours in (("1 h", 1.0), ("6 h", 6.0), ("all", None)):
         span = (now - state.started_at).total_seconds() / 3600
@@ -109,8 +112,10 @@ def summary(state: State, now: datetime) -> str:
         done = [h for h in state.hauls if hours is None or (now - h.finished_at).total_seconds() <= hours * 3600]
         net, expected = sum(h.actual for h in done), sum(h.expected for h in done)
         planned = sum(h.actual for h in done if not h.leftover)  # a leftover lot had no plan
+        corrected = sum(h.expected if h.discounted is None else h.discounted for h in done)
         lines.append(f"| {name} | {len(done)} | {sum(h.actual < 0 for h in done)} | {net:,} | "
-                     f"{planned / expected if expected else 0:.2f} | {net / span / max(1, len(ships)):,.0f} | "
+                     f"{planned / expected if expected else 0:.2f} | {planned / corrected if corrected else 0:.2f} | "
+                     f"{net / span / max(1, len(ships)):,.0f} | "
                      f"{net / max(1, sum(h.requests for h in done)):,.0f} |")
     lines += ["", "## Running", ""] + [f"- {ship}: {leg.side} {', '.join(leg.goods)} -> "
                                        f"{leg.buy if leg.side == 'buy' else leg.sell}" for ship, leg in
