@@ -22,8 +22,8 @@ Meanwhile about 160 disjoint (market, good) pairs across systems were each worth
   counting only the units that fetch at least the floor of "Selling: the floor".
 - An empty one takes the (buy market, sell market) pair with the highest `(profit - request_cost x requests) /
   seconds`, reposition included, up to `max_jumps` (4) away, the hold filled with several goods, tranche by tranche.
-- Prices move with our trades (buying 7-12 % per `tradeVolume`, selling 4 %) and recover with a 75 min half-life,
-  fitted from our ledger and price history. Trades made and planned by every ship count.
+- Prices move with our trades (buying 6-9 % per `tradeVolume`, selling 2.5 %; "The price steps" below) and recover
+  with a 75 min half-life, fitted from our ledger and price history. Trades made and planned by every ship count.
 - **Claims** (`claims.py`): one ship per (system, good, side) until `claim_hold` (1 h) after its trade. The price
   model alone did not keep ships apart (below). A purchase never uses a claimed good; a sale of cargo aboard counts
   30 % less where another ship has the claim.
@@ -115,6 +115,53 @@ that bought nothing after the price passed the ceiling (-205k, jumps only).
 
 Open: most of the rest is a quote that was wrong on arrival (AI_MAINFRAMES 44k quoted, 24k then 16k; -545k) or a thin
 margin eaten by jumps. Typical moves match the model (sales: median 2 %, p90 5 % a `tradeVolume`), the tail does not.
+
+## The price steps (refit 2026-12-27)
+
+The planner was too pessimistic: over 3 h (75 trips) it expected to buy 5.9 % above the last seen price and paid 1.3 %
+under it; sales were expected 4.0 % and came 2.9 % under it. The refit separates the steps from the quote's age.
+
+**Steps.** From consecutive transactions (under 2 min apart) of one ship, market and good in the ledger, 22nd to
+27th, the price move as a share of `units / tradeVolume` (moves clipped at 30 %). Fit: before 2026-12-27 05:30.
+Test: after it.
+
+| per `tradeVolume` | was | fit: mean / median | test: mean / median | now |
+|---|---|---|---|---|
+| buy, tradeVolume <= 20 | 0.12 | 0.093 / 0.097 | 0.109 / 0.111 (3 pairs) | 0.09 |
+| buy, <= 60 | 0.09 | 0.076 / 0.079 | 0.060 / 0.056 (85) | 0.075 |
+| buy, above | 0.07 | 0.059 / 0.064 | 0.047 / 0.048 (212) | 0.06 |
+| sell | 0.04 | 0.027 / 0.019 | 0.027 / 0.023 (374) | 0.025 |
+
+Out of sample, the mean absolute error of one transaction's move fell from 2.2 % to 1.7 % (buys; bias +1.9 % to
++1.0 %) and from 1.65 % to 1.04 % (sales; bias +1.0 % to -0.2 %). Over the 94 hauls planned in the test window,
+predicted against paid for the units actually traded (the price model replayed with the quote the plan used):
+
+| | was | now |
+|---|---|---|
+| purchase cost, total over (154 goods) | +6.5 % | +5.7 % |
+| ... of it the steps (from the actual first price) | +2.2 % | +1.3 % |
+| sale revenue, total (68 goods) | -1.7 % | -0.4 % |
+| sale less purchase per haul: mean absolute error (43 hauls) | 72,700 | 57,500 |
+
+No purchase in the window would have passed the new, lower price ceiling.
+
+**The quote's age, not fitted.** The rest of the purchase error is in the first transaction's price: the quote the
+plan used was 2.6 % (median; 4 % by value) above what the first lot then cost, and more the older it was (nothing under
+5 min, 2 % at 5-60 min, 5-8 % beyond). The model expects no such fall. It is not our own recovery as modelled: a
+longer or shorter `half_life` changes little (longer is worse), so `half_life` stays. Untouched prices had a median
+drift of 0 on the 22nd to 26th and -1.5 to -3 % over 1-2 h on the 27th: one day, too little to fit. Also, only
+purchases that happened are counted: a price that had risen past the ceiling bought nothing, which biases this down.
+`age_haircut` (live: 0.003) would gain 0.3 % at 0 on this window: left alone.
+
+**Open.** The buy step depends more on the market's supply than on the `tradeVolume`: LIMITED about 10 %, MODERATE 7 %,
+HIGH 4 %, ABUNDANT 3 %. The planner's quotes do not carry supply. The newest day's steps were also below the fit.
+
+**Effect on choices** (the planner on the live map with 8 freighters, now and on the prices of 2-12 h before): the top
+leg stayed the same for 6-7 of 8 ships; it expects 9-45 % more and often a fuller hold. Single legs expecting 50,000
+or more rose from 2,407 to 2,628 (now) and 55 to 65 (4 h before). Chains of the best 60 first legs reaching
+`chain_min_profit` stayed at 480 of 480 while spreads were plentiful and rose from 249 to 296 and 148 to 187 where
+they were thin. Ceilings are lower too (they rest on the planned last tranche), so a market that moves more than the
+step stops a purchase earlier.
 
 ## Backtest
 

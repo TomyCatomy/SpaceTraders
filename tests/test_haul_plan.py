@@ -12,7 +12,7 @@ from scripts.common.haul.orders import buy_order, sell_order
 from scripts.common.haul.plan import Planner
 from scripts.common.haul.universe import Universe
 
-CFG = HaulConfig(age_haircut=0.0, min_profit=1_000, half_life=3600.0)
+CFG = HaulConfig(age_haircut=0.0, min_profit=1_000, half_life=3600.0, buy_step=0.07)  # the step asserted below
 NOW = 100_000.0
 
 

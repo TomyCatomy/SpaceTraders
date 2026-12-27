@@ -10,7 +10,7 @@ from scripts.common.haul.plan import Planner
 from scripts.common.haul.record import Haul, State
 from scripts.common.haul.universe import Universe
 
-CFG = HaulConfig(age_haircut=0.0, request_cost=0, ship_value=1.0)
+CFG = HaulConfig(age_haircut=0.0, request_cost=0, ship_value=1.0, sell_step=0.04)  # the step the sales below assume
 NOW = 100_000.0
 BUY, HERE, FAR = "X1-A-B", "X1-A-S", "X1-A-F"
 

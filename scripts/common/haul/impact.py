@@ -1,6 +1,6 @@
 """How our own trades move prices, and how they recover.
 
-A transaction of `tradeVolume` units moves a price by a step (fitted from our ledger: buying 5-10 %, selling 2 %) and
+A transaction of `tradeVolume` units moves a price by a step (fitted from our ledger: buying 6-9 %, selling 2.5 %) and
 the move decays with a half-life (about 75 min). A price read at `at` already carries the trades made before it, so
 the price expected at `when` is the read one with the move at `at` taken out and the move at `when` put in. Planned
 trades of other ships count as flows too: that keeps the ships off each other's markets."""
