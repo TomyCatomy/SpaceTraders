@@ -5,6 +5,7 @@ from datetime import datetime
 from functools import partial
 
 from scripts.common.haul.carry import close_sold, split
+from scripts.common.haul.check import Checks
 from scripts.common.haul.claims import claim, claimed, prune
 from scripts.common.haul.config import HaulConfig
 from scripts.common.haul.cost import fill_costs
@@ -21,8 +22,9 @@ log = logging.getLogger("haul")
 
 
 class Dispatch:
-    def __init__(self, hq: HaulHq, state: State, look: Look, cfg: HaulConfig, now: datetime, tagged: bool = False):
-        self.hq, self.state, self.look, self.cfg, self.now = hq, state, look, cfg, now
+    def __init__(self, hq: HaulHq, state: State, look: Look, cfg: HaulConfig, now: datetime, checks: Checks,
+                 tagged: bool = False):
+        self.hq, self.state, self.look, self.cfg, self.now, self.checks = hq, state, look, cfg, now, checks
         self.tagged = tagged  # purchases draw from the haul budget (budget.py)
 
     async def run(self, free: list[Vessel]) -> None:
@@ -63,6 +65,9 @@ class Dispatch:
                 return  # the note says why it holds
             log.info("%s idle at %s: %d trade pairs in reach, none worth a leg", ship.symbol, ship.waypoint,
                      planner.reachable)
+        elif await self.checks.hold(ship.symbol, legs[0], self.cfg, self.now):
+            self.state.notes[ship.symbol] = f"waiting for a price read before buying at {legs[0].buy}"
+            return
         await self._start(ship, "buy", legs, partial(buy_order, tagged=self.tagged))
 
     async def _haul(self, symbol: str, cargo: dict[str, int]) -> Haul:
@@ -112,9 +117,11 @@ class Dispatch:
             return
         self.state.notes.pop(ship.symbol, None)
         self.state.legs[ship.symbol] = self._running(ship, side, leg, actor_id)
+        self.checks.done(ship.symbol)
         claim(self.state.claims, ship.symbol, leg, self.now, self.cfg.claim_hold)
-        log.info("%s %s %s at %s: expects %s in %.0f s", ship.symbol, side, [lot.good for lot in leg.lots],
-                 ", ".join([leg.buy, *leg.more]) if leg.buy else leg.sell, f"{leg.profit:,}", leg.seconds)
+        aged = f" ({leg.value:,} by price age)" if leg.discount else ""
+        log.info("%s %s %s at %s: expects %s%s in %.0f s", ship.symbol, side, [lot.good for lot in leg.lots],
+                 ", ".join([leg.buy, *leg.more]) if leg.buy else leg.sell, f"{leg.profit:,}", aged, leg.seconds)
 
     def _running(self, ship: Ship, side: str, leg: Leg, actor_id: str) -> Running:
         haul = self.state.open.get(ship.symbol)
@@ -122,8 +129,15 @@ class Dispatch:
                        also=list(leg.more) or (haul.also if haul else []),
                        goods=[lot.good for lot in leg.lots],
                        expected=(haul.expected if haul else 0) + (leg.profit if side == "buy" else 0),
+                       discounted=_discounted(haul, side, leg),
                        requests=leg.requests if side == "sell" else max(8, leg.requests // 2),
                        stage="look" if side == "sell" else "",
                        cost=sum(lot.cost for lot in leg.lots), started_at=self.now,
                        plan=planned(leg, self.look.universe, self.now.timestamp()),
                        flows=[(f.market, f.good, f.side, f.units, f.at) for f in leg.flows])
+
+
+def _discounted(haul: Haul | None, side: str, leg: Leg) -> int | None:
+    """The haul's expected profit less the discounts: what was aboard already, plus a purchase."""
+    before = haul and (haul.expected if haul.discounted is None else haul.discounted)
+    return (before or 0) + (leg.value if side == "buy" else 0)

@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from scripts.common.haul.budget import HaulBudget
+from scripts.common.haul.check import Checks
 from scripts.common.haul.config import HaulConfig
 from scripts.common.haul.dispatch import Dispatch
 from scripts.common.haul.fleet import give_back, haulers, take
@@ -26,6 +27,7 @@ class HaulController:
         self.state = load(path, now())
         self.look = Look(hq)
         self.wanted = Wanted(hq, self.look)
+        self.checks = Checks(hq, self.state, self.look)
         self.budget = HaulBudget(hq)
 
     async def tick(self) -> bool:
@@ -56,7 +58,9 @@ class HaulController:
         tagged = await self.budget.keep(cfg, len(ours), self.state)
         if mine:
             await self.wanted.reread([s.symbol for s in free], self.now())
-            await Dispatch(self.hq, self.state, self.look, cfg, self.now(), tagged).run(free)
+            await self.checks.settle([s.symbol for s in free], self.now())
+            await Dispatch(self.hq, self.state, self.look, cfg, self.now(), self.checks, tagged).run(free)
+            await self.checks.publish()  # what is no longer waited for is forgotten
             await self.budget.note_waiting(self.state)
             await self.wanted.publish(self.state, mine, cfg, self.now())
         save(self.state, self.path, self.now())
@@ -77,6 +81,8 @@ class HaulController:
             save(self.state, self.path, self.now())  # an order just started is not lost by a stop
 
     def pause(self) -> float:
-        """Seconds to the next tick: short while a sale waits on each transaction."""
+        """Seconds to the next tick: short while a sale waits on each transaction, or a ship on a price read."""
         cfg = self.settings()
-        return cfg.sale_tick_seconds if any(leg.stage for leg in self.state.legs.values()) else cfg.tick_seconds
+        waiting = any(leg.stage for leg in self.state.legs.values())
+        waiting = waiting or any(check.waiting for check in self.state.checks.values())
+        return cfg.sale_tick_seconds if waiting else cfg.tick_seconds

@@ -18,6 +18,8 @@ class GoodPlan(BaseModel):
     sell: float
     sell_read: int | None = None
     sell_age: int | None = None
+    market: str | None = None  # where it is bought
+    arrive_age: int | None = None  # the buy price's age on arrival
 
 
 class LegPlan(BaseModel):
@@ -26,6 +28,7 @@ class LegPlan(BaseModel):
     jump_cost: int
     fuel_cost: int = 0  # the planner does not model fuel
     seconds: int
+    discounted: int | None = None  # of a purchase: its expected profit less the discount for old buy prices
 
 
 class Deal(BaseModel):
@@ -60,7 +63,7 @@ def planned(leg: Leg, universe: Universe, now: float) -> LegPlan:
     def read(side: str, good: str) -> Quote | None:
         return universe.quotes.get(markets.get((side, good)), {}).get(good)
 
-    goods = {}
+    goods, arrive = {}, {f.good: f.at for f in leg.flows if f.side == "B"}
     for lot in leg.lots:
         bought, sold = read("B", lot.good), read("S", lot.good)
         units = max(1, lot.units)
@@ -68,6 +71,9 @@ def planned(leg: Leg, universe: Universe, now: float) -> LegPlan:
             units=lot.units, sell=round(lot.revenue / units, 2),
             sell_read=sold and sold.sell, sell_age=None if sold is None else round(now - sold.at),
             buy=None if bought is None else round(lot.cost / units, 2),
-            buy_read=bought and bought.buy, buy_age=None if bought is None else round(now - bought.at))
+            buy_read=bought and bought.buy, buy_age=None if bought is None else round(now - bought.at),
+            market=bought and bought.market,
+            arrive_age=None if bought is None else round(arrive[lot.good] - bought.at))
     fare = sum(lot.revenue - lot.cost for lot in leg.lots) - leg.profit
-    return LegPlan(goods=goods, jumps=len(leg.via_buy) + len(leg.via_sell), jump_cost=fare, seconds=round(leg.seconds))
+    return LegPlan(goods=goods, jumps=len(leg.via_buy) + len(leg.via_sell), jump_cost=fare, seconds=round(leg.seconds),
+                   discounted=leg.value if leg.buy else None)

@@ -232,6 +232,22 @@ Each haul in `haul.json` records what was assumed and what happened (`trip.py`; 
 (bought or sold other than planned, at the planned prices), jumps, fuel, and goods the plan did not have. Hauls from
 before the record (no `plan` or `traded`) are left out.
 
+## Old buy prices
+
+Live (2026-12-27 06:00-14:00, 281 trips), actual / expected by the age of the buy price when planned: under 15 min
+1.06, 15 min-1 h 1.03, 1-2 h 0.88, 2-4 h 0.79; the sale price's age mattered little. The buy price is over the ceiling
+before the ship arrives and nothing is bought. Trips over 400k on a price over 1 h old made 0.69 of expected.
+
+- **Discount** (`age.py`). A lot's margin counts for less by the age of its buy price **on arrival**: nothing up to
+  `buy_age_grace` (30 min), then `buy_age_loss` (12 %) an hour, `buy_age_loss_max` (20 %) at most. Scores, chains and
+  `min_profit` use the discounted value (`Leg.value`); `expected` stays undiscounted, with `discounted` beside it in
+  the haul and its plan (and each good's `market` and `arrive_age`, to refit from). `buy_age_loss_max: 0` turns it off.
+- **Check** (`check.py`). The best leg expecting over `check_profit` (400k) with a buy price over `check_age` (1 h)
+  old is not started at once: the market is asked for (`PUT /scouting/wanted/haul-check`, required), and the ship plans
+  again when it is read. It waits `check_wait` (180 s) at most, 30 s where no probe is sent and no ship there has read
+  it, and not at all where HQ takes no asks; then it flies the best leg on what it knows. Works with `timed_reads`
+  off. Live that was about 5 asks an hour (42 of 275 trips in 8.7 h). `check_reads: false` turns it off.
+
 ## Timed reads of the likely next markets
 
 A price the planner ranks on was, live, a median 26-41 min old for the chosen market (p90 146 min), and about 90 min for

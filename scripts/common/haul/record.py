@@ -27,11 +27,20 @@ class Running(BaseModel):
     expected: int  # the haul's expected profit, as planned when it was bought
     requests: int
     cost: int = 0  # what a purchase leg plans to spend
+    discounted: int | None = None  # `expected` less the discount for old buy prices
     started_at: datetime
     flows: list[tuple[str, str, str, int, float]] = []  # planned trades: market, good, side, units, when
     also: list[str] = []  # further buy stops
     stage: str = ""  # of a sale: "look" (the way and a price read), then "lot" (a transaction); "": a whole order
     plan: LegPlan | None = None  # what choosing it assumed (trip.py)
+
+
+class Check(BaseModel):
+    """A ship waiting for buy prices to be read before it commits (check.py)."""
+    asked_at: datetime
+    until: datetime
+    asked: set[str] = set()  # markets asked for, ever
+    waiting: set[str] = set()  # ... and still awaited
 
 
 class Haul(BaseModel):
@@ -40,6 +49,7 @@ class Haul(BaseModel):
     sell: str
     goods: list[str]
     expected: int
+    discounted: int | None = None  # ... less the discount for old buy prices
     actual: int  # the ledger of both legs: sales less purchases and jumps
     requests: int
     started_at: datetime
@@ -66,6 +76,7 @@ class State(BaseModel):
     avoid: dict[str, datetime] = {}  # "ship market" -> not tried again before
     notes: dict[str, str] = {}  # ship -> why it waits
     budget: int = 0  # the size of the `haul` budget last set (budget.py)
+    checks: dict[str, Check] = {}  # ship -> what it waits to have read (check.py)
 
     def finish(self, haul: Haul) -> None:
         self.hauls = [*self.hauls, haul][-KEPT:]

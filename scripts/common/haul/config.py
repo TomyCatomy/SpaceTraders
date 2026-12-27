@@ -57,6 +57,13 @@ class HaulConfig:
     timed_price_age: float = 48 * 3600.0  # a price this old still ranks a market among them
     timed_horizon: float = 1800.0  # decisions further ahead are not asked for yet
     timed_replan: float = 120.0  # a running leg's markets are ranked again this often
+    buy_age_grace: float = 1800.0  # seconds old a buy price may be on arrival before its margin is discounted (age.py)
+    buy_age_loss: float = 0.12  # share of the margin expected lost per hour beyond that (fitted) ...
+    buy_age_loss_max: float = 0.20  # ... and at most (0: no discount)
+    check_reads: bool = True  # have a big leg's old buy price read before flying to it (check.py)
+    check_profit: int = 400_000  # a purchase leg expecting more than this is big ...
+    check_age: float = 3600.0  # ... and its price old beyond this many seconds
+    check_wait: float = 180.0  # a ship waits at most this long for the reads
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)

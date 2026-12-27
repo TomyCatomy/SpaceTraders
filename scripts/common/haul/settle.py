@@ -23,9 +23,9 @@ async def settle(hq: HaulHq, state: State, ship: str, failed: str | None, now: d
     held, aboard = state.open.pop(ship, None), None
     if leg.side == "buy" and held is not None and blank(held):
         held, aboard = None, held  # only carried goods aboard: the purchase is a new haul
-    haul = held or Haul(ship=ship, buy=leg.buy, sell=leg.sell, goods=leg.goods,
-                                              also=leg.also, expected=leg.expected, actual=0, requests=0,
-                                              started_at=leg.started_at, finished_at=now, traded=Actual())
+    haul = held or Haul(ship=ship, buy=leg.buy, sell=leg.sell, goods=leg.goods, also=leg.also,
+                        expected=leg.expected, discounted=leg.discounted, actual=0, requests=0,
+                        started_at=leg.started_at, finished_at=now, traded=Actual())
     haul.actual, haul.requests, haul.finished_at = haul.actual + money, haul.requests + requests, now
     _record(haul, leg, rows)
     idle = not trades and leg.stage != "look"  # a look only reads the price
@@ -68,5 +68,6 @@ def _join(haul: Haul, leg: Running) -> None:
     """A further purchase into an open haul: one record until all of it is sold. Its plan covers only a part, so it is
     left out of the gap report."""
     haul.buy, haul.sell, haul.also, haul.expected = leg.buy, leg.sell, leg.also, leg.expected
+    haul.discounted = leg.discounted
     haul.goods = sorted({*haul.goods, *leg.goods})
     haul.refused, haul.tries, haul.plan = [], 0, None
