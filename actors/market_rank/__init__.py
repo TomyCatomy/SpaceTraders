@@ -4,21 +4,22 @@ Ranking of the probes' market reads (pure, over what `inputs.py` reads from the 
 
     base   = what one transaction of each good could earn with the best other side within `base_reach` jumps
              (`base.py`; worked out every `base_hours`, stored; no age in it)
-    weight = by the rank of the base score among the markets something is earned at: `weight_floor` (0.025) the
-             worst (and every other market), `weight_mid` (0.1) above 70% of them, 1 the best; exponential between.
-             A never-read market has `never_weight` at least.
-    score  = weight x age / (1 + jumps / jump_half) x frequented
+    weight = (best_interval / median_interval) ^ (2 x (1 - rank)), `rank` that of the base score among the markets
+             something is earned at (`base_curve.py`): 1 the best, 1/4.5 the median, 1/20 the worst and the others
+    target = best_interval / weight x (1 + jumps / jump_half) / (the same at the median jumps) / frequented,
+             at least `best_interval`: minutes between reads (40 the best, 180 the median at the typical distance)
+    score  = age / target; only a read that is due (1 or more) is queued
 
 - `frequented`: 1 .. 1 + `frequent_boost` by how often our trading ships traded there lately (`frequent.py`); it never
   lowers a score and leaves base scores and stations alone.
-
-- `age`: minutes since the market's prices were last read; never read (or, at a shipyard, no ship prices): `never_age`.
+- `age`: minutes since the market's prices were last read; never read (or, at a shipyard, no ship prices): `never_age`
+  against a target of `best_interval`, so those come first.
 - `jumps`: from the nearest trading ship (cargo hold of `trading_cargo` or more) over built gates; none: `unreachable`.
 - A market read once that trades fuel goods only is never scored; nor any read one once the refresh tiers stop
   reading (scripts/expand/tiers/, near the reset).
 
-So a score is in "minutes the best market next to a trading ship has gone unread", and starvation needs no rule of its
-own: age grows until any market comes first.
+So a score says how late a read is, and starvation needs no rule of its own: age grows until any market comes first.
+Short of probes or requests, every interval stretches by about the waterline; with spare ones, nothing is read early.
 
 The top `station_fraction` markets by base score each get a probe of their own (`stations.py`): it stands there and
 reads only that market, when the ranking queues it. The exploration is told how many probes a system needs for this

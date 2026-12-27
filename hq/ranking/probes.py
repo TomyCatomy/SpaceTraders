@@ -30,5 +30,5 @@ def queue(outbox: Outbox, probe: Probe, reads: list[QueuedRead], yards: set[str]
     outbox.post(probe.key, lambda state: plan(state, known, reads, yards))
 
 
-def station(outbox: Outbox, key: str, market: str | None, yards: set[str], now: datetime) -> None:
-    outbox.post(key, lambda state: post(state, market, yards, now))
+def station(outbox: Outbox, key: str, market: str | None, yards: set[str]) -> None:
+    outbox.post(key, lambda state: post(state, market, yards))

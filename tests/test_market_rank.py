@@ -1,6 +1,8 @@
 """The ranking's formula, base scores, stations and queueing (pure)."""
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from actors.market_rank import Market, Probe, RankWeights, base_scores, choose, floors, released, scores, select
 from actors.market_rank.base import weights_of
 from actors.market_rank.inputs import Price
@@ -27,11 +29,12 @@ def queues(found) -> dict[str, list[str]]:
     return {p.ship: [r.market for r in reads] for p, reads in found.plans}
 
 
-def test_score_is_weight_times_age_discounted_by_jumps_from_a_trading_ship():
-    found = scores([market("S-A-1"), market("T-1", "T"), market("U-1", "U"), market("I", idle=True),
-                    market("J", age=0.5), market("N", age=None)],
-                   {"S-A-1": 1.0, "T-1": 1.0, "U-1": 0.5}, {"S-A": 0, "T": 5}, None, NOW, W)
-    assert found == {"S-A-1": 60, "T-1": 30, "U-1": 0.5 * 60 / 7, "N": 0.2 * W.never_age}
+def test_the_score_is_age_over_the_target_discounted_by_jumps_beyond_the_typical():
+    markets = [market("S-A-1", age=360), market("T-1", "T", age=360), market("U-1", "U", age=1120),
+               market("I", age=360, idle=True), market("J", age=30), market("N", age=None)]
+    found = scores(markets, {"S-A-1": 1.0, "T-1": 1.0, "U-1": 0.5, "J": 1.0}, {"S-A": 0, "T": 5}, None, NOW, W)
+    # typical: 0 jumps; J is not due yet; U-1 has no way to a trading ship (30 jumps)
+    assert found == {"S-A-1": 9, "T-1": 4.5, "U-1": 2, "N": W.never_age / W.best_interval}
 
 
 def test_stopped_tiers_leave_only_the_never_read():
@@ -50,7 +53,7 @@ def test_base_score_pairs_a_good_across_jumps_and_ignores_fuel():
     systems = {"A-1": "A", "B-1": "B", "C-1": "C"}
     found = base_scores(goods, systems, {"A": ["B"], "B": ["A", "C"], "C": ["B"]}, set(), 1)
     assert found == {"A-1": 2000, "B-1": 2000, "C-1": 0}  # C is two jumps from the only source
-    assert weights_of(found, W) == {"A-1": 1.0, "B-1": 1.0, "C-1": W.weight_floor}
+    assert weights_of(found, W) == {"A-1": 1.0, "B-1": 1.0, "C-1": pytest.approx((40 / 180) ** 2)}
 
 
 def test_stations_are_the_top_fraction_and_an_incumbent_needs_beating_by_the_bonus():

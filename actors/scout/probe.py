@@ -80,6 +80,9 @@ async def read(s: ScoutProbeState, ctx: StepContext) -> Outcome:
     _begin(s, ctx)
     if errand.elsewhere(s, ctx):
         return ProbePhase.TRAVEL
+    if ranked.read_meanwhile(s, ctx):
+        s.checked = s.current
+        return move_on(s, ctx)
     return Call(FetchMarketState(system=s.system, waypoint=s.current, max_age=None), then=ProbePhase.READ_DONE)
 
 

@@ -1,6 +1,5 @@
 """Keeping the stations filled: which probe stands where, and what the exploration is told it needs."""
 from collections import defaultdict
-from datetime import datetime
 
 from actors.market_rank import Probe, RankStore, RankWeights, Snapshot, floors, released
 from hq.ranking.outbox import Outbox
@@ -37,11 +36,11 @@ def moves(stations: list[str], probes: list[Probe], systems: dict[str, str], rea
 
 
 def fill(outbox: Outbox, store: RankStore, stations: list[str], probes: list[Probe], snapshot: Snapshot,
-         w: RankWeights, now: datetime) -> None:
+         w: RankWeights) -> None:
     """Post the stationing and releasing of probes, store the floors."""
     systems = {m.symbol: m.system for m in snapshot.markets}
     readable = {m.symbol for m in snapshot.markets if not m.idle}
     changes, floor = moves([m for m in stations if m in systems], probes, systems, readable, w)
     store.save_floor(floor)
     for probe, market in changes:
-        station(outbox, probe.key, market, snapshot.shipyards, now)
+        station(outbox, probe.key, market, snapshot.shipyards)

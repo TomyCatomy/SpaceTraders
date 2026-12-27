@@ -1,18 +1,18 @@
 """A lasting probe while the market reads are ranked: it goes to and reads its queue, sleeps with an empty one."""
-from datetime import UTC, datetime
+from datetime import timedelta
 
 import pytest
 from support.ranking import MARKETS, Watched, ranked_world, reads, run_ranked
 
 from actors.scout import ScoutProbe, ScoutProbeState
-from actors.scout.probe_state import ProbePhase
+from actors.scout.probe_state import ProbePhase, QueuedRead
 from actors.scout.ranked import plan, post
 from harness.crash import Crash, run_actor, stored_claims
+from runtime.cache import SqlFetchCache
 from runtime.state import Status
 from runtime.store import StateStore
 
 M = MARKETS
-NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 def lasting(**kwargs) -> ScoutProbeState:
@@ -28,11 +28,11 @@ def test_the_market_under_way_stays_first_and_what_was_read_stays_gone():
     assert state.queued_markets() == [M[2], M[1]]
 
 
-def test_a_station_leaves_the_market_under_way_and_the_station():
+def test_a_station_leaves_only_the_market_under_way_until_the_station_is_due():
     state = lasting(queue=reads(M[0], M[1]), current=M[0], phase=ProbePhase.ARRIVED)
-    post(state, M[2], set(), NOW)
-    assert (state.station, state.queued_markets()) == (M[2], [M[0], M[2]])
-    post(state, None, set(), NOW)
+    post(state, M[2], set())
+    assert (state.station, state.queued_markets()) == (M[2], [M[0]])
+    post(state, None, set())
     assert (state.station, state.queued_markets()) == (None, [M[0]])
 
 
@@ -64,6 +64,17 @@ async def test_a_read_that_failed_is_not_given_again_at_once():
     assert (final.queue, final.avoid) == ([], M[1]) and final.avoid_until > server.clock.now()
     plan(final, [], reads(M[1]), set())
     assert not final.queue
+
+
+async def test_a_market_read_by_someone_else_since_it_was_queued_is_not_read_again():
+    server, store = ranked_world(), StateStore.in_memory()
+    cache = SqlFetchCache(store.engine)
+    await run_actor(server, StateStore.in_memory(), lasting(max_rounds=1), cache=lambda _: cache)  # all read once
+    before = len([c for c in server.calls if c.endswith("/market")])
+    old = QueuedRead(market=M[1], since=server.clock.now() - timedelta(hours=1))
+    final = await run_ranked(server, lasting(queue=[old]), cache=cache)
+    assert (final.queue, final.reads) == ([], 0)
+    assert len([c for c in server.calls if c.endswith("/market")]) == before
 
 
 async def test_an_unranked_run_ignores_the_queue():

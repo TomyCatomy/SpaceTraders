@@ -56,11 +56,12 @@ def _asleep(state: BaseState) -> bool:
 
 async def run_ranked(server: FakeServer, state: BaseState | None = None, store: StateStore | None = None,
                      actor_id: str | None = None, transport: Watched | None = None,
-                     steps: int | None = None) -> BaseState:
+                     steps: int | None = None, cache: SqlFetchCache | None = None) -> BaseState:
     """Run (or resume) a probe until its queue is empty and it sleeps; `steps`: give it that many turns first."""
     store = store or StateStore.in_memory()
     transport = transport or Watched(server)
-    ctx = StepContext(make_api(transport), server.clock, ranked=NoStations())
+    extra = {} if cache is None else {"cache": cache}
+    ctx = StepContext(make_api(transport), server.clock, ranked=NoStations(), **extra)
     async with Supervisor(ctx, store) as supervisor:
         if state is not None:
             supervisor.add(state)

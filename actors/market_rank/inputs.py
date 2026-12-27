@@ -2,7 +2,7 @@
 no model parsing but the ships'; what never changes (coordinates, traits, gates) is kept for `STATIC_FOR`."""
 import json
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import NamedTuple
 
@@ -58,19 +58,28 @@ class CacheSource:
             if self._static is None or now - self._at >= STATIC_FOR:
                 self._static, self._at = _static(db), now
             coords, places, yards, links, unbuilt = self._static
-            priced = dict(db.execute(select(MarketRow.symbol, MarketRow.prices_at)).all())
-            yard_at = dict(db.execute(select(ShipyardRow.symbol, ShipyardRow.prices_at)).all())
+            read = _read_at(db, places, yards)
             goods = _goods(db)
             ships, traders, trading = _ships(db, self.trading_cargo)
             used = {}
             if w is not None and w.frequent_boost > 0:
                 used = visits(_trades(db, now - timedelta(hours=w.frequent_hours), trading), w)
         idle = {m for m, listed in goods.items() if all(good in FUEL_GOODS for good, _, _ in listed)}
-        markets = []
-        for m, system in places.items():
-            read_at = None if m in yards and yard_at.get(m) is None else priced.get(m)
-            markets.append(Market(m, system, read_at, m in idle and read_at is not None))
+        markets = [Market(m, system, read[m], m in idle and read[m] is not None) for m, system in places.items()]
         return Snapshot(markets, coords, yards, links, unbuilt, traders, ships, goods, used)
+
+    def reread(self, snapshot: Snapshot) -> Snapshot:
+        """`snapshot` with the last reads as they are now (the rest kept): for a pass that took a while."""
+        with self.engine.connect() as db:
+            read = _read_at(db, [m.symbol for m in snapshot.markets], snapshot.shipyards)
+        return replace(snapshot, markets=[m._replace(read_at=read[m.symbol]) for m in snapshot.markets])
+
+
+def _read_at(db, markets, yards: set[str]) -> dict[str, datetime | None]:
+    """Market -> its last priced read (at a shipyard never priced: None, as never read)."""
+    priced = dict(db.execute(select(MarketRow.symbol, MarketRow.prices_at)).all())
+    yard_at = dict(db.execute(select(ShipyardRow.symbol, ShipyardRow.prices_at)).all())
+    return {m: None if m in yards and yard_at.get(m) is None else priced.get(m) for m in markets}
 
 
 def _static(db) -> tuple:
