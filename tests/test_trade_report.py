@@ -10,6 +10,7 @@ from hq import trade_export  # noqa: E402
 from runtime.cache import SqlFetchCache  # noqa: E402
 from runtime.db import create_all, sqlite_engine  # noqa: E402
 from scripts.common.haul.record import Haul, State, save  # noqa: E402
+from scripts.common.haul.trip import Actual, Deal  # noqa: E402
 from scripts.trade_report.__main__ import main  # noqa: E402
 from scripts.trade_report.model import Window  # noqa: E402
 
@@ -81,6 +82,25 @@ def test_without_haul_json_the_summary_says_so(tmp_path):
     main(["--run-dir", str(run), "--since", "2026-01-02T10:00", "--until", "2026-01-02T12:00", "--out",
           str(tmp_path / "out")])
     assert "haul trips are NOT in any number" in (tmp_path / "out" / "summary.md").read_text()
+
+
+def test_leftover_lots_are_listed_apart_until_sold(tmp_path):
+    run = run_dir(tmp_path)
+    lot = dict(ship="F-1", buy="X1-AA-B1", sell="", goods=["DRIVES"], expected=0, requests=0, started_at=T0,
+               leftover=True)
+    cost = {"DRIVES": Deal(units=14, money=511_000)}
+    sold = Haul(**lot, actual=-200, finished_at=T0 + timedelta(minutes=90), traded=Actual(bought=cost))
+    held = Haul(**lot, actual=-511_000, finished_at=T0, traded=Actual(bought=cost))
+    trip = Haul(ship="F-1", buy="X1-AA-B1", sell="X1-CC-D1", goods=["FOOD"], expected=5000, actual=3700, requests=9,
+                started_at=T0 + timedelta(minutes=29), finished_at=T0 + timedelta(minutes=51))
+    save(State(started_at=T0, hauls=[trip, sold], carried={"F-1 DRIVES": held}), run / "haul.json", T0)
+    main(["--run-dir", str(run), "--since", "2026-01-02T10:00", "--until", "2026-01-02T12:00", "--out",
+          str(tmp_path / "out")])
+    text = (tmp_path / "out" / "summary.md").read_text()
+    assert "1 hauls, expected 5k, actual 4k" in text
+    assert "1 leftover lots sold in the window, net -200" in text and "1 lots still unsold" in text
+    assert "| F-1 | DRIVES | 14 | 511k | 01-02 10:00 |" in text
+    assert "cost not recovered 511,000" in (run / "haul.md").read_text()
 
 
 def test_the_trade_export_refuses_a_missing_database(tmp_path):

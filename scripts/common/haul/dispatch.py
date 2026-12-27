@@ -4,6 +4,7 @@ from dataclasses import replace
 from datetime import datetime
 from functools import partial
 
+from scripts.common.haul.carry import close_sold, split
 from scripts.common.haul.claims import claim, claimed, prune
 from scripts.common.haul.config import HaulConfig
 from scripts.common.haul.cost import fill_costs
@@ -38,6 +39,7 @@ class Dispatch:
             return
         ship = Ship(symbol, detail.nav.waypointSymbol, vessel.cargo.capacity, detail.engine.speed)
         cargo = cargo_of(detail)
+        close_sold(self.state, symbol, cargo, self.now)
         avoid = {k.split(" ", 1)[1] for k in self.state.avoid if k.startswith(symbol + " ")}
         if cargo:
             haul = await self._haul(symbol, cargo)
@@ -46,10 +48,11 @@ class Dispatch:
                 return
             self._keep(symbol, cargo)
             ship = replace(ship, capacity=ship.capacity - sum(cargo.values()))
-            if ship.capacity < self.cfg.min_cargo:
+            room = ship.capacity >= self.cfg.min_cargo
+            if room or haul.traded and haul.traded.sold:
+                split(self.state, symbol, cargo, self.now)  # no next trade is this one's
+            if not room:
                 return  # no room for another trade: it waits for a price
-        elif (done := self.state.open.pop(symbol, None)) is not None:
-            self.state.finish(done)  # its goods are gone
         await self._purchase(ship, avoid, frozenset(cargo))
 
     async def _purchase(self, ship: Ship, avoid: set[str], held: frozenset) -> None:

@@ -16,7 +16,7 @@ Submodules: `config`, `model`, `impact`, `claims`, `universe`, `pairs`, `deal`, 
 `chain` (a leg judged by the trades it starts),
 `floor` (pure); `wanted` (timed reads of the likely next markets),
 `hq`, `budget` (the freighters' own HQ budget), `claimed`, `look`, `orders`, `cost`, `fleet`, `controller`,
-`dispatch`, `sale`, `settle`, `record`, `service`;
+`dispatch`, `sale`, `settle`, `carry` (goods a trip could not sell), `record`, `service`;
 `trip` (each haul's plan and actuals), `gap` (their difference by cause, `python -m scripts.haul.gap`).
 """
 from scripts.common.haul.config import HaulConfig
@@ -26,7 +26,8 @@ from scripts.common.haul.gap import gap_report
 from scripts.common.haul.hq import HaulHq
 from scripts.common.haul.look import Look
 from scripts.common.haul.record import load as load_record
+from scripts.common.haul.record import unsold
 from scripts.common.haul.service import HaulService
 
 __all__ = ["HaulConfig", "HaulController", "HaulHq", "HaulService", "Look", "gap_report", "haulable",
-           "load_record"]
+           "load_record", "unsold"]

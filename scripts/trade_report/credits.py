@@ -17,7 +17,8 @@ def haul_spans(record) -> dict[str, list[tuple]]:
     before, after = timedelta(seconds=5), timedelta(seconds=30)
     for haul in record.hauls:
         spans[haul.ship].append((haul.started_at - before, haul.finished_at + after))
-    for running in (*record.open.items(), *record.legs.items()):
+    carried = [(lot.ship, lot) for lot in record.carried.values()]
+    for running in (*record.open.items(), *record.legs.items(), *carried):
         spans[running[0]].append((parse_time(str(running[1].started_at)) - before, None))
     return spans
 

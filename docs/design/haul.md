@@ -98,7 +98,14 @@ Code: `floor.py` (pure), `cost.py`, `sale.py`. An order is one transaction (`sel
   from the prices the script has anyway, so waiting costs no game request; a market that turned out under the cap on
   arrival is not tried again for `failure_pause`. With `min_cargo` or more room left the freighter meanwhile takes
   another purchase in that room (never of a good aboard) and sells what was held wherever a later sale passes its
-  floor; the two share one haul record, which is then left out of the gap report. A fuller ship waits.
+  floor. A fuller ship waits.
+- **Leftover cargo does not hold a trip open** (`carry.py`). The trip's haul ends with what it realised, and each
+  unsold good goes on as a carried lot (`carried` in `haul.json`) with the cost of its units, when nothing in reach
+  pays enough (and the ship buys again, or the trip sold something), or when a market is given up and all aboard are
+  remainders of goods partly sold while another good of the trip is sold out. A lot's sales are booked to it alone
+  (and the jumps of a sale of carried goods only, with no trip under way). It becomes a haul marked `leftover`
+  (`expected` 0) once none of its good is aboard; until then it counts as no completed performance. So the finished
+  hauls plus the lots and open hauls add up to the ledger. `scripts.trade_report` lists both under "Leftover cargo".
 - **Unknown cost** (bought by a trade pool before the script took the ship, or a lost record): the average of the
   ship's last purchases of the good in the ledger. A good it never bought (transferred in) has no cap: it goes by the
   rule above with no cost, so for what the best market in reach nets.

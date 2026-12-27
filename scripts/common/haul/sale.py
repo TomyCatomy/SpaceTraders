@@ -3,6 +3,7 @@ price if it is at or above the floor (`floor.py`), else give the market up and l
 import logging
 from datetime import datetime, timedelta
 
+from scripts.common.haul.carry import close_sold, split_remainder
 from scripts.common.haul.config import HaulConfig
 from scripts.common.haul.cost import fill_costs
 from scripts.common.haul.floor import floors, least
@@ -25,11 +26,12 @@ class Sale:
         detail = await self.hq.detail(symbol)
         if detail is None:
             return  # the haul stays open: the next look decides what is aboard
-        cargo, haul = cargo_of(detail), self.state.open[symbol]
+        cargo = cargo_of(detail)
+        close_sold(self.state, symbol, cargo, self.now)
         if not cargo:
-            self.state.open.pop(symbol)
-            self.state.finish(haul)
-        elif wrong:
+            return
+        haul = self.state.open[symbol]
+        if wrong:
             haul.tries += 1
         elif leg.stage:  # an order of an earlier version sold all it could: nothing to follow
             await self._next(symbol, leg, detail, cargo, haul)
@@ -56,6 +58,7 @@ class Sale:
                            for g in sorted(cargo))
         self.state.notes[symbol] = f"gave up {leg.sell}: {offers}"
         log.info("%s gave up %s: %s", symbol, leg.sell, offers)
+        split_remainder(self.state, symbol, cargo, self.now)
 
     async def _lot(self, symbol: str, leg: Running, quotes: list[Quote], cargo: dict[str, int],
                    cap: dict[str, float]) -> None:

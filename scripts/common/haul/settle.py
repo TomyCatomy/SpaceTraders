@@ -1,6 +1,7 @@
 """A finished order: what the ledger says it made, taken into its haul."""
 from datetime import datetime, timedelta
 
+from scripts.common.haul.carry import blank, lot_rows
 from scripts.common.haul.config import HaulConfig
 from scripts.common.haul.cost import paid
 from scripts.common.haul.hq import HaulHq
@@ -15,14 +16,17 @@ async def settle(hq: HaulHq, state: State, ship: str, failed: str | None, now: d
     After a sale the haul stays open: `sale.py` ends it once its goods are gone."""
     leg = state.legs.pop(ship)
     rows = await hq.ledger(operation_id=leg.actor_id)
-    money = sum(e.amount for e in rows)
     kind = "PURCHASE" if leg.side == "buy" else "SELL"
-    trades = [e for e in rows if e.kind == kind and e.good not in SKIP]
-    held = state.open.pop(ship, None)  # of a purchase: goods kept aboard, the new ones join them
+    trades = [e for e in rows if e.kind == kind and e.good not in SKIP]  # the order's, whoever's the goods are
+    rows, requests = lot_rows(state, ship, leg.goods if leg.side == "sell" else None, rows, leg.requests)
+    money = sum(e.amount for e in rows)
+    held, aboard = state.open.pop(ship, None), None
+    if leg.side == "buy" and held is not None and blank(held):
+        held, aboard = None, held  # only carried goods aboard: the purchase is a new haul
     haul = held or Haul(ship=ship, buy=leg.buy, sell=leg.sell, goods=leg.goods,
                                               also=leg.also, expected=leg.expected, actual=0, requests=0,
                                               started_at=leg.started_at, finished_at=now, traded=Actual())
-    haul.actual, haul.requests, haul.finished_at = haul.actual + money, haul.requests + leg.requests, now
+    haul.actual, haul.requests, haul.finished_at = haul.actual + money, haul.requests + requests, now
     _record(haul, leg, rows)
     idle = not trades and leg.stage != "look"  # a look only reads the price
     if failed or idle:
@@ -37,12 +41,16 @@ async def settle(hq: HaulHq, state: State, ship: str, failed: str | None, now: d
     elif trades:
         if held is not None:
             _join(haul, leg)
-        haul.paid, haul.planned = {**haul.paid, **paid(trades)}, leg.sell
+        before = aboard.paid if aboard else haul.paid
+        haul.paid, haul.planned = {**before, **paid(trades)}, leg.sell
         state.open[ship] = haul
     elif held is not None:
         state.open[ship] = haul  # nothing more bought: what is aboard keeps its record
-    elif haul.actual:
-        state.finish(haul)
+    else:
+        if haul.actual:
+            state.finish(haul)
+        if aboard is not None:
+            state.open[ship] = aboard
     return leg, bool(failed or idle)
 
 
