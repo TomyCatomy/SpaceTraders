@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from actors.fetch import FetchMarketState, FetchShipsState, FetchWaypointsState
 from actors.market_rank import RankStore, RankWeights
 from actors.scout import ScoutProbeState
+from actors.scout.probe_state import QueuedRead
 from client.client import Client
 from harness.crash import make_api
 from harness.fake_server import FakeServer
@@ -45,14 +46,18 @@ def ranked_world() -> FakeServer:
     return world()
 
 
+def reads(*markets: str) -> list[QueuedRead]:
+    return [QueuedRead(market=m) for m in markets]
+
+
 def _asleep(state: BaseState) -> bool:
-    return state.queued is None and state.parked() is not None
+    return not state.queue and state.parked() is not None
 
 
 async def run_ranked(server: FakeServer, state: BaseState | None = None, store: StateStore | None = None,
                      actor_id: str | None = None, transport: Watched | None = None,
                      steps: int | None = None) -> BaseState:
-    """Run (or resume) a probe until it has nothing queued and sleeps; `steps`: give it that many turns first."""
+    """Run (or resume) a probe until its queue is empty and it sleeps; `steps`: give it that many turns first."""
     store = store or StateStore.in_memory()
     transport = transport or Watched(server)
     ctx = StepContext(make_api(transport), server.clock, ranked=NoStations())

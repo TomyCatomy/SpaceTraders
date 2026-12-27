@@ -5,6 +5,7 @@ from actors.market_rank import Market, Probe, RankWeights, base_scores, choose, 
 from actors.market_rank.base import weights_of
 from actors.market_rank.inputs import Price
 from actors.market_rank.score import jumps_from
+from actors.scout.probe_state import QueuedRead
 from actors.scout.tiers import Tiers
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -17,9 +18,13 @@ def market(name: str, system: str = "S-A", age: float | None = 60, idle: bool = 
     return Market(name, system, None if age is None else NOW - timedelta(minutes=age), idle)
 
 
-def probe(ship: str, at: str = "S-A-1", queued: str | None = None, free: bool = True, station: str | None = None,
-          only=None) -> Probe:
-    return Probe(ship, ship, "S-A", at, queued, free, 9, only, station)
+def probe(ship: str, at: str = "S-A-1", queued: tuple[str, ...] = (), head: str | None = None,
+          station: str | None = None, only=None, open: bool = True) -> Probe:
+    return Probe(ship, ship, "S-A", at, tuple(QueuedRead(market=m) for m in queued), head, open, 9, only, station)
+
+
+def queues(found) -> dict[str, list[str]]:
+    return {p.ship: [r.market for r in reads] for p, reads in found.plans}
 
 
 def test_score_is_weight_times_age_discounted_by_jumps_from_a_trading_ship():
@@ -62,26 +67,51 @@ def test_released_stations_are_paced_and_floors_add_a_probe_for_the_rest():
     assert floors(["a", "b", "c"], systems, set(systems)) == {"X": 2, "Y": 2}
 
 
-def test_queue_gives_each_free_probe_one_read_and_the_waterline_is_the_best_left():
+def test_each_read_goes_to_the_probe_there_soonest_and_the_waterline_is_the_best_left():
     score = {"S-A-1": 10.0, "S-A-2": 50.0, "S-A-3": 40.0}
-    found = choose([probe("P1"), probe("P2", "S-A-3")], score, SYSTEMS, COORDS, W)
-    assert {(k.probe.ship, k.market) for k in found.picks} == {("P1", "S-A-2"), ("P2", "S-A-3")}
-    assert found.waterline == 10.0 and found.waterline_market == "S-A-1" and found.queued == 0
-
-
-def test_queue_limit_counts_what_is_queued():
-    score = {"S-A-2": 50.0, "S-A-3": 40.0}
     w = RankWeights(queue_factor=1, rate_per_minute=2)
-    probes = [probe("P1", queued="S-A-1", free=False), probe("P2"), probe("P3")]
+    found = choose([probe("P1"), probe("P2", "S-A-3")], score, SYSTEMS, COORDS, w)
+    assert queues(found) == {"P1": ["S-A-2"], "P2": ["S-A-3"]}
+    assert (found.waterline, found.waterline_market, found.queued, found.longest) == (10.0, "S-A-1", 0, 1)
+
+
+def test_one_probe_takes_several_ordered_by_score_against_the_flight():
+    score = {"S-A-1": 10.0, "S-A-2": 50.0, "S-A-3": 90.0}
+    found = choose([probe("P1")], score, SYSTEMS, COORDS, W)
+    assert queues(found) == {"P1": ["S-A-2", "S-A-3", "S-A-1"]} and found.waterline == 0.0  # S-A-3 is 42 min off
+
+
+def test_the_market_under_way_stays_first():
+    score = {"S-A-2": 50.0, "S-A-3": 1.0}
+    found = choose([probe("P1", queued=("S-A-3",), head="S-A-3")], score, SYSTEMS, COORDS, W)
+    assert queues(found) == {"P1": ["S-A-3", "S-A-2"]}
+
+
+def test_queue_limit_counts_every_queued_read():
+    score = dict.fromkeys(COORDS, 40.0) | {"S-A-2": 50.0}
+    w = RankWeights(queue_factor=1, rate_per_minute=2)
+    probes = [probe("P1", queued=("S-A-1",)), probe("P2"), probe("P3")]
     found = choose(probes, score, SYSTEMS, COORDS, w)
     assert [k.market for k in found.picks] == ["S-A-2"] and found.waterline == 40.0 and found.queued == 1
     assert choose(probes, score, SYSTEMS, COORDS, RankWeights(queue_factor=0)).picks == []
 
 
+def test_a_paused_probes_queue_neither_counts_nor_grows():
+    found = choose([probe("P1", queued=("S-A-2",), open=False), probe("P2")], {"S-A-2": 5.0}, SYSTEMS, COORDS, W)
+    assert queues(found) == {"P2": ["S-A-2"]} and found.queued == 0
+
+
 def test_a_stationed_probe_reads_its_market_only_and_the_others_leave_it_alone():
     score = {"S-A-1": 10.0, "S-A-2": 50.0, "S-A-3": 40.0}
     found = choose([probe("P1", station="S-A-2"), probe("P2", "S-A-3")], score, SYSTEMS, COORDS, W)
-    assert {(k.probe.ship, k.market) for k in found.picks} == {("P1", "S-A-2"), ("P2", "S-A-3")}
+    assert {(k.probe.ship, k.market) for k in found.picks} == {("P1", "S-A-2"), ("P2", "S-A-3"), ("P2", "S-A-1")}
+
+
+def test_a_rover_drops_a_market_that_got_its_own_probe_or_left_its_list():
+    score = dict.fromkeys(COORDS, 5.0)
+    rover = probe("P2", queued=("S-A-2", "S-A-3"), only=frozenset({"S-A-2"}))
+    found = choose([probe("P1", station="S-A-2"), rover], score, SYSTEMS, COORDS, RankWeights(queue_factor=0))
+    assert queues(found) == {"P2": []}
 
 
 def test_markets_no_probe_can_serve_are_counted_apart():

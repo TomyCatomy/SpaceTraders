@@ -16,7 +16,7 @@ RESULT: dict[str, Any] = {"responses": COMMAND_ERRORS}
 
 
 @router.get("")
-def get_automation(hq: Services) -> dict[str, Any]:
+async def get_automation(hq: Services) -> dict[str, Any]:
     """`enabled` (off: no rule starts or joins anything; running operations go on), `rescan_seconds`,
     `fleet_max_age_seconds`, the number of rules."""
     return hq.dispatcher.automation()
@@ -39,7 +39,7 @@ async def rescan(hq: Services, fresh: bool = True) -> Accepted:
 
 
 @router.get("/rules")
-def list_rules(hq: Services) -> list[dict[str, Any]]:
+async def list_rules(hq: Services) -> list[dict[str, Any]]:
     """The rules in the order they are tried, each with how many operations it started (`started`, `running`)."""
     return hq.dispatcher.rules()
 
@@ -65,7 +65,7 @@ async def order_rules(hq: Services, body: OrderBody) -> Any:
 
 
 @router.post("/rules/preview", **RESULT)
-def preview_draft(hq: Services, body: DraftBody | None = None) -> dict[str, Any]:
+async def preview_draft(hq: Services, body: DraftBody | None = None) -> dict[str, Any]:
     """Dry run of a rule that is not stored: the idle ships it would act on if it stood at `position` (default
     last). With no body: what the stored rules would do with every idle ship (`would`: start, join, hold, decline,
     no_match) and the targets' next fill. Nothing is started, joined or bought."""
@@ -76,7 +76,7 @@ def preview_draft(hq: Services, body: DraftBody | None = None) -> dict[str, Any]
 
 
 @router.get("/rules/{rule_id}")
-def get_rule(rule: KnownRule) -> dict[str, Any]:
+async def get_rule(rule: KnownRule) -> dict[str, Any]:
     return rule
 
 
@@ -94,7 +94,7 @@ async def delete_rule(hq: Services, rule: KnownRule) -> JSONResponse:
 
 
 @router.post("/rules/{rule_id}/preview", **RESULT)
-def preview_rule(hq: Services, rule: KnownRule) -> dict[str, Any]:
+async def preview_rule(hq: Services, rule: KnownRule) -> dict[str, Any]:
     """Dry run of a stored rule: the idle ships it would act on now (`would`: start, join or hold) and the operation
     or job; nothing is started, joined or bought."""
     found = hq.dispatcher.preview(rule["id"])

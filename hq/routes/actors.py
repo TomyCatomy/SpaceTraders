@@ -13,7 +13,7 @@ router = APIRouter()
 
 
 @router.get("/actors", response_model=list[ActorView], tags=["actors"])
-def list_actors(hq: Services, kind: str | None = None, paused: bool | None = None) -> list[ActorView]:
+async def list_actors(hq: Services, kind: str | None = None, paused: bool | None = None) -> list[ActorView]:
     """Running top-level actors (paused ones included), live. Finished ones: GET /actors/{actor_id}."""
     states = [a for a in hq.dispatcher.actors()
               if (kind is None or a["kind"] == kind) and (paused is None or bool(a.get("paused")) == paused)]
@@ -29,7 +29,7 @@ async def start_actor(hq: Services, state: Annotated[dict[str, Any], Body(
 
 
 @router.get("/actors/{actor_id}", response_model=ActorView, tags=["actors"])
-def get_actor(hq: Services, actor_id: str) -> ActorView:
+async def get_actor(hq: Services, actor_id: str) -> ActorView:
     """One top-level actor: live if running, else as stored (finished ones too)."""
     state = hq.dispatcher.actor(actor_id)
     if state is None:
@@ -38,7 +38,7 @@ def get_actor(hq: Services, actor_id: str) -> ActorView:
 
 
 @router.get("/leases", response_model=list[LeaseView], tags=["actors"])
-def list_leases(hq: Services) -> list[dict[str, Any]]:
+async def list_leases(hq: Services) -> list[dict[str, Any]]:
     """Every held resource with its actor, joined with the cache's copy of the ship (a debugging view: who holds a
     ship, with the operation and role, is `GET /fleet/ships`)."""
     return hq.dispatcher.leases()

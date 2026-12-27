@@ -29,7 +29,7 @@ async def buy_ships(hq: Services, body: BuyShipsOrder) -> JSONResponse:
 
 
 @router.get("/ships/orders", response_model=list[OrderView])
-def list_orders(hq: Services, finished: bool = False) -> list[dict[str, Any]]:
+async def list_orders(hq: Services, finished: bool = False) -> list[dict[str, Any]]:
     """The running ship orders (also `buy_ships` jobs), each bought ship with what it was handed to; `finished=true`
     adds the finished orders."""
     return hq.dispatcher.orders(finished)

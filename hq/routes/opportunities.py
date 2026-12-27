@@ -19,7 +19,7 @@ from actors.prospect.opportunities import (
     trade_prospects,
 )
 from actors.prospect.score import ShipSpec
-from hq.deps import Cache, Services
+from hq.deps import Cache, RunningActors, Services
 from hq.errors import HQError
 
 router = APIRouter(tags=["prospects"])
@@ -46,7 +46,7 @@ def _ship_rank(ship: str | None, rank: str) -> None:
         raise HQError(422, "rank=first_cycle needs a ship", "bad_params")
 
 
-def prospecting(hq: Services, cache: Cache,
+def prospecting(hq: Services, cache: Cache, actors: RunningActors,
                 max_age: Annotated[float | None, Query(gt=0, description="seconds; older prices are left out")] = None,
                 speed: Annotated[int | None, Query(gt=0)] = None, cargo: Annotated[int | None, Query(gt=0)] = None,
                 fuel_capacity: Annotated[int | None, Query(ge=0)] = None,
@@ -59,7 +59,7 @@ def prospecting(hq: Services, cache: Cache,
                  if v is not None}
     return Prospecting(cache, hq.clock.now(), ship.model_copy(update=overrides), ship_from=ship_from,
                        max_age=None if max_age is None else timedelta(seconds=max_age), cooldown=cooldown,
-                       max_jumps=max_jumps, actors=hq.dispatcher.actors())
+                       max_jumps=max_jumps, actors=actors)
 
 
 View = Annotated[Prospecting, Depends(prospecting)]

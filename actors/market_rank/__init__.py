@@ -1,6 +1,6 @@
 """
 Ranking of the probes' market reads (pure, over what `inputs.py` reads from the cache). The HQ service
-(`hq/ranking.py`) runs it once a minute; a probe only reads the market its state names (`actors/scout/ranked.py`).
+(`hq/ranking.py`) runs it once a minute; a probe only reads the markets of its queue (`actors/scout/ranked.py`).
 
     base   = what one transaction of each good could earn with the best other side within `base_reach` jumps
              (`base.py`; worked out every `base_hours`, stored; no age in it)
@@ -25,14 +25,17 @@ reads only that market, when the ranking queues it. The exploration is told how 
 (`store.py` `floor`) and moves spare ones there or buys them, `stations_pending` at a time. Freighters' timed reads
 (actors/timed_reads/) are outside all of this: their own quota, AHEAD / MOVEMENT priority, over these BACKGROUND reads.
 
-A read is queued by giving it to a probe of its system (one at a time: `assign.py`); at most
-`queue_factor x rate_per_minute` are queued. The **waterline** is the highest score among the reads a ranked probe
-could serve that are not queued after the latest addition.
+Every lasting probe has a queue of "get there and read" entries (`queues.py`, `assign.py`). Once a minute the highest
+scoring reads not queued go on the queues, up to `queue_factor x rate_per_minute` entries in all (each entry counts as
+one read, the one being flown to too), each on the probe of its system that would be there soonest; a probe takes its
+own by score against the flight. An entry is dropped once its market was read by anyone, or the probe may no longer
+read it. The **waterline** is the highest score among the reads a probe could serve that are not queued.
 """
-from actors.market_rank.assign import Addition, Pick, Probe, choose
+from actors.market_rank.assign import Addition, Pick, choose
 from actors.market_rank.base import base_scores, weights_of
 from actors.market_rank.frequent import boost, visits
 from actors.market_rank.inputs import CacheSource, Snapshot
+from actors.market_rank.queues import Probe
 from actors.market_rank.score import Market, jumps_from, scores
 from actors.market_rank.stations import floors, released, select
 from actors.market_rank.store import RankStore

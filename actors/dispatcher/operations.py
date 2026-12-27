@@ -6,7 +6,17 @@ from typing import Any
 from actors.buy_ships.summary import order_summary
 from actors.dispatcher.policy import DispatcherState
 from actors.extraction import ExtractionState, extraction_view
-from actors.operations import OPERATION_KINDS, Operation, detail, is_operation, item, needs, note, refresh
+from actors.operations import (
+    OPERATION_KINDS,
+    Operation,
+    detail,
+    is_operation,
+    item,
+    needs,
+    note,
+    prune_records,
+    refresh,
+)
 from runtime.state import BaseState
 from runtime.supervisor import Supervisor
 
@@ -80,7 +90,8 @@ class _OperationViews:
         # copied first: sync HQ routes read from a worker thread while the loop notes actors that end
         for state, at in self._ended.copy().values():
             if is_operation(state) and state.actor_id not in records:
-                note(records, state, now, adopted=True, at=at)
+                note(records, state, now, adopted=True, at=at, prune=False)
+        prune_records(records)  # once: after each note it sorted the whole history again
         return records
 
     def _records(self) -> list:

@@ -81,10 +81,25 @@ A market never read counts as 10,000 min old; one read once that trades fuel onl
 tiers' stop applies. There is no starvation rule: age grows until a market comes first. The weights are in
 `actors/market_rank/weights.py` (`HQ_RANKING`, JSON, overrides them).
 
-Once a minute: each idle probe's best read in its system (the flight counted: a 10 min flight halves it), and of those
-the highest scoring up to `360 - reads queued`. A probe holds one read (`ScoutProbeState.queued`): it can only be at
-one market, so fewer than 360 are queued when fewer probes are idle. The **waterline** is the highest score among
-the reads a probe could serve that are left unqueued (`GET /scouting/ranking`, the `ranking` log, the report here).
+Once a minute the highest scoring reads not queued go on the probes' queues (`ScoutProbeState.queue`), up to `360`
+entries over all queues. Each entry is a "get there and read" for one probe and counts as one read against that budget,
+the one being flown to included; its requests run at BACKGROUND like every ranked read.
+
+- **Which probe:** the one of the market's system that would be there soonest after its own queue (a stationed probe
+  takes its market only). A probe can hold several, or none.
+- **Order:** the market it is at or flying to stays first; then each time the most `score / (1 + flight / 10 min)`
+  from the one before (re-ordered when the queue gets an entry). Age grows, so no entry stays last for ever.
+- **Dropped:** an entry whose market was read by anyone since it was queued, or that the probe may no longer read (a
+  station took it, a re-cut of an allow-list), or that a freighter wants. A paused probe's entries do not count.
+- An empty queue: the probe sleeps where it is. A failed read is not queued for that probe again for 30 min (or until
+  it reads another).
+
+The **waterline** is the highest score among the reads a probe could serve that are left unqueued
+(`GET /scouting/ranking`, the `ranking` log with the longest queue, the report here).
+
+A queued entry holds budget while it waits its turn, so the more reads pile onto few probes, the fewer probes fly at
+once: measured on the live state, about 200 probes busy with 360 entries, enough for the 32 reads a minute the request
+limit left, but not for many more (`queue_factor` raises it).
 
 The weights ask for the best market to be read 40x as often as the worst, and 10x as often as the 70th percentile
 (`weight_floor`, `weight_mid`, `weight_mid_rank`, `never_weight`; all settable while running, as below). Reads follow

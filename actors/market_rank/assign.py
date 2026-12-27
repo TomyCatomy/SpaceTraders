@@ -1,26 +1,12 @@
-"""Which queued read goes to which probe, and the waterline left behind (pure)."""
-import math
+"""One addition to the probes' queues, and the waterline left behind (pure)."""
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import datetime
 from typing import NamedTuple
 
+from actors.market_rank.queues import Coords, Probe, kept, load, may, ordered
 from actors.market_rank.weights import RankWeights
-from actors.timed_reads import flight_seconds
-
-Coords = dict[str, tuple[int, int]]
-
-
-class Probe(NamedTuple):
-    key: str  # the top-level actor its probe state is in
-    ship: str
-    system: str
-    at: str | None  # its waypoint
-    queued: str | None  # the read it holds
-    free: bool  # can be given one now
-    speed: int
-    only: frozenset[str] | None  # the markets it may read (None: any of its system)
-    station: str | None = None  # the one market it stands at
-    avoid: str | None = None  # it just failed to read this one
+from actors.scout.probe_state import QueuedRead
 
 
 class Pick(NamedTuple):
@@ -32,71 +18,70 @@ class Pick(NamedTuple):
 @dataclass
 class Addition:
     picks: list[Pick]
-    queued: int  # probe reads queued before it
+    plans: list[tuple[Probe, list[QueuedRead]]]  # the probes whose queue changes, with what it becomes
+    queued: int  # reads queued before it (less the dropped ones)
     eligible: int  # reads with a score that some probe could serve
     waterline: float  # the best eligible score not queued (0: none)
     waterline_market: str | None
     unserved: int  # reads with a score in systems without a probe
     unserved_best: float
+    longest: int = 0  # reads on the longest queue after it
 
 
-def _may(p: Probe, market: str, stationed: set[str]) -> bool:
-    """A stationed probe reads its market only; the others leave the markets with a probe of their own to it."""
-    if market == p.avoid:
-        return False
-    if p.station is not None:
-        return market == p.station
-    return market not in stationed and (p.only is None or market in p.only)
+class _Queues:
+    """The open probes' queues being added to, by system."""
+
+    def __init__(self, probes: list[Probe], score: dict[str, float], read_at: dict, coords: Coords,
+                 w: RankWeights, now: datetime | None):
+        self.score, self.coords, self.w, self.now = score, coords, w, now
+        self.stationed = {p.station for p in probes if p.station is not None}
+        self.there: dict[str, list[Probe]] = defaultdict(list)
+        for p in probes:
+            self.there[p.system].append(p)
+        self.probes = probes
+        self.queues = {p.key: kept(p, score, read_at, self.stationed) if p.open else [] for p in probes}
+        self.added: set[str] = set()
+
+    def markets(self) -> set[str]:
+        return {read.market for queue in self.queues.values() for read in queue}
+
+    def count(self) -> int:
+        return sum(map(len, self.queues.values()))
+
+    def servers(self, market: str, system: str) -> list[Probe]:
+        return [p for p in self.there.get(system, ()) if may(p, market, self.stationed)]
+
+    def add(self, market: str, system: str) -> Pick:
+        """To the probe of its system that would be there soonest."""
+        p = min(self.servers(market, system),
+                key=lambda p: (load(p, self.queues[p.key], market, self.coords, self.w), p.ship))
+        self.queues[p.key].append(QueuedRead(market=market, since=self.now))
+        self.added.add(p.key)
+        return Pick(p, market, self.score[market])
+
+    def plans(self) -> list[tuple[Probe, list[QueuedRead]]]:
+        found = []
+        for p in self.probes:
+            queue = self.queues[p.key]
+            if p.key in self.added:
+                queue = ordered(p, queue, self.score, self.coords, self.w)
+            if p.open and tuple(queue) != p.queue:
+                found.append((p, queue))
+        return found
 
 
-def _best_pairs(probes: list[Probe], markets: list[str], score: dict[str, float], coords: Coords,
-                stationed: set[str], w: RankWeights) -> list[Pick]:
-    """One system: the (probe, market) worth most with the flight counted, then the next, each used once."""
-    options = []
-    for p in probes:
-        for m in markets:
-            if _may(p, m, stationed):
-                seconds = flight_seconds(p.at, m, p.speed, coords) if p.at else None
-                minutes = w.flight_half if seconds is None else seconds / 60
-                options.append((score[m] / (1 + minutes / w.flight_half), m, p))
-    picks, busy, taken = [], set(), set()
-    for _, market, p in sorted(options, key=lambda o: (-o[0], o[1], o[2].ship)):
-        if p.ship not in busy and market not in taken:
-            busy.add(p.ship)
-            taken.add(market)
-            picks.append(Pick(p, market, score[market]))
-    return picks
-
-
-def choose(probes: list[Probe], score: dict[str, float], systems: dict[str, str], coords: Coords,
-           w: RankWeights) -> Addition:
-    """The next addition to the queue: each free probe's best read, the highest scoring of them up to the limit less
-    what is queued. `systems`: market -> system."""
-    queued = {p.queued for p in probes if p.queued is not None}
-    stationed = {p.station for p in probes if p.station is not None}
-    there: dict[str, list[Probe]] = defaultdict(list)
-    for p in probes:
-        there[p.system].append(p)
-    open_by: dict[str, list[str]] = defaultdict(list)
-    for market in score:
-        if market not in queued:
-            open_by[systems[market]].append(market)
-    picks = [pick for system, markets in open_by.items()
-             for pick in _best_pairs([p for p in there.get(system, []) if p.free], markets, score, coords,
-                                     stationed, w)]
-    count = sum(p.queued is not None for p in probes)
-    picks = sorted(picks, key=lambda k: (-k.score, k.market))[:max(0, w.queue_limit - count)]
-    return _addition(picks, count, score, systems, there, queued | {k.market for k in picks}, stationed)
-
-
-def _servable(market: str, probes: list[Probe], stationed: set[str]) -> bool:
-    return any(_may(p, market, stationed) for p in probes)
-
-
-def _addition(picks: list[Pick], count: int, score: dict[str, float], systems: dict[str, str],
-              there: dict[str, list[Probe]], queued: set[str], stationed: set[str]) -> Addition:
-    served = {m for m in score if _servable(m, there.get(systems[m], []), stationed)}
-    left = max((m for m in served if m not in queued), key=lambda m: (score[m], m), default=None)
+def choose(probes: list[Probe], score: dict[str, float], systems: dict[str, str], coords: Coords, w: RankWeights,
+           read_at: dict[str, datetime | None] | None = None, now: datetime | None = None) -> Addition:
+    """The next addition: the highest scoring reads not queued that a probe can serve, up to the limit less what is
+    queued, each on a probe of its system. `systems`: market -> system."""
+    queues = _Queues(probes, score, read_at or {}, coords, w, now)
+    queued = queues.markets()
+    count = queues.count()
+    served = {m for m in score if m in queued or queues.servers(m, systems[m])}
+    waiting = sorted(served - queued, key=lambda m: (-score[m], m))
+    room = max(0, w.queue_limit - count)
+    picks = [queues.add(market, systems[market]) for market in waiting[:room]]
+    left = waiting[room] if len(waiting) > room else None
     unserved = [v for m, v in score.items() if m not in served]
-    return Addition(picks, count, len(served), 0.0 if left is None else score[left], left, len(unserved),
-                    max(unserved, default=-math.inf) if unserved else 0.0)
+    return Addition(picks, queues.plans(), count, len(served), 0.0 if left is None else score[left], left,
+                    len(unserved), max(unserved, default=0.0), max(map(len, queues.queues.values()), default=0))

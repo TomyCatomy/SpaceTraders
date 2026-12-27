@@ -91,7 +91,7 @@ def move_on(s: ScoutProbeState, ctx: StepContext) -> Outcome:
 
 
 def _ranked_next(s: ScoutProbeState, ctx: StepContext) -> Outcome:
-    ranked.finish(s)
+    ranked.finish(s, ctx.clock.now())
     if not recut(s, ctx) and s.station is None:  # a stationed probe needs no share
         s.last_problem = "no share left: the system's other probes scout every market"
         return None
