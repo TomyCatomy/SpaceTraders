@@ -98,6 +98,13 @@ def _join_snapshot(session: Session, key: str, symbols: list[str]) -> None:
         row.members, row.total = json.dumps(members + new), row.total + len(new)
 
 
+def _leave_snapshot(session: Session, key: str, symbol: str) -> None:
+    """Take a member that is gone (a ship scrapped) out of the snapshot `key`; it stays as old as its read."""
+    row = session.get(ListSnapshotRow, key)
+    if row is not None and symbol in (members := json.loads(row.members)):
+        row.members, row.total = json.dumps([m for m in members if m != symbol]), row.total - 1
+
+
 def _join_read_since(session: Session, key: str, since: datetime) -> None:
     """A fleet list read that began at `since` may lack a ship bought while its pages were read: every ship read in
     full since then exists, so it joins the snapshot."""

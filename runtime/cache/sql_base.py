@@ -1,5 +1,5 @@
 """SqlFetchCache's base: lookup and store for the fetch actors."""
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Callable
 
 from sqlalchemy import delete, or_
@@ -14,6 +14,7 @@ from runtime.cache.reader import CacheReader
 from runtime.cache.store_fleet import (
     _join_read_since,
     _join_snapshot,
+    _leave_snapshot,
     _store_agent,
     _store_contract,
     _store_ship,
@@ -29,6 +30,7 @@ from runtime.cache_tables import (
     ShipRow,
     ShipyardRow,
 )
+from runtime.clock import Clock
 
 
 class _SqlCacheBase:
@@ -41,6 +43,10 @@ class _SqlCacheBase:
         self.reader = CacheReader(engine)
         self.fleet_changes = 0  # times the fleet's membership changed (a fleet read in flight checks it)
         seed_trade_records(engine)
+
+    def bind_clock(self, clock: Clock, margin: timedelta) -> None:
+        """The clock ships are served as of (`StepContext` binds it)."""
+        self.reader.bind_clock(clock, margin)
 
     def lookup(self, request: Any) -> tuple[Any, datetime] | None:
         if request.kind in ("fetch_market", "fetch_shipyard"):
@@ -69,7 +75,7 @@ class _SqlCacheBase:
         """
         Drop the list snapshot `key` and every filtered snapshot of the same base query (`waypoints_list_key(s)`
         drops the system's filtered ones too), so the next list fetch asks the API. Call it after an action that
-        changes a list's membership in a way that cannot be applied to it (a ship scrapped). Item rows stay.
+        changes a list's membership in a way that cannot be applied to it. Item rows stay.
         """
         self.fleet_changes += key == SHIPS_LIST_KEY
         with Session(self.engine) as session, session.begin():
@@ -83,10 +89,11 @@ class _SqlCacheBase:
             _join_snapshot(session, SHIPS_LIST_KEY, [ship.symbol])
 
     def forget_ship(self, symbol: str) -> None:
-        """Drop a ship that is gone (scrapped) and the fleet list snapshots."""
+        """Drop a ship that is gone (scrapped), also from the fleet list, which stays complete without a reload."""
+        self.fleet_changes += 1  # a list read in flight may still have it: it then drops its snapshot
         with Session(self.engine) as session, session.begin():
             session.execute(delete(ShipRow).where(ShipRow.symbol == symbol))
-        self.invalidate_list(SHIPS_LIST_KEY)
+            _leave_snapshot(session, SHIPS_LIST_KEY, symbol)
 
     def _lookup_market(self, waypoint: str) -> tuple[Market, datetime] | None:
         """The latest read as it was (price-less if it was): a cached answer never mixes reads of different ages."""

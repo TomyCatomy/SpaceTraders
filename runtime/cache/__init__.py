@@ -23,9 +23,15 @@ snapshot of that exact query (`list_snapshots`: key, total, member keys, fetched
 which single-item fetches also write: the cache cannot know whether other items exist. A partial read (cut short by
 `max_count`) records no snapshot. An unfiltered snapshot also answers a filtered query when the filter can be
 evaluated on the cached items (waypoint `traits`). The answer's `fetched_at` is the snapshot's; its items are the
-newest cached copies (at least that new). `invalidate_list(key)` drops a snapshot after an action that changes
-membership (scrapping a ship). A purchase does not: `note_bought` adds the ship to the fleet's snapshot (which keeps
-its `fetched_at`), and a fleet read that was in flight adds it to what it stores.
+newest cached copies (at least that new). `invalidate_list(key)` drops a snapshot. Our own purchases and scraps
+do not: `note_bought` adds the ship to the fleet's snapshot and `forget_ship` takes it out (the snapshot keeps its
+`fetched_at`); a fleet read in flight then adds the bought one, or drops its snapshot after a scrap.
+
+Ships are served as of now (`present.py`), from every ship query: a flight whose arrival has passed reads IN_ORBIT
+and an expired cooldown 0 seconds left; the stored row and `fetched_at` are unchanged. `StepContext` binds its clock
+(`bind_clock`; `wait_margin` late, as the server's clock may lag ours); an unbound reader (offline) serves rows as
+stored. What the cache cannot see is a change made outside HQ (manual API calls, another process): it shows at the
+next full read, up to the dispatcher's `fleet_max_age_seconds` later (POST /automation/rescan reads at once).
 
 Write-back: actors also hand the cache what their action responses show (`note_*` below; called through
 runtime/writeback.py, which skips a cache without them), so a later `max_age` fetch is answered without a request:

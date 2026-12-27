@@ -2,13 +2,15 @@
 import httpx
 from support.hq import running_hq
 
+from actors.fetch import FetchShipsState
 from actors.scrap import ScrapShipState
 from client.fleet import Fleet
 from client.httpx_wrapping.internal_client import InternalClient
 from harness.crash import assert_crash_safe, run_actor
 from harness.fake_server import FakeServer
+from models.fleet.ship import Ship
 from models.systems.market import Market
-from runtime.cache import SqlFetchCache
+from runtime.cache import SHIPS_LIST_KEY, SqlFetchCache
 from runtime.state import Status
 from runtime.store import StateStore
 
@@ -64,6 +66,29 @@ async def test_sells_the_hold_then_scraps_at_the_shipyard_and_records_it():
     cache = SqlFetchCache(store.engine)
     assert cache.reader.ship("D1") is None and store.leases() == {}
     assert _scrap_entries(cache) == [(10_000, "D1", Y1)]
+
+
+def listed(store: StateStore) -> SqlFetchCache:
+    """`seeded`, with a complete fleet list: D1 and one other ship."""
+    cache = seeded(store)
+    if cache.reader.list_snapshot(SHIPS_LIST_KEY) is None:
+        server = world(cargo=False)
+        server.add_ship("D2", A1)
+        ships = [Ship.model_validate(server._ship_json(s)) for s in server.ships.values()]
+        cache.store(FetchShipsState(result=ships, total=2, complete=True, fetched_at=server.clock.now()))
+    return cache
+
+
+async def test_the_scrapped_ship_leaves_the_fleet_list_which_stays_complete():
+    server, store = world(cargo=False), StateStore.in_memory()
+    final, _ = await run_actor(server, store, scrap(), cache=listed)
+    assert final.status is Status.DONE, final.last_error
+    reader = SqlFetchCache(store.engine).reader
+    assert [s.symbol for s in reader.fleet().value] == ["D2"] and reader.list_snapshot(SHIPS_LIST_KEY).total == 1
+
+
+async def test_scrap_with_a_fleet_list_is_crash_safe():
+    await assert_crash_safe(world, scrap, cache=listed)
 
 
 async def test_fails_for_good_without_a_shipyard():

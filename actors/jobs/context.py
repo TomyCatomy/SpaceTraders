@@ -31,7 +31,7 @@ class ShipInfo(BaseModel):
         return any(m.startswith("MOUNT_SURVEYOR") for m in self.mounts)
 
     def landed(self, now: datetime) -> "ShipInfo":
-        """A ship whose flight has ended is in orbit: a cached ship says IN_TRANSIT until its next action."""
+        """A ship whose flight has ended is in orbit: a flight may end during a fleet read."""
         if self.nav_status != "IN_TRANSIT" or self.arrival is None or self.arrival > now:
             return self
         return self.model_copy(update={"nav_status": "IN_ORBIT"})

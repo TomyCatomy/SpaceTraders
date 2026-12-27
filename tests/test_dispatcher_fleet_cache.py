@@ -38,7 +38,7 @@ async def test_scans_reuse_the_list_until_it_is_old_or_invalidated():
         assert set(dispatcher.scan_state().ships) == {"SHIP-1", "SHIP-2"}
 
         reads = server.calls.count("GET /my/ships")
-        server.clock.advance(121)
+        server.clock.advance(3601)
         await _rescan(supervisor, dispatcher)
         assert server.calls.count("GET /my/ships") == reads + 1
         dispatcher.rescan()  # asked for by hand: read again, however young the list is
@@ -85,13 +85,13 @@ async def test_a_write_back_during_the_read_is_kept():
         dispatcher = Dispatcher(supervisor, policy())
         await dispatcher.start()
         await settle(supervisor, dispatcher)
-        server.clock.advance(121)
+        server.clock.advance(3601)
         await _rescan(supervisor, dispatcher)
         assert cache.reader.ship("SHIP-1").value.nav.waypointSymbol == B
 
 
 def test_a_stored_policy_gets_the_default_age():
-    assert DispatcherPolicy.model_validate({"rules": [], "rescan_seconds": 600}).fleet_max_age_seconds == 120
+    assert DispatcherPolicy.model_validate({"rules": [], "rescan_seconds": 600}).fleet_max_age_seconds == 3600
 
 
 def test_an_ended_flight_reads_as_in_orbit():

@@ -43,10 +43,19 @@ async def test_bought_ships_join_the_cached_list_and_later_orders_reuse_it():
     assert [s.symbol for s in cache.reader.fleet().value] == list(server.ships)
 
 
+async def test_an_order_reuses_a_half_hour_old_list():
+    server, store = world(), StateStore.in_memory()
+    cache = await _listed(server, store)
+    await server.clock.sleep(30 * 60)
+    final, _ = await run_actor(server, store, BuyShipsState(order={SURVEYOR: 1}, ship="SHIP-2"),
+                               cache=lambda _store: cache)
+    assert final.status is Status.DONE and server.calls.count(LISTING) == 1
+
+
 async def test_an_order_lists_the_fleet_again_once_the_cached_list_is_old():
     server, store = world(), StateStore.in_memory()
     cache = await _listed(server, store)
-    await server.clock.sleep(11 * 60)
+    await server.clock.sleep(61 * 60)
     final, _ = await run_actor(server, store, BuyShipsState(order={SURVEYOR: 1}, ship="SHIP-2"),
                                cache=lambda _store: cache)
     assert final.status is Status.DONE and server.calls.count(LISTING) == 2

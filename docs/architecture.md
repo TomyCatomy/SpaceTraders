@@ -377,8 +377,12 @@ Behaviour:
   answers the unfiltered query. If several snapshots answer, the newest wins; a snapshot with a member whose row is
   gone is a miss. A list answer's items are the newest cached copies (at least as new as the snapshot's
   `fetched_at`). `SqlFetchCache.invalidate_list(key)` drops a snapshot and its filtered variants: call it after an
-  action that changes membership in a way that cannot be applied to the snapshot (a scrap). A purchase adds the ship to
-  it instead (`note_bought`), as does a fleet read that was in flight when the ship was bought.
+  action that changes membership in a way that cannot be applied to the snapshot. A purchase adds the ship to it
+  instead (`note_bought`), as does a fleet read that was in flight when the ship was bought; a scrap takes the ship
+  out (`forget_ship`), and a fleet read in flight during it drops its snapshot.
+- **Time.** Every ship the reader serves is as of now (`runtime/cache/present.py`): a flight whose arrival passed
+  (plus `StepContext.wait_margin`) reads IN_ORBIT and an expired cooldown 0 seconds; the stored row is unchanged.
+  `StepContext` binds the clock; a reader without one serves rows as stored.
 - **Price-less market reads.** The API includes `tradeGoods` only while one of our ships is at the market. Every read
   updates the listings (`market_goods.listing`, goods no longer listed are dropped) but only a read with trade goods
   updates prices, so a price-less read never erases known prices. A market read older than the stored one (a retry)
@@ -539,8 +543,8 @@ not running is `conflict`; unmet prerequisites, a bad rule, param or job kind, o
 ### Dispatcher (`actors/dispatcher/`, `actors/jobs/`)
 Two parts. **`DispatcherActor`** (`DispatcherState`, kind `dispatcher`) is a persistent top-level actor, so its
 policy and assignments survive restarts and its API use follows the actor rules: SCAN (`Call(FetchShipsState(max_age=...))`,
-a cached list up to `policy.fleet_max_age_seconds` old: action responses are written back into it, and a purchase or
-scrap drops it) -> PLAN (settle finished jobs; choose one idle ship and build its job, kept as `pending`) -> START (start it as
+a cached list up to `policy.fleet_max_age_seconds` old (default an hour): action responses are written back into it,
+ended flights are served as arrived, a purchase adds its ship to it and a scrap takes its ship out) -> PLAN (settle finished jobs; choose one idle ship and build its job, kept as `pending`) -> START (start it as
 an ordinary top-level actor with `supervisor.add`, unless its row already exists) -> PLAN ... When nothing is left it
 parks in SCAN with `awaiting_nudge`, and `busy_until` at the next of: `policy.rescan_seconds`, the end of a ship's
 failure backoff, a retry after a failed scan (60 s). **`Dispatcher`** is the plain object a front end holds:
@@ -553,7 +557,9 @@ initial policy; it nudges the actor whenever an actor that held a lease finishes
   idempotent, so a crash can neither double-assign a ship nor start a job twice (crash-replay tested).
 - **Policy** (`DispatcherPolicy`): `enabled`, `rules` (`Rule`: `match`, `do` = `join` / `start` / `hold`, `limits`; tried in order, empty filters
   match all; the first rule that does not decline wins), `rescan_seconds`
-  (default 600; None: events only), `fleet_max_age_seconds` (default 120; 0: every scan reads the API).
+  (default 600; None: events only), `fleet_max_age_seconds` (default 3600; 0: every scan reads the API). A stored
+  policy keeps its own value: change it with `PATCH /automation {"fleet_max_age_seconds": 3600}`. A change made
+  outside HQ (manual API calls) is seen up to that much later, or at once after `POST /automation/rescan`.
 - **Outcomes**: DONE clears a ship's failure count; FAILED backs it off (1, 2, 4 ... 60 min); CANCELLED puts the ship on
   `held` (not reassigned) until a `release_ships`, so cancelling a dispatcher job really stops
   the ship. `held` also takes ships out of operations by command and `hold_ships` (Control seam).
@@ -1657,7 +1663,7 @@ Then add a crash-replay test with `assert_crash_safe`.
 - **Cache updates from actors:** actors that learn a ship's state as a side effect (NavigateTo's nav and fuel,
   refuel and trade responses) could write it to `cache.ships` (and market transactions to `market_goods`), so
   observers see current positions without extra GETs. Today only fetch actors fill the cache.
-- **Membership changes:** `BuyShips` adds each ship it buys to the ship list; scrapping invalidates it. Snapshots of other lists (contracts) will need the same.
+- **Membership changes:** `BuyShips` adds each ship it buys to the ship list; scrapping takes the ship out of it. Snapshots of other lists (contracts) will need the same.
 - **More cached reads:** jump gates, systems (coordinates), contracts; cache pruning (markets of systems
   we left) and a price history table if trade planning needs trends rather than the last price.
 - **Route planning:** `TravelTo` plans CRUISE and DRIFT, and BURN (twice the fuel, about twice as fast) when the trip

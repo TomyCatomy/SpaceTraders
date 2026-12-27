@@ -45,7 +45,7 @@ async def plan(s: DispatcherState, ctx: StepContext) -> Outcome:
 def _see_scan(s: DispatcherState, fetch: FetchShipsState, now: datetime) -> None:
     if fetch.status is Status.DONE:
         s.ships = {ship.symbol: ShipInfo.from_ship(ship).landed(now) for ship in fetch.result}
-        s.scanned_at, s.scan_error = fetch.fetched_at, None
+        s.scanned_at, s.scan_error = now, None  # a cached list is current (write-back), however old its read
     else:
         s.scan_error = fetch.last_error
 

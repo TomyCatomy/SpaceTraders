@@ -53,5 +53,9 @@ class StepContext:
     # ours, which was measured 0.5-1 s ahead; without a margin the next step can reach the server too early.
     wait_margin: timedelta = timedelta(seconds=1)
 
+    def __post_init__(self) -> None:
+        if (bind := getattr(self.cache, "bind_clock", None)) is not None:
+            bind(self.clock, self.wait_margin)  # it serves ships as of this clock: ended flights read IN_ORBIT
+
 
 Step = Callable[[Any, StepContext], Awaitable[Outcome]]

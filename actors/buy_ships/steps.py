@@ -13,7 +13,7 @@ from runtime.actor import Call, Outcome, StepContext
 from runtime.state import finished_sub
 from runtime.writeback import note_bought, note_response
 
-FLEET_MAX_AGE = timedelta(minutes=10)  # how old a cached fleet list a new order may start from
+FLEET_MAX_AGE = timedelta(hours=1)  # how old a cached fleet list a new order may start from
 
 
 async def fetch_ships(s: BuyShipsState, ctx: StepContext) -> Outcome:
