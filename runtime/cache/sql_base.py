@@ -22,7 +22,7 @@ from runtime.cache.store_fleet import (
 )
 from runtime.cache.store_markets import _store_market, _store_shipyard
 from runtime.cache.store_supply import _store_supply_chain
-from runtime.cache.store_systems import _store_construction, _store_jump_gate, _store_waypoints
+from runtime.cache.store_systems import _store_construction, _store_jump_gate, _store_waypoint, _store_waypoints
 from runtime.cache.store_trade_records import seed_trade_records
 from runtime.cache_tables import (
     ListSnapshotRow,
@@ -136,6 +136,7 @@ _STORES: dict[str, Callable[[Session, Any, Any, datetime], None]] = {
     "fetch_ship": lambda session, request, ship, at: _store_ship(session, ship, at),
     "fetch_ships": _store_ships,
     "fetch_waypoints": lambda session, request, _, at: _store_waypoints(session, request),
+    "fetch_waypoint": _store_waypoint,
     "fetch_market": lambda session, request, market, at: _store_market(session, request.system, market, at),
     "fetch_shipyard": lambda session, request, yard, at: _store_shipyard(session, request.system, yard, at),
     "fetch_agent": lambda session, request, agent, at: _store_agent(session, agent, at),

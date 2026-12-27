@@ -103,6 +103,7 @@ class FakeServer(_Scrapping):
         waypoints = r"/systems/([^/]+)/waypoints"
         return [
             ("GET", waypoints, self._list_waypoints),
+            ("GET", waypoints + r"/([^/]+)", self._get_waypoint),
             ("GET", waypoints + r"/([^/]+)/market", self._market),
             ("GET", waypoints + r"/([^/]+)/shipyard", self._shipyard),
             ("GET", waypoints + r"/([^/]+)/jump-gate", self._jump_gate),

@@ -13,7 +13,8 @@ actors or decides, nothing else):
 1. **Map** (`mapping.py`): each reached system's waypoints (its JUMP_GATE: built or not), its gate's connections
    (FetchJumpGate) and each neighbour's waypoints (is its gate built?), with STATIC_MAX_AGE. Only systems whose gate
    is built, behind a built gate, are claimed (`graph.py`: `candidates`, `frontier`; within `max_depth` and
-   `max_systems`).
+   `max_systems`). A gate under construction is
+   looked at again every `mapping.RECHECK` (4 h), by reading that waypoint alone.
 2. **Arrival** (`moves.arrived`): a probe in a system places the order it was given (below). Else, the probe that
    stays there first beelines to its shipyards while no probe price is known there (`yards.beeline`, a `ScoutLeg`
    with `yards`), so the yard is a source at once and what the system needs is bought before the probe goes on;
