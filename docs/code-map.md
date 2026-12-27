@@ -232,6 +232,10 @@ is, capped a minute; `hq/timed_places.py`, `hq/timed_wake.py`), `hq/routes/wante
 - `runtime/outcomes/` – the opportunity log: `OutcomeRow` (`cache_tables/outcomes.py`, table `outcomes`, keyed, idempotent), `note_outcome` / `close_outcome` (duck-typed cache writes; actual = `ledger_net` by `operation_id`, ship and window), `read_outcomes` / `summarize` (`CacheReader.outcomes(now, kind, since, operation_id)`); HQ `GET /opportunities/outcomes`, MCP `outcomes`. Ledger rows carry `operation_id` (`runtime/writeback.py` `operation_of`: the root of the actor whose step runs); `runtime/db.py` `add_missing_columns` adds nullable columns to existing databases.
 - `actors/outcomes/` – `OutcomeLogger` (started by the Dispatcher; follows supervisor events, no step changes): opens / refines / closes `op:<id>` rows from `estimate.py` (contract margin, supply loss cap, gate budget, extraction credits per hour); `purchases.py` logs bought ships. Trade rounds log themselves in `actors/trade/history.py` `_log_round`.
 
+## `scripts/trade_report/`
+
+- `scripts/trade_report/` – `python -m scripts.trade_report --run-dir DIR [--hours N]`: offline trade analysis of an HQ's files (read-only: the cache database is copied, the trade log exported from the copy by `python -m hq.trade_export` in a subprocess, plus haul.json and the ledger) into `summary.md`, CSVs and PNGs (matplotlib, extra `report`). The skill `.claude/skills/trade-analysis/` writes the analysis from them.
+
 ## `runtime/trades/`
 
 - `runtime/trades/` – the trade log (HQ `GET /trades`, MCP `trades`), derived on each read from the ledger, stored nowhere else: a `Trade` per buy lot of a trade actor or route stop (`ledger.source`, the innermost actor kind, written by `runtime/writeback.py` `source_of`; rows without it: trade pools' and jobs' purchases only), sales matched to the newest open lot (`lots.py`), `abandoned` when the cached hold no longer has the goods (`held.py`), `planned`/`buying`/`selling` from running actors (`live.py`), refuels and jumps split among open trades apart from `net` (`costs.py`). **"Trading performance" means completed trades only** (`totals`).

@@ -5,7 +5,8 @@ requires-python = ">=3.11"
 dependencies = ["fastapi>=0.115", "httpx", "httpx_auth", "mcp>=2", "pydantic>=2", "sqlalchemy>=2", "uvicorn"]
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-asyncio", "pytest-xdist", "ruff"]
+dev = ["matplotlib", "pytest", "pytest-asyncio", "pytest-xdist", "ruff"]
+report = ["matplotlib"]  # the charts of scripts/trade_report
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
