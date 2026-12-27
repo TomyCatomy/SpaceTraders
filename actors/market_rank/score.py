@@ -14,7 +14,7 @@ class Market(NamedTuple):
     symbol: str
     system: str
     read_at: datetime | None  # None: never read (or its shipyard's ship prices)
-    idle: bool  # read once, fuel goods only: never again
+    idle: bool  # read once, nothing but FUEL: never again
 
 
 def jumps_from(starts: Iterable[str], links: dict[str, list[str]], unbuilt: set[str]) -> dict[str, int]:

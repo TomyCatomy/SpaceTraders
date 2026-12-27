@@ -69,7 +69,7 @@ def _flight_time(coords: dict, stations: list[str], ship: Any, site: str, drift:
 def scout_plan(cache: Cache, system: str, refresh: Annotated[float, Query(gt=0)],
                floor: Annotated[int, Query(ge=0)] = 1, ceiling: Annotated[int, Query(ge=0)] = 20) -> ScoutPlan:
     """The fewest scout probes (from `floor` to `ceiling`) that re-read every cached marketplace of `system` worth
-    re-reading (`actors/scout/worth.py`: not the fuel-only ones; 0 probes if all are, `floor` if nothing can be
+    re-reading (`actors/scout/worth.py`: not the FUEL-only ones; 0 probes if all are, `floor` if nothing can be
     traded inside it) within `refresh` seconds."""
     cached = cache.waypoints(system)
     waypoints = cached.value if cached else []

@@ -86,7 +86,8 @@ used ones, not a stationed probe's, not a queued entry (dropped once anyone read
 just before it reads), and a ranked probe's read before leaving is only of a never-read market. Spare capacity is left
 unused; short of it every interval stretches by about the waterline. Freighters' timed reads and errand reads are
 outside all this. A never-read market is due at once, scores `never_age` / 40 = 250 and so comes first; one read once
-that trades fuel only is never scored; near the reset the tiers' stop applies. There is no starvation rule.
+that trades nothing but FUEL is never scored (ANTIMATTER and
+HYDROCARBON count like any good); near the reset the tiers' stop applies. There is no starvation rule.
 
 Once a minute the highest scoring reads not queued go on the probes' queues (`ScoutProbeState.queue`), up to `360`
 entries over all queues. Each entry is a "get there and read" for one probe and counts as one read against that budget,
@@ -193,7 +194,8 @@ contracts end: `growth.md`. Freighter money is saved in the piggy bank, which fi
 ## Probes per system
 
 A read system gets the fewest probes that re-read its markets worth it within a round (5/6 of `reread_age`, so 50 min): markets that
-trade only fuel goods (FUEL, ANTIMATTER, HYDROCARBON) are read once and then left out, so a system trading nothing
+trade nothing but FUEL (ANTIMATTER
+and HYDROCARBON count as ordinary goods) are read once and then left out, so a system trading nothing
 else gets none; one where nothing can be traded inside it gets one. The explore actor moves spare probes to systems
 short of them or on to unclaimed ones (when the jumps cost no more than a new probe), parks the rest, and buys only
 what none can serve: one order per system at a time, orders in different systems beside each other, each at most

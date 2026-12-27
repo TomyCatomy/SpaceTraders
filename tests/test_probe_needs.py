@@ -1,4 +1,5 @@
 """Probes per system: none where only fuel is traded, spare ones move instead of new ones, orders run side by side."""
+import pytest
 from support.explore import A, B, H, chain, fan, running, sql_cache, until, world
 
 from actors.buy_ships import BuyShipsState
@@ -35,6 +36,14 @@ async def test_a_system_trading_nothing_but_fuel_needs_no_probe_and_others_as_ma
     server.add_good(f"{H}-M2", "COPPER", price=10)
     server.add_good(f"{H}-M3", "COPPER", type="IMPORT", price=20)
     assert probe_need(await read(server, H), H, 1) > 1
+
+
+@pytest.mark.parametrize("good", ["ANTIMATTER", "HYDROCARBON"])
+async def test_a_system_trading_antimatter_or_hydrocarbon_needs_a_probe(good):
+    server = world({H: [A], A: [H]}, markets={H: 1})
+    fuel_only(server, H)
+    server.add_good(f"{H}-M", good, price=10)
+    assert probe_need(await read(server, H), H, 1800) == 1
 
 
 async def test_orders_in_two_systems_run_at_once_and_each_counts_only_its_own_ships():

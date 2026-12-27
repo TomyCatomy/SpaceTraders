@@ -8,7 +8,7 @@ NO_PAIR, NO_MARGIN, UNPRICED, PROFITABLE = range(4)
 
 class Value(NamedTuple):
     """Higher is likelier. `tier`: a good pairs with another market and last showed a margin / has a price unknown /
-    showed none; or nothing pairs (fuel goods never count). `credits`: what one transaction of each such good last
+    showed none; or nothing pairs (FUEL never counts). `credits`: what one transaction of each such good last
     earned (margin times the smaller trade volume)."""
     tier: int
     credits: int
@@ -33,7 +33,7 @@ def market_values(reader: Any, markets: list[str]) -> dict[str, Value]:
 
 
 def _sides(views: dict[str, Any], side: str) -> dict[str, set[str]]:
-    """Good (not fuel goods) -> the markets listing it on `side` or as an exchange."""
+    """Good (not FUEL) -> the markets listing it on `side` or as an exchange."""
     found: dict[str, set[str]] = {}
     for name, market in views.items():
         for good in [*getattr(market, side), *market.exchange]:

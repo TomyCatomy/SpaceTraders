@@ -7,7 +7,7 @@ from actors.scout.plan import probes_for
 from actors.scout.tiers import Tiers
 from models.systems.waypoint import Waypoint
 
-FUEL_GOODS = frozenset({"FUEL", "ANTIMATTER", "HYDROCARBON"})  #: fuel, the gate's antimatter and what fuel is made of
+FUEL_GOODS = frozenset({"FUEL"})  #: only FUEL: ANTIMATTER and HYDROCARBON are traded like any good
 
 
 def _listing(reader: Any, market: str) -> tuple[set[str], set[str]] | None:
@@ -20,7 +20,7 @@ def _listing(reader: Any, market: str) -> tuple[set[str], set[str]] | None:
 
 
 def idle_markets(reader: Any, waypoints: list[Waypoint]) -> set[str]:
-    """Marketplaces not worth reading again: read once, and they trade fuel goods only (a shipyard there is read)."""
+    """Marketplaces not worth reading again: read once, and they trade nothing but FUEL (a shipyard there is read)."""
     found = set()
     for w in waypoints:
         listing = _listing(reader, w.symbol) if _is_marketplace(w) else None
@@ -48,7 +48,7 @@ def read_through(reader: Any, system: str) -> bool:
 
 
 def has_route(reader: Any, markets: list[str]) -> bool:
-    """Whether some good other than fuel goods is sold at one market and bought at another (or any is unknown)."""
+    """Whether some good other than FUEL is sold at one market and bought at another (or any is unknown)."""
     listings = {m: _listing(reader, m) for m in markets}
     if any(found is None for found in listings.values()):
         return True

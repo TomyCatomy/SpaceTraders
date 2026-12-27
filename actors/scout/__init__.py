@@ -44,8 +44,9 @@ theirs. A probe left without a share ends DONE. Until all have re-cut a market m
 States stored before re-cuts existed (a `cursor`) load at the same market; the top-level ones (the scout job's)
 become balanced.
 
-Which markets are worth re-reading (`worth.py`): one read once that trades fuel goods only (FUEL, ANTIMATTER,
-HYDROCARBON) leaves every share; `probe_need` is how many probes a system needs for the rest.
+Which markets are worth re-reading (`worth.py`): one read once that trades nothing but FUEL
+(ANTIMATTER and HYDROCARBON are ordinary goods) leaves every share;
+`probe_need` is how many probes a system needs for the rest.
 
 Rounds that do not fit (`lean.py`, `value.py`; probes with `reread`, the exploration's lasting legs): a probe whose
 share takes longer to read than the age prices may reach leaves out, round by round, the markets least likely to give

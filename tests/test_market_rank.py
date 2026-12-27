@@ -120,3 +120,10 @@ def test_a_rover_drops_a_market_that_got_its_own_probe_or_left_its_list():
 def test_markets_no_probe_can_serve_are_counted_apart():
     found = choose([probe("P1")], {"S-A-2": 5.0, "T-1": 99.0}, {"S-A-2": "S-A", "T-1": "T"}, COORDS, W)
     assert (found.unserved, found.unserved_best, found.waterline) == (1, 99.0, 0.0)
+
+
+@pytest.mark.parametrize("good", ["ANTIMATTER", "HYDROCARBON"])
+def test_antimatter_and_hydrocarbon_count_in_the_base_score_like_any_good(good):
+    goods = {"A-1": [(good, "EXCHANGE", Price(100, 90, 10))], "B-1": [(good, "IMPORT", Price(400, 300, 10))]}
+    found = base_scores(goods, {"A-1": "A", "B-1": "B"}, {"A": ["B"], "B": ["A"]}, set(), 1)
+    assert found == {"A-1": 2000, "B-1": 2000}

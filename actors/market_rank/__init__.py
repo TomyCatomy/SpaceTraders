@@ -15,7 +15,7 @@ Ranking of the probes' market reads (pure, over what `inputs.py` reads from the 
 - `age`: minutes since the market's prices were last read; never read (or, at a shipyard, no ship prices): `never_age`
   against a target of `best_interval`, so those come first.
 - `jumps`: from the nearest trading ship (cargo hold of `trading_cargo` or more) over built gates; none: `unreachable`.
-- A market read once that trades fuel goods only is never scored; nor any read one once the refresh tiers stop
+- A market read once that trades nothing but FUEL is never scored; nor any read one once the refresh tiers stop
   reading (scripts/expand/tiers/, near the reset).
 
 So a score says how late a read is, and starvation needs no rule of its own: age grows until any market comes first.

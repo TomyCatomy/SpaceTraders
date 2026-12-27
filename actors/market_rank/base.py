@@ -1,7 +1,7 @@
 """
 The base score of a market (pure, no age, no distance): what one transaction of each good it trades could earn with
-the best other side within `reach` jumps (margin times the smaller trade volume), from last known prices. Fuel goods
-never count.
+the best other side within `reach` jumps (margin times the smaller trade volume), from last known prices. FUEL
+never counts.
 """
 from bisect import bisect_left
 from collections import defaultdict
