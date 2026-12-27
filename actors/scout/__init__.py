@@ -85,13 +85,13 @@ from actors.scout.probe_state import ScoutProbeState
 from actors.scout.shares import Seat, balanced_shares
 from actors.scout.split import rotation_cost, split_tour, tour
 from actors.scout.view import ProbeView, ScoutingView, scouting_view
-from actors.scout.worth import FUEL_GOODS, has_route, idle_markets, probe_need, worth_coords
+from actors.scout.worth import FUEL_GOODS, has_route, idle_markets, probe_need, read_through, worth_coords
 
 __all__ = [
     "DEFAULT_REFRESH", "FUEL_GOODS", "MAX_FAILURES_IN_ROW", "ProbeView", "ScoutMarkets", "ScoutMarketsState",
     "ScoutPhase", "ScoutProbe", "ScoutProbeState", "ScoutingView", "Seat", "all_scouting_probes", "assign_markets",
     "balanced_shares", "covered_markets", "errand_priority", "has_route", "idle_markets", "is_probe", "probe_need",
-    "restart_backoff",
+    "read_through", "restart_backoff",
     "rotation_cost", "scout_job", "scouting_probes", "scouting_view", "split_tour", "system_shares", "tour",
     "worth_coords",
 ]

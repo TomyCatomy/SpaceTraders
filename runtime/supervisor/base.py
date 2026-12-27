@@ -65,7 +65,8 @@ class _SupervisorBase:
 
     def snapshot(self) -> list[dict[str, Any]]:
         """Live state of every running actor, JSON-ready (includes `waiting_for`)."""
-        return [runner.state.model_dump(mode="json") for runner in self._runners.values()]
+        # copied first: sync HQ routes call this from a worker thread while the loop starts and ends actors
+        return [runner.state.model_dump(mode="json") for runner in list(self._runners.values())]
 
     def _fatal_future(self) -> asyncio.Future:
         if self._fatal is None:

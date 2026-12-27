@@ -48,12 +48,21 @@ def _credits_left(s: ExploreState, yards: dict[str, int]) -> int | None:
     return s.credits - sum((p.ordering or p.supply) * yards.get(p.system, 0) for p in s.fleet.values())
 
 
+async def _waits(s: ExploreState, reader: Any, yards: dict[str, int]) -> dict[str, int]:
+    """How long each yard's buyer takes to the yard."""
+    waits = {}
+    for system in yards:
+        await asyncio.sleep(0)  # hundreds of yards, each a read of its waypoints
+        waits[system] = buyer_flight(s, reader, system)
+    return waits
+
+
 async def assign(s: ExploreState, ctx: StepContext, reader: Any, need: dict[str, int]) -> None:
     """Probes no free one can serve: each yard's buyer gets an order for those it is the cheapest source of (its leg
     is cancelled; it scouts again afterwards), and for those of its own system still unbought on an order elsewhere
     (`reclaim.py`). What does not fit in an order waits for the next round."""
     yards, pending = sources(s, reader), price_pending(s, reader)
-    waits = {system: buyer_flight(s, reader, system) for system in yards}
+    waits = await _waits(s, reader, yards)
     unserved = wanted_now(s, need)
     dests = [d for d in destinations(s, need)[-unserved:] if d not in pending] if unserved > 0 else []
     found, left = plan(s, reader, dests, yards, waits), _credits_left(s, yards)
