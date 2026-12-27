@@ -48,6 +48,14 @@ def _credits_left(s: ExploreState, yards: dict[str, int]) -> int | None:
     return s.credits - sum((p.ordering or p.supply) * yards.get(p.system, 0) for p in s.fleet.values())
 
 
+def _allowed(s: ExploreState, yards: dict[str, int], left: int | None) -> int | None:
+    """`left`, held to what `max_spend` still allows."""
+    if s.max_spend is None:
+        return left
+    room = s.max_spend - s.spent - sum((p.ordering or p.supply) * yards.get(p.system, 0) for p in s.fleet.values())
+    return room if left is None else min(left, room)
+
+
 async def _waits(s: ExploreState, reader: Any, yards: dict[str, int]) -> dict[str, int]:
     """How long each yard's buyer takes to the yard."""
     waits = {}
@@ -65,7 +73,7 @@ async def assign(s: ExploreState, ctx: StepContext, reader: Any, need: dict[str,
     waits = await _waits(s, reader, yards)
     unserved = wanted_now(s, need)
     dests = [d for d in destinations(s, need)[-unserved:] if d not in pending] if unserved > 0 else []
-    found, left = plan(s, reader, dests, yards, waits), _credits_left(s, yards)
+    found, left = plan(s, reader, dests, yards, waits), _allowed(s, yards, _credits_left(s, yards))
     for system in [*found, *(y for y in yards if y not in found)]:
         await asyncio.sleep(0)  # `reclaimable` searches the map for every order under way
         taken = reclaimable(s, ctx, reader, system, yards, waits)
