@@ -39,9 +39,9 @@ class HaulConfig:
     sell_step: float = 0.04  # ... sold: median 2 %, but dumps of several holds fell 12 % a tradeVolume
     claim_hold: float = 3600.0  # seconds after a trade no other purchase uses that good in that system
     claim_penalty: float = 0.3  # share of a sale not counted on where another ship has the claim
-    sale_keep: float = 0.6  # a unit is not sold under this share of its cost while another market may pay more
-    sale_alt_share: float = 0.85  # ... nor under this share of what the best other market nets
-    sale_tries: int = 2  # markets given up (or failed sales) before the goods go for whatever they fetch
+    max_loss: float = 0.10  # a unit is never sold under its cost less this share
+    sale_alt_share: float = 0.85  # nor, for now, under this share of what the best other market nets
+    sale_tries: int = 2  # markets given up (or failed sales) before any price within `max_loss` takes the goods
     planned_share: float = 0.9  # the planned sale market is left only for one paying at least this share of it
     half_life: float = 4500.0  # seconds a moved price takes to recover half way (fitted)
     jump_price: int = 5_600  # ANTIMATTER, while unknown

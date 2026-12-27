@@ -15,11 +15,12 @@ BEST_PAIRS, SELL_MARKETS = 400, 80
 
 class Planner:
     def __init__(self, universe: Universe, impact: Impact, cfg: HaulConfig, now: float,
-                 claimed: frozenset = frozenset()):
+                 claimed: frozenset = frozenset(), without: frozenset = frozenset()):
         self.universe, self.impact, self.cfg, self.now = universe, impact, cfg, now
         self.claimed = claimed  # (system, good, side) other legs have (claims.py)
         self.far = replace(cfg, max_jumps=max(cfg.max_jumps, cfg.widen_jumps))  # the reach of a widened leg
-        self.buys = by_good(universe, now - cfg.price_age, BUYS_FROM)
+        self.without = without  # goods not to buy: some are aboard, at their own cost
+        self.buys = {g: v for g, v in by_good(universe, now - cfg.price_age, BUYS_FROM).items() if g not in without}
         self.sales = by_good(universe, now - cfg.price_age, SELLS_TO)
         self.floor = cfg.min_profit if cfg.chain <= 1 else 1  # a chain's minimum is over its legs together
         self.reachable = 0  # pairs the last ship of `purchases` could fly, before the cut to BEST_PAIRS
@@ -31,7 +32,8 @@ class Planner:
             legs = Chain(self).rank(ship, legs, funds)
         if self.far.max_jumps == self.cfg.max_jumps or legs and legs[0].score >= self.cfg.widen_score:
             return legs
-        wide = Planner(self.universe, self.impact, replace(self.far, widen_jumps=0), self.now, self.claimed)
+        far = replace(self.far, widen_jumps=0)
+        wide = Planner(self.universe, self.impact, far, self.now, self.claimed, self.without)
         found = wide._purchases(ship, funds, avoid)
         self.reachable = wide.reachable
         return found
@@ -76,11 +78,12 @@ class Planner:
         return Leg(buy, sell, tuple(lots), out[1], way[1], profit, seconds, requests,
                    (profit - self.cfg.request_cost * requests) / seconds, tuple(flows))
 
-    def sales_of(self, ship: Ship, cargo: dict[str, int], avoid: set[str] = frozenset()) -> list[Leg]:
+    def sales_of(self, ship: Ship, cargo: dict[str, int], avoid: set[str] = frozenset(),
+                 least: dict[str, float] = {}) -> list[Leg]:
         """Where to sell what is aboard, best first: most revenue, less the ship's time and requests (no minimum:
-        the goods are bought)."""
+        the goods are bought). No unit counts below its `least` price."""
         markets = sorted({q.market for good in cargo for q in self.dearest(good, ship.waypoint)} - set(avoid))
-        found = [leg for market in markets if (leg := self.sale(ship, market, cargo))]
+        found = [leg for market in markets if (leg := self.sale(ship, market, cargo, least))]
         return sorted(found, key=lambda leg: -leg.score)
 
     def dearest(self, good: str, start: str) -> list[Quote]:
@@ -90,7 +93,8 @@ class Planner:
         offers = [q for q in known if q.at >= self.now - self.cfg.price_age] or known
         return sorted(offers, key=lambda q: -q.sell)[:SELL_MARKETS]
 
-    def sale(self, ship: Ship, market: str, cargo: dict[str, int]) -> Leg | None:
+    def sale(self, ship: Ship, market: str, cargo: dict[str, int], least: dict[str, float] = {}) -> Leg | None:
+        """Selling at `market` what fetches the `least` price there; None: nothing does, or not the jumps' cost."""
         way = self.universe.travel(ship.waypoint, market, ship.speed, self.far)
         if way is None:
             return None
@@ -99,14 +103,14 @@ class Planner:
         for good, units in sorted(cargo.items()):
             if (q := quotes.get(good)) is None:
                 continue
-            price, step, got = self.impact.sell_price(q, at), self.impact.step("S", q.volume), 0.0
-            for i in range(0, units, max(1, q.volume)):
-                got += min(q.volume, units - i) * price * (1 - step) ** (i // max(1, q.volume))
-            lots.append(Lot(good, units, 0, round(got), 0, -(-units // max(1, q.volume))))
-            flows.append(Flow(market, good, "S", units, at))
-        if not lots:
-            return None
+            sold, got = self._sold(q, units, at, least.get(good, 0.0))
+            if not sold:
+                continue
+            lots.append(Lot(good, sold, 0, round(got), 0, -(-sold // max(1, q.volume))))
+            flows.append(Flow(market, good, "S", sold, at))
         revenue = sum(lot.revenue for lot in lots) - self.universe.fare(ship.waypoint, way[1], self.far)
+        if not lots or revenue <= 0:
+            return None
         seconds = way[0] + self.cfg.overhead
         requests = 6 + 6 * len(way[1]) + sum(lot.batches for lot in lots)
         # Not per second: that would always "sell" straight back where the goods were bought, at a loss.
@@ -115,3 +119,12 @@ class Planner:
                  - self.cfg.request_cost * requests)
         return Leg(None, market, tuple(lots), (), way[1], round(revenue), seconds, requests, worth, tuple(flows))
 
+    def _sold(self, q: Quote, units: int, at: float, least: float) -> tuple[int, float]:
+        """(units, money) of `units` sold at `q`, a transaction at a time while the price holds `least`."""
+        price, step, volume = self.impact.sell_price(q, at), self.impact.step("S", q.volume), max(1, q.volume)
+        sold, got = 0, 0.0
+        for i in range(0, units, volume):
+            if (unit := price * (1 - step) ** (i // volume)) < least:
+                break
+            sold, got = sold + min(volume, units - i), got + min(volume, units - i) * unit
+        return sold, got

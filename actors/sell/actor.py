@@ -40,11 +40,12 @@ async def fetch_market(s: SellCargoState, ctx: StepContext) -> Outcome:
 async def saw_market(s: SellCargoState, ctx: StepContext) -> Outcome:
     market = finished_sub(s, FetchMarketState).result
     volumes = {g.symbol: g.tradeVolume for g in market.tradeGoods or []}
+    prices = {g.symbol: g.sellPrice for g in market.tradeGoods or []}
     s.trade_volume = {}
     for good in [g for g, at in s.plan.items() if at == s.location]:
-        if good in volumes:
+        if good in volumes and prices[good] >= s.min_price.get(good, 0):
             s.trade_volume[good] = volumes[good]
-        else:  # not traded here after all: keep it
+        else:  # not traded here after all, or under its least price: keep it
             s.kept[good] = s.kept.get(good, 0) + s.cargo.get(good, 0)
             del s.plan[good]
     s.market_read = s.location
@@ -59,6 +60,8 @@ async def sell(s: SellCargoState, ctx: StepContext) -> Outcome:
     s.cargo = {item.symbol: item.units for item in result.cargo.inventory}
     s.sold[good] = s.sold.get(good, 0) + result.transaction.units
     s.earned += result.transaction.totalPrice
+    if good in s.min_price:
+        s.market_read = None  # our sale moved the price: read it before the next one
     return _next(s)
 
 

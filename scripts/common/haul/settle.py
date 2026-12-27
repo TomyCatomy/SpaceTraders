@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta
 
 from scripts.common.haul.config import HaulConfig
+from scripts.common.haul.cost import paid
 from scripts.common.haul.hq import HaulHq
 from scripts.common.haul.record import SKIP, Haul, Running, State
 from scripts.common.haul.trip import Actual
@@ -17,7 +18,8 @@ async def settle(hq: HaulHq, state: State, ship: str, failed: str | None, now: d
     money = sum(e.amount for e in rows)
     kind = "PURCHASE" if leg.side == "buy" else "SELL"
     trades = [e for e in rows if e.kind == kind and e.good not in SKIP]
-    haul = state.open.pop(ship, None) or Haul(ship=ship, buy=leg.buy, sell=leg.sell, goods=leg.goods,
+    held = state.open.pop(ship, None)  # of a purchase: goods kept aboard, the new ones join them
+    haul = held or Haul(ship=ship, buy=leg.buy, sell=leg.sell, goods=leg.goods,
                                               also=leg.also, expected=leg.expected, actual=0, requests=0,
                                               started_at=leg.started_at, finished_at=now, traded=Actual())
     haul.actual, haul.requests, haul.finished_at = haul.actual + money, haul.requests + leg.requests, now
@@ -33,8 +35,12 @@ async def settle(hq: HaulHq, state: State, ship: str, failed: str | None, now: d
         haul.sell = leg.sell
         state.open[ship] = haul
     elif trades:
-        haul.paid, haul.planned = _paid(trades), leg.sell
+        if held is not None:
+            _join(haul, leg)
+        haul.paid, haul.planned = {**haul.paid, **paid(trades)}, leg.sell
         state.open[ship] = haul
+    elif held is not None:
+        state.open[ship] = haul  # nothing more bought: what is aboard keeps its record
     elif haul.actual:
         state.finish(haul)
     return leg, bool(failed or idle)
@@ -50,8 +56,9 @@ def _record(haul: Haul, leg: Running, rows: list) -> None:
         haul.sale_plans = [*haul.sale_plans, leg.plan]
 
 
-def _paid(trades: list) -> dict[str, int]:
-    """good -> what a unit of it cost."""
-    goods = {e.good for e in trades}
-    return {g: round(-sum(e.amount for e in trades if e.good == g)
-                     / max(1, sum(e.units for e in trades if e.good == g))) for g in goods}
+def _join(haul: Haul, leg: Running) -> None:
+    """A further purchase into an open haul: one record until all of it is sold. Its plan covers only a part, so it is
+    left out of the gap report."""
+    haul.buy, haul.sell, haul.also, haul.expected = leg.buy, leg.sell, leg.also, leg.expected
+    haul.goods = sorted({*haul.goods, *leg.goods})
+    haul.refused, haul.tries, haul.plan = [], 0, None

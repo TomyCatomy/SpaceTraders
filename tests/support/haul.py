@@ -72,3 +72,23 @@ async def ticking(script: HaulController, until, ticks: int = 3000) -> None:
         await script.tick()
         await asyncio.sleep(0.001)
     raise AssertionError(f"never reached: {script.state.model_dump_json()}")
+
+
+M, SECOND = market(H), f"{market(H)}2"
+
+
+def two_buyers() -> FakeServer:
+    """`server()` with a second IRON importer in H, paying 300 to the first one's 400."""
+    found = server()
+    found.add_waypoint(SECOND, 70, 0)
+    found.add_good(SECOND, "IRON", "IMPORT", price=320, volume=100, sell=300)
+    found.add_ship("SEEN-2", SECOND, role="SATELLITE", frame="FRAME_PROBE", fuel=0, fuel_capacity=0, cargo_capacity=0)
+    return found
+
+
+async def sales(script) -> dict[str, int]:
+    """market -> units sold there."""
+    found: dict[str, int] = {}
+    for e in await script.hq.ledger(kind="SELL"):
+        found[e.waypoint] = found.get(e.waypoint, 0) + e.units
+    return found

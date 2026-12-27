@@ -1,17 +1,19 @@
 """The next leg of each free hauler: a sale when it holds goods, else a purchase. Each choice counts the others'."""
 import logging
+from dataclasses import replace
 from datetime import datetime
 
 from scripts.common.haul.claims import claim, claimed, prune
 from scripts.common.haul.config import HaulConfig
-from scripts.common.haul.floor import candidates, final
+from scripts.common.haul.cost import fill_costs
+from scripts.common.haul.floor import candidates, final, least
 from scripts.common.haul.hq import Detail, HaulHq, Vessel
 from scripts.common.haul.look import Look
 from scripts.common.haul.model import Flow, Leg, Ship
 from scripts.common.haul.orders import buy_order, sell_order
 from scripts.common.haul.plan import Planner
-from scripts.common.haul.record import Running, State, cargo_of
-from scripts.common.haul.trip import planned
+from scripts.common.haul.record import Haul, Running, State, cargo_of
+from scripts.common.haul.trip import Actual, planned
 
 log = logging.getLogger("haul")
 
@@ -36,32 +38,58 @@ class Dispatch:
         cargo = cargo_of(detail)
         avoid = {k.split(" ", 1)[1] for k in self.state.avoid if k.startswith(symbol + " ")}
         if cargo:
-            await self._start(ship, "sell", self._sales(ship, cargo, avoid), sell_order)
-            return
-        if (haul := self.state.open.pop(symbol, None)) is not None:
-            self.state.finish(haul)  # its goods are gone
-        planner = self._planner(claimed(self.state.claims))
+            haul = await self._haul(symbol, cargo)
+            if sales := self._sales(ship, haul, cargo, avoid):
+                await self._start(ship, "sell", sales, sell_order)
+                return
+            self._keep(symbol, cargo)
+            ship = replace(ship, capacity=ship.capacity - sum(cargo.values()))
+            if ship.capacity < self.cfg.min_cargo:
+                return  # no room for another trade: it waits for a price
+        elif (done := self.state.open.pop(symbol, None)) is not None:
+            self.state.finish(done)  # its goods are gone
+        await self._purchase(ship, avoid, frozenset(cargo))
+
+    async def _purchase(self, ship: Ship, avoid: set[str], held: frozenset) -> None:
+        planner = self._planner(claimed(self.state.claims), held)
         legs = [leg for leg in planner.purchases(ship, await self._funds()) if leg.buy not in avoid]
         if not legs:
-            log.info("%s idle at %s: %d trade pairs in reach, none worth a leg", symbol, ship.waypoint,
+            if held:
+                return  # the note says why it holds
+            log.info("%s idle at %s: %d trade pairs in reach, none worth a leg", ship.symbol, ship.waypoint,
                      planner.reachable)
         await self._start(ship, "buy", legs, buy_order)
 
-    def _sales(self, ship: Ship, cargo: dict[str, int], avoid: set[str]) -> list[Leg]:
-        """Where the goods aboard may go: not to a market given up, unless there is no other (then for good)."""
+    async def _haul(self, symbol: str, cargo: dict[str, int]) -> Haul:
+        """The open haul of the goods aboard (one is opened for goods it has none for), with what they cost."""
+        haul = self.state.open.get(symbol) or Haul(
+            ship=symbol, buy=None, sell="", goods=sorted(cargo), expected=0, actual=0, requests=0,
+            started_at=self.now, finished_at=self.now, traded=Actual())
+        self.state.open[symbol] = haul
+        await fill_costs(self.hq, haul, cargo)
+        return haul
+
+    def _sales(self, ship: Ship, haul: Haul, cargo: dict[str, int], avoid: set[str]) -> list[Leg]:
+        """Where the goods aboard may go within the cap: not to a market given up, unless there is no other."""
         planner = self._planner(claimed(self.state.claims, but=ship.symbol))
-        haul = self.state.open.get(ship.symbol)
-        given_up = set(haul.refused) if haul and not final(haul, self.cfg) else set()
-        legs = planner.sales_of(ship, cargo, avoid | given_up)
-        if not legs and given_up:
+        cap = least(self.cfg, haul, cargo)
+        given_up = set() if final(haul, self.cfg) else set(haul.refused)
+        legs = planner.sales_of(ship, cargo, avoid | given_up, cap)
+        if not legs and given_up and (legs := planner.sales_of(ship, cargo, avoid, cap)):
             haul.tries = self.cfg.sale_tries
-            legs = planner.sales_of(ship, cargo, avoid)
         return candidates(legs, haul, self.cfg)
 
-    def _planner(self, taken: frozenset) -> Planner:
+    def _keep(self, symbol: str, cargo: dict[str, int]) -> None:
+        held = ", ".join(f"{units} {good}" for good, units in sorted(cargo.items()))
+        why = f"holding {held}: no market in reach pays enough (at most {self.cfg.max_loss:.0%} under cost)"
+        if self.state.notes.get(symbol) != why:
+            log.info("%s %s", symbol, why)
+        self.state.notes[symbol] = why
+
+    def _planner(self, taken: frozenset, without: frozenset = frozenset()) -> Planner:
         planned = [Flow(*f, planned=True) for leg in self.state.legs.values() for f in leg.flows]
         impact = self.look.impact(self.cfg, planned)
-        return Planner(self.look.universe, impact, self.cfg, self.now.timestamp(), taken)
+        return Planner(self.look.universe, impact, self.cfg, self.now.timestamp(), taken, without)
 
     async def _funds(self) -> float:
         read = await self.hq.agent()
@@ -77,6 +105,7 @@ class Dispatch:
         if actor_id is None:
             self.state.notes[ship.symbol] = f"HQ refused the {side} leg: {refused}"
             return
+        self.state.notes.pop(ship.symbol, None)
         self.state.legs[ship.symbol] = self._running(ship, side, leg, actor_id)
         claim(self.state.claims, ship.symbol, leg, self.now, self.cfg.claim_hold)
         log.info("%s %s %s at %s: expects %s in %.0f s", ship.symbol, side, [lot.good for lot in leg.lots],
@@ -87,7 +116,7 @@ class Dispatch:
         return Running(actor_id=actor_id, side=side, buy=leg.buy or (haul and haul.buy), sell=leg.sell,
                        also=list(leg.more) or (haul.also if haul else []),
                        goods=[lot.good for lot in leg.lots],
-                       expected=haul.expected if haul else leg.profit if side == "buy" else 0,
+                       expected=(haul.expected if haul else 0) + (leg.profit if side == "buy" else 0),
                        requests=leg.requests if side == "sell" else max(8, leg.requests // 2),
                        stage="look" if side == "sell" else "",
                        cost=sum(lot.cost for lot in leg.lots), started_at=self.now,

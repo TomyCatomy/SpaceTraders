@@ -48,7 +48,7 @@ class Haul(BaseModel):
     planned: str | None = None  # the sale market planned when it was bought
     refused: list[str] = []  # markets given up: their price was under the floor
     also: list[str] = []  # further markets the goods were bought at
-    tries: int = 0  # ... and failed sales: at `sale_tries` there is no floor
+    tries: int = 0  # ... and failed sales: at `sale_tries` only the `max_loss` cap holds
     plan: LegPlan | None = None  # of the purchase: what `expected` rests on
     sale_plans: list[LegPlan] = []  # of each sale market headed for
     traded: Actual | None = None  # the ledger of all its orders (None: a haul older than this record)

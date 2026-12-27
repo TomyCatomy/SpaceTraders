@@ -8,6 +8,8 @@ SellCargo: sell what a ship carries, each good where it is known to pay best, in
 2. Market by market (in the plan's order): travel there and dock (`TravelTo`), read the ship again (the trip may burn
    FUEL from the hold), read the market fresh (prices and `tradeVolume` need a ship there), then sell each of its goods
    in transactions of at most `tradeVolume`. A good the market turns out not to trade stays aboard (`kept`).
+With `min_price` (good -> the least a unit may fetch) the market is read again before every transaction of those goods,
+and a good priced under it stays aboard (`kept`).
 DONE when every planned good is sold or kept. Reports `sold` (good -> units) and `earned`.
 With `markets` only those markets are planned (a sell-here extraction site's extractors: actors/extraction), and with
 `jettison_unsold` goods none of them is known to buy are jettisoned instead of kept.

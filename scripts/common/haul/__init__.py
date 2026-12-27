@@ -8,14 +8,14 @@ else a purchase at the market whose (buy, sell) pair earns most per hour, filled
 plain `sequence` actors, so HQ finishes each without the script and a restarted script carries on from what the ships
 hold: a purchase is the way through the gates and `acquire_buy` with a price ceiling; a sale is the way and a market
 read, then one `sell_cargo` transaction an order while the price is at or above a floor (`floor.py`,
-`sale.py`). The ships are held, so
+`sale.py`), never more than `max_loss` under cost (`cost.py`). The ships are held, so
 no other automation takes them.
 
 Submodules: `config`, `model`, `impact`, `claims`, `universe`, `pairs`, `deal`, `plan`,
 `route` (further stops in the same systems),
 `chain` (a leg judged by the trades it starts),
 `floor` (pure); `wanted` (timed reads of the likely next markets),
-`hq`, `look`, `orders`, `fleet`, `controller`, `dispatch`, `sale`, `settle`, `record`, `service`;
+`hq`, `look`, `orders`, `cost`, `fleet`, `controller`, `dispatch`, `sale`, `settle`, `record`, `service`;
 `trip` (each haul's plan and actuals), `gap` (their difference by cause, `python -m scripts.haul.gap`).
 """
 from scripts.common.haul.config import HaulConfig

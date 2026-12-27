@@ -1,5 +1,6 @@
 """A leg as the actors HQ runs: travel through the gates, then buy with a price ceiling; or travel and read the market,
 then one sale transaction an order, the market read after each (`sale.py` decides on the next)."""
+import math
 from typing import Any
 
 from scripts.common.haul.model import Leg, system_of
@@ -33,8 +34,9 @@ def sell_order(ship: str, leg: Leg) -> dict[str, Any]:
     return _sequence(ship, [_travel(ship, leg.sell, leg.via_sell), _read(leg.sell)])
 
 
-def lot_order(ship: str, market: str, lots: dict[str, int]) -> dict[str, Any]:
-    """One transaction of each good (`lots`: units, at most its tradeVolume): a `sell_cargo` given its plan."""
+def lot_order(ship: str, market: str, lots: dict[str, int], least: dict[str, float]) -> dict[str, Any]:
+    """One transaction of each good (`lots`: units, at most its tradeVolume): a `sell_cargo` given its plan, which
+    itself sells nothing under `least` at the price it reads before selling."""
     sell = {"kind": "sell_cargo", "ship": ship, "planned": True, "plan": dict.fromkeys(lots, market),
-            "limit": lots, "burn": True}
+            "limit": lots, "min_price": {g: math.ceil(p) for g, p in least.items() if g in lots}, "burn": True}
     return _sequence(ship, [sell, _read(market)])

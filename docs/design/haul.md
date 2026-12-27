@@ -19,7 +19,7 @@ Meanwhile about 160 disjoint (market, good) pairs across systems were each worth
 ## What it does
 
 - A free freighter with cargo sells it where `revenue - ship_value x seconds - request_cost x requests` is highest,
-  among the markets "Selling: the floor" allows.
+  counting only the units that fetch at least the floor of "Selling: the floor".
 - An empty one takes the (buy market, sell market) pair with the highest `(profit - request_cost x requests) /
   seconds`, reposition included, up to `max_jumps` (4) away, the hold filled with several goods, tranche by tranche.
 - Prices move with our trades (buying 7-12 % per `tradeVolume`, selling 4 %) and recover with a 75 min half-life,
@@ -73,21 +73,33 @@ in a collapse), more candidate pairs, more than 4 stops.
 
 ## Selling: the floor
 
-Code: `floor.py` (pure), `sale.py`. Scripts only: HQ needs no change (`sell_cargo` is posted with its plan and a `limit`
-of one transaction, `planned: true`, followed by `fetch_market`).
+Code: `floor.py` (pure), `cost.py`, `sale.py`. An order is one transaction (`sell_cargo` posted with its plan, a
+`limit` of one transaction, `planned: true` and `min_price`), followed by `fetch_market`.
 
+- **The cap:** no unit is sold under `1 - max_loss` (0.10) of what it cost (the average of that good's purchases),
+  whatever was given up or failed before. `sell_cargo` enforces it too: with `min_price` it reads the market before
+  each transaction and keeps what is priced under it (an HQ from before this ignores the field; the script's own
+  check, after a fresh read and before each order, still holds).
 - Nothing is sold before the price is read on arrival, and each further transaction waits for the read after the last
   one. While a sale is under way the script ticks every `sale_tick_seconds` (5 s).
-- A unit is sold if the price is at least `min(max(sale_keep x paid, sale_alt_share x net), gross)`: `net` is the most
-  another market nets a unit (jumps, ship time and requests off), `gross` the best price known elsewhere. So it keeps
-  60 % of the cost while anyone may pay more, moves on for a clearly better market, and never refuses a price nobody
-  else is known to beat. The buy market counts only when no other market can be reached.
+- Above the cap a unit is sold if the price is at least `min(gross, max(sale_alt_share x net, min(net, paid)))`: `net`
+  is the most another market nets a unit (jumps, ship time and requests off), `gross` the best price known elsewhere.
+  So it moves on for a clearly better market, sells below cost only where no other market nets more, and never refuses
+  (within the cap) a price nobody else is known to beat.
 - Below the floor the market is given up (`refused`, one of `tries`) and the rest stays aboard, the haul still open.
-  After `sale_tries` (2), or with no market left to try, there is no floor and whatever pays most takes the goods, so
-  nothing is stranded or goes round in a loop. A failed sale order counts as a try too.
-- Choosing the market: never the one the goods were bought at while another takes them; markets paying under
-  `sale_keep` of the cost are passed over; the planned market is left only for one paying `planned_share` (0.9) of it
-  or more. Prices older than `price_age` are used only when there are no others.
+  After `sale_tries` (2), or with no other market left to try, only the cap is left.
+- Choosing the market: every market in reach by money recovered less distance, time and requests, counting our own
+  price moves and only the transactions above the cap. The market the goods were bought at is neither preferred nor
+  excluded. The planned market is left only for one recovering `planned_share` (0.9) of it or more (not on the last
+  try). Prices older than `price_age` are used only when there are no others.
+- **No market pays the cap:** the goods stay aboard ("holding ..." in the report). The choice is made again every tick
+  from the prices the script has anyway, so waiting costs no game request; a market that turned out under the cap on
+  arrival is not tried again for `failure_pause`. With `min_cargo` or more room left the freighter meanwhile takes
+  another purchase in that room (never of a good aboard) and sells what was held wherever a later sale passes its
+  floor; the two share one haul record, which is then left out of the gap report. A fuller ship waits.
+- **Unknown cost** (bought by a trade pool before the script took the ship, or a lost record): the average of the
+  ship's last purchases of the good in the ledger. A good it never bought (transferred in) has no cap: it goes by the
+  rule above with no cost, so for what the best market in reach nets.
 
 Why (live, 2026-12-26 00:40-13:20, 183 hauls, net 17.6M, 38 losses of -6.1M):
 
@@ -97,7 +109,8 @@ Why (live, 2026-12-26 00:40-13:20, 183 hauls, net 17.6M, 38 losses of -6.1M):
 
 Replayed through this code: the six round trips are prevented (about +950k by cached quotes, four turned profitable);
 RELIC is refused at its first transaction and goes back to its exporter (about +700k, still a loss); no profitable haul
-loses a sale. Not helped: 2 ANTIMATTER loads (-2.0M, fixed before), 18 sales above the floor (-1.34M) and 11 purchases
+loses a sale. (That replay had no cap and barred the buy market; since then a VIRAL_AGENTS load was dumped back there
+after its price collapsed, a 1.2M loss, which is what the cap is for.) Not helped: 2 ANTIMATTER loads (-2.0M, fixed before), 18 sales above the floor (-1.34M) and 11 purchases
 that bought nothing after the price passed the ceiling (-205k, jumps only).
 
 Open: most of the rest is a quote that was wrong on arrival (AI_MAINFRAMES 44k quoted, 24k then 16k; -545k) or a thin

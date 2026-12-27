@@ -2,20 +2,9 @@
 from contextlib import asynccontextmanager
 
 from support.explore import market
-from support.haul import FREIGHTER, H, controller, finished, haul_hq, server, ticking
+from support.haul import FREIGHTER, SECOND, A, H, M, controller, finished, haul_hq, sales, ticking, two_buyers
 
 from harness.fake_server import FakeServer
-
-M, SECOND = market(H), f"{market(H)}2"
-
-
-def two_buyers() -> FakeServer:
-    """`server()` with a second IRON importer in H, paying 300 to the first one's 400."""
-    found = server()
-    found.add_waypoint(SECOND, 70, 0)
-    found.add_good(SECOND, "IRON", "IMPORT", price=320, volume=100, sell=300)
-    found.add_ship("SEEN-2", SECOND, role="SATELLITE", frame="FRAME_PROBE", fuel=0, fuel_capacity=0, cargo_capacity=0)
-    return found
 
 
 @asynccontextmanager
@@ -29,14 +18,6 @@ async def buying(found: FakeServer, tmp_path):
         await ticking(script, lambda: script.state.legs)
         assert (script.state.legs[FREIGHTER].side, script.state.legs[FREIGHTER].sell) == ("buy", M)
         yield script
-
-
-async def sales(script) -> dict[str, int]:
-    """market -> units sold there."""
-    found: dict[str, int] = {}
-    for e in await script.hq.ledger(kind="SELL"):
-        found[e.waypoint] = found.get(e.waypoint, 0) + e.units
-    return found
 
 
 def done(script, found: FakeServer):
@@ -66,13 +47,42 @@ async def test_a_price_that_collapses_under_our_sales_sends_the_rest_elsewhere(t
     assert script.state.hauls[0].refused == [M]
 
 
-async def test_with_every_market_collapsed_the_goods_still_go(tmp_path):
+def collapse(found: FakeServer, price: int, *also: str) -> None:
+    for where in (M, SECOND, *also):
+        found.waypoints[where].goods["IRON"].sell = price
+        found.waypoints[where].goods["IRON"].sell_step = 1
+
+
+async def test_within_the_cap_the_goods_go_under_cost_and_never_lower(tmp_path):
     found = two_buyers()
     async with buying(found, tmp_path) as script:
-        for where in (M, SECOND):
-            found.waypoints[where].goods["IRON"].sell = 30
-            found.waypoints[where].goods["IRON"].sell_step = 29
+        collapse(found, 95)  # bought at 100 and up
+        await ticking(script, done(script, found))
+        prices = [e.amount / e.units for e in await script.hq.ledger(kind="SELL")]
+        cost = script.state.hauls[0].paid["IRON"]
+
+    assert prices and min(prices) >= 0.9 * cost and script.state.hauls[0].actual < 0
+
+
+async def test_under_the_cap_the_goods_stay_aboard_until_a_price_comes_back(tmp_path):
+    found = two_buyers()
+    async with buying(found, tmp_path) as script:
+        collapse(found, 30, market(A))  # the buy market pays too little as well
+        await ticking(script, lambda: "holding" in script.state.notes.get(FREIGHTER, ""))
+        aboard = found.ships[FREIGHTER].cargo["IRON"]
+        calls = len(found.calls)
+        for _ in range(20):
+            await script.tick()
+
+        assert aboard > 0 and len(found.calls) == calls  # waiting costs no request
+        assert await sales(script) == {} and not script.state.legs and script.state.open[FREIGHTER].paid
+
+        collapse(found, 400)
+        actor, refused = await script.hq.start_leg({"kind": "fetch_market", "system": H, "waypoint": SECOND})
+        assert refused is None, refused
+        await finished(script.hq, actor)
+        script.state.avoid.clear()  # the pause after a look under the cap is over
         await ticking(script, done(script, found))
         sold = await sales(script)
 
-    assert sum(sold.values()) > 0 and not script.state.open and script.state.hauls[0].actual < 0
+    assert sum(sold.values()) == aboard and script.state.hauls[0].actual > 0

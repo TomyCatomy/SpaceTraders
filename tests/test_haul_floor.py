@@ -35,23 +35,27 @@ def floor(here: int, far: int | None, **values) -> float:
     return floors(planner(here, far), Ship("F1", HERE, 100, 30), {"IRON": 100}, haul(**values))["IRON"]
 
 
-def test_the_floor_is_a_share_of_the_cost_while_another_market_pays_more():
-    assert floor(10, 700) >= 0.6 * 1_000
-    assert 0.8 * 2_000 < floor(10, 2_000) < 0.9 * 2_000  # ... or of what the other one nets, when that is more
+CAP = 0.9 * 1_000
 
 
-def test_a_price_nobody_else_is_known_to_beat_is_taken():
-    assert floor(500, 300) == 300 and floor(500, None) == 0
+def test_no_unit_is_ever_under_cost_less_the_cap_whatever_was_given_up():
+    for given_up in ({}, {"refused": [FAR]}, {"tries": CFG.sale_tries}, {"tries": 9, "refused": [FAR, HERE]}):
+        assert floor(10, 700, **given_up) == CAP
+    assert floor(500, 300) == CAP and floor(500, None) == CAP
+    wider = planner(10, None, replace(CFG, max_loss=0.25))
+    assert floors(wider, Ship("F1", HERE, 100, 30), {"IRON": 100}, haul())["IRON"] == 750
 
 
-def test_the_buy_market_holds_the_floor_only_when_nothing_else_can_be_reached():
-    """Live: RELIC_TECH's sale collapsed and its exporter was the only other market in reach."""
-    assert floor(10, 700, buy=FAR) == 0.6 * 1_000
+def test_below_cost_but_within_the_cap_only_when_no_other_market_nets_more():
+    assert 950 < floor(10, 980) <= 980  # the other one nets more than the cap: nothing under that here
+    assert floor(10, 920) <= 920 and floor(10, 800) == CAP
+    assert floor(10, 2_000) > 0.8 * 2_000  # above cost: a clearly better market is worth moving for
+    assert 1_000 <= floor(10, 1_050) <= 1_050  # ... and cost is not given up while another one nets it
 
 
-def test_a_market_given_up_no_longer_holds_the_floor_and_the_last_try_has_none():
-    assert floor(10, 700, refused=[FAR]) == 0
-    assert floor(10, 700, tries=CFG.sale_tries) == 0
+def test_a_price_nobody_else_is_known_to_beat_is_taken_within_the_cap():
+    assert floors(planner(500, 300), Ship("F1", HERE, 100, 30), {"IRON": 100}, haul(paid={}))["IRON"] <= 300
+    assert floors(planner(500, None), Ship("F1", HERE, 100, 30), {"IRON": 100}, haul(paid={}))["IRON"] == 0
 
 
 def leg(sell: str, revenue: int, profit: int | None = None) -> Leg:
@@ -62,13 +66,11 @@ def markets(legs: list[Leg], of: Haul | None) -> list[str]:
     return [found.sell for found in candidates(legs, of, CFG)]
 
 
-def test_goods_never_go_back_to_where_they_were_bought_while_another_market_takes_them():
-    """Live: BIOCOMPOSITES bought at X1-MD20-XX4Z went straight back there at half the price (-320k)."""
+def test_the_buy_market_is_a_market_like_any_other():
     legs = [leg(BUY, 180_000), leg(FAR, 120_000)]
 
-    assert markets(legs, haul()) == [FAR]
-    assert markets(legs, haul(tries=CFG.sale_tries)) == [FAR]
-    assert markets([leg(BUY, 180_000)], haul()) == [BUY]  # ... the way out when there is none
+    assert markets(legs, haul()) == [BUY, FAR]
+    assert markets(legs, haul(tries=CFG.sale_tries)) == [BUY, FAR]
 
 
 def test_the_planned_market_is_left_only_for_one_paying_nearly_as_much():
@@ -76,13 +78,16 @@ def test_the_planned_market_is_left_only_for_one_paying_nearly_as_much():
 
     assert markets([near, as_good, planned], haul()) == ["X1-A-G", HERE]
     assert markets([near, planned], haul()) == [HERE]
-    assert markets([near, leg(HERE, 40_000)], haul()) == [FAR]  # collapsed: under the cost share
+    assert markets([near, planned], haul(tries=CFG.sale_tries)) == [FAR, HERE]  # then the ranking alone
 
 
-def test_the_last_try_takes_the_best_price_first():
-    legs = [leg(FAR, 80_000), leg(HERE, 130_000)]
+def test_a_sale_counts_only_the_transactions_that_hold_the_cap():
+    """Our own selling moves the price (4 % a transaction): 1000, 960, 921.6, then under 900."""
+    found = planner(1_000, None)
+    ship = Ship("F1", BUY, 500, 30)
 
-    assert markets(legs, haul(tries=CFG.sale_tries)) == [HERE, FAR]
+    assert found.sales_of(ship, {"IRON": 500}, least={"IRON": CAP})[0].lots[0].units == 300
+    assert found.sales_of(ship, {"IRON": 500}, least={"IRON": 1_001}) == []
 
 
 def test_sales_look_past_prices_older_than_price_age_unless_there_are_no_others():
