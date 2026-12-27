@@ -2,17 +2,20 @@
 no model parsing but the ships'; what never changes (coordinates, traits, gates) is kept for `STATIC_FOR`."""
 import json
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import NamedTuple
 
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
 
+from actors.market_rank.frequent import visits
 from actors.market_rank.score import Market
+from actors.market_rank.weights import RankWeights
 from actors.scout.worth import FUEL_GOODS
 from runtime.cache_tables import (
     JumpGateRow,
+    LedgerRow,
     MarketGoodRow,
     MarketRow,
     ShipRow,
@@ -40,6 +43,7 @@ class Snapshot:
     traders: set[str]  # systems with a trading ship
     ships: dict[str, tuple[str, int]]  # ship -> (its waypoint, its speed)
     goods: dict[str, list]  # market -> (good, listing, price or None)
+    visits: dict[str, int] = field(default_factory=dict)  # market -> recent trading visits (frequent.py)
 
 
 class CacheSource:
@@ -48,7 +52,8 @@ class CacheSource:
         self._static: tuple | None = None
         self._at: datetime | None = None
 
-    def read(self, now: datetime) -> Snapshot:
+    def read(self, now: datetime, w: RankWeights | None = None) -> Snapshot:
+        """`w`: count the recent visits its frequent boost needs (None, or no boost: none)."""
         with self.engine.connect() as db:
             if self._static is None or now - self._at >= STATIC_FOR:
                 self._static, self._at = _static(db), now
@@ -56,13 +61,16 @@ class CacheSource:
             priced = dict(db.execute(select(MarketRow.symbol, MarketRow.prices_at)).all())
             yard_at = dict(db.execute(select(ShipyardRow.symbol, ShipyardRow.prices_at)).all())
             goods = _goods(db)
-            ships, traders = _ships(db, self.trading_cargo)
+            ships, traders, trading = _ships(db, self.trading_cargo)
+            used = {}
+            if w is not None and w.frequent_boost > 0:
+                used = visits(_trades(db, now - timedelta(hours=w.frequent_hours), trading), w)
         idle = {m for m, listed in goods.items() if all(good in FUEL_GOODS for good, _, _ in listed)}
         markets = []
         for m, system in places.items():
             read_at = None if m in yards and yard_at.get(m) is None else priced.get(m)
             markets.append(Market(m, system, read_at, m in idle and read_at is not None))
-        return Snapshot(markets, coords, yards, links, unbuilt, traders, ships, goods)
+        return Snapshot(markets, coords, yards, links, unbuilt, traders, ships, goods, used)
 
 
 def _static(db) -> tuple:
@@ -88,12 +96,22 @@ def _goods(db) -> dict[str, list]:
     return listed
 
 
-def _ships(db, trading_cargo: int) -> tuple[dict[str, tuple[str, int]], set[str]]:
-    ships, traders = {}, set()
+def _trades(db, since: datetime, ships: set[str]) -> list[tuple[str, str, datetime]]:
+    """(ship, market, when) of the cargo `ships` bought and sold since. Filtered here: SQL would pick the kind index."""
+    row = LedgerRow
+    rows = db.execute(select(row.ship, row.waypoint, row.at, row.kind, row.good).where(row.at >= since))
+    return [(ship, market, at) for ship, market, at, kind, good in rows
+            if kind in ("PURCHASE", "SELL") and good not in FUEL_GOODS and ship in ships]
+
+
+def _ships(db, trading_cargo: int) -> tuple[dict[str, tuple[str, int]], set[str], set[str]]:
+    """(ship -> (waypoint, speed), the systems with a trading ship, the trading ships)."""
+    ships, traders, trading = {}, set(), set()
     for symbol, system, waypoint, data in db.execute(select(ShipRow.symbol, ShipRow.system, ShipRow.waypoint,
                                                             ShipRow.data)):
         ship = json.loads(data)
         ships[symbol] = waypoint, ship["engine"]["speed"]
         if ship["cargo"]["capacity"] >= trading_cargo:
             traders.add(system)
-    return ships, traders
+            trading.add(symbol)
+    return ships, traders, trading

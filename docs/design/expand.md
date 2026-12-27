@@ -73,7 +73,8 @@ through their shares (`HQ_RANKED_READS=0` turns it off: rotation and the tiers a
 
     base   = what one transaction of each good could earn with the best other side within 6 jumps (credits)
     weight = 0.2 .. 1 by the rank of the base score
-    score  = weight x minutes since the last priced read / (1 + jumps to the nearest trading ship / 5)
+    score  = weight x minutes since the last priced read / (1 + jumps to the nearest trading ship / 5) x frequented
+    frequented = 1 + 0.25 x min(1, visits / 3)
 
 A market never read counts as 10,000 min old; one read once that trades fuel only is never scored; near the reset the
 tiers' stop applies. There is no starvation rule: age grows until a market comes first. The weights are in
@@ -83,6 +84,13 @@ Once a minute: each idle probe's best read in its system (the flight counted: a 
 the highest scoring up to `360 - reads queued`. A probe holds one read (`ScoutProbeState.queued`): it can only be at
 one market, so fewer than 360 are queued when fewer probes are idle. The **waterline** is the highest score among
 the reads a probe could serve that are left unqueued (`GET /scouting/ranking`, the `ranking` log, the report here).
+
+**Frequented markets** count up to 1.25x (`actors/market_rank/frequent.py`). `visits` are those of ships with a
+trading hold in the last 6 h, from the ledger's purchases and sales (fuel never counts); one ship's transactions at a
+market less than 10 min apart are one visit. No score is ever lowered, so a market nobody uses still comes first once
+its age is 1.25x what would have done before. Base scores and stations do not change. The settings `frequent_boost`
+(0: off), `frequent_hours`, `frequent_visits` and `frequent_gap` are weights like the others, and can also be set while
+HQ runs: `PUT /scouting/ranking/settings` (kept across restarts, over `HQ_RANKING`; `{}` clears them).
 
 **Base scores** are worked out every 12 h and stored. The top 5% of read markets by base score (`station_fraction`)
 each get a probe of their own; one already stationed counts 1.25x, so a newcomer must beat it by that. A stationed

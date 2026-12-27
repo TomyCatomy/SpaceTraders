@@ -17,6 +17,10 @@ class RankWeights:
     min_age: float = 1.0  # minutes: a market read since is not queued
     flight_half: float = 10.0  # minutes of flight at which a market is worth half to the probe choosing
     trading_cargo: int = 40  # the smallest hold that makes a ship a trading ship
+    frequent_boost: float = 0.25  # the most a market our trading ships use counts more (0.25: 1.25x; 0: off)
+    frequent_hours: float = 6.0  # how far back their trades are counted
+    frequent_visits: float = 3.0  # visits in that time that earn the whole boost (fewer: in proportion)
+    frequent_gap: float = 10.0  # minutes: one ship's trades at a market closer than this are one visit
     rate_per_minute: int = 120  # the API's sustained limit
     queue_factor: int = 3  # reads queued at most: this many minutes of the limit
 
@@ -34,4 +38,7 @@ class RankWeights:
         found = cls(**values)
         if min(found.jump_half, found.flight_half, found.base_hours) <= 0:
             raise ValueError("ranking: jump_half, flight_half and base_hours must be positive")
+        if min(found.frequent_hours, found.frequent_visits) <= 0 or min(found.frequent_boost, found.frequent_gap) < 0:
+            raise ValueError("ranking: frequent_hours and frequent_visits must be positive, frequent_boost and "
+                             "frequent_gap not negative")
         return found

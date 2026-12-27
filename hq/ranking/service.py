@@ -4,6 +4,7 @@ import logging
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
+from dataclasses import replace
 from datetime import timedelta
 
 from sqlalchemy.pool import StaticPool
@@ -29,6 +30,7 @@ from hq.ranking.probes import probes_of, queue
 from hq.ranking.stationing import fill
 from runtime.actor import StepContext
 from runtime.clock import Clock
+from runtime.rank_settings import RankSettings
 from runtime.supervisor import Supervisor
 
 log = logging.getLogger("ranking")
@@ -38,16 +40,23 @@ EVERY = 60.0  # seconds between additions
 class Ranker:
     def __init__(self, engine, supervisor: Supervisor, clock: Clock, weights: RankWeights = RankWeights(),
                  store: RankStore | None = None, board: Board | None = None):
-        self.supervisor, self.clock, self.weights = supervisor, clock, weights
+        self.supervisor, self.clock, self.defaults = supervisor, clock, weights
+        self.settings = RankSettings(engine)
+        self.reload()
         self.board = board  # the freighters' wanted reads: theirs, not ranked
         self.store = store or RankStore(engine)
         self.source = CacheSource(engine, weights.trading_cargo)
         self.history = History(engine)
         self._threaded = not isinstance(engine.pool, StaticPool)  # an in-memory test database has one connection
 
+    def reload(self) -> None:
+        """The weights: HQ_RANKING's, under what was set while running."""
+        self.weights = replace(self.defaults, **self.settings.get())
+
     async def tick(self) -> Addition:
         started, now = time.perf_counter(), self.clock.now()
-        snapshot = await self._off_loop(self.source.read, now)
+        self.reload()
+        snapshot = await self._off_loop(self.source.read, now, self.weights)
         weight, stations = await self._bases(snapshot, now)
         probes = probes_of(self.supervisor.running(), snapshot)
         probes = await fill(self.supervisor, self.store, stations, probes, snapshot, self.weights)
@@ -79,7 +88,7 @@ class Ranker:
     def _rank(self, snapshot: Snapshot, weight: dict[str, float], probes: list[Probe], tiers: Tiers | None,
               now) -> Addition:
         jumps = jumps_from(snapshot.traders, snapshot.links, snapshot.unbuilt)
-        score = scores(snapshot.markets, weight, jumps, tiers, now, self.weights)
+        score = scores(snapshot.markets, weight, jumps, tiers, now, self.weights, snapshot.visits)
         for want in [] if self.board is None else self.board.wants(now):
             score.pop(want.market, None)
         systems = {m.symbol: m.system for m in snapshot.markets}
