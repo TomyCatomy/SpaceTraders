@@ -5,6 +5,8 @@ from datetime import UTC, datetime
 from support.explore import market
 from support.haul import CONFIG, FREIGHTER, A, H, controller, haul_hq, server, ticking
 
+ON = replace(CONFIG, timed_reads=True)
+
 
 async def test_the_next_decisions_markets_are_asked_for(tmp_path):
     found = server()
@@ -16,7 +18,7 @@ async def test_the_next_decisions_markets_are_asked_for(tmp_path):
             return True
 
         hq.want_reads = record
-        script = controller(hq, found, tmp_path)
+        script = controller(hq, found, tmp_path, lambda: ON)
         await ticking(script, lambda: script.state.legs and asked)
 
         owner, reads = asked[-1]
@@ -43,10 +45,10 @@ async def test_switched_off_or_without_the_route_it_hauls_as_before(tmp_path):
         script = controller(hq, found, tmp_path, lambda: replace(CONFIG, timed_reads=False))
         await ticking(script, lambda: script.state.legs)
         assert calls == []
-        script.settings = lambda: CONFIG
+        script.settings = lambda: ON
         mine = [s for s in await hq.ships() if s.symbol == FREIGHTER]
         for _ in range(3):  # at one moment: refused once, then left alone for a while
-            await script.wanted.publish(script.state, mine, CONFIG, found.clock.now())
+            await script.wanted.publish(script.state, mine, ON, found.clock.now())
         assert len(calls) == 1
         await ticking(script, lambda: script.state.hauls)
         assert script.state.hauls[0].actual > 0

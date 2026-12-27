@@ -31,7 +31,7 @@ def fulfilled(server) -> int:
 
 async def test_the_command_ship_runs_contracts_and_a_kill_adds_one_rule_only(tmp_path):
     server, store = contracting(), StateStore.in_memory()
-    run = options(tmp_path, settle_seconds=10_000_000.0, trade=False)
+    run = options(tmp_path, settle_seconds=10_000_000.0, trade=False, command_choice=True)
     await killed_when(lambda: fulfilled(server) >= 1, run_expand, run, hooks(server, store), server)
     done = fulfilled(server)
     await killed_when(lambda: fulfilled(server) > done, run_expand, run, hooks(server, store), server)

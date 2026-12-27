@@ -9,7 +9,7 @@ from scripts.common.haul.model import Flow, Quote, Ship
 from scripts.common.haul.plan import Planner
 from scripts.common.haul.universe import Universe
 
-CFG = HaulConfig(age_haircut=0.0, min_profit=1_000)
+CFG = HaulConfig(age_haircut=0.0, min_profit=1_000, chain=1)  # one trip at a time: claims are what is tested
 NOW = datetime(2026, 12, 26, 1, 0, tzinfo=UTC)
 AT = NOW.timestamp()
 

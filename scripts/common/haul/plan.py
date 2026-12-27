@@ -35,6 +35,8 @@ class Planner:
         far = replace(self.far, widen_jumps=0)
         wide = Planner(self.universe, self.impact, far, self.now, self.claimed, self.without)
         found = wide._purchases(ship, funds, avoid)
+        if self.cfg.chain > 1:  # the chain's minimum holds for widened legs too
+            found = Chain(wide).rank(ship, found, funds)
         self.reachable = wide.reachable
         return found
 

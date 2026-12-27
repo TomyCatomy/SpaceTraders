@@ -10,7 +10,7 @@ from scripts.expand.hq import Member, Operation
 from scripts.expand.look import Look
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
-CFG = ExpandConfig()
+CFG = ExpandConfig(command_choice=True)
 SHIP = "A-1"
 
 
@@ -98,3 +98,8 @@ async def test_a_held_ship_and_a_rule_disabled_by_hand_are_left_alone():
     assert await commands(FakeHq(held=[SHIP], net=-5_000)) == []
     disabled = rule().model_copy(update={"enabled": False})
     assert await commands(FakeHq(rules=[disabled]), mode("contract")) == []
+
+
+async def test_by_default_no_contracts_are_brought_back_and_the_ship_is_not_moved():
+    for hq in (FakeHq(net=5_000), FakeHq(pool=[SHIP], net=5_000), FakeHq(rules=[rule()], net=-5_000)):
+        assert await command_ship(hq, Look(NOW, "X1-H", 100_000), mode("trade"), ExpandConfig()) == []

@@ -162,12 +162,13 @@ Once the gate is complete, every 10 min HQ's `min_stop_profit` is moved to keep 
 
 ## The command ship (`command.py`)
 
-Once the gate is complete: contracts or trading, by the startup run's rule (`scripts/common/command/`): contracts until
+Off by default (`command_choice`): the script then adds no contract rule and moves the command ship nowhere. With
+`--config` `command_choice: true`, once the gate is complete: contracts or trading, by the startup run's rule (`scripts/common/command/`): contracts until
 the contract runs that finished in the last 5 h net a loss, held 30 min after a change (`contract_window`,
 `contract_dwell`). The first look adopts what runs (in a trade pool: trading; a contract plan or rule: contracts).
 Contracts keep one contract rule on (`expand-contract` if none) and take the ship out of the pool once empty; trading
 deletes the rule and joins the system's pool once the contract ended. The pool's sizing does not count the ship.
-A held ship or a disabled rule is left alone; `--config` `command_choice: false` turns it off.
+A held ship or a disabled rule is left alone.
 
 ## The budgets (`budget.py`)
 

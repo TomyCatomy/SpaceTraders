@@ -72,7 +72,7 @@ class ExpandConfig(CommandSettings, UsageSettings):
     route_age: float = 1800.0  # ... and again once that old
 
     scrap_extractors: bool = True  # after the gate: end extraction and scrap the mining drones and surveyors
-    command_choice: bool = True  # pick contracts or trading for the command ship (command.py)
+    command_choice: bool = False  # pick contracts or trading for the command ship (command.py); off: no contracts
 
     def haul_settings(self) -> HaulConfig:
         enabled = self.haul and self.haul_config.get("enabled", True)
