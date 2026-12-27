@@ -12,7 +12,7 @@ class ReaderSnapshot:
     callers must not change them. Good for one step: nothing here sees later writes."""
 
     def __init__(self, reader: Any):
-        self._reader = reader
+        self.source = reader
         self._made: dict[Any, Any] = {}
 
     def once(self, key: Any, make: Callable[[], Any]) -> Any:
@@ -22,7 +22,7 @@ class ReaderSnapshot:
         return self._made[key]
 
     def __getattr__(self, name: str) -> Callable | Any:
-        value = getattr(self._reader, name)  # AttributeError as the reader's: `hasattr` stays right
+        value = getattr(self.source, name)  # AttributeError as the reader's: `hasattr` stays right
         if not callable(value):
             return value
         found = cache(value)

@@ -41,7 +41,7 @@ class Supervisor(_SupervisorWaiting):
 
     def running(self) -> list[BaseState]:
         """Live states of the running top-level actors (spawned ones included)."""
-        return [runner.state for runner in self._runners.values()]
+        return [runner.state for runner in list(self._runners.values())]
 
     def is_running(self, actor_id: str) -> bool:
         return actor_id in self._tasks

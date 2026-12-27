@@ -1,8 +1,9 @@
 """Where a free probe goes: a system short of probes, else an unclaimed one; spare ones are parked."""
+import asyncio
 from typing import Any
 
 from actors.explore.buying import price_limit, supply_prices
-from actors.explore.graph import best, candidates, gates_of, reachable
+from actors.explore.graph import best, candidates, gates_of, hops, reachable
 from actors.explore.moves import send, settle
 from actors.explore.needs import holders, shortfall, surplus
 from actors.explore.state import PROBE, ExploreState, ProbeRec, Step
@@ -11,8 +12,6 @@ from actors.travel import TravelState
 from runtime.actor import StepContext
 from runtime.state import BaseState
 
-_FAR = 10 ** 6
-
 
 def _worth(s: ExploreState, reader: Any, jumps: int, target: str) -> bool:
     """Whether flying a probe `jumps` jumps costs no more than buying one and jumping it from the nearest yard."""
@@ -20,8 +19,8 @@ def _worth(s: ExploreState, reader: Any, jumps: int, target: str) -> bool:
     yards = supply_prices(s, reader, price_limit(s, reader))
     if not prices or not yards:
         return True
-    near = min(0 if y == target else len(reachable(s, y).get(target, [None] * _FAR)) for y in yards)
-    return jumps * DEFAULT_ANTIMATTER_PRICE <= min(prices) + near * DEFAULT_ANTIMATTER_PRICE
+    near = hops(s, yards, target)
+    return near is None or jumps * DEFAULT_ANTIMATTER_PRICE <= min(prices) + near * DEFAULT_ANTIMATTER_PRICE
 
 
 def _move(s: ExploreState, p: ProbeRec, target: str, path: list[str]) -> list[BaseState]:
@@ -64,6 +63,7 @@ async def rebalance(s: ExploreState, ctx: StepContext, reader: Any,
     trips: list[BaseState] = []
     parked: set[str] = set()
     for p in surplus(s, need):
+        await asyncio.sleep(0)  # hundreds of spare probes: let requests go out in between
         leg = p.child
         found = dispatch(s, reader, p, need, spare=True)
         if found is None:

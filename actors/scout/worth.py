@@ -32,6 +32,21 @@ def idle_markets(reader: Any, waypoints: list[Waypoint]) -> set[str]:
     return found
 
 
+def read_through(reader: Any, system: str) -> bool:
+    """Whether every market of `system` was read with prices (and every shipyard at one with ship prices): nothing
+    read later changes which of them are worth reading."""
+    known = reader.waypoints(system)
+    if known is None:
+        return False
+    for w in known.value:
+        if not _is_marketplace(w):
+            continue
+        yard = reader.shipyard(w.symbol) if _is_shipyard(w) else None
+        if _listing(reader, w.symbol) is None or (_is_shipyard(w) and (yard is None or yard.prices_at is None)):
+            return False
+    return True
+
+
 def has_route(reader: Any, markets: list[str]) -> bool:
     """Whether some good other than fuel goods is sold at one market and bought at another (or any is unknown)."""
     listings = {m: _listing(reader, m) for m in markets}

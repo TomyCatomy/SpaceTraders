@@ -4,7 +4,7 @@ from typing import Any
 
 from actors.explore.balance import dispatch, rebalance, send_on
 from actors.explore.buying import ANY_PRICE, supply_prices
-from actors.explore.graph import candidates, frontier
+from actors.explore.graph import candidates, frontier, one_map
 from actors.explore.moves import arrived, relaunch, retune, send, settle
 from actors.explore.needs import available, extra, needs
 from actors.explore.purchases import assign
@@ -49,6 +49,11 @@ def _arrivals(s: ExploreState, ctx: StepContext, reader: Any, need: dict[str, in
 
 
 async def decide(s: ExploreState, ctx: StepContext, reader: Any) -> list[BaseState]:
+    with one_map():
+        return await _round(s, ctx, reader)
+
+
+async def _round(s: ExploreState, ctx: StepContext, reader: Any) -> list[BaseState]:
     new: list[BaseState] = []
     reader = ReaderSnapshot(reader)
     s.supply_blocked = {system: until for system, until in s.supply_blocked.items() if until > ctx.clock.now()}
