@@ -148,6 +148,21 @@ sold.
 - Off: `{"enabled": false}` in `--config` (read every tick): legs under way finish, then the ships are released and
   the script ends. Or stop the process and run it with `--release`.
 
+## Expected against actual
+
+Each haul in `haul.json` records what was assumed and what happened (`trip.py`; recording only, no request added).
+
+- `plan` (the purchase leg, what `expected` rests on) and `sale_plans` (one per sale market headed for): per good the
+  planned `units`, unit prices `buy` and `sell` (age and our price moves in; a leg's average), the quote as last read
+  (`buy_read`, `sell_read`) and its age in seconds when chosen (`buy_age`, `sell_age`); `jumps`, `jump_cost`,
+  `seconds`. `fuel_cost` is always 0: the planner does not model fuel.
+- `traded`: from the ledger rows of all the haul's orders: units and money per good `bought` and `sold`, `jumps`,
+  `jump_spend`, `fuel_spend` (FUEL bought, into the tank or the hold).
+
+`python -m scripts.haul.gap haul.json [--each]` sums actual less expected by cause: buy price, sell price, units
+(bought or sold other than planned, at the planned prices), jumps, fuel, and goods the plan did not have. Hauls from
+before the record (no `plan` or `traded`) are left out.
+
 ## Timed reads of the likely next markets
 
 A price the planner ranks on was, live, a median 26-41 min old for the chosen market (p90 146 min), and about 90 min for

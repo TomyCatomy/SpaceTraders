@@ -12,7 +12,7 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
 
 ## `scripts/haul/`
 
-- `scripts/common/haul/` – inter-system trading with the big-hold ships of a running HQ (`docs/design/haul.md`): a pure HTTP client. Pure planner (`model`, `impact`, `universe`, `pairs`, `deal`, `plan`), then `hq`, `look`, `fleet` (takes freighters out of trade pools and holds them), `dispatch`, `orders` (each leg a `sequence` actor), `settle`, `controller`, `record`, `service` (runs it, never two on one report). `scripts/haul/` is its command line; `scripts/expand/haul.py` runs it beside expand.
+- `scripts/common/haul/` – inter-system trading with the big-hold ships of a running HQ (`docs/design/haul.md`): a pure HTTP client. Pure planner (`model`, `impact`, `universe`, `pairs`, `deal`, `plan`), then `hq`, `look`, `fleet` (takes freighters out of trade pools and holds them), `dispatch`, `orders` (each leg a `sequence` actor), `settle`, `controller`, `record`, `service` (runs it, never two on one report); `trip` records each haul's plan and actuals, `gap` sums their difference by cause (`python -m scripts.haul.gap haul.json`). `scripts/haul/` is its command line; `scripts/expand/haul.py` runs it beside expand.
 
 ## `runtime/`
 

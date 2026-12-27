@@ -11,6 +11,7 @@ from scripts.common.haul.model import Flow, Leg, Ship
 from scripts.common.haul.orders import buy_order, sell_order
 from scripts.common.haul.plan import Planner
 from scripts.common.haul.record import Running, State, cargo_of
+from scripts.common.haul.trip import planned
 
 log = logging.getLogger("haul")
 
@@ -90,4 +91,5 @@ class Dispatch:
                        requests=leg.requests if side == "sell" else max(8, leg.requests // 2),
                        stage="look" if side == "sell" else "",
                        cost=sum(lot.cost for lot in leg.lots), started_at=self.now,
+                       plan=planned(leg, self.look.universe, self.now.timestamp()),
                        flows=[(f.market, f.good, f.side, f.units, f.at) for f in leg.flows])

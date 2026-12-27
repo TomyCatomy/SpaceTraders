@@ -5,6 +5,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from scripts.common.haul.hq import Detail
+from scripts.common.haul.trip import Actual, LegPlan
 from scripts.common.progress import save_record
 
 KEPT = 2000
@@ -30,6 +31,7 @@ class Running(BaseModel):
     flows: list[tuple[str, str, str, int, float]] = []  # planned trades: market, good, side, units, when
     also: list[str] = []  # further buy stops
     stage: str = ""  # of a sale: "look" (the way and a price read), then "lot" (a transaction); "": a whole order
+    plan: LegPlan | None = None  # what choosing it assumed (trip.py)
 
 
 class Haul(BaseModel):
@@ -47,6 +49,9 @@ class Haul(BaseModel):
     refused: list[str] = []  # markets given up: their price was under the floor
     also: list[str] = []  # further markets the goods were bought at
     tries: int = 0  # ... and failed sales: at `sale_tries` there is no floor
+    plan: LegPlan | None = None  # of the purchase: what `expected` rests on
+    sale_plans: list[LegPlan] = []  # of each sale market headed for
+    traded: Actual | None = None  # the ledger of all its orders (None: a haul older than this record)
 
 
 class State(BaseModel):
