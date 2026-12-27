@@ -95,7 +95,7 @@ class Wanted:
         """The markets of the best next legs at each decision this leg leads to."""
         planned = [Flow(*f, planned=True) for running in state.legs.values() for f in running.flows]
         # Near misses too: a fresh price may make one of them worth flying.
-        loose = replace(cfg, price_age=cfg.timed_price_age, age_haircut=0.0, min_profit=0)
+        loose = replace(cfg, price_age=cfg.timed_price_age, age_haircut=0.0, buy_age_loss=0.0, min_profit=0)
         impact = self.look.impact(cfg, planned)
         planner = Planner(self.look.universe, impact, loose, now)
         sold = [f for f in leg.flows if f[2] == "S"]

@@ -3,6 +3,7 @@ minute, so goods from (and for) a neighbour fill more of the hold. A leg takes u
 from collections.abc import Iterable
 from dataclasses import replace
 
+from scripts.common.haul.age import discount
 from scripts.common.haul.deal import fill
 from scripts.common.haul.model import Flow, Leg, Quote, Ship, system_of
 
@@ -103,14 +104,15 @@ class Router:
             return None
         fare = universe.fare(ship.waypoint, out[1], cfg) + universe.fare(buys[-1], way[1], cfg)
         profit = sum(lot.revenue - lot.cost for lot in lots) - fare
-        if not lots or profit < self.floor:
+        off = discount(cfg, lots, {b.good: b.at for b, _ in goods}, buy_at)
+        if not lots or profit - off < self.floor:
             return None
         batches, jumps = sum(lot.batches for lot in lots), len(out[1]) + len(way[1])
         requests = 10 + 6 * jumps + 2 * batches + 4 * (len(buys) + len(sells) - 2)
         seconds = sell_at - self.now + cfg.trade_seconds * batches
-        score = (profit - cfg.request_cost * requests) / seconds
+        score = (profit - off - cfg.request_cost * requests) / seconds
         flows = [Flow(where[lot.good][0], lot.good, "B", lot.units, buy_at) for lot in lots]
         flows += [Flow(where[lot.good][1], lot.good, "S", lot.units, sell_at) for lot in lots]
         lots = tuple(replace(lot, market=where[lot.good][0]) for lot in lots)
         return Leg(buys[0], sells[0], lots, out[1], way[1], profit, seconds, requests, score, tuple(flows),
-                   tuple(buys[1:]))
+                   tuple(buys[1:]), off)

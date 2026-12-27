@@ -21,7 +21,7 @@ class Chain:
     def rank(self, ship: Ship, legs: list[Leg], funds: float) -> list[Leg]:
         """Of the best `legs` (by score and by profit), those whose chain clears the minimum, best chain first."""
         beam = legs[:self.cfg.chain_beam]
-        beam += [leg for leg in sorted(legs, key=lambda g: -g.profit)[:4] if leg not in beam]
+        beam += [leg for leg in sorted(legs, key=lambda g: -g.value)[:4] if leg not in beam]
         valued = [(self._value(ship, leg, funds), leg) for leg in beam]
         return [leg for value, leg in sorted((v for v in valued if v[0] is not None), key=lambda v: -v[0])]
 
@@ -40,7 +40,7 @@ class Chain:
 
     def _value(self, ship: Ship, first: Leg, funds: float) -> float | None:
         legs = self.legs(ship, first, funds)
-        profit = sum(leg.profit for leg in legs)
+        profit = sum(leg.value for leg in legs)
         if profit < self.cfg.chain_min_profit:
             return None
         # A chain that runs out of trades leaves the ship idle for the rest.

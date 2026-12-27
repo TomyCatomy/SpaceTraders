@@ -1,6 +1,7 @@
 """Ranking legs: purchases by what (buy, sell) pairs earn per hour and per request, sales of cargo aboard alike."""
 from dataclasses import replace
 
+from scripts.common.haul.age import discount
 from scripts.common.haul.chain import Chain
 from scripts.common.haul.config import HaulConfig
 from scripts.common.haul.deal import fill
@@ -68,7 +69,9 @@ class Planner:
             return None
         fare = self.universe.fare(ship.waypoint, out[1], self.cfg) + self.universe.fare(buy, way[1], self.cfg)
         profit = sum(lot.revenue - lot.cost for lot in lots) - fare
-        if profit < self.floor:
+        ahead = 0.0 if start is None else start - self.now  # a follow-on is planned afresh when its turn comes
+        off = discount(self.cfg, lots, {b.good: b.at for b, _ in goods}, buy_at - ahead)
+        if profit - off < self.floor:
             return None
         flows = [Flow(buy, lot.good, "B", lot.units, buy_at) for lot in lots]
         flows += [Flow(sell, lot.good, "S", lot.units, sell_at) for lot in lots]
@@ -76,7 +79,7 @@ class Planner:
         requests = 10 + 6 * jumps + 2 * sum(lot.batches for lot in lots)
         seconds = out[0] + way[0] + self.cfg.overhead
         return Leg(buy, sell, tuple(lots), out[1], way[1], profit, seconds, requests,
-                   (profit - self.cfg.request_cost * requests) / seconds, tuple(flows))
+                   (profit - off - self.cfg.request_cost * requests) / seconds, tuple(flows), discount=off)
 
     def sales_of(self, ship: Ship, cargo: dict[str, int], avoid: set[str] = frozenset(),
                  least: dict[str, float] = {}) -> list[Leg]:

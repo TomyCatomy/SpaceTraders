@@ -1,10 +1,27 @@
 """`HaulHq`'s base layer for the timed reads' route."""
 from typing import Any
 
+from pydantic import BaseModel
+
 from scripts.common.api import HqClient, HqUnavailable
 
 
+class WantedStatus(BaseModel):
+    market: str
+    fresh: bool
+    probe: str | None = None  # the probe sent there
+
+
+class WantedView(BaseModel):
+    reads: list[WantedStatus] = []
+
+
 class WantedHq(HqClient):
+    async def wanted_status(self) -> dict[str, WantedStatus]:
+        """market -> how the read asked for stands."""
+        view = await self._get("/scouting/wanted", WantedView)
+        return {} if view is None else {r.market: r for r in view.reads}
+
     async def want_reads(self, owner: str, reads: list[dict[str, Any]]) -> bool:
         """Replace `owner`'s timed reads. False: this HQ has no such route."""
         try:
