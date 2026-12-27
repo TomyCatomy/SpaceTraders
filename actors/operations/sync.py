@@ -25,7 +25,7 @@ def is_operation(state: BaseState) -> bool:
 
 
 def note(records: Records, state: BaseState, now: datetime, *, origin: Origin | None = None, job: str | None = None,
-         adopted: bool = False, at: datetime | None = None) -> Operation:
+         adopted: bool = False, at: datetime | None = None, prune: bool = True) -> Operation:
     """Create the record of top-level `state` if it has none (`adopted`: found already running or finished, so its
     start time is unknown), then bring it up to date. `job` is the dispatcher job that made it, which names its kind;
     an explicit `origin` or `job` also corrects an existing record. `at` is when the change happened (default `now`)."""
@@ -33,7 +33,8 @@ def note(records: Records, state: BaseState, now: datetime, *, origin: Origin | 
     if origin is not None or job is not None:  # the dispatcher's word beats a record the event made first
         record = _classify(record, origin, job)
     records[state.actor_id] = record = _refresh(record, state, at or now)
-    _prune(records)
+    if prune:  # False: a caller noting many prunes once after them
+        prune_records(records)
     return record
 
 
@@ -42,7 +43,8 @@ def adopt(records: Records, states: list[BaseState], now: datetime, updated: dic
     for state in states:
         if is_operation(state) and (state.actor_id not in records or not records[state.actor_id].finished):
             note(records, state, now, adopted=state.actor_id not in records,
-                 at=updated.get(state.actor_id) if state.finished else None)
+                 at=updated.get(state.actor_id) if state.finished else None, prune=False)
+    prune_records(records)
 
 
 def refresh(records: Records, running: list[BaseState], lookup: Callable[[str], BaseState | None],
@@ -51,11 +53,12 @@ def refresh(records: Records, running: list[BaseState], lookup: Callable[[str], 
     running top-level actor that has none, and the unfinished records whose actor changed or has finished."""
     for state in running:
         if is_operation(state) and state.actor_id not in records:
-            note(records, state, now, adopted=True)
+            note(records, state, now, adopted=True, prune=False)
     for record in [r for r in records.values() if not r.finished]:
         state = lookup(record.id)
         if state is not None and _lifecycle(state) is not record.status:
-            note(records, state, now)
+            note(records, state, now, prune=False)
+    prune_records(records)
 
 
 def _classify(record: Operation, origin: Origin | None, job: str | None) -> Operation:
@@ -93,7 +96,7 @@ def _lifecycle(state: BaseState) -> OperationStatus:
     return OperationStatus.RUNNING if status in (OperationStatus.WAITING, OperationStatus.STARTING) else status
 
 
-def _prune(records: Records) -> None:
+def prune_records(records: Records) -> None:
     """Drop the oldest finished records beyond the limits: the dispatcher's state is copied and saved every step."""
     for internal, keep in ((False, KEEP_FINISHED), (True, KEEP_FINISHED_INTERNAL)):
         done = sorted((r for r in records.values() if r.finished and r.internal is internal),

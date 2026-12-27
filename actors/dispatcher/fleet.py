@@ -5,7 +5,7 @@ from typing import Any
 from actors.dispatcher.policy import DispatcherState
 from actors.dispatcher.ship_states import Holder, ship_state
 from actors.jobs import ShipInfo
-from actors.operations import actor_view, members_of, operation_kind
+from actors.operations import FINISHED, actor_view, members_of, operation_kind
 from runtime.leases import ship_lease
 from runtime.state import BaseState
 from runtime.supervisor import Supervisor
@@ -26,11 +26,12 @@ class _FleetViews:
         """What a front end's look takes from the dispatcher and the supervisor, all from one moment (no await)."""
         d = self._dispatcher_state()
         leases = self._supervisor.leases.snapshot()
+        history = self.operations(finished=True)  # once: the running ones are among them
         return {"scanned_at": d.scanned_at, "ships": list(d.ships.values()), "policy": d.policy.model_dump(mode="json"),
                 "refused": d.refused, "held": list(d.held), "leased": [s for s in d.ships if leases.get(ship_lease(s))],
                 "incoming": len(self.fleet_ships(state="incoming")),
                 "actors": [actor_view(s) for s in self._supervisor.running() if s.parent_id is None],
-                "operations": self.operations(), "history": self.operations(finished=True)}
+                "operations": [o for o in history if o["status"] not in FINISHED], "history": history}
 
     def running_states(self) -> list[Any]:
         """The live states of the running top-level actors. Read only (on the event loop)."""

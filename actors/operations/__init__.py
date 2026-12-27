@@ -25,6 +25,7 @@ from actors.operations.needs import Need, needs, shipyard_need
 from actors.operations.pending import PendingStart, QueuedOrder
 from actors.operations.plan import Buy, Plan, Slot, make_plan, order_groups
 from actors.operations.record import (
+    FINISHED,
     HistoryEntry,
     Member,
     Operation,
@@ -34,13 +35,15 @@ from actors.operations.record import (
 )
 from actors.operations.roles import job_params
 from actors.operations.running import actor_view
-from actors.operations.sync import adopt, is_operation, note, refresh
+from actors.operations.sync import adopt, is_operation, note, prune_records, refresh
 from actors.operations.views import detail, item
 
 __all__ = [
+    "FINISHED",
     "Buy", "order_groups", "HistoryEntry", "KindInfo", "LimitReached", "Member", "Need", "OPERATION_KINDS", "Operation",
     "OperationStatus", "Origin", "Outcome", "PendingStart", "Plan", "QueuedOrder", "RoleInfo", "Slot", "actor_view",
     "adopt",
     "check_kind_limits", "check_limits", "detail", "is_operation", "item", "job_params", "kind_info", "make_plan",
-    "members_of", "needs", "note", "operation_kind", "params_of", "refresh", "shipyard_need", "status_of", "title_of",
+    "members_of", "needs", "note", "operation_kind", "params_of", "prune_records",
+    "refresh", "shipyard_need", "status_of", "title_of",
 ]

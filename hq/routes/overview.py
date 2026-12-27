@@ -11,7 +11,7 @@ router = APIRouter(tags=["overview"])
 
 
 @router.get("/overview", response_model=Overview)
-def get_overview(hq: Services) -> dict[str, Any]:
+async def get_overview(hq: Services) -> dict[str, Any]:
     """Credits and net credits per hour (the ledger), the ships by state, the running operations with their net over
     the last hour, and `attention`: stalled operations, idle ships, automation switched off, recent failures and
     operations waiting more than 30 minutes, each with the requests that deal with it. Pure composition of the other

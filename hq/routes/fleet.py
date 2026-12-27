@@ -19,7 +19,7 @@ class ShipsBody(BaseModel):
 
 
 @router.get("/ships", response_model=list[FleetShip])
-def list_ships(hq: Services, state: str | None = None, operation: str | None = None,
+async def list_ships(hq: Services, state: str | None = None, operation: str | None = None,
                system: str | None = None) -> list[dict[str, Any]]:
     """Every ship of the dispatcher's last scan with its state (idle, working, incoming, held), the operation and
     role holding it, its place, and the requests that fit it now; filters: `state`, `operation` (an operation id, also
@@ -35,7 +35,7 @@ def _labelled(ship: dict[str, Any]) -> dict[str, Any]:
 
 
 @router.get("/ships/{ship}", response_model=FleetShip)
-def get_ship(hq: Services, ship: str) -> dict[str, Any]:
+async def get_ship(hq: Services, ship: str) -> dict[str, Any]:
     found = hq.dispatcher.fleet_ship(ship)
     if found is None:
         raise HQError(404, f"no ship {ship} in the dispatcher's last scan", "unknown_ship")

@@ -51,7 +51,7 @@ def _status(timed: TimedReads, want: Want) -> WantedStatus:
 
 
 @router.get("/scouting/wanted", response_model=WantedView, tags=["cache"])
-def wanted(hq: Services) -> WantedView:
+async def wanted(hq: Services) -> WantedView:
     """What is wanted, one per market, soonest first."""
     timed = _timed(hq)
     return WantedView(sent=timed.sent, failed=timed.failed, per_minute=timed.settings.per_minute,
@@ -63,4 +63,4 @@ async def want(hq: Services, owner: str, body: WantedReads) -> WantedView:
     """Replace `owner`'s wanted reads (an empty list forgets them). HQ reads each market shortly before `by` where
     one of our ships is, and sends a probe of that system where none is."""
     _timed(hq).want(owner, [Want(r.market, r.by, r.expires or r.by + GRACE, r.required) for r in body.reads])
-    return wanted(hq)
+    return await wanted(hq)

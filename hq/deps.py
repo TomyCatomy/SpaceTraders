@@ -9,6 +9,8 @@ from hq.services import HQServices
 from hq.settings import HQSettings
 from runtime.cache import CacheReader
 from runtime.control import CommandResult, ErrorKind
+from runtime.state import BaseState
+from runtime.state.copying import copy_state
 
 ERROR_STATUS = {
     ErrorKind.NOT_FOUND: status.HTTP_404_NOT_FOUND,
@@ -40,6 +42,23 @@ def get_cache(hq: Services) -> CacheReader:
 
 
 Cache = Annotated[CacheReader, Depends(get_cache)]
+
+
+# A sync route runs in a worker thread while the loop changes what the dispatcher holds: iterating it there can
+# raise "dictionary changed size during iteration". So a route that reads the dispatcher is `async def` (on the loop),
+# or, if it is slow, takes a copy made on the loop by one of these async dependencies and works on that.
+async def running_actors(hq: Services) -> list[dict[str, Any]]:
+    return hq.dispatcher.actors()
+
+
+RunningActors = Annotated[list[dict[str, Any]], Depends(running_actors)]
+
+
+def copies_of(*kinds: str):
+    """A dependency: copies of the live states of the running actors of `kinds` (no dump and parse of them all)."""
+    async def states(hq: Services) -> list[BaseState]:
+        return [copy_state(s) for s in hq.dispatcher.live_states() if s.kind in kinds]
+    return Depends(states)
 
 
 def get_settings(request: Request) -> HQSettings:

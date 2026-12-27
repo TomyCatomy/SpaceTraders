@@ -61,7 +61,7 @@ class DraftBody(_Body):
     position: int | None = Field(default=None, ge=0)
 
 
-def known_rule(hq: Services, rule_id: str) -> dict[str, Any]:
+async def known_rule(hq: Services, rule_id: str) -> dict[str, Any]:
     """The rule the path names, or 404 `unknown_rule`."""
     found = hq.dispatcher.rule(rule_id)
     if found is None:

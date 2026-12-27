@@ -99,6 +99,9 @@ class SupervisorControl:
         """The supervisor's event bus (runtime/events.py), for front ends that stream actor changes."""
         return self._supervisor.events
 
+    def live_states(self) -> list[BaseState]:  # every running actor's, spawned too; read only, on the event loop
+        return self._supervisor.running()
+
     def actors(self) -> list[dict[str, Any]]:
         return self._supervisor.snapshot()
 
@@ -110,8 +113,7 @@ class SupervisorControl:
         return lease_snapshot(self._supervisor)
 
     def stalled(self, minutes: float) -> dict[str, Any]:
-        now = self._supervisor.ctx.clock.now()
-        running = self._supervisor.running()
+        now, running = self._supervisor.ctx.clock.now(), self._supervisor.running()
         return {"minutes": minutes, "ships": [], "parked": parked_actors(running),
                 "actors": stalled_actors(running, now, timedelta(minutes=minutes))}
 
