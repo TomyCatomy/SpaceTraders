@@ -9,7 +9,7 @@ from pathlib import Path
 
 from scripts.common.cli import stop_on_signals
 from scripts.common.serve import parse_bind
-from scripts.startup.app import RunHooks, StartupOptions, run_startup
+from scripts.startup.app import RunHooks, StartupOptions, register, run_startup
 from scripts.startup.config import StartupConfig
 from scripts.startup.register import (
     ACCOUNT_TOKEN_VARIABLE,
@@ -33,6 +33,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--account-token-file", help=f"account token for registering (else ${ACCOUNT_TOKEN_VARIABLE}, "
                                                 f"else that key in --env-file)")
     p.add_argument("--env-file", default=".env", help="dotenv file read for the account token (default .env)")
+    p.add_argument("--hq", metavar="URL", help="drive an HQ that already runs (with this agent's token)")
+    p.add_argument("--register-only", action="store_true", help="register the agent (once), save its token, and end")
     p.add_argument("--serve-hq", metavar="[HOST:]PORT", help="also serve HQ's HTTP API (what the MCP server talks to) "
                    "on this run's runtime; local hosts only (default 127.0.0.1), no authentication; off by default")
     p.add_argument("--base-url", default=API_BASE_URL, help="the game API to play on (a compatible test server; "
@@ -49,7 +51,7 @@ def options(args: argparse.Namespace) -> StartupOptions:
                           db=args.db or Path(f"startup-{symbol}.db"),
                           report=args.report or Path(f"startup-{symbol}.json"),
                           config=config, account_token=account_token(args.account_token_file, args.env_file),
-                          serve_hq=parse_bind(args.serve_hq) if args.serve_hq else None)
+                          serve_hq=parse_bind(args.serve_hq) if args.serve_hq else None, hq_url=args.hq)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -60,6 +62,9 @@ def main(argv: list[str] | None = None) -> int:
         logging.getLogger("startup").warning("--target-credits is ignored: the run ends when the gate is complete")
     stop_on_signals()
     try:
+        if args.register_only:
+            asyncio.run(register(run, RunHooks(base_url=args.base_url)))
+            return 0
         progress = asyncio.run(run_startup(run, RunHooks(base_url=args.base_url)))
     except RegistrationError as error:
         print(f"startup: {error}", file=sys.stderr)
