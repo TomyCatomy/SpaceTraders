@@ -20,6 +20,7 @@ class Probe(NamedTuple):
     speed: int
     only: frozenset[str] | None  # the markets it may read (None: any of its system)
     station: str | None = None  # the one market it stands at
+    avoid: str | None = None  # it just failed to read this one
 
 
 class Pick(NamedTuple):
@@ -41,6 +42,8 @@ class Addition:
 
 def _may(p: Probe, market: str, stationed: set[str]) -> bool:
     """A stationed probe reads its market only; the others leave the markets with a probe of their own to it."""
+    if market == p.avoid:
+        return False
     if p.station is not None:
         return market == p.station
     return market not in stationed and (p.only is None or market in p.only)

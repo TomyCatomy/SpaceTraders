@@ -35,6 +35,7 @@ def finish(s: ScoutProbeState) -> None:
     """The current market was read (or could not be): its queued read is done."""
     if s.queued == s.current:
         s.queued = None
+    s.avoid = s.current if s.failures_in_row else None
     s.current, s.arrived = None, False
 
 
@@ -61,7 +62,7 @@ def post(state: BaseState, station: str | None, shipyard: bool) -> None:
 def give(state: BaseState, market: str, shipyard: bool) -> None:
     """Queue `market` on the idle probe of `state` and wake it; no-op if it is not idle any more."""
     leaf = idle(state)
-    if leaf is None:
+    if leaf is None or market == leaf.avoid:
         return
     leaf.queued, leaf.busy_until = market, None
     if shipyard and market not in leaf.shipyards:  # a market outside its share: read the shipyard there too

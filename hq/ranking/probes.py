@@ -15,7 +15,7 @@ def _probe(top: BaseState, snapshot: Snapshot) -> Probe | None:
     only = None if state.balanced else frozenset(state.markets)
     free = state is leaf and idle(top) is not None
     queued = None if state.errand else state.queued  # a freighter's errand is outside the queue
-    return Probe(top.actor_id, state.ship, state.system, at, queued, free, speed, only, state.station)
+    return Probe(top.actor_id, state.ship, state.system, at, queued, free, speed, only, state.station, state.avoid)
 
 
 def probes_of(live: list[BaseState], snapshot: Snapshot) -> list[Probe]:

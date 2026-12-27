@@ -65,6 +65,7 @@ class ScoutProbeState(BaseState):
     errand: bool = False  # sent after a wanted market (actors/scout/errand.py): raised priority
     queued: str | None = None  # the read the ranking gave it (actors/scout/ranked.py)
     station: str | None = None  # the market it stands at, the only one the ranking gives it
+    avoid: str | None = None  # the queued read that just failed: not given again until another succeeded
 
     @model_validator(mode="before")
     @classmethod

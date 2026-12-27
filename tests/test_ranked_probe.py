@@ -42,6 +42,15 @@ async def test_probe_reads_what_it_is_given_then_sleeps():
     assert final.reads == 1 and final.queued is None and final.last_market == M[2] and final.position == M[2]
 
 
+async def test_a_read_that_failed_is_not_given_again_at_once():
+    server = ranked_world()
+    server.waypoints[M[1]].marketplace = False  # reads answer 4001 (permanent)
+    final = await run_ranked(server, lasting(queued=M[1]))
+    assert (final.queued, final.avoid) == (None, M[1])
+    give(final, M[1], False)
+    assert final.queued is None
+
+
 async def test_an_unranked_run_ignores_the_queue():
     server = ranked_world()
     final, _ = await run_actor(server, StateStore.in_memory(), lasting(queued=M[2], max_rounds=1))
