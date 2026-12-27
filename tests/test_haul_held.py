@@ -30,7 +30,7 @@ async def test_unknown_cost_is_read_from_the_ships_own_purchases(tmp_path):
     assert haul.paid == {"IRON": 100}  # GOLD was never bought: its cost stays unknown
 
 
-async def test_goods_no_market_takes_within_the_cap_ride_along_on_another_trade(tmp_path):
+async def test_goods_no_market_takes_within_the_cap_are_carried_beside_another_trade(tmp_path):
     found = server()
     found.add_good(market(H), "COPPER", "IMPORT", price=60, volume=100, sell=50)
     found.ships[FREIGHTER].cargo["COPPER"] = 100
@@ -41,11 +41,12 @@ async def test_goods_no_market_takes_within_the_cap_ride_along_on_another_trade(
         leg = script.state.legs[FREIGHTER]
         assert (leg.side, leg.goods) == ("buy", ["IRON"])
 
-        await ticking(script, lambda: not script.state.legs and not found.ships[FREIGHTER].cargo.get("IRON")
-                      and FREIGHTER in script.state.open)
+        await ticking(script, lambda: any(h.goods == ["IRON"] for h in script.state.hauls) and not script.state.legs)
         sold = {e.good for e in await script.hq.ledger(kind="SELL")}
-        haul = script.state.open[FREIGHTER]
 
+    trip, lot = next(h for h in script.state.hauls if h.goods == ["IRON"]), script.state.carried[f"{FREIGHTER} COPPER"]
     assert sold == {"IRON"} and found.ships[FREIGHTER].cargo["COPPER"] == 100
-    assert haul.paid == {"COPPER": 1_000, "IRON": 100} and haul.goods == ["COPPER", "IRON"]
-    assert haul.plan is None and script.state.hauls == []
+    assert trip.goods == ["IRON"] and trip.paid == {"COPPER": 1_000, "IRON": 100}
+    assert trip.plan is not None and trip.actual > 0
+    assert lot.paid == {"COPPER": 1_000} and lot.actual == 0  # not bought by a haul: no cost of its orders
+    assert len(script.state.hauls) == 1

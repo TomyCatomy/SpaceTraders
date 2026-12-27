@@ -62,6 +62,7 @@ class Haul(BaseModel):
     plan: LegPlan | None = None  # of the purchase: what `expected` rests on
     sale_plans: list[LegPlan] = []  # of each sale market headed for
     traded: Actual | None = None  # the ledger of all its orders (None: a haul older than this record)
+    leftover: bool = False  # a lot a trip could not sell (carry.py): finished once sold, `expected` 0
 
 
 class State(BaseModel):
@@ -70,6 +71,7 @@ class State(BaseModel):
     legs: dict[str, Running] = {}  # ship -> its running leg
     open: dict[str, Haul] = {}  # ship -> bought, not yet sold: the haul so far
     hauls: list[Haul] = []
+    carried: dict[str, Haul] = {}  # "ship good" -> a leftover lot not yet sold (carry.py)
     claims: dict[str, tuple[str, datetime]] = {}  # claims.py
     avoid: dict[str, datetime] = {}  # "ship market" -> not tried again before
     notes: dict[str, str] = {}  # ship -> why it waits
@@ -78,6 +80,12 @@ class State(BaseModel):
 
     def finish(self, haul: Haul) -> None:
         self.hauls = [*self.hauls, haul][-KEPT:]
+
+
+def unsold(lot: Haul) -> int:
+    """The units of a carried lot not sold yet."""
+    bought, sold = (sum(d.units for d in side.values()) for side in (lot.traded.bought, lot.traded.sold))
+    return max(0, bought - sold)
 
 
 def load(path: Path, now: datetime) -> State:
@@ -100,13 +108,18 @@ def summary(state: State, now: datetime) -> str:
         span = max(0.1, span if hours is None else min(hours, span))
         done = [h for h in state.hauls if hours is None or (now - h.finished_at).total_seconds() <= hours * 3600]
         net, expected = sum(h.actual for h in done), sum(h.expected for h in done)
+        planned = sum(h.actual for h in done if not h.leftover)  # a leftover lot had no plan
         lines.append(f"| {name} | {len(done)} | {sum(h.actual < 0 for h in done)} | {net:,} | "
-                     f"{net / expected if expected else 0:.2f} | {net / span / max(1, len(ships)):,.0f} | "
+                     f"{planned / expected if expected else 0:.2f} | {net / span / max(1, len(ships)):,.0f} | "
                      f"{net / max(1, sum(h.requests for h in done)):,.0f} |")
     lines += ["", "## Running", ""] + [f"- {ship}: {leg.side} {', '.join(leg.goods)} -> "
                                        f"{leg.buy if leg.side == 'buy' else leg.sell}" for ship, leg in
                                        sorted(state.legs.items())]
     lines += ["", "## Waiting", ""] + [f"- {ship}: {why}" for ship, why in sorted(state.notes.items())]
+    lines += ["", "## Unsold leftover (no completed performance until sold)", ""] + [
+        f"- {lot.ship} {unsold(lot)} {lot.goods[0]}: cost not recovered {-lot.actual:,}"
+        for _, lot in sorted(state.carried.items())]
     lines += ["", "## Last hauls", ""] + [f"- {h.finished_at:%H:%M} {h.ship} {', '.join(h.goods)} {h.buy} -> {h.sell}: "
-                                          f"{h.actual:,} (planned {h.expected:,})" for h in state.hauls[-15:]]
+                                          f"{h.actual:,} " + ("(leftover)" if h.leftover else
+                                                              f"(planned {h.expected:,})") for h in state.hauls[-15:]]
     return "\n".join(lines) + "\n"

@@ -38,6 +38,12 @@ def _store_waypoints(session: Session, request: Any) -> None:
         _store_snapshot(session, key, waypoints_list_key(request.system), request)
 
 
+def _store_waypoint(session: Session, request: Any, waypoint: Any, at: datetime) -> None:
+    """Upsert one waypoint read on its own; list snapshots that hold it then show it (none is made or dropped)."""
+    session.execute(delete(WaypointTraitRow).where(WaypointTraitRow.waypoint == waypoint.symbol))
+    _add_waypoint(session, request.system, waypoint, at)
+
+
 def _drop_waypoints_not_in(session: Session, system: str, symbols: list[str]) -> None:
     gone = select(WaypointRow.symbol).where(WaypointRow.system == system, WaypointRow.symbol.not_in(symbols))
     session.execute(delete(WaypointTraitRow).where(WaypointTraitRow.waypoint.in_(gone)))

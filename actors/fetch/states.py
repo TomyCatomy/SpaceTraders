@@ -77,6 +77,15 @@ class FetchWaypointsState(FetchListState):
     result: list[Waypoint] | None = None
 
 
+class FetchWaypointState(FetchState):
+    """One waypoint (one request, against a page per 20 for its system's list). Never answered by the cache; the
+    answer updates the waypoint in the cached lists."""
+    kind: Literal["fetch_waypoint"] = "fetch_waypoint"
+    system: str
+    waypoint: str
+    result: Waypoint | None = None
+
+
 class FetchMarketState(FetchState):
     """A market. Trade goods and prices are only included while one of our ships is at the waypoint."""
     kind: Literal["fetch_market"] = "fetch_market"

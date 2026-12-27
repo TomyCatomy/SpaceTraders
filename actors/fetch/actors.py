@@ -12,6 +12,7 @@ from actors.fetch.states import (
     FetchShipyardState,
     FetchSupplyChainState,
     FetchWaypointsState,
+    FetchWaypointState,
 )
 from actors.fetch.steps import (
     fetch_agent,
@@ -24,6 +25,7 @@ from actors.fetch.steps import (
     fetch_ships,
     fetch_shipyard,
     fetch_supply_chain,
+    fetch_waypoint,
     fetch_waypoints,
 )
 from runtime.actor import Actor
@@ -42,6 +44,11 @@ class FetchShips(Actor[FetchShipsState]):
 class FetchWaypoints(Actor[FetchWaypointsState]):
     State = FetchWaypointsState
     steps = {FetchPhase.FETCH: fetch_waypoints}
+
+
+class FetchWaypoint(Actor[FetchWaypointState]):
+    State = FetchWaypointState
+    steps = {FetchPhase.FETCH: fetch_waypoint}
 
 
 class FetchMarket(Actor[FetchMarketState]):

@@ -1,5 +1,6 @@
 """summary.md: the numbers an analysis needs, short enough to read whole."""
 from scripts.common.haul import gap_report
+from scripts.trade_report.leftover import leftover_part
 from scripts.trade_report.model import CLASSES, HAUL
 from scripts.trade_report.stats import by_good, grouped, total
 
@@ -67,12 +68,13 @@ def losses_part(data) -> list[str]:
 def hauls_part(data) -> list[str]:
     if data.record is None:
         return ["## Hauls", "", "No haul.json given: haul trips are NOT in any number here.", ""]
-    expected, actual = sum(h.expected for h in data.hauls), sum(h.actual for h in data.hauls)
+    trips = [h for h in data.hauls if not h.leftover]
+    expected, actual = sum(h.expected for h in trips), sum(h.actual for h in trips)
     ratio = f"{actual / expected:.2f}" if expected else "n/a"
-    return ["## Hauls: expected against actual", "", f"{len(data.hauls)} hauls, expected {m(expected)}, actual "
+    return ["## Hauls: expected against actual", "", f"{len(trips)} hauls, expected {m(expected)}, actual "
             f"{m(actual)}, ratio {ratio}.", "",
             "The split by cause below covers ONLY the hauls that recorded a plan (its own totals differ):", "",
-            "```", gap_report(data.hauls), "```", ""]
+            "```", gap_report(trips), "```", ""] + leftover_part(data, m, table)
 
 
 def credits_part(data) -> list[str]:
