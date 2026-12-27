@@ -214,7 +214,8 @@ is, capped a minute; `hq/timed_places.py`, `hq/timed_wake.py`), `hq/routes/wante
 
 ## `actors/scrap/`
 
-- `actors/scrap/` – `ScrapShip` (`scrap_ship`): sell the hold (where possible), travel to a shipyard, `POST
+- `actors/scrap/` – `ScrapShip` (`scrap_ship`): sell the hold (where possible), travel to a shipyard (none in the
+  system: the nearest through built gates, at most 3 jumps, `search.py`), `POST
   /my/ships/{ship}/scrap`, record the income (ledger kind SCRAP), drop the ship from the cache and the dispatcher's
   scan and holds; HQ `POST /fleet/ships/{ship}/scrap` (`hq/routes/scrap.py`). A lost response is recognised by the
   ship being gone (404). Tests `test_scrap_ship.py`, `test_expand_scrap.py`.

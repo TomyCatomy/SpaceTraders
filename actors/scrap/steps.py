@@ -2,8 +2,9 @@
 from datetime import timedelta
 
 from actors.fetch import FetchShipState, FetchWaypointsState
-from actors.routing import distance
-from actors.scrap.state import NoShipyard, ScrapPhase, ScrapShipState
+from actors.scrap.search import search_from
+from actors.scrap.state import ScrapPhase, ScrapShipState
+from actors.scrap.yards import nearest, yards_in
 from actors.sell import SellCargoState
 from actors.travel import TravelState
 from runtime.actor import Call, Outcome, StepContext
@@ -33,12 +34,10 @@ async def choose(s: ScrapShipState, ctx: StepContext) -> Outcome:
     if s.holds_goods and not s.sale_tried:
         s.sale_tried = True
         return Call(SellCargoState(ship=s.ship, route=True, jettison_unsold=True), then=ScrapPhase.SOLD)
-    coords = {w.symbol: (w.x, w.y) for w in waypoints}
-    yards = [w.symbol for w in waypoints if any(t.symbol == "SHIPYARD" for t in w.traits or [])]
+    yards = yards_in(ctx, s.system, waypoints)
     if not yards:
-        raise NoShipyard(f"no shipyard in {s.system} to scrap {s.ship} at")
-    here = coords.get(s.location)
-    s.waypoint = min(yards, key=lambda w: (0.0 if here is None else distance(here, coords[w]), w))
+        return search_from(s, ctx, waypoints)
+    s.waypoint = nearest(waypoints, yards, s.location)
     trip = TravelState(ship=s.ship, dest=s.waypoint, dock=True, keep_escape_fuel=False)  # it goes no further
     return Call(trip, then=ScrapPhase.ARRIVED)
 

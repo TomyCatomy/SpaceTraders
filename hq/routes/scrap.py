@@ -17,7 +17,8 @@ RESULT: dict[str, Any] = {"response_model": CommandResult, "responses": COMMAND_
 @router.post("/ships/{ship}/scrap", **RESULT)
 async def scrap_ship(hq: Services, ship: str) -> JSONResponse:
     """Sell the ship for good: it sells what it holds, flies to a shipyard and is scrapped (actor `scrap_ship`;
-    held ships too). 404 `unknown_ship`, 422 `command_ship`, 409 while an operation holds it."""
+    held ships too); with no shipyard in its system it jumps to the nearest one, else the actor fails.
+    404 `unknown_ship`, 422 `command_ship`, 409 while an operation holds it."""
     info = hq.dispatcher.scan_state().ships.get(ship)
     if info is None:
         raise HQError(404, f"no ship {ship} in the dispatcher's last scan", "unknown_ship")

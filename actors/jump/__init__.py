@@ -47,6 +47,7 @@ from actors.jump.view import (
     GateView,
     antimatter_price,
     cached_links,
+    gate_building,
     gate_view,
     jump_cooldown,
     known_links,
@@ -55,6 +56,7 @@ from actors.jump.view import (
 __all__ = [
     "DEFAULT_ANTIMATTER_PRICE", "DEFAULT_JUMP_COOLDOWN", "GateConnection", "GateView", "JumpLink", "JumpPhase",
     "LinkIndex", "indexed",
-    "JumpState", "JumpTo", "antimatter_price", "cached_links", "gate_view", "jump_cooldown", "jump_path",
+    "JumpState", "JumpTo", "antimatter_price", "cached_links", "gate_building",
+    "gate_view", "jump_cooldown", "jump_path",
     "jump_systems", "known_links", "link_between", "multi_jump_links", "system_of",
 ]

@@ -98,8 +98,8 @@ While hauling is on, the pools get none of its ships (below): it and they never 
 **Extraction ends after the gate** (`scrap_extractors`, default true; `scrap.py`): the home extraction is stopped, its
 transports are left to trading (each first sells what it holds, `sell_cargo`), and the mining and siphon drones and
 surveyor ships (never the command ship, shuttles or probes; held ships are left) are scrapped through HQ's
-`POST /fleet/ships/{ship}/scrap` (`actors/scrap/`: sell the hold, fly to the nearest shipyard, scrap). The script buys
-no extraction ships. The transport rule below applies only with `scrap_extractors` false.
+`POST /fleet/ships/{ship}/scrap` (`actors/scrap/`: sell the hold, fly to the nearest shipyard, jumping if its system
+has none, scrap). The script buys no extraction ships. The transport rule below applies only with `scrap_extractors` false.
 
 The running extraction's transports (mining and siphon sites; `markets/transports.py`, rule in
 `common/earning/transports.py`): a spare hauler of its system joins while the dumped units it would carry are worth more

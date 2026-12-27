@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import httpx
 
 from actors.dispatcher import DispatcherState
+from actors.scrap.search import home_gate, links, saw_links, saw_system, seek
 from actors.scrap.state import NoShipyard, ScrapPhase, ScrapShipState
 from actors.scrap.steps import arrived, choose, fetch_ship, saw_ship, sold
 from client.errors import is_permanent_error
@@ -57,6 +58,11 @@ class ScrapShip(Actor[ScrapShipState]):
         ScrapPhase.SAW_SHIP: saw_ship,
         ScrapPhase.SOLD: sold,
         ScrapPhase.CHOOSE: choose,
+        ScrapPhase.HOME_GATE: home_gate,
+        ScrapPhase.LINKS: links,
+        ScrapPhase.SAW_LINKS: saw_links,
+        ScrapPhase.SEEK: seek,
+        ScrapPhase.SAW_SYSTEM: saw_system,
         ScrapPhase.ARRIVED: arrived,
         ScrapPhase.QUOTE: quote,
         ScrapPhase.SCRAP: scrap,

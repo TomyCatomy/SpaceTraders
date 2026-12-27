@@ -39,7 +39,7 @@ def gate_view(reader: Any, system: str, cooldown: int | None = None) -> GateView
     cached = reader.jump_gate(gate.symbol)
     connections = [] if cached is None else [_connection(reader, gate.symbol, other, cooldown)
                                              for other in cached.value.connections]
-    return GateView(system=system, gate=gate.symbol, under_construction=_building(reader, gate),
+    return GateView(system=system, gate=gate.symbol, under_construction=gate_building(reader, gate),
                     connections=connections, connections_read=cached is not None)
 
 
@@ -70,7 +70,7 @@ def _connection(reader: Any, ours: str, other: str, cooldown: int | None) -> Gat
     there, back = antimatter_price(reader, ours), antimatter_price(reader, other)
     waypoint = next((w for w in _waypoints(reader, system_of(other)) if w.symbol == other), None)
     return GateConnection(gate=other, system=system_of(other),
-                          under_construction=None if waypoint is None else _building(reader, waypoint),
+                          under_construction=None if waypoint is None else gate_building(reader, waypoint),
                           jump_price=there or DEFAULT_ANTIMATTER_PRICE, return_price=back or DEFAULT_ANTIMATTER_PRICE,
                           price_known=there is not None,
                           cooldown=jump_cooldown(reader, ours, other) if cooldown is None else cooldown)
@@ -85,9 +85,9 @@ def _gate(reader: Any, system: str):
     return next((w for w in _waypoints(reader, system) if w.type == "JUMP_GATE"), None)
 
 
-def _building(reader: Any, gate) -> bool:
+def gate_building(reader: Any | None, gate) -> bool:
     """Under construction: a cached construction read that shows it complete wins over the (older) waypoint list."""
-    site = reader.construction(gate.symbol)
+    site = None if reader is None else reader.construction(gate.symbol)
     if site is not None and site.value.isComplete:
         return False
     return bool(gate.isUnderConstruction)

@@ -11,6 +11,11 @@ class ScrapPhase(StrEnum):
     SAW_SHIP = "SAW_SHIP"
     SOLD = "SOLD"
     CHOOSE = "CHOOSE"
+    HOME_GATE = "HOME_GATE"  # our gate, seen under construction, read again
+    LINKS = "LINKS"  # the search: read the next gate's connections, or start on the next level
+    SAW_LINKS = "SAW_LINKS"
+    SEEK = "SEEK"  # read the next system's waypoints
+    SAW_SYSTEM = "SAW_SYSTEM"
     ARRIVED = "ARRIVED"
     QUOTE = "QUOTE"
     SCRAP = "SCRAP"
@@ -18,7 +23,7 @@ class ScrapPhase(StrEnum):
 
 
 class NoShipyard(Exception):
-    """The ship's system has no waypoint with a shipyard."""
+    """No shipyard in the ship's system, nor in one it can reach through built gates."""
 
 
 class ScrapShipState(BaseState):
@@ -32,6 +37,13 @@ class ScrapShipState(BaseState):
     sale_tried: bool = False  # the hold is sold at most once
     waypoint: str | None = None  # the shipyard
     value: int | None = None  # what the scrapping pays (quoted, then paid)
+
+    # The search for a shipyard in another system (search.py): breadth first, level by level.
+    paths: dict[str, list[str]] = {}  # each system found -> the gates to jump to in turn to get there
+    gates: dict[str, str] = {}  # system -> its gate
+    expand: list[str] = []  # built systems of the last level whose gate connections are still unread
+    todo: list[str] = []  # systems of this level still to look at
+    depth: int = 0  # jumps to the systems of `todo`
 
     def claims(self) -> set[str]:
         return {ship_lease(self.ship)}
