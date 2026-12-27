@@ -61,6 +61,8 @@ async def needs(s: ExploreState, ctx: StepContext, reader: Any) -> dict[str, int
     running = [] if ctx.supervisor is None else ctx.supervisor.running()
     scouting = all_scouting_probes(running)  # once: there are hundreds of actors
     memo = NeedMemo(reader, s.round_every().total_seconds(), s.refresh_tiers())
+    ranked = getattr(ctx, "ranked", None)
+    floor = {} if ranked is None else ranked.floor()  # probes of their own at the best markets
     for system, rec in s.systems.items():
         if not s.balance or not rec.reached:
             continue
@@ -68,7 +70,7 @@ async def needs(s: ExploreState, ctx: StepContext, reader: Any) -> dict[str, int
         need = memo.need(reader, system)
         if need is None:
             continue
-        found[system] = max(0, need - _outside(s, scouting, system))
+        found[system] = max(0, max(need, floor.get(system, 0)) - _outside(s, scouting, system))
     return found
 
 

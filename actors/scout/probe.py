@@ -1,6 +1,6 @@
 """ScoutProbe: one probe parks at or rotates through its markets and re-reads them once per refresh."""
 from actors.fetch import FetchMarketState, FetchShipState, FetchShipyardState, FetchWaypointsState
-from actors.scout import errand
+from actors.scout import errand, ranked
 from actors.scout.assign import MAX_FAILURES_IN_ROW, ScoutError, _is_marketplace
 from actors.scout.here import here_done, here_due, here_shipyard_done, located, read_here, read_here_shipyard
 from actors.scout.probe_state import ProbePhase, ScoutProbeState
@@ -26,6 +26,13 @@ def _failed(s: ScoutProbeState, ctx: StepContext, what: str, child: BaseState) -
     return move_on(s, ctx)
 
 
+def _chosen(s: ScoutProbeState, ctx: StepContext) -> bool:
+    """Whether there is a market to go to: the queued read (`ranked.py`), else the round's next due one."""
+    if ranked.rules(s, ctx):
+        return ranked.aim(s, ctx)
+    return (s.current is not None and s.current not in s.skipped) or due_now(s, ctx)
+
+
 async def travel(s: ScoutProbeState, ctx: StepContext) -> Outcome:
     if not s.markets:  # a discovery job: fill the cache with the system's waypoints, so the scout job can plan
         return Call(FetchWaypointsState(system=s.system, max_age=STATIC_MAX_AGE), then=ProbePhase.DISCOVERED)
@@ -34,8 +41,8 @@ async def travel(s: ScoutProbeState, ctx: StepContext) -> Outcome:
     held = errand.take(s, ctx)
     if held is not errand.GO_ON:
         return held
-    if not s.errand and (s.current is None or s.current in s.skipped) and not due_now(s, ctx):
-        return ProbePhase.TRAVEL  # nothing is due: asleep until the next round
+    if not s.errand and not _chosen(s, ctx):
+        return ProbePhase.TRAVEL  # nothing is due (or queued): asleep
     _begin(s, ctx)
     if s.current == s.position:
         s.arrived = True

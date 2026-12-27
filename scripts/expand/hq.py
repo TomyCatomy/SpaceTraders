@@ -18,9 +18,11 @@ from scripts.expand.hq_views import (
     Operation,
     Order,
     ProbeView,
+    Ranking,
     Route,
     Routes,
     SystemView,
+    Waterline,
 )
 
 TRIES = 3  # of a read HQ answers with a 500: its cache snapshot races with a write now and then
@@ -53,6 +55,10 @@ class ExpandHq(HqClient):
 
     async def explorations(self) -> list[ExploreView]:
         return await self._get("/explore", list[ExploreView])
+
+    async def waterline(self) -> Waterline | None:
+        """The latest addition to the ranked market reads (None: they are not ranked, or none yet)."""
+        return (await self._get("/scouting/ranking", Ranking, minutes=5)).latest
 
     async def operations_of(self, kind: str, finished: bool = False) -> list[Operation]:
         """Running operations of `kind` (`finished`: the ended ones too), oldest first."""

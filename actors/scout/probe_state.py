@@ -63,6 +63,8 @@ class ScoutProbeState(BaseState):
     last_ships_priced: int | None = None  # ship types with prices in the last shipyard read
     last_problem: str | None = None
     errand: bool = False  # sent after a wanted market (actors/scout/errand.py): raised priority
+    queued: str | None = None  # the read the ranking gave it (actors/scout/ranked.py)
+    station: str | None = None  # the market it stands at, the only one the ranking gives it
 
     @model_validator(mode="before")
     @classmethod

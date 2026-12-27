@@ -1,6 +1,7 @@
 """A ScoutProbe's way through its markets: the next market (here, then never-read ones), the end of a round, re-cuts."""
 from typing import Any
 
+from actors.scout import ranked
 from actors.scout.assign import _is_shipyard
 from actors.scout.lean import measure_pace, round_spacing, skipped_markets
 from actors.scout.peers import system_shares
@@ -71,6 +72,8 @@ def move_on(s: ScoutProbeState, ctx: StepContext) -> Outcome:
     here = s.current if s.arrived else None
     if here is not None:
         s.position = here
+    if ranked.rules(s, ctx):
+        return _ranked_next(s, ctx)
     s.visited.append(s.current)
     if not recut(s, ctx):
         s.last_problem = "no share left: the system's other probes scout every market"
@@ -85,6 +88,14 @@ def move_on(s: ScoutProbeState, ctx: StepContext) -> Outcome:
         return ProbePhase.TRAVEL
     s.arrived = s.current == here
     return ProbePhase.READ if s.arrived else ProbePhase.TRAVEL
+
+
+def _ranked_next(s: ScoutProbeState, ctx: StepContext) -> Outcome:
+    ranked.finish(s)
+    if not recut(s, ctx) and s.station is None:  # a stationed probe needs no share
+        s.last_problem = "no share left: the system's other probes scout every market"
+        return None
+    return ProbePhase.TRAVEL
 
 
 def _next_round(s: ScoutProbeState, ctx: StepContext) -> bool:

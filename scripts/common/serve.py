@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 
-from hq.launch import HQSettings, Wiring, launched_hq
+from hq.launch import HQSettings, Wiring, launched_hq, ranked_from
 from scripts.common.api import HqClient
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
@@ -46,7 +46,8 @@ async def running_hq(launch: Launch) -> AsyncIterator[HqClient]:
     """HQ runs (and serves `launch.bind`) while the block does; yields the client connected to it."""
     host, port = launch.bind
     settings = HQSettings(host=host, port=port, db_path=launch.db, agent_token=launch.token,
-                          game_url=launch.game_url or HQSettings.game_url, initial_policy=launch.policy)
+                          game_url=launch.game_url or HQSettings.game_url, initial_policy=launch.policy,
+                          ranked_reads=launch.transport is None and ranked_from())  # a test's game: opt in
     wiring = Wiring(launch.transport, launch.clock, launch.store, launch.rate_limited)
     async with launched_hq(settings, wiring) as served:
         hq = launch.client(served.url, launch.hq_transport and launch.hq_transport(served.app))

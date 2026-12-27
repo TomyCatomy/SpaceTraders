@@ -1,0 +1,38 @@
+"""
+Ranking of the probes' market reads (pure, over what `inputs.py` reads from the cache). The HQ service
+(`hq/ranking.py`) runs it once a minute; a probe only reads the market its state names (`actors/scout/ranked.py`).
+
+    base   = what one transaction of each good could earn with the best other side within `base_reach` jumps
+             (`base.py`; worked out every `base_hours`, stored; no age in it)
+    weight = `weight_floor` .. 1 by the rank of the base score
+    score  = weight x age / (1 + jumps / jump_half)
+
+- `age`: minutes since the market's prices were last read; never read (or, at a shipyard, no ship prices): `never_age`.
+- `jumps`: from the nearest trading ship (cargo hold of `trading_cargo` or more) over built gates; none: `unreachable`.
+- A market read once that trades fuel goods only is never scored; nor any read one once the refresh tiers stop
+  reading (scripts/expand/tiers/, near the reset).
+
+So a score is in "minutes the best market next to a trading ship has gone unread", and starvation needs no rule of its
+own: age grows until any market comes first.
+
+The top `station_fraction` markets by base score each get a probe of their own (`stations.py`): it stands there and
+reads only that market, when the ranking queues it. The exploration is told how many probes a system needs for this
+(`store.py` `floor`) and moves spare ones there or buys them, `stations_pending` at a time. Freighters' timed reads
+(actors/timed_reads/) are outside all of this: their own quota, AHEAD / MOVEMENT priority, over these BACKGROUND reads.
+
+A read is queued by giving it to a probe of its system (one at a time: `assign.py`); at most
+`queue_factor x rate_per_minute` are queued. The **waterline** is the highest score among the reads a ranked probe
+could serve that are not queued after the latest addition.
+"""
+from actors.market_rank.assign import Addition, Pick, Probe, choose
+from actors.market_rank.base import base_scores, weights_of
+from actors.market_rank.inputs import CacheSource, Snapshot
+from actors.market_rank.score import Market, jumps_from, scores
+from actors.market_rank.stations import floors, released, select
+from actors.market_rank.store import RankStore
+from actors.market_rank.weights import RankWeights
+
+__all__ = [
+    "Addition", "CacheSource", "Market", "Pick", "Probe", "RankStore", "RankWeights", "Snapshot", "base_scores",
+    "choose", "floors", "jumps_from", "released", "scores", "select", "weights_of",
+]

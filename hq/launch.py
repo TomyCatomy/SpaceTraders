@@ -13,9 +13,9 @@ from fastapi import FastAPI
 
 from hq.app import close_event_streams, create_app
 from hq.services import HQServices, Wiring, live_services
-from hq.settings import HQSettings
+from hq.settings import HQSettings, ranked_from
 
-__all__ = ["HQSettings", "LaunchedHQ", "Wiring", "launched_hq"]
+__all__ = ["HQSettings", "LaunchedHQ", "Wiring", "launched_hq", "ranked_from"]
 
 
 @dataclass

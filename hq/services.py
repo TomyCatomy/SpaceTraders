@@ -1,9 +1,8 @@
 """
 What the HQ app works with (`HQServices`) and how the real process builds it (`live_services`).
 
-The app gets its services from a factory: an async context manager entered in the app's lifespan. Tests pass their
-own (FakeServer, in-memory store, FakeClock); `python -m hq` uses `live_services(settings)`, which wires the real
-client, scheduler, store, cache, supervisor and dispatcher, and tears them down in reverse order on shutdown.
+The app gets them from a factory, a context manager entered in its lifespan: tests pass their own; `python -m hq` uses
+`live_services(settings)`, the real wiring, torn down in reverse.
 """
 import importlib
 import pkgutil
@@ -16,6 +15,7 @@ import httpx
 import actors
 from actors.dispatcher import Dispatcher, DispatcherPolicy
 from actors.fetch import FetchAgentState
+from actors.market_rank import RankStore
 from actors.timed_reads import Board
 from client.agent import Agent
 from client.client import Client
@@ -24,6 +24,7 @@ from client.fleet import Fleet
 from client.httpx_wrapping.internal_client import InternalClient
 from client.scheduler import ApiScheduler
 from client.systems import Systems
+from hq.ranking import Ranker, ranking_service
 from hq.settings import HQSettings
 from hq.timed_reads import TimedReads, TimedSettings
 from runtime.actor import StepContext
@@ -49,6 +50,7 @@ class HQServices:
     budget: Budget | None = None  # for GET /budget and the attention items; None: no budget is wired (503)
     trade_settings: TradeSettings | None = None  # for /settings/trading
     timed: TimedReads | None = None  # for /scouting/wanted
+    ranking: Ranker | None = None  # /scouting/ranking (None: not ranked)
 
     def __post_init__(self) -> None:
         if self.events is None:
@@ -65,8 +67,7 @@ def import_actor_modules() -> None:
         importlib.import_module(f"actors.{module.name}")
 
 
-class AgentTokenRejected(RuntimeError):
-    pass
+class AgentTokenRejected(RuntimeError): ...
 
 
 @dataclass
@@ -80,7 +81,7 @@ class Wiring:
 
 @asynccontextmanager
 async def live_services(settings: HQSettings, wiring: Wiring | None = None) -> AsyncIterator[HQServices]:
-    """The real wiring. Checks the token (one GET /my/agent) and never registers a new agent."""
+    """The real wiring. Checks the token (one GET /my/agent), never registers an agent."""
     wiring = wiring or Wiring()
     if not settings.agent_token:
         raise AgentTokenRejected("SPACETRADERS_AGENT_TOKEN is not set (environment or HQ_ENV_FILE)")
@@ -95,17 +96,18 @@ async def live_services(settings: HQSettings, wiring: Wiring | None = None) -> A
         cache = SqlFetchCache(store.engine, agent_symbol=agent.symbol)
         cache.store(FetchAgentState(result=agent, fetched_at=clock.now()))  # the token check's answer
         budget, trading = Budget(store.engine, clock), TradeSettings(store.engine)
-        context = StepContext(api, clock, cache=cache, budget=budget, trade_settings=trading, errands=Board())
+        context = StepContext(api, clock, cache=cache, budget=budget, trade_settings=trading, errands=Board(),
+                              ranked=RankStore(store.engine) if settings.ranked_reads else None)
         async with Supervisor(context, store) as supervisor:
             try:
                 dispatcher = await _started_dispatcher(supervisor, settings)
                 limits = TimedSettings.of(settings.timed_per_minute, settings.timed_lead, settings.timed_max_errands)
                 timed = TimedReads(context.errands, api, cache, supervisor, clock, limits)
-                async with timed.running():
-                    yield HQServices(dispatcher=dispatcher, cache=cache.reader, scheduler=scheduler,
-                                     agent_symbol=agent.symbol, clock=clock,
-                                     api_usage=ApiUsageReader(store.engine, recorder), budget=budget,
-                                     trade_settings=trading, timed=timed)
+                ranking = ranking_service(settings.ranking, store.engine, context, supervisor)
+                async with timed.running(), ranking as ranker:
+                    yield HQServices(dispatcher=dispatcher, cache=cache.reader, scheduler=scheduler, budget=budget,
+                                     agent_symbol=agent.symbol, clock=clock, trade_settings=trading, timed=timed,
+                                     api_usage=ApiUsageReader(store.engine, recorder), ranking=ranker)
             finally:
                 supervisor.events.close()  # ends the dispatcher's lending task (and any other subscriber)
 

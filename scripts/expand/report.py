@@ -27,7 +27,8 @@ def summary(progress: ExpandProgress) -> str:
              f"- Phase **{progress.phase}**; process starts {progress.runs}; started {start}",
              f"- Exploration {progress.operation_id or '-'}; probes {', '.join(progress.probes) or '-'}",
              f"- Latest measures: {money or '-'}",
-             f"- Price tiers: {progress.tiers or '-'}", _invest(progress), "",
+             f"- Price tiers: {progress.tiers or '-'}", f"- Waterline: {progress.waterline or '-'}",
+             _invest(progress), "",
              "## Systems", "", "| System | Jumps | Read | Markets | Asteroids | Gas giants | Ships sold |",
              "|---|---|---|---|---|---|---|"]
     lines += [f"| {name} | {s.depth} | {'yes' if s.read else 'no'} | {s.markets} | {s.asteroids} | {s.gas_giants} "

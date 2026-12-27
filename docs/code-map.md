@@ -205,6 +205,15 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   by the haul each round. Design notes in the packages' `__init__` docstrings; tests `test_supply_market*.py`,
   `test_market_drop.py`, `test_operations_supply_market.py`, `test_mcp_supply_market.py`.
 
+## `actors/market_rank/` and `hq/ranking/`
+
+Ranked market reads (design: `docs/design/expand.md`, "Ranked market reads"): `actors/market_rank/` is the formula
+(`score.py`, `base.py`: base scores, `assign.py`: queueing and waterline, `stations.py`), its cache reads
+(`inputs.py`) and stored base scores and probe floors (`store.py`, which is `StepContext.ranked`); `hq/ranking/` the
+minute service, the stations (`stationing.py`) and the waterline history (table `market_ranking`); HQ
+`GET /scouting/ranking`. The probe's side is `actors/scout/ranked.py` (`ScoutProbeState.queued`, `station`); the
+exploration's probe need takes the floor in `actors/explore/needs.py`.
+
 ## `actors/timed_reads/`
 
 "Market X fresh by time T" (`docs/design/haul.md`): `board.py` (the wants by owner, in memory, and probe -> errand),

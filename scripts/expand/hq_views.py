@@ -98,3 +98,13 @@ class Order(BaseModel):
 
 class Actor(BaseModel):
     state: Order
+
+
+class Waterline(BaseModel):
+    waterline: float
+    queued: int
+    added: int
+
+
+class Ranking(BaseModel):
+    latest: Waterline | None

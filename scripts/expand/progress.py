@@ -65,3 +65,4 @@ class ExpandProgress(Record):
     backlog: int | None = None  # None: not counted yet
     waiting: list[str] = []  # ... those systems, best route first (tiers/)
     tiers: str = ""  # markets and oldest price per tier, as last worked out
+    waterline: str = ""  # the best market read the ranking last left unqueued (hq/ranking/)

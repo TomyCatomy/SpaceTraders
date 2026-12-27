@@ -66,6 +66,34 @@ restart. `{"enabled": false}` clears HQ's tiers: every market at `reread_age` ag
 false}`: claim without limit again. A stopped script leaves the last tiers on the exploration; `PATCH /operations/{id}`
 `{"params": {"market_ages": {}, "market_age_default": 0}}` clears them.
 
+## Ranked market reads (`actors/market_rank/`, `hq/ranking/`)
+
+On a real run HQ ranks the probes' reads, and the lasting probes read what the ranking gives them instead of rotating
+through their shares (`HQ_RANKED_READS=0` turns it off: rotation and the tiers above, as before).
+
+    base   = what one transaction of each good could earn with the best other side within 6 jumps (credits)
+    weight = 0.2 .. 1 by the rank of the base score
+    score  = weight x minutes since the last priced read / (1 + jumps to the nearest trading ship / 5)
+
+A market never read counts as 10,000 min old; one read once that trades fuel only is never scored; near the reset the
+tiers' stop applies. There is no starvation rule: age grows until a market comes first. The weights are in
+`actors/market_rank/weights.py` (`HQ_RANKING`, JSON, overrides them).
+
+Once a minute: each idle probe's best read in its system (the flight counted: a 10 min flight halves it), and of those
+the highest scoring up to `360 - reads queued`. A probe holds one read (`ScoutProbeState.queued`): it can only be at
+one market, so fewer than 360 are queued when fewer probes are idle. The **waterline** is the highest score among
+the reads a probe could serve that are left unqueued (`GET /scouting/ranking`, the `ranking` log, the report here).
+
+**Base scores** are worked out every 12 h and stored. The top 5% of read markets by base score (`station_fraction`)
+each get a probe of their own; one already stationed counts 1.25x, so a newcomer must beat it by that. A stationed
+probe reads only its market, when the ranking queues it. The exploration needs, per system, one probe a station and one
+more for the rest (`needs.py`), and moves spare probes there or buys them under its own rules (price limit, orders,
+`max_spend`); at most 25 stations wait for a probe at a time, which spaces the purchases. A probe is stationed only
+while another is left to read the system's other markets.
+
+Freighters' wanted reads (`actors/timed_reads/`) are outside the ranking and its count, at AHEAD (the read) and
+MOVEMENT (the probe's trip) priority; ranked reads are BACKGROUND.
+
 ## Trading in every system (`markets/`)
 
 Once the gate is complete, each tick, for the home system and every claimed one:

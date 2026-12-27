@@ -70,6 +70,8 @@ class Tiers:
         self._targets = self.hold.apply(wanted, look.now.timestamp(), cfg)
         self._computed, self._was = look.now, cfg
         self._report(self._targets, look.now, progress, cfg)
+        if latest := await self.hq.waterline():
+            progress.waterline = f"{latest.waterline:,.0f} (queued {latest.queued} + {latest.added})"
 
     def _work(self, systems: set[str], legs: set[str], hours: float, cfg: TierSettings) -> Targets:
         universe = self.markets.universe

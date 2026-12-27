@@ -24,6 +24,10 @@ def read_env_file(path: str | Path) -> dict[str, str]:
     return out
 
 
+def ranked_from(environ: dict[str, str] | None = None) -> bool:
+    return (os.environ if environ is None else environ).get("HQ_RANKED_READS", "1") != "0"
+
+
 @dataclass
 class HQSettings:
     """
@@ -46,6 +50,9 @@ class HQSettings:
       probe is sent on an errand.
     - HQ_TIMED_READ_LEAD (60): seconds before the wanted moment the read is made.
     - HQ_TIMED_MAX_ERRANDS (20): most probes away on errands at once.
+    - HQ_RANKED_READS (1): lasting probes read what the ranking of market reads gives them (actors/market_rank/);
+      0: each rotates through its share by the refresh tiers, as before.
+    - HQ_RANKING (none): the ranking's weights as JSON (actors/market_rank/weights.py).
     - SPACETRADERS_AGENT_TOKEN: required. HQ never registers a new agent.
     """
     host: str = "127.0.0.1"
@@ -61,6 +68,8 @@ class HQSettings:
     timed_per_minute: int = 10
     timed_lead: float = 60.0
     timed_max_errands: int = 20
+    ranked_reads: bool = False  # on from the environment and the scripts' real runs; tests opt in
+    ranking: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_env(cls, environ: dict[str, str] | None = None) -> "HQSettings":
@@ -79,4 +88,5 @@ class HQSettings:
                    background_share=float(env.get("HQ_BACKGROUND_SHARE") or "0.5"),
                    timed_per_minute=int(env.get("HQ_TIMED_READS_PER_MINUTE") or "10"),
                    timed_lead=float(env.get("HQ_TIMED_READ_LEAD") or "60"),
-                   timed_max_errands=int(env.get("HQ_TIMED_MAX_ERRANDS") or "20"))
+                   timed_max_errands=int(env.get("HQ_TIMED_MAX_ERRANDS") or "20"),
+                   ranked_reads=ranked_from(env), ranking=json.loads(env.get("HQ_RANKING") or "{}"))

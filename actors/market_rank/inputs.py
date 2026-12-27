@@ -1,0 +1,99 @@
+"""What the ranking reads from the cache: marketplaces and their last priced read, gates, trading ships. Plain SQL,
+no model parsing but the ships'; what never changes (coordinates, traits, gates) is kept for `STATIC_FOR`."""
+import json
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import NamedTuple
+
+from sqlalchemy import select
+from sqlalchemy.engine import Engine
+
+from actors.market_rank.score import Market
+from actors.scout.worth import FUEL_GOODS
+from runtime.cache_tables import (
+    JumpGateRow,
+    MarketGoodRow,
+    MarketRow,
+    ShipRow,
+    ShipyardRow,
+    WaypointRow,
+    WaypointTraitRow,
+)
+
+STATIC_FOR = timedelta(minutes=10)
+
+
+class Price(NamedTuple):
+    purchasePrice: int
+    sellPrice: int
+    tradeVolume: int
+
+
+@dataclass
+class Snapshot:
+    markets: list[Market]
+    coords: dict[str, tuple[int, int]]
+    shipyards: set[str]
+    links: dict[str, list[str]]
+    unbuilt: set[str]  # systems whose gate is under construction
+    traders: set[str]  # systems with a trading ship
+    ships: dict[str, tuple[str, int]]  # ship -> (its waypoint, its speed)
+    goods: dict[str, list]  # market -> (good, listing, price or None)
+
+
+class CacheSource:
+    def __init__(self, engine: Engine, trading_cargo: int):
+        self.engine, self.trading_cargo = engine, trading_cargo
+        self._static: tuple | None = None
+        self._at: datetime | None = None
+
+    def read(self, now: datetime) -> Snapshot:
+        with self.engine.connect() as db:
+            if self._static is None or now - self._at >= STATIC_FOR:
+                self._static, self._at = _static(db), now
+            coords, places, yards, links, unbuilt = self._static
+            priced = dict(db.execute(select(MarketRow.symbol, MarketRow.prices_at)).all())
+            yard_at = dict(db.execute(select(ShipyardRow.symbol, ShipyardRow.prices_at)).all())
+            goods = _goods(db)
+            ships, traders = _ships(db, self.trading_cargo)
+        idle = {m for m, listed in goods.items() if all(good in FUEL_GOODS for good, _, _ in listed)}
+        markets = []
+        for m, system in places.items():
+            read_at = None if m in yards and yard_at.get(m) is None else priced.get(m)
+            markets.append(Market(m, system, read_at, m in idle and read_at is not None))
+        return Snapshot(markets, coords, yards, links, unbuilt, traders, ships, goods)
+
+
+def _static(db) -> tuple:
+    traits = db.execute(select(WaypointTraitRow.waypoint, WaypointTraitRow.system, WaypointTraitRow.trait)
+                        .where(WaypointTraitRow.trait.in_(["MARKETPLACE", "SHIPYARD"]))).all()
+    places = {w: system for w, system, trait in traits if trait == "MARKETPLACE"}
+    yards = {w for w, _, trait in traits if trait == "SHIPYARD"}
+    coords = {w: (x, y) for w, x, y in db.execute(select(WaypointRow.symbol, WaypointRow.x, WaypointRow.y))}
+    links = {system: [c.rsplit("-", 1)[0] for c in json.loads(data)["connections"]]
+             for system, data in db.execute(select(JumpGateRow.system, JumpGateRow.data))}
+    gates = db.execute(select(WaypointRow.system, WaypointRow.data).where(WaypointRow.type == "JUMP_GATE"))
+    unbuilt = {system for system, data in gates if json.loads(data).get("isUnderConstruction")}
+    return coords, places, yards, links, unbuilt
+
+
+def _goods(db) -> dict[str, list]:
+    listed: dict[str, list] = defaultdict(list)
+    row = MarketGoodRow
+    for market, good, listing, buy, sell, volume in db.execute(select(
+            row.market, row.good, row.listing, row.purchase_price, row.sell_price, row.trade_volume)):
+        price = None if None in (buy, sell, volume) else Price(buy, sell, volume)
+        listed[market].append((good, listing, price))
+    return listed
+
+
+def _ships(db, trading_cargo: int) -> tuple[dict[str, tuple[str, int]], set[str]]:
+    ships, traders = {}, set()
+    for symbol, system, waypoint, data in db.execute(select(ShipRow.symbol, ShipRow.system, ShipRow.waypoint,
+                                                            ShipRow.data)):
+        ship = json.loads(data)
+        ships[symbol] = waypoint, ship["engine"]["speed"]
+        if ship["cargo"]["capacity"] >= trading_cargo:
+            traders.add(system)
+    return ships, traders
