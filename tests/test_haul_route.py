@@ -13,7 +13,7 @@ from scripts.common.haul.orders import buy_order
 from scripts.common.haul.plan import Planner
 from scripts.common.haul.universe import Universe
 
-CFG = HaulConfig(age_haircut=0.0, min_profit=1_000, max_stops=4)
+CFG = HaulConfig(age_haircut=0.0, min_profit=1_000, max_stops=4, chain=1)
 NOW = 100_000.0
 SHIP = Ship("F1", "X1-H-M", 490, 30)
 

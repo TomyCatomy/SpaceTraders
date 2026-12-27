@@ -93,6 +93,7 @@ class BuyShips(BaseModel):
     delivery: bool = False
     deliver_to: str | None = None
     max_price: int | None = None
+    then: list[dict[str, Any]] | None = None  # what each ship bought is for, in purchase order
 
 
 class SetTradingSettings(BaseModel):

@@ -70,5 +70,11 @@ class TradingSettings(BaseModel):
     min_stop_profit: int
 
 
+class SourceUse(BaseModel):
+    requests: int
+    wait_avg: float  # seconds queued in HQ's scheduler
+
+
 class RequestUse(BaseModel):
     limit_share_avg: float
+    by_source: dict[str, SourceUse] = {}

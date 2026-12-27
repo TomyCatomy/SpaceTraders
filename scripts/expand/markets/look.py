@@ -18,12 +18,12 @@ POOL, TO = "expand:trade:", "expand:to:"
 
 
 def haulers(look: Look, cfg: ExpandConfig) -> list[ShipInfo]:
-    """Cargo ships the pools could trade with: not the command ship, a probe, an extractor, or (while hauling is on)
-    a ship it takes: the two never compete for one."""
+    """Cargo ships the pools could trade with: not the command ship, a probe, an extractor, or a ship hauling takes:
+    the two never compete for one."""
     haul = cfg.haul_settings()
     return [s for s in look.ships if s.role != "COMMAND" and s.cargo_capacity > 0 and s.fuel_capacity > 0
             and not any(m.startswith(_TOOLS) for m in s.mounts)
-            and not (haul.enabled and haulable(s.symbol, s.role, s.cargo_capacity, haul))]
+            and not haulable(s.symbol, s.role, s.cargo_capacity, haul)]
 
 
 def _there(ship: ShipInfo, progress: ExpandProgress, look: Look, cfg: ExpandConfig) -> bool:

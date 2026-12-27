@@ -14,6 +14,12 @@ Not done by this script:
 - Probes the exploration bought stay held after it is stopped (`POST /fleet/ships/release`)."""
 
 
+def _invest(progress: ExpandProgress) -> str:
+    g = progress.growth
+    cut = f"; shuttles and contracts ended {g.cut_at:%H:%M}, the command ship is idle" if g.cut_at else ""
+    return f"- Investing: {g.mode}{f' ({g.reason})' if g.reason else ''}{cut}"
+
+
 def summary(progress: ExpandProgress) -> str:
     start = progress.started_at
     money = ", ".join(f"{k} {v:,.0f}" for k, v in progress.money.items())
@@ -21,7 +27,7 @@ def summary(progress: ExpandProgress) -> str:
              f"- Phase **{progress.phase}**; process starts {progress.runs}; started {start}",
              f"- Exploration {progress.operation_id or '-'}; probes {', '.join(progress.probes) or '-'}",
              f"- Latest measures: {money or '-'}",
-             f"- Price tiers: {progress.tiers or '-'}", "",
+             f"- Price tiers: {progress.tiers or '-'}", _invest(progress), "",
              "## Systems", "", "| System | Jumps | Read | Markets | Asteroids | Gas giants | Ships sold |",
              "|---|---|---|---|---|---|---|"]
     lines += [f"| {name} | {s.depth} | {'yes' if s.read else 'no'} | {s.markets} | {s.asteroids} | {s.gas_giants} "

@@ -48,7 +48,8 @@ def _running(look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> list[Ac
         actions = []
     if op.status in ("starting", "paused") or look.view is None:
         return actions + [wait("explore", f"exploration {op.id} is {op.status}")]
-    if changed := _outdated(op.params, params(cfg, claim_limit(look, progress, cfg))):
+    wanted = params(cfg, claim_limit(look, progress, cfg), progress.growth.probe_cap)
+    if changed := _outdated(op.params, wanted):
         said = ", ".join(f"{name} {value}" for name, value in changed.items())
         if "max_systems" in changed and (why := paused(look, progress, cfg)):
             said += f" (no new claims: {why})"
@@ -66,7 +67,8 @@ def _running(look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> list[Ac
 def _outdated(current: dict, wanted: dict) -> dict:
     """The running exploration's params that differ from those wanted now (all live): one started by hand or by an
     earlier script, or claims paused or resumed."""
-    return {name: value for name, value in wanted.items() if current.get(name, value) != value}
+    return {name: value for name, value in wanted.items()
+            if current.get(name, None if name == "max_spend" else value) != value}
 
 
 def _idle(look: Look) -> bool:

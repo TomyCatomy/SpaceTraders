@@ -27,7 +27,7 @@ Meanwhile about 160 disjoint (market, good) pairs across systems were each worth
 - **Claims** (`claims.py`): one ship per (system, good, side) until `claim_hold` (1 h) after its trade. The price
   model alone did not keep ships apart (below). A purchase never uses a claimed good; a sale of cargo aboard counts
   30 % less where another ship has the claim.
-- Prices up to 6 h old are used, less 1 % of the margin per hour: untraded prices moved 0 % at the median and 5 % at
+- Prices up to 6 h old are used, less 0.3 % of the margin per hour (`age_haircut`): untraded prices moved 0 % at the median and 5 % at
   the 90th percentile over 5-8 h.
 - Each order is a `sequence` actor, which HQ finishes without the script. A purchase: `travel` (through the gates),
   then `acquire_buy` with a price ceiling (`stop_above`: the last planned transaction's price x 1.07, checked on a
@@ -36,26 +36,28 @@ Meanwhile about 160 disjoint (market, good) pairs across systems were each worth
 - It takes ships with a hold of `min_cargo` (200) or more: removes them from their trade pool (after the round) and
   holds them, so `scripts.expand` and the dispatcher's rules leave them alone.
 
-## Options, all off by default
+## Options
 
-Each is a key of `--config` (read every tick) and leaves today's behaviour when unset.
+Each is a key of `--config` (read every tick). Defaults: `chain` 3, `chain_min_profit` 50,000, `max_stops` 4,
+`widen_jumps` 6, `age_haircut` 0.003, `timed_reads` false.
 
-- **`chain`** (`chain.py`; 1 = off) judges a purchase by the `chain` trades it starts: the best `chain_beam` first legs
+- **`chain`** (`chain.py`; 3, 1 = off) judges a purchase by the `chain` trades it starts: the best `chain_beam` first legs
   (and the 4 most profitable) are each continued with the best unused trade from where the last one ends (bought within
   `chain_reach` jumps), priced at the time the ship gets there. First legs whose chain expects under `chain_min_profit`
   (50,000) together are dropped; the rest are ranked by the chain's profit (less requests) a second, a chain that runs
   short counting `chain_gap` s per missing leg. `min_profit` no longer applies; a leg must still expect more than 0.
   Only the first leg is started: the next is planned afresh. A decision takes 0.2-0.6 s of CPU on 500k price rows.
-- **`max_stops`** (`route.py`; 2 = off, 4 measured best): further markets of the buy and sell systems, a good's two
+- **`max_stops`** (`route.py`; 4, measured best; 2 = off): further markets of the buy and sell systems, a good's two
   ends at a time, while the leg's score rises. A sale market that does not trade what is left is then no failed try.
-- **`widen_jumps`** (0 = off; 6): where no leg within `max_jumps` scores `widen_score`, look this far.
+- **`widen_jumps`** (6; 0 = off): where no leg within `max_jumps` scores `widen_score`, look this far. The chain rule and its
+  minimum hold for these legs too.
 
 Replayed on the recorded prices (five freighters, fleet M/h; EARLY = 3 h windows within 01-14 h UTC, LATE within
 11-16.3 h, when fat spreads near the ships were gone; differences under about 8 % are noise):
 
 | 2026-12-26 | EARLY | LATE |
 |---|---|---|
-| today's defaults | 3.26 | 0.58 |
+| the defaults then (no `chain`, `max_stops` 2, no widening, `age_haircut` 0.01) | 3.26 | 0.58 |
 | `chain` 5, 50k | 2.98 | 0.54 |
 | `chain` 5, a losing first leg allowed | 2.98 | 0.60 |
 | no chain, `min_profit` 1 (the minimum per trip dropped) | 3.05 | 0.68 |
@@ -151,7 +153,7 @@ plan used was 2.6 % (median; 4 % by value) above what the first lot then cost, a
 longer or shorter `half_life` changes little (longer is worse), so `half_life` stays. Untouched prices had a median
 drift of 0 on the 22nd to 26th and -1.5 to -3 % over 1-2 h on the 27th: one day, too little to fit. Also, only
 purchases that happened are counted: a price that had risen past the ceiling bought nothing, which biases this down.
-`age_haircut` (live: 0.003) would gain 0.3 % at 0 on this window: left alone.
+`age_haircut` (0.003) would gain 0.3 % at 0 on this window: left alone.
 
 **Open.** The buy step depends more on the market's supply than on the `tradeVolume`: LIMITED about 10 %, MODERATE 7 %,
 HIGH 4 %, ABUNDANT 3 %. The planner's quotes do not carry supply. The newest day's steps were also below the fit.
@@ -242,7 +244,7 @@ before the ship arrives and nothing is bought. Trips over 400k on a price over 1
 ## Timed reads of the likely next markets
 
 A price the planner ranks on was, live, a median 26-41 min old for the chosen market (p90 146 min), and about 90 min for
-the markets of the best next legs. So for each leg under way `wanted.py` asks HQ to have those markets freshly read
+the markets of the best next legs. So with `timed_reads` on, for each leg under way `wanted.py` asks HQ to have those markets freshly read
 when the next decisions fall: the sale when the purchase ends, the next purchase when the sale does. The markets are
 the planner's own best `timed_legs` next legs, ranked with prices up to `timed_price_age` old, no age haircut and no
 profit minimum. The whole set is replaced every tick (`PUT /scouting/wanted/haul`).
@@ -257,7 +259,7 @@ At most `HQ_TIMED_READS_PER_MINUTE` (10, of about 120 requests) timed reads and 
 errands. For five freighters expect about 2 timed reads a minute and a few movement requests more. `GET
 /scouting/wanted` shows what is wanted, whether it is fresh, and the probe sent.
 
-Off: `{"timed_reads": false}` in the script's `--config`, or `HQ_TIMED_READS_PER_MINUTE=0` on HQ. An HQ without the
+Off by default; on: `{"timed_reads": true}` in the script's `--config`. HQ's side is off with `HQ_TIMED_READS_PER_MINUTE=0`. An HQ without the
 route is asked again every 10 minutes and otherwise ignored.
 
 ## The haul budget

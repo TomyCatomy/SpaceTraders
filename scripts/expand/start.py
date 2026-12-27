@@ -27,21 +27,27 @@ def start(look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> Action:
     """Start the exploration (with a probe to buy: once the expansion budget covers it)."""
     ship, take = seed(look, progress)
     price = 0 if ship is not None else look.probe_price or cfg.probe_estimate
+    cap = progress.growth.probe_cap
+    if price and cap is not None and cap < price:
+        return wait("start", "no exploration: this hour's exploring allowance is spent")
     if room(look) < price:
         return wait("start", "no exploration: the expansion budget does not cover a first probe")
     since = progress.since("start", look.now)
     if since is not None and since < cfg.retry_seconds:
         return wait("start", "the last start is too recent to repeat")
     entry = ship if ship is not None else BuyEntry(buy=BuyDetail(type=PROBE))
-    command = StartOperation(kind="explore", ships={"probe": [entry]}, params=params(cfg), labels=LABELS, take=take)
+    command = StartOperation(kind="explore", ships={"probe": [entry]}, params=params(cfg, max_spend=cap),
+                             labels=LABELS, take=take)
     who = f"{ship}{' (taken from scouting)' if take else ''}" if ship else f"a new probe (about {price:,})"
     return Action("start", f"start exploring with {who}: {numbers(look, cfg)}", command)
 
 
-def params(cfg: ExpandConfig, max_systems: int = UNCAPPED) -> dict:
+def params(cfg: ExpandConfig, max_systems: int = UNCAPPED, max_spend: int | None = None) -> dict:
     """Set at the start, and kept on a running exploration (`decide.py`)."""
     out = {"max_systems": max_systems, "max_depth": cfg.max_depth, "max_probes": cfg.max_probes,
            "probe_time_value": cfg.probe_time_value, "reread_age": cfg.reread_age}
     if cfg.max_probe_price is not None:
         out["max_probe_price"] = cfg.max_probe_price
+    if max_spend is not None:
+        out["max_spend"] = max_spend
     return out

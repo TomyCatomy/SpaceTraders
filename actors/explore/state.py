@@ -26,7 +26,6 @@ PROBE_TIME_VALUE = 30.0
 SUPPLY_RETRY = timedelta(hours=1)  # after a supply order bought less than asked: none there for this long
 MAX_FAILURES = 3  # failed legs or trips of one probe before it is given up
 
-
 class ExploreError(Exception):
     """Explore cannot go on (a seed probe is missing, no cache). Permanent."""
 
@@ -91,6 +90,7 @@ class ExploreState(ExploreTiers, ExploreMembers, BaseState):
 
     probes: list[str] = []  # the probes it starts with (any system; the first in each system stays there)
     max_probe_price: int = DEFAULT_MAX_PROBE_PRICE
+    max_spend: int | None = None  # order no probe that would take `spent` above this
     probes_per_system: int | None = None  # most the first order in a system asks for; None: `max_probes`
     max_probes: int = DEFAULT_ORDER_SIZE  # cap of one order
     price_step: float = PRICE_STEP  # `source.py`

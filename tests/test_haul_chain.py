@@ -52,7 +52,9 @@ def test_a_chain_goes_on_from_where_a_leg_ends_and_never_reuses_a_good():
 
 
 def test_nothing_is_started_when_no_chain_expects_the_minimum():
-    assert planner(replace(CFG, chain_min_profit=10**9)).purchases(SHIP, 10_000_000) == []
+    cfg = replace(CFG, chain_min_profit=10**9, widen_jumps=6)  # nor by the widened search that follows
+
+    assert planner(cfg).purchases(SHIP, 10_000_000) == []
 
 
 def test_the_chain_minimum_replaces_the_minimum_of_one_trip():

@@ -5,14 +5,15 @@ from typing import Any
 from scripts.common.command import CommandSettings
 from scripts.common.haul import HaulConfig
 from scripts.common.stop_threshold import UsageSettings
+from scripts.expand.growth_settings import GrowthSettings
 from scripts.expand.tier_settings import TierSettings
 
 # Keys of the removed pause rules and system cap: a run's old --config still loads.
-RETIRED = ("reserve_seconds", "require_earning", "max_systems", "trader_estimate")
+RETIRED = ("reserve_seconds", "require_earning", "max_systems", "trader_estimate", "trade", "haul", "freighters")
 
 
 @dataclass(frozen=True)
-class ExpandConfig(CommandSettings, UsageSettings):
+class ExpandConfig(CommandSettings, UsageSettings, GrowthSettings):
     long_window: float = 21600.0  # ... and over this long, if that shows more (contracts pay late)
     rate_window: float = 3600.0  # seconds of ledger the earning rate is measured over
     probe_estimate: int = 25_000  # only while no probe price is cached (live: 23,000-27,000)
@@ -28,7 +29,6 @@ class ExpandConfig(CommandSettings, UsageSettings):
     sample_every: float = 600.0  # a credits sample in the report this often
     survey_every: float = 1800.0  # what the systems hold is read again this often
     rescan_seconds: float = 600.0  # the dispatcher's rescan period, if the database has no dispatcher yet
-    trade: bool = True  # trade inside every system with markets (markets/)
     # Shuttles spent most of the request budget (the binding limit), so no small traders are bought: the ones we own
     # still trade and move. Freighters are bought instead (freighters.py) and hauled with.
     buy_traders: bool = False
@@ -47,13 +47,11 @@ class ExpandConfig(CommandSettings, UsageSettings):
     move_margin: float = 3.0  # ... this many times what its jumps cost
     min_dwell: float = 3600.0  # seconds a jumped ship stays before it is jumped again
 
-    freighters: int = 5  # bulk freighters to own (0: buy none), bought one after another as the piggy bank fills
     freighter_type: str = "SHIP_BULK_FREIGHTER"
     freighter_cargo: int = 490  # its spec, to judge a system before we own one
     freighter_fuel: int = 4_000
     freighter_speed: int = 60
     freighter_max_price: int = 5_000_000  # live: 4.0-4.3M
-    haul: bool = True  # trade the freighters between systems (scripts/common/haul/), beside this script
     haul_config: dict[str, Any] = field(default_factory=dict)  # HaulConfig fields to override
     # Refresh tiers and the claim rule (tiers/): TierSettings fields to override; `tiers.json` beside the report goes
     # over these and is read every tick.
@@ -72,11 +70,10 @@ class ExpandConfig(CommandSettings, UsageSettings):
     route_age: float = 1800.0  # ... and again once that old
 
     scrap_extractors: bool = True  # after the gate: end extraction and scrap the mining drones and surveyors
-    command_choice: bool = True  # pick contracts or trading for the command ship (command.py)
+    command_choice: bool = False  # pick contracts or trading for the command ship (command.py); off: no contracts
 
     def haul_settings(self) -> HaulConfig:
-        enabled = self.haul and self.haul_config.get("enabled", True)
-        return HaulConfig.from_dict({**self.haul_config, "enabled": enabled})
+        return HaulConfig.from_dict({"max_ships": 1_000, **self.haul_config, "enabled": True})
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)

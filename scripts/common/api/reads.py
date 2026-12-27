@@ -75,10 +75,11 @@ class HqReads:
         rows = await self._get("/opportunities/outcomes", dict[str, Any], kind="contract", limit=5000)
         return TypeAdapter(list[game.Outcome]).validate_python(rows["rows"])
 
-    async def trade_rounds(self, operation_id: str, since: datetime) -> list[game.TradeRound]:
-        """The pool's trade rounds started from `since` on."""
-        rows = await self._get("/opportunities/outcomes", dict[str, Any], kind="trade", operation_id=operation_id,
-                               since=since.isoformat(), limit=5000)
+    async def trade_rounds(self, operation_id: str | None, since: datetime) -> list[game.TradeRound]:
+        """The pool's (None: every pool's) trade rounds started from `since` on."""
+        only = {} if operation_id is None else {"operation_id": operation_id}
+        rows = await self._get("/opportunities/outcomes", dict[str, Any], kind="trade", since=since.isoformat(),
+                               limit=5000, **only)
         return TypeAdapter(list[game.TradeRound]).validate_python(rows["rows"])
 
     async def ship_speed(self, symbol: str) -> int | None:

@@ -1,5 +1,5 @@
 """Hauling beside the run: the freighters' inter-system trading (`scripts/common/haul/`) as a task of this process, its
-record in `haul.json` next to the report. With `haul` off it only gives back the ships an earlier run held."""
+record in `haul.json` next to the report. Freighters are always hauled with."""
 import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -24,9 +24,6 @@ def _ended(task: asyncio.Task) -> None:
 async def hauling(hq: ExpandHq, report: Path, cfg: ExpandConfig, clock: Clock,
                   sleep: Callable[[float], Awaitable[None]]) -> AsyncIterator[None]:
     path = report.with_name(NAME)
-    if not cfg.haul and not path.is_file():
-        yield
-        return
     stop = asyncio.Event()
     service = HaulService(HaulHq.sharing(hq), path, cfg.haul_settings, clock.now, sleep)
     task = asyncio.create_task(service.run(stop))

@@ -10,13 +10,13 @@ class HaulConfig:
     max_ships: int = 20
     exclude: tuple[str, ...] = ()  # ship symbols left alone
     max_jumps: int = 4  # jumps in one leg
-    widen_jumps: int = 0  # ... and this many where no leg within `max_jumps` scores `widen_score` (0: never)
+    widen_jumps: int = 6  # ... and this many where no leg within `max_jumps` scores `widen_score` (0: never)
     widen_score: float = 100.0  # credits a second
     price_age: float = 6 * 3600.0  # seconds a price may be old (untraded prices barely move: p90 5 % in 8 h)
-    age_haircut: float = 0.01  # share taken off a margin per hour of price age, each side
+    age_haircut: float = 0.003  # share taken off a margin per hour of price age, each side
     min_margin: float = 0.08  # a tranche must sell this far above its purchase price
     min_profit: int = 60_000  # a purchase leg must expect this much
-    chain: int = 1  # trades a purchase is judged by (chain.py); above 1 `min_profit` gives way to the next line
+    chain: int = 3  # trades a purchase is judged by (chain.py); above 1 `min_profit` gives way to the next line
     chain_min_profit: int = 50_000  # ... and they must expect this much together
     chain_beam: int = 12  # first legs continued
     chain_follow: int = 25  # trades priced for each further leg
@@ -27,7 +27,7 @@ class HaulConfig:
     ship_value: float = 400.0  # credits a second of a hauler's time is worth, choosing where to sell
     overhead: float = 60.0  # seconds a leg takes beyond flights and cooldowns (measured 40-75)
     ceiling: float = 1.07  # buy while the price is at most this times the planned last tranche's
-    max_stops: int = 2  # markets a purchase leg may use, both systems together (2: one buy and one sell market)
+    max_stops: int = 4  # markets a purchase leg may use, both systems together (2: one buy and one sell market)
     stop_legs: int = 20  # best pairs tried for further stops
     stop_seconds: float = 40.0  # a further stop takes this long beyond the flight
     trade_seconds: float = 4.0  # ... and a transaction this long
@@ -52,7 +52,7 @@ class HaulConfig:
     sale_tick_seconds: float = 5.0  # ... while a sale is under way (it goes a transaction an order)
     refresh_per_tick: int = 8  # systems whose markets are read again each tick (the oldest first)
     failure_pause: float = 900.0  # a ship's failed pair is not tried again for this long
-    timed_reads: bool = True  # ask HQ to have the likely next markets freshly read at each decision (wanted.py)
+    timed_reads: bool = False  # ask HQ to have the likely next markets freshly read at each decision (wanted.py)
     timed_legs: int = 3  # the best this many next legs' markets are asked for, a decision
     timed_price_age: float = 48 * 3600.0  # a price this old still ranks a market among them
     timed_horizon: float = 1800.0  # decisions further ahead are not asked for yet

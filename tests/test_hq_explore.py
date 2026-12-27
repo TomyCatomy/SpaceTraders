@@ -3,7 +3,10 @@ from support.explore import A, H, fan, until, world
 from support.hq import running_hq
 
 from actors.explore import ExploreState, explore_job
+from actors.explore.purchases import _allowed
 from actors.jobs import JOBS, JobContext, ShipInfo
+from actors.operations.kinds import kind_info
+from actors.operations.live import checked
 
 
 def probe_info(symbol: str = "P1") -> ShipInfo:
@@ -42,3 +45,10 @@ def test_the_explore_job_takes_probes_and_declines_while_one_runs():
 
 class _Cached:
     reader = object()
+
+
+async def test_max_spend_holds_the_probe_orders_to_what_is_left():
+    state = ExploreState(probes=["P1"], max_spend=100_000, spent=30_000)
+    assert _allowed(state, {}, None) == 70_000 and _allowed(state, {}, 40_000) == 40_000
+    assert _allowed(ExploreState(probes=["P1"]), {}, None) is None
+    assert checked(kind_info("explore"), {"max_spend": 5}) == {"max_spend": 5}

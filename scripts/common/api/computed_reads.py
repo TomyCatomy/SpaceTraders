@@ -43,6 +43,11 @@ class HqComputedReads(HistoryReads):
         """What funding request `key` of `kind` could hold reserved now."""
         return (await self._get("/budget/room", computed.Room, key=key, kind=kind)).room
 
+    async def source_waits(self, minutes: int) -> dict[str, float]:
+        """Actor kind -> its requests' average wait in HQ's scheduler over the last `minutes`."""
+        found = await self._get("/requests/summary", computed.RequestUse, minutes=minutes)
+        return {source: use.wait_avg for source, use in found.by_source.items() if use.requests}
+
     async def min_stop_profit(self) -> int:
         return (await self._get("/settings/trading", computed.TradingSettings)).min_stop_profit
 

@@ -32,6 +32,8 @@ RULE_ID = "expand-contract"
 
 
 async def command_ship(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> list[Action]:
+    if progress.growth.cut_at:  # contracts are over for good
+        return []
     view = await hq.observation()
     ship = next((s for s in view.ships if s.role == "COMMAND"), None)
     if not cfg.command_choice or ship is None:
