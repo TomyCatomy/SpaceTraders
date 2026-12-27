@@ -28,6 +28,8 @@ class LiveWeights(BaseModel):
     """The weights that can be set while HQ runs; one left out is HQ_RANKING's (or the default)."""
     model_config = ConfigDict(extra="forbid")
 
+    stations_pending: int | None = Field(None, ge=0, le=1000,
+                                         description="stations wanted and unfilled at once; 0: fill no more")
     frequent_boost: float | None = Field(None, ge=0, le=10, description="most a much used market counts more; 0: off")
     frequent_hours: float | None = Field(None, gt=0, le=168, description="how far back trades are counted")
     frequent_visits: float | None = Field(None, gt=0, description="visits that earn the whole boost")

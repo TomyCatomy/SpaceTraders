@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from support.hq import running_hq
 
-from actors.market_rank import CacheSource, Market, RankWeights, boost, scores, visits
+from actors.market_rank import CacheSource, Market, RankWeights, boost, released, scores, visits
 from hq.ranking import Ranker
 from runtime.cache_tables import LedgerRow, ShipRow
 from runtime.store import StateStore
@@ -73,3 +73,16 @@ async def test_settings_change_while_running_and_survive_a_restart():
         await hq.http.put("/scouting/ranking/settings", json={})
         assert ranker.weights.frequent_boost == 0.25
         assert (await hq.http.put("/scouting/ranking/settings", json={"jump_half": 1})).status_code == 422
+
+
+async def test_the_stations_filled_at_once_change_while_running():
+    async with running_hq() as hq:
+        ranker = Ranker(hq.cache.engine, hq.supervisor, hq.server.clock)
+        hq.app.state.hq.ranking = ranker
+        stations = [f"M{i}" for i in range(150)]
+        assert len(released(stations, set(), ranker.weights)) == 100
+        await hq.http.put("/scouting/ranking/settings", json={"stations_pending": 3})
+        ranker.reload()  # as every addition does: the stored float comes back a whole number
+        assert released(stations, set(), ranker.weights) == stations[:3]
+        await hq.http.put("/scouting/ranking/settings", json={})
+        assert ranker.weights.stations_pending == 100

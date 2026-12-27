@@ -89,14 +89,15 @@ the reads a probe could serve that are left unqueued (`GET /scouting/ranking`, t
 trading hold in the last 6 h, from the ledger's purchases and sales (fuel never counts); one ship's transactions at a
 market less than 10 min apart are one visit. No score is ever lowered, so a market nobody uses still comes first once
 its age is 1.25x what would have done before. Base scores and stations do not change. The settings `frequent_boost`
-(0: off), `frequent_hours`, `frequent_visits` and `frequent_gap` are weights like the others, and can also be set while
-HQ runs: `PUT /scouting/ranking/settings` (kept across restarts, over `HQ_RANKING`; `{}` clears them).
+(0: off), `frequent_hours`, `frequent_visits` and `frequent_gap` are weights like the others; they and
+`stations_pending` can also be set while HQ runs: `PUT /scouting/ranking/settings` (kept across restarts, over `HQ_RANKING`; `{}` clears them).
 
 **Base scores** are worked out every 12 h and stored. The top 5% of read markets by base score (`station_fraction`)
 each get a probe of their own; one already stationed counts 1.25x, so a newcomer must beat it by that. A stationed
 probe reads only its market, when the ranking queues it. The exploration needs, per system, one probe a station and one
 more for the rest (`needs.py`), and moves spare probes there or buys them under its own rules (price limit, orders,
-`max_spend`); at most 25 stations wait for a probe at a time, which spaces the purchases. A probe is stationed only
+`max_spend`); at most `stations_pending` (100) stations wait for a probe at a time, which spaces the purchases
+(`stations_pending` can also be set while HQ runs, as below). A probe is stationed only
 while another is left to read the system's other markets.
 
 Freighters' wanted reads (`actors/timed_reads/`) are outside the ranking and its count, at AHEAD (the read) and
