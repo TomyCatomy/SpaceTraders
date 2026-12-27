@@ -104,8 +104,8 @@ limit left, but not for many more (`queue_factor` raises it).
 The weights ask for the best market to be read 40x as often as the worst, and 10x as often as the 70th percentile
 (`weight_floor`, `weight_mid`, `weight_mid_rank`, `never_weight`; all settable while running, as below). Reads follow
 the weights only where reads compete: a system's probe cannot read another system's markets, so a probe alone in a
-quiet system still reads its low-weight ones. In a replay of live data the best 1% of markets were read about 20x as
-often as the worst 5% with few stations filled, and about 35x (10x the 70th percentile) with all of them filled.
+quiet system still reads its low-weight ones. In a replay of live data the best 1% of markets were read about 30x as
+often as the worst 5% with 18 stations filled, and 40x (10x the 70th percentile) with all of them filled.
 
 **Frequented markets** count up to 1.25x (`actors/market_rank/frequent.py`). `visits` are those of ships with a
 trading hold in the last 6 h, from the ledger's purchases and sales (fuel never counts); one ship's transactions at a
