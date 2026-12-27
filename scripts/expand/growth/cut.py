@@ -30,7 +30,11 @@ async def cut_shuttles(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: 
         if said is None:
             return []
         g.cut_at, progress.ship_fund, progress.idle_traders = look.now, 0, 0
-        return [Action("cut", f"end shuttles and contracts: {said}", milestone="shuttles:cut"),
+        progress.backlog = None  # no pool waits for ships any more: it must not hold the claims
+        idle = [wait("command", f"{s.symbol} (the command ship) has no more work: contracts and pools are over; "
+                                "it stays where it is, free to be used by hand") for s in look.ships
+                if s.role == "COMMAND"]
+        return [Action("cut", f"end shuttles and contracts: {said}", milestone="shuttles:cut"), *idle,
                 *await _end(hq, look, progress, cfg)]
     return await _end(hq, look, progress, cfg)
 

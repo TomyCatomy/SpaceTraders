@@ -48,4 +48,6 @@ completed haul profit of the last 2 h is above the shuttles' completed trade rou
 ship's and contract payments are not counted), for good: the contract rules are deleted, the `contract` and `trade`
 operations and the `expand:to:` jumps stopped, every shuttle (hold under `min_cargo`, not the command ship, not an
 extractor) scrapped once free, and the `trading` budget removed. `command.py` then adds no contract rule and the
-trading step no longer runs. The command ship is left idle. No shuttle is bought (`buy_traders` false).
+trading step no longer runs. This covers the startup run's `startup-contract` and any
+`expand-contract` rule. The command ship is left idle where it is (its pool is stopped), which the decision log and the
+report say. No shuttle is bought (`buy_traders` false).

@@ -16,7 +16,7 @@ Not done by this script:
 
 def _invest(progress: ExpandProgress) -> str:
     g = progress.growth
-    cut = f"; shuttles and contracts ended {g.cut_at:%H:%M}" if g.cut_at else ""
+    cut = f"; shuttles and contracts ended {g.cut_at:%H:%M}, the command ship is idle" if g.cut_at else ""
     return f"- Investing: {g.mode}{f' ({g.reason})' if g.reason else ''}{cut}"
 
 
