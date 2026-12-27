@@ -6,8 +6,9 @@ from support.ranking import MARKETS, Held, ranking_run
 
 from actors.market_rank import RankWeights
 
-ONE = RankWeights(queue_factor=1, rate_per_minute=1)
-STATION = RankWeights(queue_factor=1, rate_per_minute=3, station_fraction=0.25, weight_floor=0.2)
+DUE = {"best_interval": 10, "median_interval": 15}  # the markets, read 30 min ago, are all due
+ONE = RankWeights(queue_factor=1, rate_per_minute=1, **DUE)
+STATION = RankWeights(queue_factor=1, rate_per_minute=3, station_fraction=0.25, **DUE)
 
 
 async def _stick(run, probes: int = 1) -> None:

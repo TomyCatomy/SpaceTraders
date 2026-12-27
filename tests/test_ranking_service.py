@@ -14,10 +14,11 @@ from hq.settings import HQSettings
 from runtime.actor import StepContext
 
 SYSTEM = "X1-TEST"
-STATION = RankWeights(station_fraction=0.25, weight_floor=0.2)
+DUE = {"best_interval": 10, "median_interval": 15}  # the markets, read 30 min ago, are all due
+STATION = RankWeights(station_fraction=0.25, **DUE)
 
 
-TWO = RankWeights(queue_factor=1, rate_per_minute=2)
+TWO = RankWeights(queue_factor=1, rate_per_minute=2, **DUE)
 
 
 async def test_a_tick_fills_a_queue_up_to_the_limit_and_records_the_waterline():
@@ -30,6 +31,14 @@ async def test_a_tick_fills_a_queue_up_to_the_limit_and_records_the_waterline():
         assert (state.reads, state.queue) == (2, []) and state.last_market in {k.market for k in found.picks}
         [row] = run.ranker.history.since(run.server.clock.now() - timedelta(hours=1))
         assert (row.added, row.waterline) == (2, found.waterline)
+
+
+async def test_nothing_is_queued_before_it_is_due():
+    async with ranking_run(["P1"], RankWeights()) as run:  # read 30 min ago, the floor is 40
+        found = await run.ranker.tick()
+        assert (found.picks, found.eligible, found.waterline) == ([], 0, 0.0)
+        run.server.clock.advance(24 * 3600)
+        assert len((await run.ranker.tick()).picks) == len(MARKETS)
 
 
 async def test_queued_reads_count_and_a_paused_probe_is_given_none():

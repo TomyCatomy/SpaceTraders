@@ -41,6 +41,16 @@ def finish(s: ScoutProbeState, now: datetime) -> None:
     s.current, s.arrived = None, False
 
 
+def read_meanwhile(s: ScoutProbeState, ctx: StepContext) -> bool:
+    """Whether someone else read the current market since it was queued: reading it again would be too soon."""
+    reader = getattr(ctx.cache, "reader", None)
+    since = next((read.since for read in s.queue if read.market == s.current), None)
+    if not rules(s, ctx) or s.errand or reader is None or since is None or s.current in s.shipyards:
+        return False
+    view = reader.market(s.current)
+    return view is not None and view.prices_at is not None and view.prices_at > since
+
+
 def probe_of(state: BaseState) -> ScoutProbeState | None:
     """The ranked probe the tree runs, whatever it is doing (also under way)."""
     found = next((s for s in state.active_path() if isinstance(s, ScoutProbeState)), None)
@@ -80,16 +90,13 @@ def plan(state: BaseState, known: list[str], queue: list[QueuedRead], yards: set
     _wake(probe)
 
 
-def post(state: BaseState, station: str | None, yards: set[str], now: datetime) -> None:
-    """Station the probe of `state` at `station` (None: it roves again): its queue is that market alone, after the
-    one it is on."""
+def post(state: BaseState, station: str | None, yards: set[str]) -> None:
+    """Station the probe of `state` at `station` (None: it roves again): it keeps only the read it is on; the
+    ranking queues the station once it is due."""
     probe = probe_of(state)
     if probe is None:
         return
     probe.station = station
-    kept = [read for read in probe.queue if read.market == head(probe)]
-    if station is not None and station not in (read.market for read in kept):
-        kept.append(QueuedRead(market=station, since=now))
-    probe.queue = kept
+    probe.queue = [read for read in probe.queue if read.market == head(probe)]
     _shipyards(probe, yards)
     _wake(probe)

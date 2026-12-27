@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from actors.fetch import FetchMarketState, FetchShipState, FetchShipyardState
+from actors.scout import ranked
 from actors.scout.assign import MAX_FAILURES_IN_ROW, ScoutError, _is_marketplace, _is_shipyard
 from actors.scout.probe_state import ProbePhase, ScoutProbeState
 from actors.scout.tiers import tiers_of
@@ -29,6 +30,8 @@ def _stale(view: Any, now: datetime) -> bool:
 def _wanted(s: ScoutProbeState, ctx: StepContext, view: Any, market: str) -> bool:
     """Stale, and with refresh tiers also due against its own target."""
     now = ctx.clock.now()
+    if ranked.rules(s, ctx):  # the ranking says when a market is due again: only a never-read one is read here
+        return view is None or view.prices_at is None
     if not _stale(view, now):
         return False
     tiers = None if s.reread is None else tiers_of(ctx.supervisor)

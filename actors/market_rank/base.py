@@ -7,6 +7,7 @@ from bisect import bisect_left
 from collections import defaultdict
 from collections.abc import Iterable
 
+from actors.market_rank.base_curve import curve
 from actors.market_rank.score import jumps_from
 from actors.market_rank.weights import RankWeights
 from actors.scout.worth import FUEL_GOODS
@@ -55,19 +56,11 @@ def base_scores(goods: Goods, systems: dict[str, str], links: dict[str, list[str
     return {market: found.get(market, 0.0) for market in systems}
 
 
-def curve(rank: float, w: RankWeights) -> float:
-    """The weight at `rank` (0 .. 1, the share of markets below): `weight_floor` at 0, `weight_mid` at
-    `weight_mid_rank`, 1 at the top, exponential in between."""
-    if rank <= w.weight_mid_rank:
-        return w.weight_floor * (w.weight_mid / w.weight_floor) ** (rank / w.weight_mid_rank)
-    return w.weight_mid ** ((1 - rank) / (1 - w.weight_mid_rank))
-
-
 def weights_of(base: dict[str, float], w: RankWeights) -> dict[str, float]:
-    """Market -> its queueing weight by the rank of its base score among the markets something can be earned at (equal
-    scores, equal weights); the others (0) are not ranked and have the floor."""
+    """Market -> its weight by the rank of its base score among the markets something can be earned at (equal
+    scores, equal weights); the others (0) are not ranked and have the weight of rank 0."""
     order = sorted(v for v in base.values() if v > 0)
     def rank(value: float) -> float:
         return 1.0 if value == order[-1] else bisect_left(order, value) / bisect_left(order, order[-1])
 
-    return {m: curve(rank(v), w) if v > 0 else w.weight_floor for m, v in base.items()}
+    return {m: curve(rank(v) if v > 0 else 0.0, w) for m, v in base.items()}

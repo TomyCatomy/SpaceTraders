@@ -1,4 +1,4 @@
-"""The steep weight curve: its anchors, the worthless and the never-read markets, and setting it live."""
+"""The target intervals: the anchors, the floor, distance, never-read and unearning markets, and setting them live."""
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -12,38 +12,64 @@ NOW = datetime(2026, 1, 1, tzinfo=UTC)
 W = RankWeights()
 
 
-def test_the_best_is_40_times_the_worst_and_10_times_the_70th_percentile():
+def read(minutes: float, symbol: str = "M", system: str = "S") -> Market:
+    return Market(symbol, system, NOW - timedelta(minutes=minutes), False)
+
+
+def due_after(weight: float, jumps: int = 0, w: RankWeights = W) -> float:
+    """The age at which a market `jumps` away is due, where the typical one has none."""
+    around = [read(0, f"T{i}", "H") for i in range(3)]
+    for age in range(1, 3000):
+        if scores([*around, read(age)], {"M": weight}, {"H": 0, "S": jumps}, None, NOW, w):
+            return age
+    raise AssertionError("never due")
+
+
+def test_the_best_is_due_after_40_minutes_the_median_after_180_and_the_worst_after_13_and_a_half_hours():
     found = weights_of({f"M{i}": float(i) for i in range(1, 102)}, W)
-    assert found["M101"] == 1 and found["M1"] == pytest.approx(1 / 40)
-    assert found["M71"] == pytest.approx(0.1)
+    assert [W.best_interval / found[m] for m in ("M101", "M51", "M1")] == pytest.approx([40, 180, 810])
     assert list(found.values()) == sorted(found.values())
+    assert [due_after(found[m]) for m in ("M101", "M51")] == [40, 180]
 
 
-def test_markets_nothing_is_earned_at_have_the_floor_and_are_not_ranked():
+def test_markets_nothing_is_earned_at_have_the_weight_of_the_worst_and_are_not_ranked():
     found = weights_of({"A": 0, "B": 0, "C": 0, "D": 5, "E": 9}, W)
-    assert found["A"] == found["C"] == found["D"] == W.weight_floor and found["E"] == 1
+    assert found["A"] == found["C"] == found["D"] == pytest.approx((40 / 180) ** 2) and found["E"] == 1
 
 
-def test_a_never_read_market_keeps_its_priority():
-    markets = [Market("N", "S", None, False), Market("T", "S", None, False),
-               Market("R", "S", NOW - timedelta(minutes=100), False)]
-    found = scores(markets, {"T": 1.0, "R": 0.025}, {"S": 0}, None, NOW, W)
-    assert found == {"N": W.never_weight * W.never_age, "T": W.never_age, "R": 2.5}
+def test_far_markets_are_read_less_and_none_more_often_than_the_best_interval():
+    assert due_after(1.0, jumps=5) == 80
+    around = [read(0, f"T{i}", "H") for i in range(3)]
+    far = {"S": 0, "H": 5}  # the typical market is 5 jumps away: the near one would be due after 20 min
+    assert scores([*around, read(39)], {"M": 1.0}, far, None, NOW, W) == {}
+    assert scores([*around, read(40)], {"M": 1.0}, far, None, NOW, W) == {"M": 1.0}
 
 
-@pytest.mark.parametrize("values", [{"weight_floor": 0}, {"weight_floor": 0.5}, {"weight_mid_rank": 1},
-                                    {"never_weight": 0}])
-def test_bad_curves_are_refused(values):
+def test_a_never_read_market_comes_first():
+    markets = [Market("N", "F", None, False), read(10_000)]
+    found = scores(markets, {"M": 1.0}, {"S": 0}, None, NOW, W)
+    assert found["N"] == W.never_age / W.best_interval >= found["M"]
+
+
+@pytest.mark.parametrize("values", [{"best_interval": 0}, {"best_interval": 200}, {"median_interval": 30}])
+def test_bad_intervals_are_refused(values):
     with pytest.raises(ValueError):
         RankWeights.from_dict(values)
 
 
-async def test_the_curve_can_be_set_while_running_and_stays_valid():
+def test_the_retired_weights_still_load():
+    assert RankWeights.from_dict({"weight_floor": 0.1, "never_weight": 0.2, "queue_factor": 10}).queue_factor == 10
+
+
+async def test_the_intervals_can_be_set_while_running_and_stay_valid():
     async with running_hq() as hq:
         ranker = Ranker(hq.cache.engine, hq.supervisor, hq.server.clock)
         hq.app.state.hq.ranking = ranker
-        body = (await hq.http.put("/scouting/ranking/settings", json={"weight_mid": 0.2})).json()
-        assert body["weight_mid"] == 0.2
-        refused = await hq.http.put("/scouting/ranking/settings", json={"weight_floor": 0.5})
+        ranker.settings.replace({"weight_mid": 0.2})  # stored by the weights before the intervals
+        ranker.reload()
+        body = (await hq.http.put("/scouting/ranking/settings", json={"median_interval": 240})).json()
+        assert (body["median_interval"], body["best_interval"]) == (240, 40)
+        refused = await hq.http.put("/scouting/ranking/settings", json={"best_interval": 300})
         assert (refused.status_code, refused.json()["code"]) == (422, "invalid_weights")
-        assert ranker.weights.weight_mid == 0.2
+        ranker.reload()
+        assert (ranker.weights.median_interval, ranker.weights.best_interval) == (240, 40)

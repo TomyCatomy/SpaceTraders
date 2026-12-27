@@ -55,15 +55,18 @@ class Ranker:
     def reload(self) -> None:
         """The weights: HQ_RANKING's, under what was set while running."""
         found = self.settings.get()  # stored as floats: each back to its weight's type
-        self.weights = replace(self.defaults, **{k: type(getattr(self.defaults, k))(v) for k, v in found.items()})
+        self.weights = replace(self.defaults, **{k: type(getattr(self.defaults, k))(v) for k, v in found.items()
+                                                 if hasattr(self.defaults, k)})  # not one since retired
 
     async def tick(self) -> Addition:
         started, now = time.perf_counter(), self.clock.now()
         self.reload()
         snapshot = await self._off_loop(self.source.read, now, self.weights)
         weight, stations = await self._bases(snapshot, now)
-        fill(self.outbox, self.store, stations, self._probes(snapshot, now), snapshot, self.weights, now)
+        fill(self.outbox, self.store, stations, self._probes(snapshot, now), snapshot, self.weights)
         probes = self._probes(snapshot, now)  # as stationed
+        # Read again after the probes: a read one finished while this pass ran must not be queued anew.
+        snapshot = await self._off_loop(self.source.reread, snapshot)
         tiers = tiers_of(self.supervisor)
         found = await self._off_loop(self._rank, snapshot, weight, probes, tiers, now)
         for probe, reads in found.plans:  # never waited for: a probe's step may take minutes
