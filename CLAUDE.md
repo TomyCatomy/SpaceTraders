@@ -6,6 +6,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Async Python client library for the [SpaceTraders v2 API](https://api.spacetraders.io/v2). Early stage, no README; entry points: HQ HTTP API (`python -m hq`) and `python -m scripts.startup`. Python 3.11+ (`typing.Self`). `.gitignore` excludes `.idea/`, `Scripts/`, `.env`, `state.db*`, `state.cache.db*`. Imports are absolute from the repo root (`from client...`), so run code from the repository root.
 
+Game server uptime monitor: https://status.spacetraders.io/ (check it when the API or the markets seem stuck, before
+looking for a bug of our own).
+
 ## Commands
 
 ```
