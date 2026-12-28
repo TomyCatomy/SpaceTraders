@@ -33,6 +33,9 @@ def jumps_from(starts: Iterable[str], links: dict[str, list[str]], unbuilt: set[
 STOPPED = 1e8  # a refresh-tier target this large says not to read again (scripts/expand/tiers/, near the reset)
 
 
+OVERDUE = 100.0  # added to the score of a market unread for `max_interval` (or never): before all that are not
+
+
 def _discount(jumps: int, w: RankWeights) -> float:
     return 1 + jumps / w.jump_half
 
@@ -41,7 +44,9 @@ def scores(markets: Iterable[Market], weight: dict[str, float], jumps: dict[str,
            now: datetime, w: RankWeights, visits: dict[str, int] | None = None) -> dict[str, float]:
     """Market -> its score, age over read target, for the reads that are due (1 or more); idle markets have none,
     nor those the tiers have stopped. The target is `best_interval / weight`, longer farther from the trading ships
-    than the typical (median) read market is, shorter nearer and for a much used one, never under `best_interval`."""
+    than the typical (median) read market is, shorter nearer and for a much used one, never under `best_interval`
+    nor over `max_interval`. A market unread that long scores `OVERDUE` more, so that when reads are short it is
+    the faster markets that stretch, not the cap that slips."""
     listed = [m for m in markets if not m.idle]
     away = {m.system: jumps.get(m.system, w.unreachable) for m in listed}
     typical = _discount(median_low([away[m.system] for m in listed if m.read_at is not None] or [0]), w)
@@ -54,7 +59,7 @@ def scores(markets: Iterable[Market], weight: dict[str, float], jumps: dict[str,
         target = w.best_interval  # never read: due at once, and first
         if m.read_at is not None:
             slower = _discount(away[m.system], w) / typical / boost((visits or {}).get(m.symbol, 0), w)
-            target = max(target, w.best_interval / weight.get(m.symbol, least) * slower)
+            target = max(target, min(w.max_interval, w.best_interval / weight.get(m.symbol, least) * slower))
         if age >= target:
-            found[m.symbol] = age / target
+            found[m.symbol] = age / target + (OVERDUE if age >= w.max_interval else 0.0)
     return found

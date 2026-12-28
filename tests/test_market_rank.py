@@ -33,8 +33,10 @@ def test_the_score_is_age_over_the_target_discounted_by_jumps_beyond_the_typical
     markets = [market("S-A-1", age=360), market("T-1", "T", age=360), market("U-1", "U", age=1120),
                market("I", age=360, idle=True), market("J", age=30), market("N", age=None)]
     found = scores(markets, {"S-A-1": 1.0, "T-1": 1.0, "U-1": 0.5, "J": 1.0}, {"S-A": 0, "T": 5}, None, NOW, W)
-    # typical: 0 jumps; J is not due yet; U-1 has no way to a trading ship (30 jumps)
-    assert found == {"S-A-1": 9, "T-1": 4.5, "U-1": 2, "N": W.never_age / W.best_interval}
+    # typical: 0 jumps; J is not due yet; U-1 has no way to a trading ship (capped at 360)
+    # all but J are unread for `max_interval` or more: 100 ahead
+    assert found == {"S-A-1": 109, "T-1": 104.5, "U-1": 100 + 1120 / W.max_interval,
+                     "N": 100 + W.never_age / W.best_interval}
 
 
 def test_stopped_tiers_leave_only_the_never_read():

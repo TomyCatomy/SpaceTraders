@@ -28,9 +28,10 @@ def test_the_boost_saturates_and_never_lowers():
 
 
 def test_a_used_market_scores_higher_and_others_as_before():
-    markets = [Market(m, "S", at(2000), False) for m in ("A", "B")]
-    plain = scores(markets, {}, {"S": 0}, None, NOW, W)
-    found = scores(markets, {}, {"S": 0}, None, NOW, W, {"A": 3})
+    markets = [Market(m, "S", at(300), False) for m in ("A", "B")]
+    half = {"A": 0.5, "B": 0.5}  # 80 min: under the cap, so the boost shows
+    plain = scores(markets, half, {"S": 0}, None, NOW, W)
+    found = scores(markets, half, {"S": 0}, None, NOW, W, {"A": 3})
     assert found == {"A": pytest.approx(plain["A"] * 1.25), "B": plain["B"]}
     # never under the floor, however much it is used
     assert scores([Market("A", "S", at(39), False)], {"A": 1.0}, {"S": 0}, None, NOW, W, {"A": 3}) == {}

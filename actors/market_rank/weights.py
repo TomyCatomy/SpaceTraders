@@ -13,6 +13,7 @@ class RankWeights:
     unreachable: int = 30  # jumps counted where no built way leads to a trading ship
     best_interval: float = 40.0  # minutes: the best market's read target, and no market is ranked more often
     median_interval: float = 180.0  # minutes: the read target of the median market something is earned at
+    max_interval: float = 360.0  # minutes: no market that trades more than FUEL has a longer target, however far
     base_hours: float = 12.0  # the base scores (and the stations) are worked out this often
     base_reach: int = 6  # jumps within which a base score looks for the other side of a trade
     station_fraction: float = 0.05  # of all markets, by base score: each gets a probe of its own
@@ -44,8 +45,8 @@ class RankWeights:
         found = cls(**{key: value for key, value in values.items() if key not in RETIRED})
         if min(found.jump_half, found.flight_half, found.base_hours) <= 0:
             raise ValueError("ranking: jump_half, flight_half and base_hours must be positive")
-        if not 0 < found.best_interval <= found.median_interval:
-            raise ValueError("ranking: 0 < best_interval <= median_interval")
+        if not 0 < found.best_interval <= found.median_interval <= found.max_interval:
+            raise ValueError("ranking: 0 < best_interval <= median_interval <= max_interval")
         if min(found.frequent_hours, found.frequent_visits) <= 0 or min(found.frequent_boost, found.frequent_gap) < 0:
             raise ValueError("ranking: frequent_hours and frequent_visits must be positive, frequent_boost and "
                              "frequent_gap not negative")

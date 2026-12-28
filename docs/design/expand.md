@@ -74,20 +74,25 @@ through their shares (`HQ_RANKED_READS=0` turns it off: rotation and the tiers a
     base   = what one transaction of each good could earn with the best other side within 6 jumps (credits)
     weight = (40 / 180) ^ (2 x (1 - rank)), rank that of the base score among the markets something is earned at
     target = 40 min / weight x (1 + jumps to the nearest trading ship / 5) / (the same at the median jumps)
-             / frequented, at least 40 min
-    score  = minutes since the last priced read / target; queued only once due (1 or more)
+             / frequented, at least 40 min and at most 360 min
+    score  = minutes since the last priced read / target; queued only once due (1 or more);
+             100 more once unread for 360 min (`max_interval`)
     frequented = 1 + 0.25 x min(1, visits / 3)
 
 So at the typical distance the best market is read every 40 min (`best_interval`), the median one every 180 min
-(`median_interval`), the worst (and one nothing is earned at) every 810 min, on one exponential curve (top 5%: 47,
-top 10%: 54, the 70th percentile: 99). Both intervals are weights (`HQ_RANKING`, or live, below); only they and the
-rank set the target, not the capacity. **No market is ranked more often than `best_interval`**: not nearer or much
+(`median_interval`), on one exponential curve (top 5%: 47, top 10%: 54, the 70th percentile: 99; the worst, and one
+nothing is earned at, 810 before the cap). **No market that trades more than FUEL has a target over 6 h**
+(`max_interval`, applied after the distance and the boost, so also to the farthest), so the freighters can use it;
+FUEL-only ones are never scored. The intervals are weights (`HQ_RANKING`, or live, below;
+`best_interval <= median_interval <= max_interval`); only they and the rank set the target, not the capacity. **No market is ranked more often than `best_interval`**: not nearer or much
 used ones, not a stationed probe's, not a queued entry (dropped once anyone read the market, also checked by the probe
 just before it reads), and a ranked probe's read before leaving is only of a never-read market. Spare capacity is left
-unused; short of it every interval stretches by about the waterline. Freighters' timed reads and errand reads are
-outside all this. A never-read market is due at once, scores `never_age` / 40 = 250 and so comes first; one read once
-that trades nothing but FUEL is never scored (ANTIMATTER and
-HYDROCARBON count like any good); near the reset the tiers' stop applies. There is no starvation rule.
+unused; short of it the intervals under `max_interval` stretch: a market unread for that long is queued and flown to
+before all that are not (`score.OVERDUE`), so the cap holds as long as the capped reads alone fit the capacity and a
+probe can get there. Freighters' timed reads and errand reads are outside all this. A never-read market is due at once,
+scores `never_age` / 40 + 100 = 350 and so comes first; one read once that trades nothing but FUEL is never scored
+(ANTIMATTER and HYDROCARBON count like any good); near the reset the tiers' stop applies. There is no other starvation
+rule.
 
 Once a minute the highest scoring reads not queued go on the probes' queues (`ScoutProbeState.queue`), up to `360`
 entries over all queues. Each entry is a "get there and read" for one probe and counts as one read against that budget,
@@ -104,20 +109,20 @@ the one being flown to included; its requests run at BACKGROUND like every ranke
 
 The **waterline** is the highest score among the due reads a probe could serve that are left unqueued
 (`GET /scouting/ranking`, the `ranking` log with the longest queue): 0 while every due read is queued, 1.5 when reads
-are left that are half a target late. `eligible` and `unserved` count due reads only.
+are left that are half a target late, over 100 when reads past the 6 h cap are left too. `eligible` and `unserved` count due reads only.
 
 A queued entry holds budget while it waits its turn, so the more reads pile onto few probes, the fewer probes fly at
 once (`queue_factor` raises the budget).
 
-A replay of live data (4,900 earning markets, 832 probes, 45 reads a minute at most) read the top 1% every 41 min,
+Before the 6 h cap, a replay of live data (4,900 earning markets, 832 probes, 45 reads a minute at most) read the top 1% every 41 min,
 the median every 190 min and the bottom 5% every 810 min (medians), with 36 reads a minute. With no probe stationed
 the top 5% were read every 44 min instead of 41.
 
 **Frequented markets** are read up to 1.25x as often, never under `best_interval` (`actors/market_rank/frequent.py`).
 `visits` are those of ships with a trading hold in the last 6 h, from the ledger's purchases and sales (fuel never
 counts); one ship's transactions at a market less than 10 min apart are one visit. No score is ever lowered. Base
-scores and stations do not change. `best_interval`, `median_interval`, `frequent_boost` (0: off), `frequent_hours`,
-`frequent_visits`, `frequent_gap` and `stations_pending` can also be set while HQ runs:
+scores and stations do not change. `best_interval`, `median_interval`, `max_interval`, `frequent_boost` (0: off),
+`frequent_hours`, `frequent_visits`, `frequent_gap` and `stations_pending` can also be set while HQ runs:
 `PUT /scouting/ranking/settings` (kept across restarts, over `HQ_RANKING`; `{}` clears them). The settings of the
 weights before the intervals (`weight_floor`, `weight_mid`, `weight_mid_rank`, `never_weight`, `min_age`) are ignored.
 
