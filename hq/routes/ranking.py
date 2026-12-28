@@ -33,8 +33,6 @@ class LiveWeights(BaseModel):
                                         description="minutes: the best market's read target and every market's floor")
     median_interval: float | None = Field(None, gt=0, le=7 * 24 * 60,
                                           description="minutes: the median earning market's read target")
-    max_interval: float | None = Field(None, gt=0, le=7 * 24 * 60,
-                                       description="minutes: the longest read target of any market but FUEL-only ones")
     stations_pending: int | None = Field(None, ge=0, le=1000,
                                          description="stations wanted and unfilled at once; 0: fill no more")
     frequent_boost: float | None = Field(None, ge=0, le=10, description="most a much used market counts more; 0: off")
@@ -52,9 +50,9 @@ class RankingView(BaseModel):
 @router.get("/scouting/ranking", response_model=RankingView, tags=["cache"])
 def ranking(hq: Services, minutes: Annotated[int, Query(gt=0, le=7 * 24 * 60)] = 60) -> RankingView:
     """A market's score is minutes unread / its read target (`best_interval` .. by the rank of its base score, the
-    median earning market `median_interval`, never over `max_interval`), and only reads due (1 or more) are counted
-    (`eligible`, `unserved`); one unread for `max_interval` scores 100 more, so it goes first. The waterline is the
-    highest score among the due reads a probe could serve that the latest addition to the queue left out (0: none)."""
+    median earning market `median_interval`), and only reads due (1 or more) are counted (`eligible`, `unserved`).
+    The waterline is the highest score among the due reads a probe could serve that the latest addition to the queue
+    left out (0: none left)."""
     if hq.ranking is None:  # HQ_RANKED_READS=0
         return RankingView(weights={}, latest=None, history=[])
     rows = [Addition.model_validate(r) for r in hq.ranking.history.since(hq.clock.now() - timedelta(minutes=minutes))]

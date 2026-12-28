@@ -37,19 +37,6 @@ def test_markets_nothing_is_earned_at_have_the_weight_of_the_worst_and_are_not_r
     assert found["A"] == found["C"] == found["D"] == pytest.approx((40 / 180) ** 2) and found["E"] == 1
 
 
-def test_no_market_is_due_later_than_the_max_interval_however_little_it_earns_or_far_it_is():
-    worst = (40 / 180) ** 2  # 810 min at the typical distance
-    assert due_after(worst) == due_after(worst, jumps=30) == due_after(1.0, jumps=100) == 360
-    assert due_after(worst, jumps=30, w=RankWeights(max_interval=600)) == 600
-
-
-def test_a_market_past_the_cap_goes_before_any_that_is_not_but_after_the_never_read():
-    markets = [read(360, "OLD"), read(350, "FAST"), Market("N", "S", None, False)]
-    found = scores(markets, {"OLD": (40 / 180) ** 2, "FAST": 1.0}, {"S": 0}, None, NOW, W)
-    assert sorted(found, key=found.get) == ["FAST", "OLD", "N"]
-    assert (found["OLD"], found["FAST"]) == (101, 350 / 40)
-
-
 def test_far_markets_are_read_less_and_none_more_often_than_the_best_interval():
     assert due_after(1.0, jumps=5) == 80
     around = [read(0, f"T{i}", "H") for i in range(3)]
@@ -61,11 +48,10 @@ def test_far_markets_are_read_less_and_none_more_often_than_the_best_interval():
 def test_a_never_read_market_comes_first():
     markets = [Market("N", "F", None, False), read(10_000)]
     found = scores(markets, {"M": 1.0}, {"S": 0}, None, NOW, W)
-    assert found["N"] == 100 + W.never_age / W.best_interval >= found["M"]
+    assert found["N"] == W.never_age / W.best_interval >= found["M"]
 
 
-@pytest.mark.parametrize("values", [{"best_interval": 0}, {"best_interval": 200}, {"median_interval": 30},
-                                    {"max_interval": 100}])
+@pytest.mark.parametrize("values", [{"best_interval": 0}, {"best_interval": 200}, {"median_interval": 30}])
 def test_bad_intervals_are_refused(values):
     with pytest.raises(ValueError):
         RankWeights.from_dict(values)
@@ -87,8 +73,3 @@ async def test_the_intervals_can_be_set_while_running_and_stay_valid():
         assert (refused.status_code, refused.json()["code"]) == (422, "invalid_weights")
         ranker.reload()
         assert (ranker.weights.median_interval, ranker.weights.best_interval) == (240, 40)
-        assert ranker.weights.max_interval == 360
-        body = (await hq.http.put("/scouting/ranking/settings", json={"max_interval": 300})).json()
-        assert (body["max_interval"], body["median_interval"]) == (300, 180)  # a PUT replaces the earlier one
-        refused = await hq.http.put("/scouting/ranking/settings", json={"max_interval": 100})
-        assert (refused.status_code, refused.json()["code"]) == (422, "invalid_weights")

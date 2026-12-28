@@ -7,10 +7,8 @@ Ranking of the probes' market reads (pure, over what `inputs.py` reads from the 
     weight = (best_interval / median_interval) ^ (2 x (1 - rank)), `rank` that of the base score among the markets
              something is earned at (`base_curve.py`): 1 the best, 1/4.5 the median, 1/20 the worst and the others
     target = best_interval / weight x (1 + jumps / jump_half) / (the same at the median jumps) / frequented,
-             at least `best_interval` and at most `max_interval`: minutes between reads (40 the best, 180 the median
-             at the typical distance, 360 the most for any market that trades more than FUEL)
-    score  = age / target; only a read that is due (1 or more) is queued. A read market unread for `max_interval`
-             scores 100 more (`score.OVERDUE`): short of reads, the faster markets stretch and the cap holds
+             at least `best_interval`: minutes between reads (40 the best, 180 the median at the typical distance)
+    score  = age / target; only a read that is due (1 or more) is queued
 
 - `frequented`: 1 .. 1 + `frequent_boost` by how often our trading ships traded there lately (`frequent.py`); it never
   lowers a score and leaves base scores and stations alone.
@@ -21,8 +19,7 @@ Ranking of the probes' market reads (pure, over what `inputs.py` reads from the 
   reading (scripts/expand/tiers/, near the reset).
 
 So a score says how late a read is, and starvation needs no rule of its own: age grows until any market comes first.
-Short of probes or requests, the intervals under `max_interval` stretch (by about the waterline; over 100, reads
-past the cap are waiting too); with spare ones, nothing is read early.
+Short of probes or requests, every interval stretches by about the waterline; with spare ones, nothing is read early.
 
 The top `station_fraction` markets by base score each get a probe of their own (`stations.py`): it stands there and
 reads only that market, when the ranking queues it. The exploration is told how many probes a system needs for this
