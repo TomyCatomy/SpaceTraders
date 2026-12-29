@@ -1,59 +1,45 @@
-"""The learned read targets (actors/market_rank/use.py): off by default, solved to a budget, for a share of systems."""
-from datetime import timedelta
+"""The smart read order (actors/market_rank/use.py): off by default, every read market scored, in learned order."""
+from datetime import UTC, datetime, timedelta
 
-import pytest
 from support.ranking import MARKETS, ranking_run
 
-from actors.market_rank import Market, RankWeights, arm, history, scores, targets
+from actors.market_rank import Market, RankWeights, priorities, scores
 
-SYSTEMS = {f"X1-S{i}-M": f"X1-S{i}" for i in range(400)}
-P = {m: (i + 1) / 500 for i, m in enumerate(SYSTEMS)}
+NOW = datetime(2026, 1, 1, tzinfo=UTC)
+
+
+def read(symbol: str, minutes: float | None) -> Market:
+    return Market(symbol, "S", None if minutes is None else NOW - timedelta(minutes=minutes), False)
+
+
+def test_a_likelier_and_faster_moving_market_counts_more():
+    found = priorities({"A": 0.8, "B": 0.2, "C": 0.2, "D": 0.0}, {"A": 0.5, "B": 0.5, "C": 0.1, "D": 0.5})
+    assert found["A"] > found["B"] > found["C"]
+    assert found["D"] > 0  # no market is never read again
+
+
+def test_every_read_market_is_scored_without_being_due_and_never_read_ones_first():
+    markets = [read("A", 10), read("B", 30), read("C", None), read("JUST", 1), read("OLD", 30 * 24 * 60)]
+    found = scores(markets, {}, {"S": 0}, None, NOW, RankWeights(), smart={"A": 1.0, "B": 0.1, "OLD": 1.0})
+    assert set(found) == {"A", "B", "C", "OLD"}  # A and B are due by no interval
+    assert found["C"] > found["OLD"] > found["A"] > found["B"]
 
 
 def test_off_by_default():
-    assert targets(P, SYSTEMS, list(SYSTEMS), RankWeights()) == {}
+    assert RankWeights().smart_reads is False
+    assert scores([read("A", 10)], {}, {"S": 0}, None, NOW, RankWeights()) == {}
 
 
-def test_the_targets_come_to_the_budget_and_the_likelier_market_is_read_more_often():
-    found = targets(P, SYSTEMS, list(SYSTEMS), RankWeights(reads_per_day=4000))
-    assert sum(1440 / t for t in found.values()) == pytest.approx(4000, rel=0.01)
-    ordered = [found[m] for m in SYSTEMS]  # by rising p
-    assert ordered == sorted(ordered, reverse=True)
-    assert min(ordered) >= 45 and max(ordered) <= 240  # all among the 1000 likeliest
-
-
-def test_a_share_of_the_systems_gets_its_share_of_the_budget_the_same_each_time():
-    w = RankWeights(reads_per_day=4000, learned_share=0.5)
-    found = targets(P, SYSTEMS, list(SYSTEMS), w)
-    assert set(found) == {m for m, s in SYSTEMS.items() if arm(s, 0.5)}
-    assert 150 < len(found) < 250
-    assert sum(1440 / t for t in found.values()) == pytest.approx(4000 * len(found) / 400, rel=0.01)
-    assert found == targets(P, SYSTEMS, list(SYSTEMS), w)
-
-
-def test_a_learned_target_replaces_the_interval_and_a_never_read_market_stays_first():
-    from datetime import UTC, datetime
-    now = datetime(2026, 1, 1, tzinfo=UTC)
-    markets = [Market("A", "S", now - timedelta(minutes=100), False), Market("B", "S", None, False)]
-    found = scores(markets, {}, {"S": 0}, None, now, RankWeights(), learned={"A": 50.0, "B": 500.0})
-    assert found == {"A": 2.0, "B": 250.0}
-
-
-def test_bad_settings_are_refused():
-    for values in ({"reads_per_day": -1}, {"learned_share": 1.5}, {"learned_floor": 0}):
-        with pytest.raises(ValueError):
-            RankWeights.from_dict(values)
-
-
-async def test_the_ranking_queues_by_the_learned_targets():
-    # Read 30 min ago: not due by the intervals (40 min at least), due by a learned floor of 10 min.
+async def test_the_toggle_is_set_and_cleared_while_hq_runs():
+    # Read 30 min ago: not due by the intervals (40 min at least), read all the same with the toggle on.
     async with ranking_run(["P1"], RankWeights()) as run:
         assert (await run.ranker.tick()).eligible == 0
-        run.ranker.settings.replace({"reads_per_day": 100_000, "learned_floor": 10})
+        run.ranker.settings.replace({"smart_reads": True})
         found = await run.ranker.tick()
-        assert found.eligible == len(MARKETS) == len(run.ranker.learned.chance)
-        assert all(0 < p < 1 for p in run.ranker.learned.chance.values())
+        assert run.ranker.weights.smart_reads is True
+        assert found.eligible == len(found.picks) == len(MARKETS)
         await run.until_asleep()
-        run.server.clock.advance(3600)
-        past = history(run.ranker.learned.engine, run.server.clock.now(), run.ranker.weights)
-        assert set(past.rates) <= set(MARKETS)
+        assert run.probe("P1").reads == len(MARKETS)
+        run.server.clock.advance(1800)
+        run.ranker.settings.replace({})
+        assert (await run.ranker.tick()).eligible == 0

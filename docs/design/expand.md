@@ -121,18 +121,17 @@ scores and stations do not change. `best_interval`, `median_interval`, `frequent
 `PUT /scouting/ranking/settings` (kept across restarts, over `HQ_RANKING`; `{}` clears them). The settings of the
 weights before the intervals (`weight_floor`, `weight_mid`, `weight_mid_rank`, `never_weight`, `min_age`) are ignored.
 
-**Learned targets and the read budget (off by default).** Two ways to spend fewer reads, both set live with
-`PUT /scouting/ranking/settings` (which replaces what was set live; `{}` turns both off):
+**Smart read order (`smart_reads`, off by default; a temporary toggle, to be removed once proven).**
+`PUT /scouting/ranking/settings {"smart_reads": true}` turns it on, `{}` off (the route replaces what was set live).
+The score of a read market is then the hours unread x `sqrt(p x r)`: `p` the chance we trade there in 24 h (logistic,
+`actors/market_rank/use.py`, fitted on one run), `r` its price changes an hour; both worked out hourly. There is no
+target, due time or budget: the queue stays full and the probes read with all the requests left over, in that order
+(never-read markets first, none again within 5 min). The distance discount and the frequented boost do not apply.
 
-- Stretch: `{"best_interval": 105, "median_interval": 470}`.
-- Learned (`actors/market_rank/use.py`): `reads_per_day` (27500) solves the targets `k / sqrt(p)`, `p` the chance we
-  trade at the market in 24 h, between `learned_floor` (45 min) and 4 h (top 1000 by p), 6 h (next 1500), 12 h (next
-  1500), 24 h (the rest). `p` is worked out hourly.
-- A/B: `{"best_interval": 105, "median_interval": 470, "reads_per_day": 27500, "learned_share": 0.5}`: the systems with
-  `crc32(system) % 1000 < 500` are learned, the others stretched, each with about half the reads.
-
-The numbers were set on one run's data (6200 read markets, 1036 probes) for about 17.5 probe market reads a minute;
-solve them again when the run or the fleet differs. The coefficients of `p` come from that run too.
+Backtest (one run's data, the same hauls against simulated read times; 70% of the probe reads): modelled profit
+shortfall from older buy prices was 4.8% of expected profit on the last day against 4.1% for today's shares at 100%
+in the same simulation (7.0% for today's shares at 70%), and 7.1% against 11.3% on the day before (314 hauls, and the
+model was fitted on it). So about the same margins with 30% fewer reads, not shown to be exactly equal.
 
 **Base scores** are worked out every 12 h and stored. The top 5% of read markets by base score (`station_fraction`)
 each get a probe of their own; one already stationed counts 1.25x, so a newcomer must beat it by that. A stationed

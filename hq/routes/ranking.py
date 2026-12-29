@@ -39,11 +39,8 @@ class LiveWeights(BaseModel):
     frequent_hours: float | None = Field(None, gt=0, le=168, description="how far back trades are counted")
     frequent_visits: float | None = Field(None, gt=0, description="visits that earn the whole boost")
     frequent_gap: float | None = Field(None, ge=0, description="minutes within which a ship's trades are one visit")
-    reads_per_day: float | None = Field(None, ge=0, le=1_000_000,
-                                        description="reads a day the learned targets are solved for; 0: off")
-    learned_share: float | None = Field(None, ge=0, le=1, description="share of systems on the learned targets")
-    learned_floor: float | None = Field(None, gt=0, le=24 * 60, description="minutes: shortest learned target")
-
+    smart_reads: bool | None = Field(None, description="order the reads by the learned chance, none waiting to "
+                                     "be due; temporary toggle")
 
 class RankingView(BaseModel):
     weights: dict[str, float]

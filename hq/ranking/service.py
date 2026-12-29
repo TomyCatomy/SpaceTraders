@@ -70,8 +70,8 @@ class Ranker:
         # Read again after the probes: a read one finished while this pass ran must not be queued anew.
         snapshot = await self._off_loop(self.source.reread, snapshot)
         tiers = tiers_of(self.supervisor)
-        learned = await self._off_loop(self.learned.targets, snapshot, now, self.weights)
-        found = await self._off_loop(self._rank, snapshot, weight, probes, tiers, now, learned)
+        smart = await self._off_loop(self.learned.priorities, snapshot, now, self.weights)
+        found = await self._off_loop(self._rank, snapshot, weight, probes, tiers, now, smart)
         for probe, reads in found.plans:  # never waited for: a probe's step may take minutes
             queue(self.outbox, probe, reads, snapshot.shipyards)
         spent = int((time.perf_counter() - started) * 1000)
@@ -105,9 +105,9 @@ class Ranker:
         return await asyncio.to_thread(work, *args) if self._threaded else work(*args)
 
     def _rank(self, snapshot: Snapshot, weight: dict[str, float], probes: list[Probe], tiers: Tiers | None,
-              now, learned: dict[str, float]) -> Addition:
+              now, smart: dict[str, float] | None) -> Addition:
         jumps = jumps_from(snapshot.traders, snapshot.links, snapshot.unbuilt)
-        score = scores(snapshot.markets, weight, jumps, tiers, now, self.weights, snapshot.visits, learned)
+        score = scores(snapshot.markets, weight, jumps, tiers, now, self.weights, snapshot.visits, smart)
         for want in [] if self.board is None else self.board.wants(now):
             score.pop(want.market, None)
         systems = {m.symbol: m.system for m in snapshot.markets}

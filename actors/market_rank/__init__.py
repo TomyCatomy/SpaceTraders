@@ -19,10 +19,10 @@ Ranking of the probes' market reads (pure, over what `inputs.py` reads from the 
   reading (scripts/expand/tiers/, near the reset).
 
 So a score says how late a read is, and starvation needs no rule of its own: age grows until any market comes first.
-With `reads_per_day` set, the target of a read market in the learned arm is instead `k / sqrt(p)`, `p` the chance we
-trade there in 24 h (`use.py`, inputs `use_inputs.py`; worked out hourly, kept in memory), between `learned_floor`
-and a cap of 4 h (the 1000 likeliest) to 24 h; `k` is solved so that the arm wants its share of `reads_per_day`.
-`learned_share` of the systems are in the arm (a stable hash), the others keep the intervals: an A/B.
+With `smart_reads` on (temporary toggle) none of weight, target or due time applies to a read market: its score is
+the hours unread x sqrt(p x r) (`use.py`, inputs `use_inputs.py`; worked out hourly, kept in memory), `p` the chance
+we trade there in 24 h, `r` its price changes an hour. The queue is then always full, so the probes read with all the
+requests left over, in that order.
 
 Short of probes or requests, every interval stretches by about the waterline; with spare ones, nothing is read early.
 
@@ -45,12 +45,12 @@ from actors.market_rank.queues import Probe
 from actors.market_rank.score import Market, jumps_from, scores
 from actors.market_rank.stations import floors, released, select
 from actors.market_rank.store import RankStore
-from actors.market_rank.use import arm, chances, targets
+from actors.market_rank.use import chances, priorities
 from actors.market_rank.use_inputs import history
 from actors.market_rank.weights import RankWeights
 
 __all__ = [
-    "Addition", "CacheSource", "Market", "Pick", "Probe", "RankStore", "RankWeights", "Snapshot", "arm",
-    "base_scores", "boost", "chances", "choose", "floors", "history", "jumps_from", "released", "scores",
-    "select", "targets", "visits", "weights_of",
+    "Addition", "CacheSource", "Market", "Pick", "Probe", "RankStore", "RankWeights", "Snapshot",
+    "base_scores", "boost", "chances", "choose", "floors", "history", "jumps_from", "priorities", "released", "scores",
+    "select", "visits", "weights_of",
 ]
