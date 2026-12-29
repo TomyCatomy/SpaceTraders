@@ -62,9 +62,9 @@ Lots the destination does not take are sold by SellCargo and the trip replans ba
 from actors.travel.actor import TravelTo
 from actors.travel.escape import CARGO, CRUISE, DRIFT, NONE, escapes
 from actors.travel.journey import Journey, JourneyPhase, JourneyState
-from actors.travel.state import MAX_HOP_FAILURES, STATIC_MAX_AGE, TravelPhase, TravelState
+from actors.travel.state import MAX_HOP_FAILURES, STATIC_MAX_AGE, WAYPOINTS_MAX_AGE, TravelPhase, TravelState
 
 __all__ = [
     "CARGO", "CRUISE", "DRIFT", "Journey", "JourneyPhase", "JourneyState", "MAX_HOP_FAILURES", "NONE",
-    "STATIC_MAX_AGE", "TravelPhase", "TravelState", "TravelTo", "escapes",
+    "STATIC_MAX_AGE", "WAYPOINTS_MAX_AGE", "TravelPhase", "TravelState", "TravelTo", "escapes",
 ]

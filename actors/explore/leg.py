@@ -3,9 +3,9 @@
 from actors.explore.leg_state import LegPhase, ScoutLegState
 from actors.explore.leg_yards import at_yard, read_yard
 from actors.explore.state import MAX_FAILURES, ExploreError
-from actors.fetch import FetchShipState, FetchWaypointsState
+from actors.fetch import FetchShipState, FetchWaypointsState, known_ship
 from actors.scout import ScoutProbeState, errand_priority, idle_markets, system_shares
-from actors.travel import STATIC_MAX_AGE, TravelState
+from actors.travel import WAYPOINTS_MAX_AGE, TravelState
 from client.errors import is_permanent_error
 from client.scheduler import Priority
 from runtime.actor import Actor, Call, Outcome, StepContext
@@ -30,13 +30,14 @@ def _done_reading(s: ScoutLegState, ctx: StepContext) -> bool:
 
 
 async def fetch_ship(s: ScoutLegState, ctx: StepContext) -> Outcome:
-    return Call(FetchShipState(ship=s.ship), then=LegPhase.SAW_SHIP)
+    # A new leg takes the cached ship; after a failed round it asks the server where the probe is.
+    return Call(known_ship(s.ship, s.failures > 0), then=LegPhase.SAW_SHIP)
 
 
 async def saw_ship(s: ScoutLegState, ctx: StepContext) -> Outcome:
     nav = finished_sub(s, FetchShipState).result.nav
     s.at = nav.route.destination.symbol if nav.status == "IN_TRANSIT" else nav.waypointSymbol
-    return Call(FetchWaypointsState(system=s.system, max_age=STATIC_MAX_AGE), then=LegPhase.SAW_WAYPOINTS)
+    return Call(FetchWaypointsState(system=s.system, max_age=WAYPOINTS_MAX_AGE), then=LegPhase.SAW_WAYPOINTS)
 
 
 async def saw_waypoints(s: ScoutLegState, ctx: StepContext) -> Outcome:

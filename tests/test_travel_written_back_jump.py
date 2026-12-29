@@ -1,4 +1,4 @@
-"""A jump trip from the cached ship: only JumpTo's own read of the ship is left."""
+"""A jump trip from the cached ship: JumpTo takes it too, so the ship is not read at all."""
 import pytest
 from support.jump import A1, G1, M1, two_systems
 
@@ -35,11 +35,11 @@ def trip() -> TravelState:
 
 
 @pytest.mark.parametrize("start", [A1, G1])  # G1: already at the gate it jumps from
-async def test_a_jump_trip_reads_the_ship_only_for_the_jump(start):
+async def test_a_jump_trip_from_the_cached_ship_reads_no_ship(start):
     server = at(start)
     final, _ = await run_actor(server, StateStore.in_memory(), trip(), cache=warmed(await seen(start)))
     assert final.status is Status.DONE, final.last_error
-    assert server.calls.count(READ) == 1 and server.ships["SHIP-1"].location == M1
+    assert server.calls.count(READ) == 0 and server.ships["SHIP-1"].location == M1
 
 
 async def test_a_jump_trip_from_the_cached_ship_is_crash_safe():

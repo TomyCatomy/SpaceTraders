@@ -17,6 +17,7 @@ from runtime.actor import Call, Outcome, StepContext
 from runtime.state import Status, finished_sub
 
 HERE_FRESH = timedelta(minutes=1)  # a waypoint read this recently (cache time) may be left without a read
+YARD_FRESH = timedelta(hours=12)  # ship prices move with purchases only: a probe reads a shipyard again after this
 
 
 def _reader(ctx: StepContext) -> Any:
@@ -46,10 +47,16 @@ def _here(s: ScoutProbeState, reader: Any) -> Any:
     return next((w for w in known.value if w.symbol == s.position), None) if known is not None else None
 
 
+def yard_stale(reader: Any, market: str, now: datetime) -> bool:
+    """Whether the ship prices of `market` are unknown or older than YARD_FRESH."""
+    view = None if reader is None else reader.shipyard(market)
+    return view is None or view.prices_at is None or now - view.prices_at >= YARD_FRESH
+
+
 def yard_due(s: ScoutProbeState, ctx: StepContext) -> bool:
     reader = _reader(ctx)
     here = _here(s, reader)
-    return here is not None and _is_shipyard(here) and _stale(reader.shipyard(here.symbol), ctx.clock.now())
+    return here is not None and _is_shipyard(here) and yard_stale(reader, here.symbol, ctx.clock.now())
 
 
 def here_due(s: ScoutProbeState, ctx: StepContext) -> ProbePhase | None:

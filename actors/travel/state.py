@@ -17,6 +17,8 @@ MAX_HOP_FAILURES = 2  # failed hops a trip replans around before it gives up
 
 # How old a cached answer may be for what rarely changes: waypoint coordinates and traits, whether a market sells fuel.
 STATIC_MAX_AGE = timedelta(days=1)
+# Waypoint lists a trip or a probe leg plans from (coordinates, types, traits: not whether a gate is built).
+WAYPOINTS_MAX_AGE = timedelta(days=7)
 
 
 class NoRouteError(Exception):

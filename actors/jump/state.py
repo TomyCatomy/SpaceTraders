@@ -8,7 +8,7 @@ from runtime.state import BaseState
 
 
 class JumpPhase(StrEnum):
-    SHIP = "SHIP"  # read the ship (fresh)
+    SHIP = "SHIP"  # read the ship (cached and written back)
     SAW_SHIP = "SAW_SHIP"  # there already, or wait for a landing / the cooldown, then orbit or jump
     CREDITS = "CREDITS"  # with a budget: read the credits, then ask it for the ANTIMATTER
     SAW_CREDITS = "SAW_CREDITS"  # granted: leave; else wait at the gate and read them again
@@ -28,6 +28,8 @@ class JumpState(BaseState):
     nav_status: str | None = None
     hauls: bool = False  # it has a cargo hold: the claim says so (funding.py)
 
+    fresh_ship: bool = False  # the next ship read asks the server (a step failed, or the cache left a doubt)
+    fresh_credits: bool = False  # likewise the next credits read
     waiting: str | None = None  # why the budget holds the jump back
 
     # The jump, once made.

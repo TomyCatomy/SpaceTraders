@@ -37,6 +37,8 @@ class SellCargoState(BaseState):
     reserve: int = 0  # with `hold`: the room one more extraction needs
     capacity: int = 0  # the hold's size, as last read
 
+    fresh_ship: bool = False  # the next ship read asks the server (a step failed, or the cache left a doubt)
+    fresh_market: bool = False  # a step failed, so a sale may have gone unseen: every market read asks the server
     planned: bool = False
     plan: dict[str, str] = {}  # good -> market to sell it at
     order: list[str] = []  # with `route`: the markets in visiting order

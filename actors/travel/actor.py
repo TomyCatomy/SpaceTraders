@@ -6,7 +6,7 @@ from actors.sequence import sequence_done_step, sequence_next
 from actors.travel.journey import JourneyState
 from actors.travel.look import fetch_ship, usable
 from actors.travel.plan import _plan, _price_fuel, _see_ship
-from actors.travel.state import STATIC_MAX_AGE, NoRouteError, TravelPhase, TravelState
+from actors.travel.state import STATIC_MAX_AGE, WAYPOINTS_MAX_AGE, NoRouteError, TravelPhase, TravelState
 from actors.travel.trading import opted_in, stopped, unloaded
 from client.errors import is_permanent_error
 from runtime.actor import Actor, Call, Outcome, StepContext
@@ -26,7 +26,7 @@ async def fetch_waypoints(s: TravelState, ctx: StepContext) -> Outcome:
     s.trade = s.trade or opted_in(ctx, s.ship)
     if not s.dest.startswith(f"{s.system}-"):
         return _journey(s)
-    return Call(FetchWaypointsState(system=s.system, max_age=STATIC_MAX_AGE), then=TravelPhase.PLAN)
+    return Call(FetchWaypointsState(system=s.system, max_age=WAYPOINTS_MAX_AGE), then=TravelPhase.PLAN)
 
 
 def _journey(s: TravelState) -> Outcome:

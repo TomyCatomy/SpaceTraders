@@ -54,6 +54,7 @@ class BuyGoodState(AcquireState):
     trading: bool = False  # holds the market's trade lease: its turn to read the price and buy
     credits: int | None = None  # the agent's credits as last seen (a read or a purchase response); None: read them
     recheck: bool = False  # credits must be read from the API: a purchase was refused or may have gone through unseen
+    fresh_ship: bool = False  # the next ship read asks the server (see actors/fetch `known_ship`)
     # Asks the budget for every lot (actors/supply/credits.py); None: spends whatever the agent has.
     budget: BudgetTag | None = None
     budget_note: str | None = None  # why the budget holds less than the last lot needed

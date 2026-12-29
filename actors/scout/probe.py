@@ -1,8 +1,16 @@
 """ScoutProbe: one probe parks at or rotates through its markets and re-reads them once per refresh."""
-from actors.fetch import FetchMarketState, FetchShipState, FetchShipyardState, FetchWaypointsState
+from actors.fetch import FetchMarketState, FetchShipyardState, FetchWaypointsState, known_ship
 from actors.scout import errand, ranked
 from actors.scout.assign import MAX_FAILURES_IN_ROW, ScoutError, _is_marketplace
-from actors.scout.here import here_done, here_due, here_shipyard_done, located, read_here, read_here_shipyard
+from actors.scout.here import (
+    here_done,
+    here_due,
+    here_shipyard_done,
+    located,
+    read_here,
+    read_here_shipyard,
+    yard_stale,
+)
 from actors.scout.probe_state import ProbePhase, ScoutProbeState
 from actors.scout.rotation import due_now, move_on
 from actors.travel import STATIC_MAX_AGE, TravelState
@@ -37,7 +45,7 @@ async def travel(s: ScoutProbeState, ctx: StepContext) -> Outcome:
     if not s.markets:  # a discovery job: fill the cache with the system's waypoints, so the scout job can plan
         return Call(FetchWaypointsState(system=s.system, max_age=STATIC_MAX_AGE), then=ProbePhase.DISCOVERED)
     if s.position is None:  # not known (just started, or after a failed trip): no leaving before reading it
-        return Call(FetchShipState(ship=s.ship), then=ProbePhase.LOCATED)
+        return Call(known_ship(s.ship, s.failures_in_row > 0), then=ProbePhase.LOCATED)
     held = errand.take(s, ctx)
     if held is not errand.GO_ON:
         return held
@@ -94,15 +102,14 @@ async def read_done(s: ScoutProbeState, ctx: StepContext) -> Outcome:
     s.failures_in_row = 0
     s.last_market, s.last_read_at = fetched.waypoint, fetched.fetched_at
     s.last_goods_priced = len(fetched.result.tradeGoods or [])
-    if s.current in s.shipyards:
+    if s.current in s.shipyards and yard_stale(getattr(ctx.cache, "reader", None), s.current, ctx.clock.now()):
         return ProbePhase.SHIPYARD
     s.checked = s.current  # read at this stop: nothing more to read before leaving
     return move_on(s, ctx)
 
 
 async def read_shipyard(s: ScoutProbeState, ctx: StepContext) -> Outcome:
-    return Call(FetchShipyardState(system=s.system, waypoint=s.current, max_age=None),
-                then=ProbePhase.SHIPYARD_DONE)
+    return Call(FetchShipyardState(system=s.system, waypoint=s.current, max_age=None), then=ProbePhase.SHIPYARD_DONE)
 
 
 async def shipyard_done(s: ScoutProbeState, ctx: StepContext) -> Outcome:
@@ -116,7 +123,7 @@ async def shipyard_done(s: ScoutProbeState, ctx: StepContext) -> Outcome:
 
 
 class ScoutProbe(Actor[ScoutProbeState]):
-    """Steps only `Call` sub-actors (TravelTo reconciles itself), so there is nothing to reconcile here."""
+    """Steps only `Call` sub-actors (TravelTo reconciles itself): nothing to reconcile."""
     State = ScoutProbeState
     steps = {
         ProbePhase.TRAVEL: travel,

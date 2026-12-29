@@ -1,5 +1,5 @@
 """BuyGood: buy a good at a market, the simplest acquisition."""
-from actors.fetch import FetchMarketState, FetchShipState
+from actors.fetch import FetchMarketState, FetchShipState, known_ship
 from actors.supply.acquire import SupplyError, acquired_enough, free_room, see_cargo, see_ship
 from actors.supply.buy_state import BuyGoodState, BuyPhase
 from actors.supply.credits import (
@@ -41,11 +41,16 @@ def _buy_next(s: BuyGoodState, ctx: StepContext) -> Outcome:
 async def buy_fetch_ship(s: BuyGoodState, ctx: StepContext) -> Outcome:
     if s.ship is None:
         raise SupplyError(f"no ship to buy {s.good} with")
-    return Call(FetchShipState(ship=s.ship), then=BuyPhase.SAW_SHIP)
+    return Call(known_ship(s.ship, s.fresh_ship), then=BuyPhase.SAW_SHIP)
 
 
 async def buy_saw_ship(s: BuyGoodState, ctx: StepContext) -> Outcome:
-    see_ship(s, finished_sub(s, FetchShipState).result)
+    fetched = finished_sub(s, FetchShipState)
+    see_ship(s, fetched.result)
+    if fetched.from_cache and free_room(s) <= 0:  # "no room" ends the buy: never on the cache's word alone
+        s.fresh_ship = True
+        return BuyPhase.SHIP
+    s.fresh_ship = False
     s.price = s.trade_volume = s.credits = None
     if s.start_held is None:
         s.start_held = s.held
@@ -128,7 +133,10 @@ class BuyGood(Actor[BuyGoodState]):
     @staticmethod
     async def reconcile(s: BuyGoodState, ctx: StepContext) -> None:
         """A purchase may have been applied unseen: re-read the ship (`start_held` stays, so nothing is bought
-        twice), and read the credits from the API too (a refused purchase means they moved)."""
+        twice), and read the credits from the API too (a refused purchase means they moved). After any failed step
+        the ship is read from the server."""
+        if s.sub is None:
+            s.fresh_ship = True
         if s.sub is None and s.phase is BuyPhase.BUY:
             s.phase = BuyPhase.SHIP
             s.credits, s.recheck = None, True

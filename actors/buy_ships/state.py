@@ -20,7 +20,7 @@ def local_lease(system: str | None) -> str:
     return f"{BUY_SHIPS_LEASE}:{system}"
 
 
-PRICE_MAX_AGE = timedelta(hours=1)  # cached ship prices younger than this count as known when choosing a shipyard
+PRICE_MAX_AGE = timedelta(hours=13)  # cached ship prices younger than this count as known when choosing a shipyard
 SOURCE_MAX_AGE = timedelta(days=1)  # the same across systems, where few yards are read often (ship prices move slowly)
 
 
