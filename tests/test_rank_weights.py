@@ -73,3 +73,11 @@ async def test_the_intervals_can_be_set_while_running_and_stay_valid():
         assert (refused.status_code, refused.json()["code"]) == (422, "invalid_weights")
         ranker.reload()
         assert (ranker.weights.median_interval, ranker.weights.best_interval) == (240, 40)
+
+
+async def test_the_smart_toggle_goes_through_the_settings_route():
+    async with running_hq() as hq:
+        hq.app.state.hq.ranking = Ranker(hq.cache.engine, hq.supervisor, hq.server.clock)
+        body = (await hq.http.put("/scouting/ranking/settings", json={"smart_reads": True})).json()
+        assert body["smart_reads"] == 1
+        assert (await hq.http.put("/scouting/ranking/settings", json={})).json()["smart_reads"] == 0

@@ -210,7 +210,7 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
 Ranked market reads (design: `docs/design/expand.md`, "Ranked market reads"): `actors/market_rank/` is the formula
 (`score.py`: age over the target interval, `base.py`: base scores, `base_curve.py`: the target by rank, `assign.py`: queueing and waterline, `stations.py`, `frequent.py`: the boost of markets our ships trade at; live settings
 in `runtime/rank_settings.py`), its cache reads
-(`inputs.py`) and stored base scores and probe floors (`store.py`, which is `StepContext.ranked`); `hq/ranking/` the
+(`inputs.py`; `use.py`, `use_inputs.py` and `hq/ranking/learned.py`: the temporary `smart_reads` order) and stored base scores and probe floors (`store.py`, which is `StepContext.ranked`); `hq/ranking/` the
 minute service, the stations (`stationing.py`) and the waterline history (table `market_ranking`). A pass never waits
 for a probe: `outbox.py` posts its queue or station (`Supervisor.post`, taken after the step in flight, which may wait
 minutes for a BACKGROUND API slot) and shows later passes the probe with it taken; in memory only; HQ

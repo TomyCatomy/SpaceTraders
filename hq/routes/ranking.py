@@ -39,7 +39,8 @@ class LiveWeights(BaseModel):
     frequent_hours: float | None = Field(None, gt=0, le=168, description="how far back trades are counted")
     frequent_visits: float | None = Field(None, gt=0, description="visits that earn the whole boost")
     frequent_gap: float | None = Field(None, ge=0, description="minutes within which a ship's trades are one visit")
-
+    smart_reads: bool | None = Field(None, description="order the reads by the learned chance, none waiting to "
+                                     "be due; temporary toggle")
 
 class RankingView(BaseModel):
     weights: dict[str, float]

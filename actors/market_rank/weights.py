@@ -27,6 +27,7 @@ class RankWeights:
     frequent_gap: float = 10.0  # minutes: one ship's trades at a market closer than this are one visit
     rate_per_minute: int = 120  # the API's sustained limit
     queue_factor: int = 3  # reads queued at most: this many minutes of the limit
+    smart_reads: bool = False  # order the reads by the learned chance (use.py), none waiting to be due; temporary
 
     @property
     def queue_limit(self) -> int:
