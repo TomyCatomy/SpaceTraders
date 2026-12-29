@@ -5,7 +5,7 @@ from sqlalchemy import delete, insert, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from runtime.cache_tables import MarketBaseRow, ProbeFloorRow
+from runtime.cache_tables import MarketBasePricedRow, MarketBaseRow, ProbeFloorRow
 from runtime.db import create_all
 
 
@@ -22,8 +22,15 @@ class RankStore:
         at = min((r.at for r in rows), default=None)
         return {r.market: r.base for r in rows}, {r.market for r in rows if r.station}, at
 
-    def save_bases(self, base: dict[str, float], stations: set[str], at: datetime) -> None:
+    def priced_then(self) -> set[str]:
+        """The marketplaces that had been priced when the base scores were worked out."""
+        with Session(self.engine) as session:
+            return set(session.scalars(select(MarketBasePricedRow.market)))
+
+    def save_bases(self, base: dict[str, float], stations: set[str], at: datetime, priced: set[str]) -> None:
         with Session(self.engine) as session, session.begin():
+            session.execute(delete(MarketBasePricedRow))
+            session.add_all(MarketBasePricedRow(market=m) for m in priced)
             session.execute(delete(MarketBaseRow))
             if base:
                 session.execute(insert(MarketBaseRow), [{"market": m, "base": v, "station": m in stations, "at": at}

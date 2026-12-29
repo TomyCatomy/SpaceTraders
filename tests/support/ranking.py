@@ -114,13 +114,14 @@ class RankingRun:
         raise AssertionError("the probes did not sleep")
 
 
-async def _fill_cache(client: Client, cache: SqlFetchCache, server: FakeServer) -> None:
-    """The waypoints, every market (priced: a ship stands at each) and the fleet."""
+async def _fill_cache(client: Client, cache: SqlFetchCache, server: FakeServer, priced: bool) -> None:
+    """The waypoints, every market (`priced`: a ship stands at each) and the fleet."""
     supervisor_ctx = StepContext(client, server.clock, cache=cache)
     async with Supervisor(supervisor_ctx, StateStore.in_memory()) as supervisor:
         fetches = [FetchWaypointsState(system="X1-TEST", max_age=None)]
         for i, market in enumerate(MARKETS):
-            server.add_ship(f"R{i}", market, status="DOCKED")
+            if priced:
+                server.add_ship(f"R{i}", market, status="DOCKED")
             fetches.append(FetchMarketState(system="X1-TEST", waypoint=market, max_age=None))
         fetches.append(FetchShipsState())
         for fetch in fetches:
@@ -129,8 +130,10 @@ async def _fill_cache(client: Client, cache: SqlFetchCache, server: FakeServer) 
 
 
 @asynccontextmanager
-async def ranking_run(ships: list[str], weights: RankWeights, transport=CrashingTransport) -> AsyncIterator[RankingRun]:
-    """A ranked supervisor with sleeping lasting probes `ships` over `world()`'s markets M1-M3, prices 30 min old."""
+async def ranking_run(ships: list[str], weights: RankWeights, transport=CrashingTransport,
+                      priced: bool = True) -> AsyncIterator[RankingRun]:
+    """A ranked supervisor with sleeping lasting probes `ships` over `world()`'s markets M1-M3, prices 30 min old
+    (`priced=False`: no market ever priced, the probes at Z9, which has none)."""
     server = world()
     for ship in ships[1:]:
         add_probe(server, ship, MARKETS[1])
@@ -138,11 +141,13 @@ async def ranking_run(ships: list[str], weights: RankWeights, transport=Crashing
     server.ships.pop("P2") if "P2" not in ships else None
     server.add_good(MARKETS[0], "COPPER", price=10)
     server.add_good(MARKETS[1], "COPPER", type="IMPORT", price=200)
+    for ship in [] if priced else ships:
+        add_probe(server, ship, "X1-TEST-Z9")
     store = StateStore.in_memory()
     cache = SqlFetchCache(store.engine)
     wire = transport(server)
     client, ranked = make_api(wire), RankStore(store.engine)
-    await _fill_cache(client, cache, server)
+    await _fill_cache(client, cache, server, priced)
     server.clock.advance(1800)
     ctx = StepContext(client, server.clock, cache=cache, ranked=ranked)
     async with Supervisor(ctx, store) as supervisor:

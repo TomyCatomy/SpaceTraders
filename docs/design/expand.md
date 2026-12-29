@@ -72,6 +72,7 @@ On a real run HQ ranks the probes' reads, and the lasting probes read what the r
 through their shares (`HQ_RANKED_READS=0` turns it off: rotation and the tiers above, as before).
 
     base   = what one transaction of each good could earn with the best other side within 6 jumps (credits)
+             (worked out every 12 h; every 10 min while some marketplace had not been priced then, or is new since)
     weight = (40 / 180) ^ (2 x (1 - rank)), rank that of the base score among the markets something is earned at
     target = 40 min / weight x (1 + jumps to the nearest trading ship / 5) / (the same at the median jumps)
              / frequented, at least 40 min

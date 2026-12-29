@@ -3,7 +3,8 @@ Ranking of the probes' market reads (pure, over what `inputs.py` reads from the 
 (`hq/ranking.py`) runs it once a minute; a probe only reads the markets of its queue (`actors/scout/ranked.py`).
 
     base   = what one transaction of each good could earn with the best other side within `base_reach` jumps
-             (`base.py`; worked out every `base_hours`, stored; no age in it)
+             (`base.py`; worked out every `base_hours`, stored; no age in it;
+             every 10 minutes while a marketplace had not been priced then: `hq/ranking/bases.py`)
     weight = (best_interval / median_interval) ^ (2 x (1 - rank)), `rank` that of the base score among the markets
              something is earned at (`base_curve.py`): 1 the best, 1/4.5 the median, 1/20 the worst and the others
     target = best_interval / weight x (1 + jumps / jump_half) / (the same at the median jumps) / frequented,

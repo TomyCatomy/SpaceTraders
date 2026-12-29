@@ -33,6 +33,13 @@ class MarketBaseRow(CacheBase):
     at: Mapped[datetime] = mapped_column(UTCDateTime)
 
 
+class MarketBasePricedRow(CacheBase):
+    """A marketplace that had been priced when the base scores were last worked out."""
+    __tablename__ = "market_base_priced"
+
+    market: Mapped[str] = mapped_column(String, primary_key=True)
+
+
 class ProbeFloorRow(CacheBase):
     """The fewest probes a system needs for its stations (read by the exploration, also right after a restart)."""
     __tablename__ = "probe_floors"

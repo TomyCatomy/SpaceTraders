@@ -5,7 +5,6 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from dataclasses import replace
-from datetime import timedelta
 
 from sqlalchemy.pool import StaticPool
 
@@ -16,15 +15,13 @@ from actors.market_rank import (
     RankStore,
     RankWeights,
     Snapshot,
-    base_scores,
     choose,
     jumps_from,
     scores,
-    select,
-    weights_of,
 )
 from actors.scout.tiers import Tiers, tiers_of
 from actors.timed_reads import Board
+from hq.ranking.bases import bases
 from hq.ranking.history import History
 from hq.ranking.learned import Learned
 from hq.ranking.outbox import Outbox
@@ -64,7 +61,7 @@ class Ranker:
         started, now = time.perf_counter(), self.clock.now()
         self.reload()
         snapshot = await self._off_loop(self.source.read, now, self.weights)
-        weight, stations = await self._bases(snapshot, now)
+        weight, stations = await self._off_loop(bases, snapshot, self.store, now, self.weights)
         fill(self.outbox, self.store, stations, self._probes(snapshot, now), snapshot, self.weights)
         probes = self._probes(snapshot, now)  # as stationed
         # Read again after the probes: a read one finished while this pass ran must not be queued anew.
@@ -88,18 +85,6 @@ class Ranker:
                 "%d/%d stations, %d probes yet to take theirs", spent, found.queued, len(found.picks), found.eligible,
                 found.longest, found.waterline, found.waterline_market, found.unserved,
                 sum(p.station is not None for p in probes), stations, len(self.outbox.pending))
-
-    async def _bases(self, snapshot: Snapshot, now) -> tuple[dict[str, float], list[str]]:
-        """(the markets' queueing weights, the stations best first): the stored ones, anew after `base_hours`."""
-        base, stations, at = await self._off_loop(self.store.bases)
-        if at is None or now - at >= timedelta(hours=self.weights.base_hours):
-            systems = {m.symbol: m.system for m in snapshot.markets if m.symbol in snapshot.goods}  # read ones
-            base = await self._off_loop(base_scores, snapshot.goods, systems, snapshot.links, snapshot.unbuilt,
-                                        self.weights.base_reach)
-            stations = set(select(base, stations, self.weights))
-            await self._off_loop(self.store.save_bases, base, stations, now)
-        ordered = sorted(stations, key=lambda m: (-base[m], m))
-        return weights_of(base, self.weights), ordered
 
     async def _off_loop(self, work, *args):
         return await asyncio.to_thread(work, *args) if self._threaded else work(*args)

@@ -13,7 +13,7 @@ class RankWeights:
     unreachable: int = 30  # jumps counted where no built way leads to a trading ship
     best_interval: float = 40.0  # minutes: the best market's read target, and no market is ranked more often
     median_interval: float = 180.0  # minutes: the read target of the median market something is earned at
-    base_hours: float = 12.0  # the base scores (and the stations) are worked out this often
+    base_hours: float = 12.0  # base scores and stations: this often (all markets priced)
     base_reach: int = 6  # jumps within which a base score looks for the other side of a trade
     station_fraction: float = 0.05  # of all markets, by base score: each gets a probe of its own
     station_bonus: float = 1.25  # a market already stationed counts this much more, so stations do not churn

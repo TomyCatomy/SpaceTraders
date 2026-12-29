@@ -44,6 +44,7 @@ class Snapshot:
     ships: dict[str, tuple[str, int]]  # ship -> (its waypoint, its speed)
     goods: dict[str, list]  # market -> (good, listing, price or None)
     visits: dict[str, int] = field(default_factory=dict)  # market -> recent trading visits (frequent.py)
+    priced: set[str] = field(default_factory=set)  # markets whose goods' prices have been seen (ever)
 
 
 class CacheSource:
@@ -59,6 +60,7 @@ class CacheSource:
                 self._static, self._at = _static(db), now
             coords, places, yards, links, unbuilt = self._static
             read = _read_at(db, places, yards)
+            priced = set(db.scalars(select(MarketRow.symbol).where(MarketRow.prices_at.is_not(None))))
             goods = _goods(db)
             ships, traders, trading = _ships(db, self.trading_cargo)
             used = {}
@@ -66,7 +68,7 @@ class CacheSource:
                 used = visits(_trades(db, now - timedelta(hours=w.frequent_hours), trading), w)
         idle = {m for m, listed in goods.items() if all(good in FUEL_GOODS for good, _, _ in listed)}
         markets = [Market(m, system, read[m], m in idle and read[m] is not None) for m, system in places.items()]
-        return Snapshot(markets, coords, yards, links, unbuilt, traders, ships, goods, used)
+        return Snapshot(markets, coords, yards, links, unbuilt, traders, ships, goods, used, priced)
 
     def reread(self, snapshot: Snapshot) -> Snapshot:
         """`snapshot` with the last reads as they are now (the rest kept): for a pass that took a while."""

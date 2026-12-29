@@ -4,7 +4,8 @@ adds the best to the lasting probes' queues (`actors/scout/ranked.py`) and recor
 the probe states' own (`ScoutProbeState.queue`): they survive restarts and go with a cancelled probe.
 A pass never waits for a probe: what it gives one is posted (`outbox.py`) and taken after the probe's step in flight.
 `probes.py`: the probes as the ranking sees them and posting a queue to one; `stationing.py`: the stations;
-`history.py`: the stored waterlines; `service.py`: the loop.
+`bases.py`: when the base scores are worked out anew; `history.py`: the stored waterlines;
+`service.py`: the loop.
 """
 from hq.ranking.history import History
 from hq.ranking.service import Ranker, ranking_service

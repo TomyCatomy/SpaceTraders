@@ -16,7 +16,7 @@ from runtime.cache_tables.jumps import JumpCooldownRow
 from runtime.cache_tables.ledger import LedgerRow
 from runtime.cache_tables.markets import MarketGoodRow, MarketRow, ShipyardRow, ShipyardShipRow
 from runtime.cache_tables.outcomes import OutcomeRow
-from runtime.cache_tables.ranking import MarketBaseRow, ProbeFloorRow, RankingRow
+from runtime.cache_tables.ranking import MarketBasePricedRow, MarketBaseRow, ProbeFloorRow, RankingRow
 from runtime.cache_tables.supply_chain import SupplyChainRow
 from runtime.cache_tables.systems import (
     ConstructionRow,
@@ -30,7 +30,8 @@ from runtime.cache_tables.trade_records import TradeRecordRow
 
 __all__ = [
     "AgentRow", "ConstructionRow", "ContractRow", "JumpCooldownRow", "JumpGateRow", "LedgerRow",
-    "ListSnapshotRow", "MarketBaseRow", "MarketGoodRow", "MarketRow", "OutcomeRow", "PriceHistoryRow",
+    "ListSnapshotRow", "MarketBasePricedRow", "MarketBaseRow", "MarketGoodRow", "MarketRow", "OutcomeRow",
+    "PriceHistoryRow",
     "ProbeFloorRow", "RankingRow", "ShipRow", "ShipyardRow", "ShipyardShipRow", "SupplyChainRow",
     "SurveyDepositRow", "SurveyRow", "TradeRecordRow", "UTCDateTime", "WaypointRow", "WaypointTraitRow",
 ]
