@@ -27,7 +27,7 @@ CARGO_ESTIMATES = {SHUTTLE: 40, HAULER: 80}
 # Keys a stored report's config may still hold: sites have no store ship, the gate has one price formula, and the
 # trade pool's size is measured.
 _DROPPED = ("stores", "gate_stages", "gate_trickle_premium", "gate_behind_slack", "trade_ships_max", "surplus_traders",
-            "target_credits", "earn_trade", "next_hooks")
+            "target_credits", "earn_trade", "next_hooks", "fuel_budget")
 
 
 @dataclass(frozen=True)
@@ -57,7 +57,7 @@ class StartupConfig(FleetSettings, CommandSettings, UsageSettings):
       runs alongside growth, within the `gate_*` fields below.
     """
     # The budgets (docs/design/budget.md) rank the spenders.
-    fuel_budget: int = 50_000  # held for fuel alone (fuel_budget.py): no funding request draws from it; 0: none
+    fuel_per_ship: int = 1_000  # x ships owned: held for fuel alone (common/fuel_budget.py); 0: no fuel budget
     trade_ships: int = 5  # cargo ships bought into the trade pool in the TRADE phase (0: no TRADE phase)
     cargo_type: str | None = None  # the cargo ship type to buy; None: the best credits/h per credit among those sold
     cargo_estimates: dict[str, int] = field(default_factory=lambda: dict(CARGO_ESTIMATES))

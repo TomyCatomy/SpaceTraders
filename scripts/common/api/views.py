@@ -45,6 +45,7 @@ class AgentData(BaseModel):
     symbol: str
     credits: int
     headquarters: str
+    shipCount: int  # every ship owned: a purchase's or scrap's answer carries it
 
 
 class AgentRead(BaseModel):

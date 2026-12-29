@@ -119,14 +119,15 @@ async def test_no_trader_is_bought_while_jumping_an_idle_one_there_is_cheaper():
 
 
 async def test_the_expansion_budget_takes_everything_and_the_piggy_bank_only_what_is_wanted():
-    look = Look(NOW, "X1-H", 900_000, gate_complete=True)
+    look = Look(NOW, "X1-H", 900_000, gate_complete=True, owned=7)
     progress, hq = ExpandProgress(agent="A", ship_fund=105_000), Hq(0)
     await keep_budgets(hq, look, progress, CFG)
     progress.ship_fund = 0
     await keep_budgets(hq, look, progress, CFG)
     look.gate_complete = False
     await keep_budgets(hq, look, progress, CFG)
-    assert hq.written == [("ships", 105_000), ("expansion", 900_000), ("ships", 0), ("expansion", 900_000)]
+    assert hq.written == [("fuel", 7_000), ("ships", 105_000), ("expansion", 900_000),
+                          ("fuel", 7_000), ("ships", 0), ("expansion", 900_000)]
 
 
 def _room(budget: Budget, key: str, kind: ClaimKind) -> int:

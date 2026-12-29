@@ -35,6 +35,7 @@ class Look:
     running_kinds: set[str] = field(default_factory=set)
     jump_price: int | None = None  # what a jump cost so far, on average
     room: int | None = None  # what the expansion budget lets be spent now (None: HQ did not say)
+    owned: int = 0  # every ship the agent owns
 
 
 async def observe(rt: HqRuntime, cfg: ExpandConfig) -> Look | None:
@@ -52,6 +53,7 @@ async def _observe(rt: HqRuntime, cfg: ExpandConfig) -> Look | None:
         return None
     now = rt.clock.now()
     look = Look(now, agent.agent.headquarters.rsplit("-", 1)[0], agent.agent.credits)
+    look.owned = agent.agent.shipCount
     await _gate(rt, look)
     await _money(rt, cfg, look)
     await _fleet(rt, look)

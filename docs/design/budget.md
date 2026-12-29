@@ -133,7 +133,9 @@ listed price. This budget is what trading and contracts have set aside for them.
 `budget_specs`, `runtime/budget/stored.py`) and restored on a restart, so money held back does not become spendable
 again; they stay until removed, also when whoever defined them is gone.
 
-It also defines `fuel` (`scripts/startup/fuel_budget.py`, `StartupConfig.fuel_budget`, 50,000; 0 removes it): no
+It also defines `fuel` (`scripts/common/fuel_budget.py`): `fuel_per_ship` (1,000; 0 removes it) x the ships the agent
+owns (`Agent.shipCount`: all of them, probes too, no cap), set every tick by the startup run and, after the gate, by
+the expand run (each has the setting in its own config). No
 routes and `funding` 10, so it is filled first and no request draws from it. Refuels and FUEL bought into the hold never
 ask the budget, so they can spend it.
 

@@ -16,6 +16,7 @@ RETIRED = ("reserve_seconds", "require_earning", "max_systems", "trader_estimate
 class ExpandConfig(CommandSettings, UsageSettings, GrowthSettings):
     long_window: float = 21600.0  # ... and over this long, if that shows more (contracts pay late)
     rate_window: float = 3600.0  # seconds of ledger the earning rate is measured over
+    fuel_per_ship: int = 1_000  # x ships owned: the fuel budget, as in the startup run; 0: no fuel budget
     probe_estimate: int = 25_000  # only while no probe price is cached (live: 23,000-27,000)
     antimatter_estimate: int = 5_000  # only while the ledger holds no jump (live: about 5,057)
     max_probe_price: int | None = None  # None: explore's own outlier rule

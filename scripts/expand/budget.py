@@ -1,4 +1,5 @@
-"""The two budgets of the exploring run, both filled after the fuel and trading budgets.
+"""The two budgets of the exploring run, both filled after the fuel and trading budgets (the fuel budget, per ship
+owned, is kept up to date here too: common/fuel_budget.py).
 
 The piggy bank ("ships", the startup run's ship fund taken over) holds the price of the next freighter
 (`freighters.py`, `ExpandProgress.freighter_fund`) and of the small trader or the haulers' jumps `markets/acquire.py`
@@ -11,6 +12,7 @@ import logging
 
 from scripts.common.api import HqUnavailable
 from scripts.common.earning import ship_fund
+from scripts.common.fuel_budget import keep_fuel_budget
 from scripts.expand.config import ExpandConfig
 from scripts.expand.hq import ExpandHq
 from scripts.expand.look import Look
@@ -49,10 +51,19 @@ async def _set(hq: ExpandHq, name: str, body: dict) -> None:
         log.warning("%s budget: %s", name, error)
 
 
+async def _fuel(hq: ExpandHq, ships: int, cfg: ExpandConfig) -> None:
+    """The fuel budget, the startup run's taken over; it stays when this run ends."""
+    try:
+        await keep_fuel_budget(hq, cfg.fuel_per_ship, ships)
+    except HqUnavailable as error:
+        log.warning("fuel budget: %s", error)
+
+
 async def keep_budgets(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> None:
     """Before the tick's purchases are ordered, so they find their money. Never before the gate: the ship fund is
     the startup run's until then."""
     if look.gate_complete:
+        await _fuel(hq, look.owned, cfg)
         await _set(hq, ship_fund.NAME, fund_body(progress.ship_fund, cfg, progress.freighter_fund))
         await _set(hq, NAME, expansion_body(look.credits))
 
