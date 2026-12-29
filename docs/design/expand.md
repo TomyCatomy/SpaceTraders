@@ -121,6 +121,19 @@ scores and stations do not change. `best_interval`, `median_interval`, `frequent
 `PUT /scouting/ranking/settings` (kept across restarts, over `HQ_RANKING`; `{}` clears them). The settings of the
 weights before the intervals (`weight_floor`, `weight_mid`, `weight_mid_rank`, `never_weight`, `min_age`) are ignored.
 
+**Learned targets and the read budget (off by default).** Two ways to spend fewer reads, both set live with
+`PUT /scouting/ranking/settings` (which replaces what was set live; `{}` turns both off):
+
+- Stretch: `{"best_interval": 105, "median_interval": 470}`.
+- Learned (`actors/market_rank/use.py`): `reads_per_day` (27500) solves the targets `k / sqrt(p)`, `p` the chance we
+  trade at the market in 24 h, between `learned_floor` (45 min) and 4 h (top 1000 by p), 6 h (next 1500), 12 h (next
+  1500), 24 h (the rest). `p` is worked out hourly.
+- A/B: `{"best_interval": 105, "median_interval": 470, "reads_per_day": 27500, "learned_share": 0.5}`: the systems with
+  `crc32(system) % 1000 < 500` are learned, the others stretched, each with about half the reads.
+
+The numbers were set on one run's data (6200 read markets, 1036 probes) for about 17.5 probe market reads a minute;
+solve them again when the run or the fleet differs. The coefficients of `p` come from that run too.
+
 **Base scores** are worked out every 12 h and stored. The top 5% of read markets by base score (`station_fraction`)
 each get a probe of their own; one already stationed counts 1.25x, so a newcomer must beat it by that. A stationed
 probe reads only its market, when the ranking queues it (once due, so it is idle most of the time). The exploration needs, per system, one probe a station and one

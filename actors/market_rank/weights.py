@@ -27,6 +27,9 @@ class RankWeights:
     frequent_gap: float = 10.0  # minutes: one ship's trades at a market closer than this are one visit
     rate_per_minute: int = 120  # the API's sustained limit
     queue_factor: int = 3  # reads queued at most: this many minutes of the limit
+    reads_per_day: float = 0.0  # learned read targets (use.py): the reads a day they are solved for; 0: off
+    learned_share: float = 1.0  # the share of systems on the learned targets (0.5: an A/B against the intervals)
+    learned_floor: float = 45.0  # minutes: the shortest learned target
 
     @property
     def queue_limit(self) -> int:
@@ -49,4 +52,7 @@ class RankWeights:
         if min(found.frequent_hours, found.frequent_visits) <= 0 or min(found.frequent_boost, found.frequent_gap) < 0:
             raise ValueError("ranking: frequent_hours and frequent_visits must be positive, frequent_boost and "
                              "frequent_gap not negative")
+        if found.reads_per_day < 0 or not 0 <= found.learned_share <= 1 or found.learned_floor <= 0:
+            raise ValueError("ranking: reads_per_day must not be negative, 0 <= learned_share <= 1, learned_floor "
+                             "positive")
         return found
