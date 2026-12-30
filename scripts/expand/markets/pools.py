@@ -26,7 +26,7 @@ def target(trade: SystemTrade, record: SystemMarket) -> int:
     size = record.size
     if size is None:
         size = len(trade.members) or (1 if trade.quote > 0 else 0)
-    return min(size, len(trade.members)) if trade.dry else size
+    return min(size, max(len(trade.members), 1)) if trade.dry else size  # one stays: idle ships find no other work
 
 
 def _move(trade: SystemTrade, record: SystemMarket, markets: Markets, progress: ExpandProgress,

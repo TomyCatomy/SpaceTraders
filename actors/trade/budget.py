@@ -15,11 +15,12 @@ def claim_key(s: TradeState) -> str:
 
 
 def refresh_cash(s: TradeState, ctx: StepContext) -> None:
-    """`s.cash` from the credits as last seen."""
+    """`s.cash` from the credits as last seen, never more than them: a reservation made while there was more (others
+    have spent since) would otherwise plan a purchase the agent cannot pay."""
     if ctx.budget is None or s.credits is None:
         s.cash = None
     else:
-        s.cash = ctx.budget.room(claim_key(s), ClaimKind.TRADE, s.credits)
+        s.cash = min(s.credits, ctx.budget.room(claim_key(s), ClaimKind.TRADE, s.credits))
 
 
 def reserve_round(s: TradeState, ctx: StepContext) -> None:

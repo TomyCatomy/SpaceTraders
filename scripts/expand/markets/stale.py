@@ -1,5 +1,5 @@
 """A pool member that sold nothing for `idle_seconds` is released (empty hold only), so `idle.py` can move it; its
-system gets no ship in its place for `idle_block_seconds`."""
+system gets no ship in its place for `idle_block_seconds`, but it is never left with no trader at all."""
 from datetime import datetime, timedelta
 
 from scripts.common.actions import Action

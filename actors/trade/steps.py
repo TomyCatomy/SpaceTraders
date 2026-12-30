@@ -1,4 +1,5 @@
 """TradeRoute's steps: one API call or sub-actor each."""
+import httpx
 
 from actors.fetch import (
     FetchAgentState,
@@ -12,6 +13,7 @@ from actors.trade.history import _end_round, _log_round, _start_round
 from actors.trade.quotes import MAX_REPLANS
 from actors.trade.reading import _bought, _plans, _purchase_price, _sale_price, _see_destination, _sold
 from actors.trade.rounds import (
+    _give_up_buying,
     _learn,
     _next,
     _see_ship,
@@ -22,6 +24,7 @@ from actors.trade.state import TradePhase, TradeState
 from actors.trade.systems import unread_gate
 from actors.trade.unload import unload
 from actors.travel import STATIC_MAX_AGE, TravelState
+from client.errors import INSUFFICIENT_CREDITS, error_code
 from runtime.actor import Call, Outcome, StepContext
 from runtime.state import finished_sub
 from runtime.writeback import note_response
@@ -107,8 +110,22 @@ async def saw_market(s: TradeState, ctx: StepContext) -> Outcome:
     return outcome
 
 
+def _refused(s: TradeState, ctx: StepContext) -> Outcome:
+    """Others spent the credits since they were read: sell what is aboard, or plan again with fresh credits (at most
+    MAX_REPLANS times; a pool runs the ship again later)."""
+    s.credits = s.cash = None
+    outcome = _give_up_buying(s, f"the credits no longer buy {s.plan.good} at {s.location} (4600)")
+    settle(s, ctx)
+    return outcome
+
+
 async def buy(s: TradeState, ctx: StepContext) -> Outcome:
-    result = await ctx.api.fleet.purchase(s.ship, s.plan.good, _units_to_buy(s))
+    try:
+        result = await ctx.api.fleet.purchase(s.ship, s.plan.good, _units_to_buy(s))
+    except httpx.HTTPStatusError as error:
+        if error_code(error) != INSUFFICIENT_CREDITS:
+            raise
+        return _refused(s, ctx)
     note_response(ctx, s.ship, result)
     _bought(s, result)
     paid(s, ctx, result.transaction.totalPrice)

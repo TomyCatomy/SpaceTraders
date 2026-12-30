@@ -75,6 +75,10 @@ PERMANENT_ERROR_CODES: frozenset[int] = frozenset({
 })
 
 
+#: MarketTradeInsufficientCreditsError: permanent for the same request, but the credits come back.
+INSUFFICIENT_CREDITS = 4600
+
+
 #: Answers that say the server (or a proxy on the way) is busy or down, not that the request is wrong.
 TRANSIENT_STATUSES: frozenset[int] = frozenset({429, 502, 503, 504})
 

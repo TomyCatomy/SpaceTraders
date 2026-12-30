@@ -73,6 +73,14 @@ def test_a_member_without_a_sale_leaves_and_its_system_gets_none_in_its_place():
     assert target(trade, progress.markets["X1-A"]) == 1 and manage(markets, progress, CFG) == []
 
 
+def test_a_system_left_with_no_trader_still_takes_one():
+    _, trade, progress, markets = stale(1800, {"T-9"})
+    progress.markets["X1-A"] = SystemMarket(size=3)
+    trade.released, trade.pool, trade.spare = False, None, ["T-1", "T-2"]
+    [action] = manage(markets, progress, CFG)
+    assert trade.dry and action.command.ships == {"ship": ["T-1"]}
+
+
 def test_new_members_loaded_ones_and_a_quiet_ledger_release_nothing():
     assert stale(1799, {"T-1"})[0] == []
     assert stale(1800, {"T-1"}, cargo=5)[0] == []

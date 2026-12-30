@@ -26,11 +26,13 @@ async def test_it_is_an_amount_per_ship_defined_and_removed_over_hq():
     async with running_hq(with_budget=True) as hq:
         client = HqClient("http://hq", transport=httpx.ASGITransport(app=hq.app))
         for ships in (2, 5, 4):  # bought, then scrapped
-            await keep_fuel_budget(client, 1_000, ships)
+            await keep_fuel_budget(client, 1_000, ships, 100_000)
             spec = hq.budget.specs["fuel"]
             assert (spec.target, spec.funding, spec.routes) == (ships * 1_000, 10, [])
-        await keep_fuel_budget(client, 0, 4)
-        await keep_fuel_budget(client, 0, 4)  # none to remove: fine
+        await keep_fuel_budget(client, 1_000, 21, 22_535)  # a poor agent keeps the rest to trade with
+        assert hq.budget.specs["fuel"].target == 5_633
+        await keep_fuel_budget(client, 0, 4, 100_000)
+        await keep_fuel_budget(client, 0, 4, 100_000)  # none to remove: fine
         assert hq.budget.specs == {}
         await client.close()
 
