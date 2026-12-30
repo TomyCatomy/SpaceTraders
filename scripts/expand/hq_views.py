@@ -76,6 +76,15 @@ class IntraRoutes(BaseModel):
     routes: list[IntraRoute]
 
 
+class TradeTotals(BaseModel):
+    net: int
+
+
+class Trades(BaseModel):
+    """`GET /trades`."""
+    totals: TradeTotals
+
+
 class Connection(BaseModel):
     gate: str
 

@@ -31,6 +31,10 @@ class Growth(BaseModel):
     candidates: list[Candidate] = []
     ranked_at: datetime | None = None
     probe_cap: int | None = None  # the exploration's `max_spend` now
+    floor_dropped_at: datetime | None = None  # rule 3's last drop (the top-up moves the budget's `dropped_at` too)
+    topup_at: datetime | None = None  # the earnings up to here have been topped up from (topup.py)
+    extra: int = 0  # the top-up's money in the explore budget's drop, unspent
+    extra_given: int = 0  # ... as it was after the last top-up
     shuttle_wanted: bool | None = None  # rule 2 is still to be done (None: not looked yet)
     freighter_at: datetime | None = None  # when the first freighter was seen bought: rule 2 goes, shuttles are sold
     shed_at: datetime | None = None  # when shuttles were last sold

@@ -50,7 +50,7 @@ class ExpandController(ScriptController):
         self.progress.idle_since = idle_since(look, self.progress)
         hq, progress, cfg = self.rt.hq, self.progress, self.cfg
         # before decide: it sets the claim limit and what exploring may spend
-        for action in await grow(hq, look, progress, cfg, self._haul_record()):
+        for action in await grow(hq, look, progress, cfg, self._haul_record(), self.save):
             await self.apply(action, look.now)
         for action in decide(look, self.progress, self.cfg):
             await self.apply(action, look.now)

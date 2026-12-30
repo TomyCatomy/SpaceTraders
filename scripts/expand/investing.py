@@ -1,11 +1,12 @@
 """The tick's investment steps (growth/), once the gate is complete. One HQ cannot answer is left out this tick."""
 import logging
+from collections.abc import Callable
 from pathlib import Path
 
 from scripts.common.actions import Action
 from scripts.common.api import HqUnavailable
 from scripts.expand.config import ExpandConfig
-from scripts.expand.growth import buy_freighters, drop_explore, keep_yard_prices, shed_shuttles, watch
+from scripts.expand.growth import buy_freighters, drop_explore, keep_yard_prices, shed_shuttles, top_up, watch
 from scripts.expand.hq import ExpandHq
 from scripts.expand.look import Look
 from scripts.expand.progress import ExpandProgress
@@ -13,15 +14,21 @@ from scripts.expand.progress import ExpandProgress
 log = logging.getLogger("expand")
 
 
-async def grow(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandConfig, haul: Path) -> list[Action]:
-    """Measure the freighters, settle the mode and set exploring's cap."""
+async def grow(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandConfig, haul: Path,
+               save: Callable[[], None]) -> list[Action]:
+    """Measure the freighters, settle the mode, top up exploring and set its cap."""
     if not look.gate_complete:
         return []
     try:
-        return await watch(hq, look, progress, cfg, haul)
+        actions = await watch(hq, look, progress, cfg, haul)
     except HqUnavailable as error:
         log.warning("the freighters were not measured this tick: %s", error)
         return []
+    try:
+        return actions + await top_up(hq, look, progress, cfg, save)
+    except HqUnavailable as error:
+        log.warning("exploring was not topped up this tick: %s", error)
+        return actions
 
 
 async def shed(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> list[Action]:

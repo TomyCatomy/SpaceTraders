@@ -22,6 +22,7 @@ from scripts.expand.hq_views import (
     Route,
     Routes,
     SystemView,
+    Trades,
     Waterline,
 )
 
@@ -82,6 +83,10 @@ class ExpandHq(HqClient):
         linked system before it keeps the ones within, and the default of 2 takes twice as long."""
         return (await self._get("/prospects/trade", IntraRoutes, system=system, kind="intra", limit=50, speed=speed,
                                 cargo=cargo, fuel_capacity=fuel_capacity, max_age=max_age, max_jumps=1)).routes
+
+    async def trade_net(self, since: datetime) -> int:
+        """Sales less purchases of the trades completed since `since` (fuel and jumps apart)."""
+        return (await self._get("/trades", Trades, since=since.isoformat(), limit=0)).totals.net
 
     async def ledger_net(self, since: datetime | None = None,
                          without: tuple[str, ...] = ()) -> dict[str, tuple[int, int]]:

@@ -33,6 +33,14 @@ class BudgetState(BaseModel):
     balance: int | None = None  # what is left of this period's allowance
     drop: int = 0  # one-time cash not yet spent
     dropped_at: datetime | None = None
+    target: int = 0
+    held: int = 0  # goods aboard counted towards the target
+
+    @property
+    def cash_target(self) -> int:
+        """The credits it wants to hold."""
+        allowance = self.target if self.balance is None else self.balance
+        return max(0, allowance + self.drop - self.held)
 
 
 class DispatcherView(BaseModel):

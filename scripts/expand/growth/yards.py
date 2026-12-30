@@ -24,6 +24,14 @@ async def keep_yard_prices(hq: ExpandHq, look: Look, progress: ExpandProgress, c
     return actions + [_park(w) for w in empty[:max(0, PARKED - sum(r.startswith(RULE) for r in rules))]]
 
 
+async def seller_known(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> bool:
+    """A price was seen somewhere, or a known shipyard lists the freighter."""
+    if await hq.ship_type_prices(cfg.freighter_type):
+        return True
+    listed = any(cfg.freighter_type in f.shipyards for f in progress.systems.values())
+    return listed or bool(await _yards(hq, look, progress, cfg))
+
+
 async def _yards(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> list[str]:
     """The known shipyards that sell the freighter, home's first."""
     reached = [s for s, f in progress.systems.items() if f.reached and cfg.freighter_type in f.shipyards]

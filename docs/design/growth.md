@@ -22,6 +22,19 @@ Each hour the money goes, in this order (numbers: `growth_settings.py`):
    or its conditions do not hold, or a freighter exists) and the money is there, a one-time drop on the `explore` budget,
    at most one an hour. It only tops the unspent drop up to 100,000: what exploring cannot use does not pile up and hold
    the freighter back. A drop stays until spent.
+   **The top-up** (`growth/topup.py`, `explore_topup`, on): while no shipyard is known to sell `freighter_type` (no
+   price seen, no known yard lists it), once every `explore_refill` exploring also gets a drop of
+   `min(earned, leftover)`, on top of the 100,000 an hour and the 100,000 drop:
+   - `earned` = net of the trades completed (`GET /trades`) and contracts done since the last top-up (at most one
+     period back), less the FUEL bought, the jumps and the ships bought in it (exploring's probes and jumps among
+     them), plus what exploring spent of earlier top-ups (already paid for by earlier earnings). Never the change of
+     the credits: goods bought and not yet sold are no loss (`growth/earned.py`).
+   - `leftover` = credits less what every budget beside `expansion` (the one taking all cash left) wants to hold.
+   - An hour earning nothing gives nothing; a loss is not carried into the next hour.
+   - The window's end is saved before the drop is sent, so a restart never counts earnings twice (a crash in
+     between loses that top-up). Unspent top-ups stay in the drop; rule 3 counts only its own money in it.
+   - Halted: no top-up. Once a seller is known, what is unspent is taken back (the budget is removed and defined
+     again, so its hourly allowance is full once more), and exploring is as above, leaving the cash for the freighter.
 4. **A freighter**, when there is money for it (`growth/buy.py`, below).
 
 **After the first freighter** (seen in the fleet, or its purchase in the ledger; remembered as `growth.freighter_at`)

@@ -23,6 +23,10 @@ def group(net: int = 0, units: int = 0, **keys):
     return SimpleNamespace(keys=keys, net=net, units=units)
 
 
+def _at(drop_id: str) -> datetime:
+    return datetime.fromisoformat(drop_id.removeprefix("extra:").removeprefix("floor:"))
+
+
 class Hq:
     """The reads the investment rules make; `gates`: system -> the systems its gate leads to."""
 
@@ -32,11 +36,13 @@ class Hq:
         self.gates = gates or {"X1-H": ["X1-A"], "X1-A": ["X1-H"]}
         self.groups, self.rounds, self.waits, self.ops, self.rules = [], [], {}, {}, []
         self.ordered, self.removed, self.yards = set(), [], {}
+        self.traded, self.trade_windows, self.contracts = 0, [], []
         self.budgets_set, self.drops, self.balances, self.share, self.observed = {}, [], {}, 0.0, []
 
     async def set_budget(self, name, body):
         self.budgets_set[name] = body
         self.balances.setdefault(name, BudgetState(name=name, balance=body.get("target")))
+        self.balances[name] = self.balances[name].model_copy(update={"target": body.get("target", 0)})
 
     async def budgets(self):
         return list(self.balances.values())
@@ -45,13 +51,13 @@ class Hq:
         self.drops.append((name, amount, drop_id))
         old = self.balances[name]
         self.balances[name] = old.model_copy(update={"drop": old.drop + amount,
-                                                     "dropped_at": datetime.fromisoformat(drop_id)})
+                                                     "dropped_at": _at(drop_id)})
 
     async def request_share(self, minutes):
         return self.share
 
     async def ship_type_prices(self, ship_type):
-        return [SimpleNamespace(purchase_price=self.price)]
+        return [SimpleNamespace(purchase_price=self.price)] if self.price else []
 
     async def intra_routes(self, system, speed, cargo, fuel, max_age):
         return [route(system, self.profits[system])] if system in self.profits else []
@@ -82,6 +88,14 @@ class Hq:
 
     async def remove_budget(self, name):
         self.removed.append(name)
+        self.balances.pop(name, None)
+
+    async def trade_net(self, since):
+        self.trade_windows.append(since)
+        return self.traded
+
+    async def contract_outcomes(self):
+        return self.contracts
 
     async def shipyards(self, system):
         types = self.yards.get(system, {})
