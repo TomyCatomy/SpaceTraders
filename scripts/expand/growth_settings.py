@@ -14,9 +14,9 @@ class GrowthSettings:
     buy_per_hour: int = 3  # freighters bought an hour, at most: this many ...
     buy_share: float = 0.05  # ... or this share of the freighters owned, the higher
     far_jumps: int = 4  # systems this many jumps apart need not wait for each other's purchase
-    explore_budget: int = 50_000  # rule 1: what exploring may spend a period (probes and their jumps) ...
+    explore_budget: int = 100_000 # rule 1: what exploring may spend a period (probes and their jumps) ...
     explore_refill: float = 3600.0  # ... topped up again this often
-    explore_drop: int = 50_000  # rule 3: given to exploring once, on top
+    explore_drop: int = 100_000 # rule 3: given to exploring once, on top
     drop_interval: float = 3600.0  # ... at most this often
     shuttle_interval: float = 3600.0  # rule 2: at most one small trader bought in this long
     request_limit: float = 0.9  # ... none above this share of the request limit, and above it shuttles are sold

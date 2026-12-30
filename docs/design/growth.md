@@ -8,9 +8,9 @@ still loads).
 
 Each hour the money goes, in this order (numbers: `growth_settings.py`):
 
-1. **Exploring, 50,000 an hour** (`growth/explore_budget.py`): the `explore` budget, target `explore_budget`, refilled
+1. **Exploring, 100,000 an hour** (`growth/explore_budget.py`): the `explore` budget, target `explore_budget`, refilled
    every `explore_refill` (3600 s). Only probe purchases (`ship:SHIP_PROBE:`) and the jumps of ships without a hold
-   (`jump:probe:`, the exploring ones) are routed to it. Each period it is topped up back to 50,000: nothing piles up.
+   (`jump:probe:`, the exploring ones) are routed to it. Each period it is topped up back to 100,000: nothing piles up.
    It is filled after the fuel and trading budgets and ahead of the savings. The exploration's `max_spend` (the most it
    may have spent in all) is set to what it has spent plus what the budget has left. Jumps are never held back (they
    borrow from any budget); they use up the allowance, so less is left for probes.
@@ -18,9 +18,9 @@ Each hour the money goes, in this order (numbers: `growth_settings.py`):
    when no small trader is idle (none without a sale for 30 min, no spare hauler), another would not be either (a system
    with none, or whose completed rounds ask for one more, with a route that repays it), the requests of the last hour
    are under 90% of the limit, and none was bought in the last hour. `buy_traders: false` turns it off.
-3. **Exploring, another 50,000** (`growth/drop.py`): once rule 2 has nothing left to do (a shuttle was bought this hour,
+3. **Exploring, another 100,000** (`growth/drop.py`): once rule 2 has nothing left to do (a shuttle was bought this hour,
    or its conditions do not hold, or a freighter exists) and the money is there, a one-time drop on the `explore` budget,
-   at most one an hour. It only tops the unspent drop up to 50,000: what exploring cannot use does not pile up and hold
+   at most one an hour. It only tops the unspent drop up to 100,000: what exploring cannot use does not pile up and hold
    the freighter back. A drop stays until spent.
 4. **A freighter**, when there is money for it (`growth/buy.py`, below).
 
