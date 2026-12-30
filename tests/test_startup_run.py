@@ -39,7 +39,8 @@ async def test_a_new_agent_runs_to_a_complete_gate(tmp_path):
 
     assert progress.phase is Phase.DONE and progress.finished_at is not None
     fuel = Budget(store.engine, server.clock).specs["fuel"]
-    assert fuel.target == run.config.fuel_per_ship * len(server.ships)
+    assert fuel.target == sum(run.config.fuel_per_probe if s.frame == "FRAME_PROBE" else run.config.fuel_per_ship
+                              for s in server.ships.values())
     assert any(d.key.startswith("buy:") and "a new operation" in d.text and d.ok for d in progress.decisions)  # TRADE
     pool = next(o for o in store.load() if o.kind == "multi_ship" and o.template.kind == "trade")
     labelled = {i for i, r in next(s for s in store.load() if s.kind == "dispatcher").operations.items()

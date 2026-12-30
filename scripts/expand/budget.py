@@ -12,7 +12,7 @@ import logging
 
 from scripts.common.api import HqUnavailable
 from scripts.common.earning import ship_fund
-from scripts.common.fuel_budget import keep_fuel_budget
+from scripts.common.fuel_budget import fuel_target, keep_fuel_budget
 from scripts.expand.config import ExpandConfig
 from scripts.expand.hq import ExpandHq
 from scripts.expand.look import Look
@@ -51,10 +51,10 @@ async def _set(hq: ExpandHq, name: str, body: dict) -> None:
         log.warning("%s budget: %s", name, error)
 
 
-async def _fuel(hq: ExpandHq, ships: int, cfg: ExpandConfig) -> None:
+async def _fuel(hq: ExpandHq, look: Look, cfg: ExpandConfig) -> None:
     """The fuel budget, the startup run's taken over; it stays when this run ends."""
     try:
-        await keep_fuel_budget(hq, cfg.fuel_per_ship, ships)
+        await keep_fuel_budget(hq, fuel_target(cfg, look.ships, look.owned, cfg.haul_settings()))
     except HqUnavailable as error:
         log.warning("fuel budget: %s", error)
 
@@ -63,7 +63,7 @@ async def keep_budgets(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: 
     """Before the tick's purchases are ordered, so they find their money. Never before the gate: the ship fund is
     the startup run's until then."""
     if look.gate_complete:
-        await _fuel(hq, look.owned, cfg)
+        await _fuel(hq, look, cfg)
         await _set(hq, ship_fund.NAME, fund_body(progress.ship_fund, cfg, progress.freighter_fund))
         await _set(hq, NAME, expansion_body(look.credits))
 

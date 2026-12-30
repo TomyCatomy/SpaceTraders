@@ -2,7 +2,8 @@
 import logging
 
 from scripts.common.api import DispatcherView, HqUnavailable
-from scripts.common.fuel_budget import keep_fuel_budget
+from scripts.common.fuel_budget import fuel_target, keep_fuel_budget
+from scripts.common.haul import HaulConfig
 from scripts.common.runtime import HqRuntime
 from scripts.startup import trade_budget
 from scripts.startup.config import StartupConfig
@@ -73,6 +74,7 @@ async def _build(rt: HqRuntime, snap: Snapshot, cfg: StartupConfig | None, phase
         classes = obs.classes()
         obs.sites = await site_views(rt.hq, obs.system, cfg, crews_of(classes, cfg), classes.get(SURVEYORS, []))
     if cfg is not None:  # before the room is read: what it holds is no ship's
-        await keep_fuel_budget(rt.hq, cfg.fuel_per_ship, agent.agent.shipCount)
+        target = fuel_target(cfg, list(obs.ships.values()), agent.agent.shipCount, HaulConfig())
+        await keep_fuel_budget(rt.hq, target)
     obs.ship_room = await trade_budget.ship_room(rt.hq, obs, cfg)
     return obs
