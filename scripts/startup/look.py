@@ -73,6 +73,6 @@ async def _build(rt: HqRuntime, snap: Snapshot, cfg: StartupConfig | None, phase
         classes = obs.classes()
         obs.sites = await site_views(rt.hq, obs.system, cfg, crews_of(classes, cfg), classes.get(SURVEYORS, []))
     if cfg is not None:  # before the room is read: what it holds is no ship's
-        await keep_fuel_budget(rt.hq, cfg.fuel_per_ship, agent.agent.shipCount, agent.agent.credits)
+        await keep_fuel_budget(rt.hq, cfg.fuel_per_ship, agent.agent.shipCount)
     obs.ship_room = await trade_budget.ship_room(rt.hq, obs, cfg)
     return obs

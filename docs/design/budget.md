@@ -134,8 +134,7 @@ listed price. This budget is what trading and contracts have set aside for them.
 again; they stay until removed, also when whoever defined them is gone.
 
 It also defines `fuel` (`scripts/common/fuel_budget.py`): `fuel_per_ship` (1,000; 0 removes it) x the ships the agent
-owns (`Agent.shipCount`: all of them, probes too), but at most a quarter of the credits (else a poor agent's traders had nothing to buy
-with), set every tick by the startup run and, after the gate, by
+owns (`Agent.shipCount`: all of them, probes too, no cap), set every tick by the startup run and, after the gate, by
 the expand run (each has the setting in its own config). No
 routes and `funding` 10, so it is filled first and no request draws from it. Refuels and FUEL bought into the hold never
 ask the budget, so they can spend it.

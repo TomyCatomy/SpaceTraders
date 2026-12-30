@@ -51,10 +51,10 @@ async def _set(hq: ExpandHq, name: str, body: dict) -> None:
         log.warning("%s budget: %s", name, error)
 
 
-async def _fuel(hq: ExpandHq, look: Look, cfg: ExpandConfig) -> None:
+async def _fuel(hq: ExpandHq, ships: int, cfg: ExpandConfig) -> None:
     """The fuel budget, the startup run's taken over; it stays when this run ends."""
     try:
-        await keep_fuel_budget(hq, cfg.fuel_per_ship, look.owned, look.credits)
+        await keep_fuel_budget(hq, cfg.fuel_per_ship, ships)
     except HqUnavailable as error:
         log.warning("fuel budget: %s", error)
 
@@ -63,7 +63,7 @@ async def keep_budgets(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: 
     """Before the tick's purchases are ordered, so they find their money. Never before the gate: the ship fund is
     the startup run's until then."""
     if look.gate_complete:
-        await _fuel(hq, look, cfg)
+        await _fuel(hq, look.owned, cfg)
         await _set(hq, ship_fund.NAME, fund_body(progress.ship_fund, cfg, progress.freighter_fund))
         await _set(hq, NAME, expansion_body(look.credits))
 
