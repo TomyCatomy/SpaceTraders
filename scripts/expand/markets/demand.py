@@ -11,7 +11,7 @@ def note_demand(markets: Markets, progress: ExpandProgress, cfg: ExpandConfig, s
     `claim_backlog_rate` and no ship there or coming."""
     look, haul = markets.look, cfg.haul_settings()
     progress.idle_traders = sum(
-        s.symbol not in sold | look.held and not haulable(s.symbol, s.role, s.cargo_capacity, haul)
+        s.symbol not in sold | look.held | set(progress.growth.selling) and not haulable(s.symbol, s.role, s.cargo_capacity, haul)
         for s in haulers(look, cfg))
     read = {name for name, found in progress.systems.items() if found.read}
     waiting = [t for t in markets.systems.values() if t.system in read and t.quote >= cfg.claim_backlog_rate

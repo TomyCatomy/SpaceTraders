@@ -5,8 +5,9 @@ Each tick: `look` reads the pools, the spare haulers and each system's best rout
 exploration's probes keep fresh); `pools` sizes each pool from its completed rounds and moves ships into and out of
 it (size: `resize`, from current prices and measured rounds); `stale` releases members that sold nothing lately;
 `acquire` gets ships for the systems that want more (idle haulers jumped in, several at once, else one bought where
-price plus the way there is lowest); `takeover` keeps the budgets and ends what the startup run left.
-Submodules: `look`, `look_types`, `values`, `busy`, `paths`, `pools`, `resize`, `stale`, `demand`, `acquire`,
+price plus the way there is lowest, when `shuttle` allows); `takeover` keeps the budgets and ends what the startup
+run left.
+Submodules: `look`, `look_types`, `values`, `busy`, `paths`, `pools`, `resize`, `stale`, `demand`, `acquire`, `shuttle`,
 `idle`, `depth`, `takeover`, `transports` (the running extraction's).
 """
 from scripts.common.actions import Action

@@ -28,6 +28,14 @@ before it asks:
 - `spent(key, amount)` after the purchase (the credits left the account, so the reservation shrinks);
   `release(key)` when done.
 
+## A budget's own money (`refill.py`)
+
+A budget beside the default one may hold an allowance instead of a standing target: with `refill_seconds` (0, the
+default: at once) its `balance` is topped up to the target once a period, never above. A one-time `drop`
+(`POST /budget/budgets/{name}/drops`) adds cash on top, above the target too, until spent. `Budget.spent` takes a
+payment out of the request's first budget when that one has either (balance first, then drop). Both are kept in the
+stored spec, so they survive a restart and a redefinition; a spec stored without them is an immediate one.
+
 ## Ranking (`runtime/budget/ranking.py`, pure)
 
 1. CONTRACT: the remaining goods of accepted contracts. Payment is near certain (contracts are always accepted,

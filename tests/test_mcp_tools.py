@@ -12,7 +12,7 @@ EXPECTED_TOOLS = {
     "earnings_rates", "ledger", "trades", "outcomes", "price_history", "api_usage", "trading_settings",
     "set_trading_settings",
                   "market", "markets", "construction", "supply_chain", "budgets", "set_budget", "delete_budget",
-                  "cancel_funding"}
+                  "drop_cash", "cancel_funding"}
 
 
 async def test_the_tool_set_and_descriptions():

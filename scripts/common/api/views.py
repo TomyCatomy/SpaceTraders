@@ -27,6 +27,14 @@ class ShipInfo(BaseModel):
         return any(m.startswith("MOUNT_SURVEYOR") for m in self.mounts)
 
 
+class BudgetState(BaseModel):
+    """What `GET /budget/budgets` says of a budget's own money."""
+    name: str
+    balance: int | None = None  # what is left of this period's allowance
+    drop: int = 0  # one-time cash not yet spent
+    dropped_at: datetime | None = None
+
+
 class DispatcherView(BaseModel):
     """`GET /observation`."""
     scanned_at: datetime | None

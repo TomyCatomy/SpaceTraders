@@ -25,6 +25,20 @@ async def test_a_budget_is_created_replaced_listed_and_removed():
         assert [s["name"] for s in left.json()] == ["trading"]
 
 
+async def test_an_allowance_and_a_drop_show_like_the_other_fields_and_a_replacement_keeps_them():
+    async with running_hq(with_budget=True) as hq:
+        body = {"target": 50_000, "refill_seconds": 3600}
+        made = (await hq.http.put("/budget/budgets/explore", json=body)).json()
+        assert (made["refill_seconds"], made["balance"], made["drop"]) == (3600, 50_000, 0)
+        for _ in range(2):  # the same drop sent again adds nothing
+            dropped = await hq.http.post("/budget/budgets/explore/drops", json={"amount": 9_000, "id": "a"})
+        assert dropped.json()["drop"] == 9_000 and dropped.json()["dropped_at"]
+        replaced = (await hq.http.put("/budget/budgets/explore", json=body)).json()
+        assert (replaced["balance"], replaced["drop"]) == (50_000, 9_000)
+        missing = await hq.http.post("/budget/budgets/nope/drops", json={"amount": 1, "id": "a"})
+        assert missing.status_code == 404 and missing.json()["code"] == "no_budget"
+
+
 async def test_refusals_have_the_uniform_error_shape():
     async with running_hq() as hq:
         assert (await hq.http.put("/budget/budgets/x", json=TRADING)).json()["code"] == "budget_unavailable"

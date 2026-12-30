@@ -20,9 +20,13 @@ def load_specs(engine: Engine) -> dict[str, BudgetSpec]:
         return {r.name: BudgetSpec.model_validate_json(r.spec) for r in session.scalars(select(SpecRow))}
 
 
+def spec_row(spec: BudgetSpec) -> SpecRow:
+    return SpecRow(name=spec.name, spec=spec.model_dump_json())
+
+
 def save_spec(engine: Engine, spec: BudgetSpec) -> None:
     with Session(engine) as session, session.begin():
-        session.merge(SpecRow(name=spec.name, spec=spec.model_dump_json()))
+        session.merge(spec_row(spec))
 
 
 def delete_spec(engine: Engine, name: str) -> None:

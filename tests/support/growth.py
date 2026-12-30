@@ -2,7 +2,7 @@
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
-from scripts.common.api import ShipInfo
+from scripts.common.api import BudgetState, ShipInfo
 from scripts.common.haul.record import Haul, State
 from scripts.common.progress import save_record
 from scripts.expand import ExpandConfig, ExpandProgress
@@ -32,6 +32,23 @@ class Hq:
         self.gates = gates or {"X1-H": ["X1-A"], "X1-A": ["X1-H"]}
         self.groups, self.rounds, self.waits, self.ops, self.rules = [], [], {}, {}, []
         self.ordered, self.removed, self.yards = set(), [], {}
+        self.budgets_set, self.drops, self.balances, self.share, self.observed = {}, [], {}, 0.0, []
+
+    async def set_budget(self, name, body):
+        self.budgets_set[name] = body
+        self.balances.setdefault(name, BudgetState(name=name, balance=body.get("target")))
+
+    async def budgets(self):
+        return list(self.balances.values())
+
+    async def drop_cash(self, name, amount, drop_id):
+        self.drops.append((name, amount, drop_id))
+        old = self.balances[name]
+        self.balances[name] = old.model_copy(update={"drop": old.drop + amount,
+                                                     "dropped_at": datetime.fromisoformat(drop_id)})
+
+    async def request_share(self, minutes):
+        return self.share
 
     async def ship_type_prices(self, ship_type):
         return [SimpleNamespace(purchase_price=self.price)]
@@ -61,7 +78,7 @@ class Hq:
         return self.ops.get(kind, [])
 
     async def observation(self):
-        return SimpleNamespace(policy={"rules": self.rules, "rescan_seconds": 600})
+        return SimpleNamespace(policy={"rules": self.rules, "rescan_seconds": 600}, actors=self.observed)
 
     async def remove_budget(self, name):
         self.removed.append(name)

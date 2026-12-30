@@ -1,4 +1,6 @@
 """Additional budgets beside the default one: a target, routing rules, ranks, and whether goods aboard count."""
+from datetime import datetime
+
 from pydantic import BaseModel, Field
 
 from runtime.budget.kinds import ClaimKind
@@ -25,10 +27,17 @@ class BudgetSpec(BaseModel):
     cargo_kinds: list[str] = []  # opt in: goods aboard that these actors' kinds bought count towards the target
     profit_cargo_kinds: list[str] = []  # ... and these, load by load, only where their destination pays more
     held: int = 0  # the value of the goods counted (cargo.py)
+    refill_seconds: float = Field(default=0, ge=0)  # the target is topped up this often (0: at once), see refill.py
+    balance: int | None = None  # what is left of this period's target (None: no period)
+    refilled_at: datetime | None = None  # when this period began
+    drop: int = 0  # one-time cash not yet spent, on top of the target
+    drop_id: str | None = None  # the latest drop, so sending it again adds nothing
+    dropped_at: datetime | None = None
 
     @property
     def cash_target(self) -> int:
-        return max(0, self.target - self.held)
+        allowance = self.target if self.balance is None else self.balance
+        return max(0, allowance + self.drop - self.held)
 
     def route(self, kind: ClaimKind, key: str) -> Route | None:
         return next((r for r in self.routes if r.kind is kind and key.startswith(r.key_prefix)), None)

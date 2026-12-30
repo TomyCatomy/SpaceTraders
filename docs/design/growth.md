@@ -4,13 +4,53 @@ Built in `scripts/expand/growth/` (numbers: `scripts/expand/growth_settings.py`,
 Freighters are always on: the old `trade`, `haul` and `freighters` settings are gone (an old `--config` that has them
 still loads).
 
+## The rules, in order of money
+
+Each hour the money goes, in this order (numbers: `growth_settings.py`):
+
+1. **Exploring, 50,000 an hour** (`growth/explore_budget.py`): the `explore` budget, target `explore_budget`, refilled
+   every `explore_refill` (3600 s). Only probe purchases (`ship:SHIP_PROBE:`) and the jumps of ships without a hold
+   (`jump:probe:`, the exploring ones) are routed to it. Each period it is topped up back to 50,000: nothing piles up.
+   It is filled after the fuel and trading budgets and ahead of the savings. The exploration's `max_spend` (the most it
+   may have spent in all) is set to what it has spent plus what the budget has left. Jumps are never held back (they
+   borrow from any budget); they use up the allowance, so less is left for probes.
+2. **Shuttles, until the first freighter** (`markets/shuttle.py`, `markets/acquire.py`): one `trader_type` is bought
+   when no small trader is idle (none without a sale for 30 min, no spare hauler), another would not be either (a system
+   with none, or whose completed rounds ask for one more, with a route that repays it), the requests of the last hour
+   are under 90% of the limit, and none was bought in the last hour. `buy_traders: false` turns it off.
+3. **Exploring, another 50,000** (`growth/drop.py`): once rule 2 has nothing left to do (a shuttle was bought this hour,
+   or its conditions do not hold, or a freighter exists) and the money is there, a one-time drop on the `explore` budget,
+   at most one an hour. It only tops the unspent drop up to 50,000: what exploring cannot use does not pile up and hold
+   the freighter back. A drop stays until spent.
+4. **A freighter**, when there is money for it (`growth/buy.py`, below).
+
+**After the first freighter** (seen in the fleet, or its purchase in the ledger; remembered as `growth.freighter_at`)
+rule 2 is gone and this takes its place (`growth/shed.py`): when the requests of the last hour are above 90% of the
+limit, 2 shuttles are sold, and then none for an hour. "Sell" is scrapping: a shuttle leaves its trade pool once its
+trade is done, sells what it holds and is scrapped (`growth/sell.py`; held ones are left alone, the command ship,
+freighters and extractors never go). Trading shuttles go first. A shuttle doing contracts goes only when no other is
+left, and the contract task (its rules and operations, `growth/contracts.py`) ends with it; if the command ship does the
+contracts, they end at the next time the rule fires with no shuttle left. The command ship is never scrapped.
+
+The request share is `GET /requests/summary` over 60 min (`request_window`): requests per minute against the sustained
+limit of 2 a second (the burst pool can push it above 100%).
+
+### The budget entity
+
+A budget (`PUT /budget/budgets/{name}`, `runtime/budget/refill.py`) has `refill_seconds` (0, the default: the target is
+there again at once, as before). With a period, `balance` is what is left of this period's target. `POST
+/budget/budgets/{name}/drops` (`amount`, `id`) gives one-time cash on top (`drop`), even above the target; the same
+`id` again adds nothing. A payment (`spent`) uses the balance first, then the drop (without a period, the drop).
+`balance`, `refilled_at`, `drop`, `dropped_at` are stored with the budget, survive a restart and a redefinition, and are
+listed by `GET /budget/budgets`.
+
 ## Three modes, looked at every tick
 
 | Mode | When | What is invested |
 |---|---|---|
-| buy | otherwise | freighters; exploring keeps its hourly allowance (`explore_while_buying`) |
-| explore | profit per freighter ship-hour of the last 4 h is 40% or more below the best 4 h window | exploring only; back to buying once it recovers to within 40% |
-| halt | 20% or more of the freighters are idle, or their requests wait over 2 min on average, or another freighter would not pay back before the reset | nothing: no freighter, no probe, no new system claimed |
+| buy | otherwise | the four rules above |
+| explore | profit per freighter ship-hour of the last 4 h is 40% or more below the best 4 h window | rules 1 to 3, no freighter; back to buying once it recovers to within 40% |
+| halt | 20% or more of the freighters are idle, or their requests wait over 2 min on average, or another freighter would not pay back before the reset | nothing: no freighter, no probe (`max_spend` held at what is spent), no drop, no new system claimed |
 
 - **Profit per freighter ship-hour**: completed hauls' profit (`haul.json`) finished in the window, over the ship-hours
   of the freighters owned (sampled each tick; a gap over 10 min, a script that did not run, counts 10 min). Nothing is
@@ -34,20 +74,3 @@ without a purchase (ledger `SHIP_PURCHASE`) is forgotten after `retry_seconds`.
 `yards.py` reads the freighter price again every 15 min at yards where one of our ships is, and parks an idle probe (a
 `expand-yard-WAYPOINT` rule, at most 5) at the others; `POST /ships/buy` then picks the cheapest yard counting the way.
 
-## Exploring's allowance (`allowance.py`)
-
-Probes bought and exploring probes' jumps of the last hour may come to `max(2,000,000, 5% of the credits)`. It is set
-as the exploration's `max_spend` (the most it may have spent in all; `actors/explore/purchases.py`). In halt it is what
-has been spent, so no probe is ordered, and `claims.py` pauses new claims. In explore mode the claim backlog rule
-(read systems waiting for a ship) does not pause claims: new systems are what is wanted.
-
-## Shuttles and contracts (`cut.py`)
-
-Until then the startup run's contracts and the trade pools go on. Once 2 h of freighter data exist and the freighters'
-completed haul profit of the last 2 h is above the shuttles' completed trade rounds of the same time (the command
-ship's and contract payments are not counted), for good: the contract rules are deleted, the `contract` and `trade`
-operations and the `expand:to:` jumps stopped, every shuttle (hold under `min_cargo`, not the command ship, not an
-extractor) scrapped once free, and the `trading` budget removed. `command.py` then adds no contract rule and the
-trading step no longer runs. This covers the startup run's `startup-contract` and any
-`expand-contract` rule. The command ship is left idle where it is (its pool is stopped), which the decision log and the
-report say. No shuttle is bought (`buy_traders` false).

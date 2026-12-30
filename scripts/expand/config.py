@@ -9,7 +9,8 @@ from scripts.expand.growth_settings import GrowthSettings
 from scripts.expand.tier_settings import TierSettings
 
 # Keys of the removed pause rules and system cap: a run's old --config still loads.
-RETIRED = ("reserve_seconds", "require_earning", "max_systems", "trader_estimate", "trade", "haul", "freighters")
+RETIRED = ("reserve_seconds", "require_earning", "max_systems", "trader_estimate", "trade", "haul", "freighters",
+           "explore_floor", "explore_share", "explore_while_buying", "cut_window")
 
 
 @dataclass(frozen=True)
@@ -30,9 +31,9 @@ class ExpandConfig(CommandSettings, UsageSettings, GrowthSettings):
     sample_every: float = 600.0  # a credits sample in the report this often
     survey_every: float = 1800.0  # what the systems hold is read again this often
     rescan_seconds: float = 600.0  # the dispatcher's rescan period, if the database has no dispatcher yet
-    # Shuttles spent most of the request budget (the binding limit), so no small traders are bought: the ones we own
-    # still trade and move. Freighters are bought instead (freighters.py) and hauled with.
-    buy_traders: bool = False
+    # Small traders are bought only until the first freighter (rule 2, markets/shuttle.py); later they are only sold,
+    # as they spend most of the request budget (growth/shed.py). False: none bought.
+    buy_traders: bool = True
     trader_type: str = "SHIP_LIGHT_SHUTTLE"  # the small trader `buy_traders` buys
     trader_cargo: int = 40  # the route quote's ship while we own no hauler to copy it from
     trader_fuel: int = 300

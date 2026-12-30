@@ -1,4 +1,4 @@
-"""Each tick: measure the freighters, settle the mode, and set what exploring may spend."""
+"""Each tick: measure the freighters, note the first one, settle the mode, and set what exploring may spend."""
 import logging
 from pathlib import Path
 
@@ -7,8 +7,8 @@ from scripts.common.api import HqUnavailable
 from scripts.common.earning.reset import hours_left
 from scripts.common.haul import load_record
 from scripts.expand.config import ExpandConfig
-from scripts.expand.growth.allowance import probe_cap
 from scripts.expand.growth.buy import owned
+from scripts.expand.growth.explore_budget import probe_cap
 from scripts.expand.growth.metrics import add_sample, per_ship_hour
 from scripts.expand.growth.verdict import Metrics, verdict
 from scripts.expand.hq import ExpandHq
@@ -23,6 +23,8 @@ MIN_DATA = 3600.0  # seconds measured before the rate judges a payback
 async def watch(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandConfig, haul: Path) -> list[Action]:
     g = progress.growth
     ships = owned(look, cfg)
+    if g.freighter_at is None and (ships or await _freighter_bought(hq, cfg)):
+        g.freighter_at = look.now
     _busy(g, look, ships, cfg)
     g.covered += add_sample(g.samples, look.now, len(ships), cfg.profit_window)
     hauls = load_record(haul, look.now).hauls
@@ -39,6 +41,12 @@ async def watch(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandC
     g.mode, g.reason = mode, reason
     g.probe_cap = await probe_cap(hq, look, progress, cfg)
     return actions
+
+
+async def _freighter_bought(hq: ExpandHq, cfg: ExpandConfig) -> bool:
+    """One on its way counts too."""
+    groups = await hq.ledger_groups("kind", "good")
+    return any(x.keys["kind"] == "SHIP_PURCHASE" and x.keys["good"] == cfg.freighter_type and x.units for x in groups)
 
 
 def _busy(g, look: Look, ships: list, cfg: ExpandConfig) -> None:

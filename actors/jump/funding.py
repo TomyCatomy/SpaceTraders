@@ -1,7 +1,7 @@
 """JumpTo and the budget: the ANTIMATTER is a JUMP claim, asked before anything moves.
 
 The claim (`jump:hauler:{actor_id}` for a ship with a hold, else
-`jump:{actor_id}`) is routed like any other (runtime/budget/specs.py), so a budget can pay for jumps;
+`jump:probe:{actor_id}`) is routed like any other (runtime/budget/specs.py), so a budget can pay for jumps;
 without one the default budget ranks it first. Short of credits the ship waits where it is, at the gate it would jump
 from, and asks again; the claim is released once the jump is made (or found made), or when its owner ends.
 """
@@ -19,7 +19,7 @@ SCORE = 1.0  # ahead of ship purchases in a budget's queue (their scores are far
 
 
 def claim_key(s: JumpState) -> str:
-    return f"jump:hauler:{s.actor_id}" if s.hauls else f"jump:{s.actor_id}"
+    return f"jump:hauler:{s.actor_id}" if s.hauls else f"jump:probe:{s.actor_id}"
 
 
 def ask_for_jump(s: JumpState, ctx: StepContext, credits: int) -> bool:
@@ -35,4 +35,6 @@ def ask_for_jump(s: JumpState, ctx: StepContext, credits: int) -> bool:
 
 def release_claim(s: JumpState, ctx: StepContext) -> None:
     if ctx.budget is not None:
+        if s.antimatter is not None:
+            ctx.budget.spent(claim_key(s), s.antimatter)  # so a budget with an allowance knows it is used
         ctx.budget.release(claim_key(s))

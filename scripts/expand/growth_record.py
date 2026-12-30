@@ -31,5 +31,9 @@ class Growth(BaseModel):
     candidates: list[Candidate] = []
     ranked_at: datetime | None = None
     probe_cap: int | None = None  # the exploration's `max_spend` now
+    shuttle_wanted: bool | None = None  # rule 2 is still to be done (None: not looked yet)
+    freighter_at: datetime | None = None  # when the first freighter was seen bought: rule 2 goes, shuttles are sold
+    shed_at: datetime | None = None  # when shuttles were last sold
+    selling: list[str] = []  # the shuttles being sold, until they are gone
     yards_at: datetime | None = None
-    cut_at: datetime | None = None  # when shuttles and contracts were ended (for good)
+    cut_at: datetime | None = None  # when contracts were ended (for good)

@@ -3,7 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
-from hq.budget_bodies import BudgetBody
+from hq.budget_bodies import BudgetBody, DropBody
 from hq.deps import Services
 from hq.errors import HQError
 from hq.overview import credits_of
@@ -21,20 +21,29 @@ def _budget(hq: Services) -> Budget:
 @router.get("/budget/budgets", response_model=list[BudgetSpec])
 async def list_budgets(hq: Services) -> list[BudgetSpec]:
     """The budgets beside the default one, by name (the default budget `main` has the rest of the credits)."""
-    return sorted(_budget(hq).specs.values(), key=lambda s: s.name)
+    return sorted(_budget(hq).listed(), key=lambda s: s.name)
 
 
 @router.put("/budget/budgets/{name}", response_model=BudgetSpec)
 async def set_budget(hq: Services, name: str, body: BudgetBody) -> BudgetSpec:
     """Create budget `name`, or replace it whole. It is stored, so it holds its money after a restart. With no
-    `routes`, nothing may spend it. 422 `reserved_name` for `main`."""
+    `routes`, nothing may spend it. `refill_seconds`: the target is an allowance per period (what is left of it and
+    of drops stays when the budget is replaced). 422 `reserved_name` for `main`."""
     if name == MAIN:
         raise HQError(422, f"{MAIN!r} is the default budget: it cannot be redefined", "reserved_name")
     budget = _budget(hq)
     spec = BudgetSpec(name=name, **body.model_dump(exclude={"cargo"}))
     if body.cargo is not None:
         spec.held = _aboard(hq, spec, body)
-    budget.define(spec)
+    return budget.define(spec)
+
+
+@router.post("/budget/budgets/{name}/drops", response_model=BudgetSpec)
+async def drop_cash(hq: Services, name: str, body: DropBody) -> BudgetSpec:
+    """Give budget `name` cash once, on top of its target: it stays until spent. 404 `no_budget`."""
+    spec = _budget(hq).drop(name, body.amount, body.id)
+    if spec is None:
+        raise HQError(404, f"there is no budget {name!r}", "no_budget")
     return spec
 
 

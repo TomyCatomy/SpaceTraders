@@ -10,6 +10,7 @@ from scripts.common.api.events import HqEvents
 from scripts.common.api.reads import HqUnavailable
 from scripts.common.api.requests import request_of
 from scripts.common.api.results import ErrorKind, Result
+from scripts.common.api.views import BudgetState
 
 
 class HqClient(HqComputedReads):
@@ -49,6 +50,13 @@ class HqClient(HqComputedReads):
     async def set_budget(self, name: str, body: dict[str, Any]) -> None:
         """Create or replace budget `name` (PUT: safe to send again, so it is, every look)."""
         await self._write("PUT", f"/budget/budgets/{name}", json=body)
+
+    async def budgets(self) -> list[BudgetState]:
+        return await self._get("/budget/budgets", list[BudgetState])
+
+    async def drop_cash(self, name: str, amount: int, drop_id: str) -> None:
+        """One-time cash for budget `name` (the same `drop_id` again adds nothing, so it may be sent again)."""
+        await self._write("POST", f"/budget/budgets/{name}/drops", json={"amount": amount, "id": drop_id})
 
     async def remove_budget(self, name: str) -> None:
         """Remove budget `name`, if there is one."""

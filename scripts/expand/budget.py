@@ -1,5 +1,5 @@
-"""The two budgets of the exploring run, both filled after the fuel and trading budgets (the fuel budget, per ship
-owned, is kept up to date here too: common/fuel_budget.py).
+"""The savings and expansion budgets of the exploring run, both filled after the fuel and trading budgets and
+exploring's allowance (growth/explore_budget.py; the fuel budget, per ship owned, is kept here: common/fuel_budget.py).
 
 The piggy bank ("ships", the startup run's ship fund taken over) holds the price of the next freighter
 (`freighters.py`, `ExpandProgress.freighter_fund`) and of the small trader or the haulers' jumps `markets/acquire.py`
@@ -14,6 +14,7 @@ from scripts.common.api import HqUnavailable
 from scripts.common.earning import ship_fund
 from scripts.common.fuel_budget import keep_fuel_budget
 from scripts.expand.config import ExpandConfig
+from scripts.expand.growth import EXPLORE_BUDGET
 from scripts.expand.hq import ExpandHq
 from scripts.expand.look import Look
 from scripts.expand.progress import ExpandProgress
@@ -71,3 +72,4 @@ async def keep_budgets(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: 
 async def remove_budgets(hq: ExpandHq, cfg: ExpandConfig) -> None:
     await _set(hq, ship_fund.NAME, fund_body(0, cfg))
     await _set(hq, NAME, expansion_body(0))
+    await _set(hq, EXPLORE_BUDGET, {"target": 0})

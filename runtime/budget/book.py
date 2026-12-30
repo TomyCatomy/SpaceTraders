@@ -20,6 +20,7 @@ from runtime.budget import ranking
 from runtime.budget.extras import CANCELLED, BudgetExtras
 from runtime.budget.kinds import LAPSE, ClaimKind
 from runtime.budget.ranking import Claim
+from runtime.budget.stored import spec_row
 from runtime.budget.table import ClaimRow
 from runtime.clock import Clock
 
@@ -75,12 +76,19 @@ class Budget(BudgetExtras):
         return self._available(claims, mine, credits)
 
     def spent(self, key: str, amount: int) -> None:
-        """`amount` of the reservation was spent: it no longer holds those credits (they left the account)."""
+        """`amount` of the reservation was spent: it no longer holds those credits (they left the account), and a
+        budget with money of its own has that much less."""
         with Session(self.engine) as session, session.begin():
             row = session.get(ClaimRow, key)
-            if row is not None:
-                row.reserved = max(0, row.reserved - amount)
-                row.need = max(0, row.need - amount)
+            if row is None:
+                return
+            row.reserved = max(0, row.reserved - amount)
+            row.need = max(0, row.need - amount)
+            spec = self._paid_from(key, ClaimKind(row.kind), amount)
+            if spec is not None:
+                session.merge(spec_row(spec))
+        if spec is not None:
+            self.specs = {**self.specs, spec.name: spec}
 
     def release(self, key: str) -> None:
         with Session(self.engine) as session, session.begin():

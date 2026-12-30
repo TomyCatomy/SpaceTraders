@@ -25,7 +25,7 @@ from scripts.expand.markets.look import Markets, SystemTrade
 from scripts.expand.progress import SystemMarket
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
-CFG = ExpandConfig(buy_traders=True)  # off by default: freighters are bought instead
+CFG = ExpandConfig()
 
 
 class Hq:
@@ -43,6 +43,12 @@ class Hq:
 
     async def budget_room(self, key, kind):
         return self.room
+
+    async def request_share(self, minutes):
+        return 0.0
+
+    async def ledger_groups(self, *group_by, since=None):
+        return []
 
     async def set_budget(self, name, body):
         self.written.append((name, body["target"]))

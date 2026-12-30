@@ -14,8 +14,13 @@ class GrowthSettings:
     buy_per_hour: int = 3  # freighters bought an hour, at most: this many ...
     buy_share: float = 0.05  # ... or this share of the freighters owned, the higher
     far_jumps: int = 4  # systems this many jumps apart need not wait for each other's purchase
-    explore_floor: int = 2_000_000  # an hour of exploring may spend this ...
-    explore_share: float = 0.05  # ... or this share of the credits, the higher
-    explore_while_buying: bool = True  # exploring keeps that allowance while freighters are bought
-    cut_window: float = 7200.0  # shuttles go once freighters out-earned them over this long
+    explore_budget: int = 50_000  # rule 1: what exploring may spend a period (probes and their jumps) ...
+    explore_refill: float = 3600.0  # ... topped up again this often
+    explore_drop: int = 50_000  # rule 3: given to exploring once, on top
+    drop_interval: float = 3600.0  # ... at most this often
+    shuttle_interval: float = 3600.0  # rule 2: at most one small trader bought in this long
+    request_limit: float = 0.9  # ... none above this share of the request limit, and above it shuttles are sold
+    request_window: int = 60  # minutes the request share is read over
+    shed_count: int = 2  # shuttles sold at once ...
+    shed_dormant: float = 3600.0  # ... and then none for this long
     yard_refresh: float = 900.0  # freighter shipyards' prices are read again this often

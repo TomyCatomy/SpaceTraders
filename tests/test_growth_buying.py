@@ -6,7 +6,6 @@ from support.growth import CFG, NOW, Hq, freighter_fleet, group, look, progress,
 from scripts.expand import ExpandConfig
 from scripts.expand.budget import fund_body
 from scripts.expand.growth import buy_freighters, keep_yard_prices, note_order
-from scripts.expand.growth.allowance import probe_cap
 from scripts.expand.growth.pace import quota
 from scripts.expand.markets.look import haulers
 
@@ -77,20 +76,6 @@ async def test_one_that_would_not_pay_back_is_not_ordered():
     assert "pay back" in waiting[0].text
     state = progress()
     assert "saving" in (await buy_freighters(Hq(room=1_000), look(), state, CFG))[0].text
-
-
-async def test_exploring_may_spend_the_larger_of_two_million_and_five_percent_an_hour():
-    state, hq = progress(), Hq()
-    state.growth.mode = "explore"
-    hq.groups = [group(net=-500_000, kind="SHIP_PURCHASE", good="SHIP_PROBE", actor_kind="buy_ships"),
-                 group(net=-4_000_000, kind="SHIP_PURCHASE", good=CFG.freighter_type, actor_kind="buy_ships"),
-                 group(net=-100_000, kind="JUMP", good="ANTIMATTER", actor_kind="explore")]
-    assert await probe_cap(hq, look(credits=1_000_000), state, CFG) == 1_400_000
-    assert await probe_cap(hq, look(credits=100_000_000), state, CFG) == 4_400_000
-    state.growth.mode = "halt"
-    assert await probe_cap(hq, look(), state, CFG) == 0
-    state.growth.mode = "buy"
-    assert await probe_cap(hq, look(), state, ExpandConfig(explore_while_buying=False)) == 0
 
 
 async def test_yards_with_our_ship_are_read_again_and_others_get_a_probe():

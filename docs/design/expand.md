@@ -168,7 +168,7 @@ Once the gate is complete, each tick, for the home system and every claimed one:
   `move_stay_hours` less the jumps' time, it earns `move_margin` times their price more than it would where it is
   (where its own pool wants it), and was not jumped within `min_dwell`. Only a cargo ship being bought or handed over
   makes the others wait (`markets/busy.py`): probe orders do not;
-- with `buy_traders` (default false, see below), without an idle one a `trader_type` ship is bought (`buy_ships` with
+- until the first freighter (`buy_traders`, `markets/shuttle.py`: rule 2 of `growth.md`), without an idle one a `trader_type` ship is bought (`buy_ships` with
   delivery picks the yard where price plus the way there is lowest) only for a system with none, or one its completed
   rounds ask more for, only if it repays in time (the rule under "The budgets") and the piggy bank and the expansion
   budget cover it. Price estimates alone buy nothing.
@@ -193,12 +193,11 @@ on (its extraction too, with `scrap_extractors` false).
 
 ## Freighters (`growth/`) and hauling (`haul.py`)
 
-No small traders are bought (`buy_traders` false): the request limit (120/min) is what binds, shuttles spent most of
-it, and live a 490-hold freighter made 140,000-450,000 an hour against a shuttle's 43,000. The small haulers we own
-trade and move as above until the freighters out-earn them, when they are scrapped with the contracts.
-
-Freighters are always bought and hauled with; when, how many, what exploring may spend and when shuttles and
-contracts end: `growth.md`. Freighter money is saved in the piggy bank, which fills before the expansion budget.
+Small traders are bought only until the first freighter, and after it sold while the request limit is reached (the
+request limit, 120/min, is what binds: shuttles spent most of it, and live a 490-hold freighter made 140,000-450,000
+an hour against a shuttle's 43,000). Freighters are always bought and hauled with. The order in which exploring,
+shuttles and freighters get money, and the selling: `growth.md`. Freighter money is saved in the piggy bank, which
+fills after exploring's allowance and before the expansion budget.
 
 - **Hauling** (`haul.md`) runs as a task of the same process, on the same HQ, its record in `haul.json` next to
   `--report`, with no cap on the ships it takes; `haul_config` overrides `HaulConfig` fields.

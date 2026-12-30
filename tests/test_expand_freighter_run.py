@@ -1,5 +1,5 @@
-"""A fresh expand run by itself: it buys a bulk freighter, not a shuttle, has it brought to the system that pays it,
-and hauls with it beside the run."""
+"""A fresh expand run by itself: it buys a bulk freighter, has it brought to the system that pays it, and hauls with it
+beside the run."""
 import asyncio
 
 from support.expand import hooks, options
@@ -33,6 +33,6 @@ async def test_it_buys_a_freighter_and_hauls_with_it(tmp_path):
         await killed_when(hauled, run_expand, run, hook, server)
 
     freighters = server.ships_of_frame("FRAME_BULK_FREIGHTER")
-    assert freighters and not server.ships_of_frame("FRAME_SHUTTLE")
+    assert freighters and len(server.ships_of_frame("FRAME_SHUTTLE")) <= 1  # rule 2: before it, one an hour
     name = freighters[0].symbol
     assert not any(f"ship:{name}" in pool.claims() for pool in trade_pools(store))  # the pools leave it to hauling

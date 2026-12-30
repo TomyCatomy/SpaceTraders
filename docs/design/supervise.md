@@ -16,7 +16,7 @@ DONE once the server's reset time (`GET /`) has come: everything is stopped.
 - A process that ends is started again after 5 s, doubling to 5 min (reset by a run of 10 min). HQ is also restarted
   when `/health` fails 4 times in a row, after 5 min of grace.
 - Handover: the survey rules are deleted (extraction ends). Everything else is expand's (`expand.md`, `growth.md`):
-  watches, feeds, extraction; contracts and shuttles go on until the cut.
+  watches, feeds, extraction; contracts and shuttles go on until shuttles are sold (`growth.md`).
 - Output of each process: `DIR/logs/NAME.log`.
 - Resume: run the same command again. Processes an earlier supervisor left running (recorded pids whose command line
   is still the same) are ended first. A lock file keeps two supervisors apart. Ctrl-C or SIGTERM stops the children

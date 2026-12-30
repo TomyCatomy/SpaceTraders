@@ -1,7 +1,6 @@
-"""More traders for the systems that want them: idle haulers first (`idle.py`, several at once), else (`buy_traders`,
-off by default) one bought, only
-for a system's first or one its completed rounds ask for, only if it earns its cost back soon enough
-(`depth.repays`) and jumping an idle one there is not cheaper. Price estimates alone buy nothing."""
+"""More traders for the systems that want them: idle haulers first (`idle.py`, several at once), else one bought (rule
+2, `shuttle.py`), only for a system's first or one its completed rounds ask for, only if it earns its cost back soon
+enough (`depth.repays`) and jumping an idle one there is not cheaper. Price estimates alone buy nothing."""
 from scripts.common.actions import Action, wait
 from scripts.common.api import AddMembers, BuyDetail, BuyEntry, StartOperation
 from scripts.common.earning.ship_fund import saving_for
@@ -12,28 +11,42 @@ from scripts.expand.markets.idle import KEY, jump_cost, rate_of, send_idle, shor
 from scripts.expand.markets.look import POOL
 from scripts.expand.markets.look_types import Markets, SystemTrade
 from scripts.expand.markets.paths import gate_path
+from scripts.expand.markets.shuttle import may_buy_shuttle
 from scripts.expand.progress import ExpandProgress
 
 
 async def acquire(hq: ExpandHq, markets: Markets, progress: ExpandProgress, cfg: ExpandConfig) -> list[Action]:
     """Also sets what is saved for a trader or jumps (`progress.ship_fund`): unchanged while an order is under way,
-    until the ship is paid for."""
+    until the ship is paid for. And whether rule 2 is still to be done (`growth.shuttle_wanted`)."""
     if markets.busy:
         progress.ship_fund = 0 if markets.look.incoming else progress.ship_fund
         return []
     progress.ship_fund = 0
     if sends := await send_idle(hq, markets, progress, cfg):
+        progress.growth.shuttle_wanted = False  # one is idle
         return sends
-    if not cfg.buy_traders or "buy_ships" in markets.look.running_kinds:  # one order runs at a time
+    wanting = [t for t in markets.systems.values() if _buys(t, progress)]
+    if not wanting or not await may_buy_shuttle(hq, markets, progress, cfg):
+        progress.growth.shuttle_wanted = False
         return []
+    progress.growth.shuttle_wanted = True
+    if "buy_ships" in markets.look.running_kinds:  # one order runs at a time
+        return []
+    return await _first_order(hq, markets, wanting, progress, cfg)
+
+
+async def _first_order(hq: ExpandHq, markets: Markets, wanting: list[SystemTrade], progress: ExpandProgress,
+                       cfg: ExpandConfig) -> list[Action]:
     since = progress.since(KEY, markets.look.now)
     recent = since is not None and since < cfg.retry_seconds  # still saved for, not ordered again
-    wanting = [t for t in markets.systems.values() if _buys(t, progress)]
+    said = []
     for trade in sorted(wanting, key=lambda t: (t.pool is not None, -t.quote)):  # untapped first
         market = next(iter(await hq.markets(trade.system)), None)
         if market and (found := await _order(hq, markets, trade, market.symbol, progress, cfg)):
-            return [] if recent and not found.waiting else [found]
-    return []
+            said = [] if recent and not found.waiting else [found]
+            break
+    progress.growth.shuttle_wanted = progress.ship_fund > 0  # none that pays: rule 2 has nothing to do
+    return said
 
 
 def _buys(trade: SystemTrade, progress: ExpandProgress) -> bool:
