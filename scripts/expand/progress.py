@@ -39,6 +39,14 @@ class SystemMarket(BaseModel):
     valued_at: datetime | None = None
 
 
+class ClaimCheck(BaseModel):
+    """The last hourly look at the trade profit (claim_check.py)."""
+    at: datetime | None = None
+    profit: int = 0  # of the completed trades and hauls in the window ending then
+    peak: int = 0  # the best such window of the run
+    claim: bool = False  # the verdict: `claim_drop` or more below the peak
+
+
 class ExpandProgress(Record):
     phase: str = ExpandPhase.WAIT_GATE
     operation_id: str | None = None  # the exploration this script started or adopted
@@ -59,6 +67,7 @@ class ExpandProgress(Record):
     ship_fund: int = 0  # what is saved for the next trader or the jumps (budget.py)
     freighter_fund: int = 0  # what is saved for the next freighter
     growth: Growth = Growth()
+    claim_check: ClaimCheck = ClaimCheck()
     joined: dict[str, datetime] = {}  # trade pool member -> since when it was seen as one (markets/stale.py)
     dried: dict[str, datetime] = {}  # system -> when an idle ship left its pool: it gets none for a while
     idle_traders: int = 0  # small traders with no sale lately, and read systems waiting for a ship (claims.py)

@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any
 
 NAME = "tiers.json"
-CLAIM_KEYS = {"pause_claims": bool, "claim_backlog_rate": float, "claim_spare": int, "claim_min_hours": float,
-              "idle_seconds": float}
+CLAIM_KEYS = {"pause_claims": bool, "claim_window": float, "claim_drop": float, "claim_interval": float,
+              "claim_min_hours": float, "claim_backlog_rate": float, "claim_spare": int, "idle_seconds": float}
 NEVER = 1e9  # a target no price reaches: not read again (never-priced markets still are)
 log = logging.getLogger("expand")
 

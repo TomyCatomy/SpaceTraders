@@ -69,6 +69,7 @@ async def test_the_peak_is_kept_and_a_fall_from_it_is_told_apart_across_a_restar
 
 async def test_an_idle_fifth_halts_and_clears_again_and_the_claims_pause(tmp_path):
     path, hq, state = tmp_path / "haul.json", Hq(), progress()
+    state.claim_check.claim = True  # trading has dropped: only the halt holds claims
     fleet = freighter_fleet(5)
     await _run(state, hq, path, 0.5, fleet)
     assert state.growth.mode == BUY  # seen for the first time: busy

@@ -1,4 +1,4 @@
-"""What the claim pause is judged by (`../claims.py`): the idle small traders and the systems waiting for a ship."""
+"""The idle small traders (may another be bought?) and the systems waiting for a ship (their markets' tiers)."""
 from scripts.common.haul import haulable
 from scripts.expand.config import ExpandConfig
 from scripts.expand.markets.look import haulers

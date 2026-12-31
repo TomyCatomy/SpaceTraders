@@ -1,6 +1,7 @@
-"""Whether new systems are claimed. Paused while at least as many read systems wait for a ship (the backlog) as there
-are idle small traders plus `claim_spare`, and in the last `claim_min_hours` before the reset. A pause holds the
-exploration's `max_systems` at what is claimed; else it is `UNCAPPED`. Its probes keep reading what is claimed."""
+"""Whether new systems are claimed. Freely until the first freighter; then only while the last `claim_window` of trading
+made `claim_drop` less than the run's best such window (`claim_check.py`). Never in the last `claim_min_hours` before
+the reset or while all investment is halted. A pause holds the exploration's `max_systems` at what is claimed; else it
+is `UNCAPPED`. Its probes keep reading what is claimed."""
 from scripts.common.earning.reset import hours_left
 from scripts.expand.config import ExpandConfig
 from scripts.expand.look import Look
@@ -18,11 +19,13 @@ def paused(look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> str | Non
         return f"{hours:.0f} h to the reset"
     if progress.growth.mode == "halt":
         return f"no ship investment: {progress.growth.reason}"
-    if progress.growth.mode == "explore":  # the freighters need new systems: the ships' backlog does not hold claims
+    check = progress.claim_check
+    if progress.growth.freighter_at is None or check.claim:
         return None
-    if progress.backlog is not None and progress.backlog >= progress.idle_traders + cfg.claim_spare:
-        return f"{progress.backlog} read systems wait for a ship, {progress.idle_traders} traders are idle"
-    return None
+    if check.at is None:
+        return "the trade profit is not measured yet"
+    return (f"the last {cfg.claim_window / 3600:g} h made {check.profit:,}, not {cfg.claim_drop:.0%} below "
+            f"the best {check.peak:,}")
 
 
 def claim_limit(look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> int:

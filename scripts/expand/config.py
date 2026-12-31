@@ -63,10 +63,14 @@ class ExpandConfig(CommandSettings, UsageSettings, GrowthSettings, FuelSettings)
     idle_seconds: float = 1800.0  # ... a small trader without a sale this long counts as idle
     idle_block_seconds: float = 3600.0  # ... and its system gets no ship in its place this long
 
-    pause_claims: bool = True  # no new systems while ships are what is missing (claims.py); False: always claim
+    # After the first freighter, new systems are claimed only while trading has dropped (claims.py, claim_check.py).
+    pause_claims: bool = True  # False: always claim
+    claim_window: float = 7200.0  # the completed trades' profit of this long ...
+    claim_drop: float = 0.4  # ... this far below the run's best such window lets systems be claimed
+    claim_interval: float = 3600.0  # seconds between two such looks
+    claim_min_hours: float = 12.0  # no claims this close to the reset
     claim_backlog_rate: float = 100_000.0  # credits/h of a route that makes a system without a ship wait for one
-    claim_spare: int = 5  # claims pause once this many more systems wait than traders are idle
-    claim_min_hours: float = 12.0  # ... and for good this close to the reset
+    claim_spare: int = 5  # waiting systems beyond the idle traders whose markets are kept fresh (tiers/)
 
     route_reads: int = 3  # systems whose routes are listed each tick (markets/values.py) ...
     route_age: float = 1800.0  # ... and again once that old

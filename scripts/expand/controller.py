@@ -9,6 +9,7 @@ from scripts.common.controller import ScriptController
 from scripts.common.runtime import HqRuntime
 from scripts.common.stop_threshold import threshold_actions
 from scripts.expand.budget import keep_budgets, remove_budgets
+from scripts.expand.claim_check import check_claims
 from scripts.expand.command import command_ship
 from scripts.expand.config import ExpandConfig
 from scripts.expand.decide import decide, idle_since
@@ -53,6 +54,7 @@ class ExpandController(ScriptController):
         # before decide: it sets the claim limit and what exploring may spend
         for action in await grow(hq, look, progress, cfg, self._haul_record(), self.save):
             await self.apply(action, look.now)
+        await self._check_claims(look)  # after grow: it noted the first freighter
         for action in decide(look, self.progress, self.cfg):
             await self.apply(action, look.now)
         if look.gate_complete:  # until then the startup script tunes it
@@ -83,6 +85,15 @@ class ExpandController(ScriptController):
         self.progress.finished_at = (self.progress.finished_at or look.now) if done else None
         self.save()
         return done and not self.stay
+
+    async def _check_claims(self, look: Look) -> None:
+        """Unanswered by HQ: the last verdict holds, and the next tick looks again."""
+        if not look.gate_complete:
+            return
+        try:
+            await check_claims(self.rt.hq, look, self.progress, self.cfg, self._haul_record())
+        except HqUnavailable as error:
+            self.log.warning("the trade profit was not looked at this tick: %s", error)
 
     async def _tiers(self, look: Look) -> list[Action]:
         """The tiers' patch. A read HQ did not answer, or a fault here, must not stop the rest of the tick."""
