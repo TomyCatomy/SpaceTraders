@@ -8,6 +8,7 @@ class Order(BaseModel):
     """A freighter order sent: when, and the systems its ships go to."""
     at: datetime
     systems: list[str]
+    actor_id: str | None = None  # the BuyShips actor, to see how it ended
 
 
 class Candidate(BaseModel):
@@ -16,6 +17,14 @@ class Candidate(BaseModel):
     market: str  # where it is delivered
     values: list[float]  # credits/h of the first, second, ... freighter there
     jumps: int  # from home
+    yard_jumps: int | None = None  # from the freighter's seller (None: no seller's way known)
+    yard_price: int | None = None  # ... and its price
+
+
+class YardProbe(BaseModel):
+    """A probe being sent to (or bought for) a freighter seller."""
+    at: datetime
+    ship: str | None = None  # None: ordered
 
 
 class Growth(BaseModel):
@@ -40,4 +49,5 @@ class Growth(BaseModel):
     shed_at: datetime | None = None  # when shuttles were last sold
     selling: list[str] = []  # the shuttles being sold, until they are gone
     yards_at: datetime | None = None
+    yard_probes: dict[str, YardProbe] = {}  # seller's waypoint -> the probe on its way there
     cut_at: datetime | None = None  # when contracts were ended (for good)

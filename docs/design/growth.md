@@ -82,8 +82,11 @@ Per hour at most `max(3, 5% of freighters owned)` ships, spread evenly (3 an hou
 allows (saved in the piggy bank). A system at least 4 jumps from every system ordered for in the last interval (and in
 the same batch) need not wait: several go in one `POST /ships/buy` order (`count`, one `station` delivery each). Each is
 for the system where one more ship earns most by its routes, ships there or on their way counted. An order that ends
-without a purchase (ledger `SHIP_PURCHASE`) is forgotten after `retry_seconds`.
+without buying (`GET /ships/orders`; else the ledger's `SHIP_PURCHASE` after `retry_seconds`) is forgotten: it counts
+against neither the pace nor the savings, and why is logged once. The order may source from any yard connected by built
+gates (`max_jumps`; the default is 3), and the cost and payback take the jumps from the seller.
 
-`yards.py` reads the freighter price again every 15 min at yards where one of our ships is, and parks an idle probe (a
-`expand-yard-WAYPOINT` rule, at most 5) at the others; `POST /ships/buy` then picks the cheapest yard counting the way.
+`yards.py` reads the freighter price again every 15 min at yards where one of our ships is. `stationing.py` keeps a
+probe at every known seller (no cap): the nearest free one or one taken out of the exploration, sent with the `station`
+operation (`stay`), else one bought for it. `POST /ships/buy` then picks the cheapest yard counting the way.
 

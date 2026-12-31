@@ -46,6 +46,8 @@ class RunningActor(BaseModel):
     ship: str | None = None  # scout_probe, sequence, stay, supply_plan
     at: str | None = None  # stay
     since: datetime | None = None  # stay: once it has arrived
+    dest: str | None = None  # station
+    then: dict | list[dict] | None = None  # station, buy_ships: what the ship is for on arrival
     balanced: bool = False  # scout_probe
     ships: list[str] = []  # multi_ship
     lent: list[str] = []

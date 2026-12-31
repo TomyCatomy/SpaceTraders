@@ -38,6 +38,10 @@ class Hq:
         self.ordered, self.removed, self.yards = set(), [], {}
         self.traded, self.trade_windows, self.contracts = 0, [], []
         self.budgets_set, self.drops, self.balances, self.share, self.observed = {}, [], {}, 0.0, []
+        self.sellers, self.finished_orders = {}, []
+
+    async def ship_orders(self):
+        return self.finished_orders
 
     async def set_budget(self, name, body):
         self.budgets_set[name] = body
@@ -57,7 +61,8 @@ class Hq:
         return self.share
 
     async def ship_type_prices(self, ship_type):
-        return [SimpleNamespace(purchase_price=self.price)] if self.price else []
+        sellers = self.sellers or {None: self.price}
+        return [SimpleNamespace(purchase_price=p, shipyard=y) for y, p in sellers.items() if p]
 
     async def intra_routes(self, system, speed, cargo, fuel, max_age):
         return [route(system, self.profits[system])] if system in self.profits else []

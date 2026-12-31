@@ -99,7 +99,10 @@ def jump_path(links: Iterable[JumpLink], a: str, b: str, max_jumps: int = 3) -> 
     direct = [link for link in links if link.jumps == 1]
     paths: dict[str, list[JumpLink]] = {a: []}
     for _ in range(max_jumps):
-        paths = {**{s: p for s, p in _extended(paths, direct).items() if s not in paths}, **paths}
+        new = {s: p for s, p in _extended(paths, direct).items() if s not in paths}
+        if not new:  # every system in reach is reached: a large `max_jumps` costs no more
+            break
+        paths.update(new)
         if b in paths:
             return paths[b]
     return None

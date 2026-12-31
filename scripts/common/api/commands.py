@@ -94,6 +94,7 @@ class BuyShips(BaseModel):
     deliver_to: str | None = None
     max_price: int | None = None
     then: list[dict[str, Any]] | None = None  # what each ship bought is for, in purchase order
+    max_jumps: int | None = None  # how far the yard may be; None: HQ's default (3)
 
 
 class SetTradingSettings(BaseModel):

@@ -7,6 +7,7 @@ from scripts.common.api import HqClient, HqUnavailable
 from scripts.expand.hq_views import (
     Actor,
     Connection,
+    EndedOrder,
     ExploreView,
     Gate,
     Hold,
@@ -30,8 +31,8 @@ TRIES = 3  # of a read HQ answers with a 500: its cache snapshot races with a wr
 RETRY_SECONDS = 0.5
 
 __all__ = [
-    "Actor", "Connection", "ExpandHq", "ExploreView", "Gate", "Hold", "Incoming", "IntraRoute", "IntraRoutes",
-    "Leg", "Member", "Operation", "Order", "ProbeView", "Route", "Routes", "SystemView",
+    "Actor", "Connection", "EndedOrder", "ExpandHq", "ExploreView", "Gate", "Hold", "Incoming", "IntraRoute",
+    "IntraRoutes", "Leg", "Member", "Operation", "Order", "ProbeView", "Route", "Routes", "SystemView",
 ]
 
 
@@ -53,6 +54,10 @@ class ExpandHq(HqClient):
     async def ordered_types(self) -> set[str]:
         """The ship types of the running orders."""
         return {kind for a in await self._get("/actors", list[Actor], kind="buy_ships") for kind in a.state.order}
+
+    async def ship_orders(self) -> list[EndedOrder]:
+        """Every ship order, the finished ones too."""
+        return await self._get("/ships/orders", list[EndedOrder], finished=True)
 
     async def explorations(self) -> list[ExploreView]:
         return await self._get("/explore", list[ExploreView])

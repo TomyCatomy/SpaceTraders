@@ -4,7 +4,7 @@ from scripts.expand.growth_record import Candidate
 from scripts.expand.hq import ExpandHq
 from scripts.expand.look import Look
 from scripts.expand.markets.depth import ship_values
-from scripts.expand.markets.paths import gate_path
+from scripts.expand.markets.paths import gate_path, system_of
 from scripts.expand.progress import ExpandProgress
 
 CANDIDATES = 20  # systems ranked, the best quoted first (each is one read of HQ)
@@ -21,6 +21,7 @@ async def candidates(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: Ex
 async def _rank(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> list[Candidate]:
     quoted = sorted((s for s, m in progress.markets.items() if m.quote > 0), key=lambda s: -progress.markets[s].quote)
     known, found = {look.system, *progress.systems}, []
+    prices, read = await hq.ship_type_prices(cfg.freighter_type), {}
     for system in dict.fromkeys([look.system, *quoted[:CANDIDATES]]):
         routes = await hq.intra_routes(system, cfg.freighter_speed, cfg.freighter_cargo, cfg.freighter_fuel,
                                        cfg.price_age)
@@ -30,8 +31,21 @@ async def _rank(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandC
         path = await gate_path(hq, look.system, system, known)
         if path is not None:
             market = max(routes, key=lambda r: r.credits_per_hour).plan.buy_market
-            found.append(Candidate(system=system, market=market, values=list(values), jumps=len(path)))
+            price, jumps = await _seller(hq, look, cfg, prices, system, known, read)
+            found.append(Candidate(system=system, market=market, values=list(values), jumps=len(path),
+                                   yard_price=price, yard_jumps=jumps))
     return found
+
+
+async def _seller(hq: ExpandHq, look: Look, cfg: ExpandConfig, prices: list, system: str, known: set[str],
+                  read: dict[str, list[str]]) -> tuple[int | None, int | None]:
+    """The price and jumps to `system` of the seller cheapest with its way there (None: no seller's way known)."""
+    fare, found = look.jump_price or cfg.antimatter_estimate, []
+    for yard in (p for p in prices if p.shipyard):
+        path = await gate_path(hq, system_of(yard.shipyard), system, known, read)
+        if path is not None:
+            found.append((yard.purchase_price + fare * len(path), yard.purchase_price, len(path)))
+    return min(found)[1:] if found else (None, None)
 
 
 def value_of(candidate: Candidate, there: list[str]) -> float:

@@ -22,6 +22,7 @@ class ShipyardRead(BaseModel):
 class ShipPrice(BaseModel):
     ship_type: str
     purchase_price: int
+    shipyard: str | None = None
 
 
 class MarketRead(BaseModel):

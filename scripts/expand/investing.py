@@ -6,7 +6,15 @@ from pathlib import Path
 from scripts.common.actions import Action
 from scripts.common.api import HqUnavailable
 from scripts.expand.config import ExpandConfig
-from scripts.expand.growth import buy_freighters, drop_explore, keep_yard_prices, shed_shuttles, top_up, watch
+from scripts.expand.growth import (
+    buy_freighters,
+    drop_explore,
+    keep_yard_prices,
+    shed_shuttles,
+    station_probes,
+    top_up,
+    watch,
+)
 from scripts.expand.hq import ExpandHq
 from scripts.expand.look import Look
 from scripts.expand.progress import ExpandProgress
@@ -44,13 +52,14 @@ async def shed(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandCo
 
 
 async def invest(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> list[Action]:
-    """Rule 3's drop, the freighters' purchases and their yards' prices."""
+    """Rule 3's drop, the freighters' purchases, their yards' prices and the probes kept there."""
     if not look.gate_complete:
         return []
     try:
         actions = await drop_explore(hq, look, progress, cfg)
         actions += await buy_freighters(hq, look, progress, cfg)
-        return actions + await keep_yard_prices(hq, look, progress, cfg)
+        actions += await keep_yard_prices(hq, look, progress, cfg)
+        return actions + await station_probes(hq, look, progress, cfg)
     except HqUnavailable as error:
         log.warning("no investment step this tick: %s", error)
         return []

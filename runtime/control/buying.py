@@ -24,6 +24,7 @@ class BuyShipsOrder(BaseModel):
     ship: str | None = None  # the presence ship; None: a ship of ours docked at the yard, else an unleased one
     max_price: int | None = Field(default=None, ge=0)  # pay at most this for one ship
     then: Then | list[Then] | None = None
+    max_jumps: int | None = Field(default=None, ge=0)  # how far a yard may be; None: BuyShips' default (3)
 
     @model_validator(mode="after")
     def _then_per_ship(self) -> Self:

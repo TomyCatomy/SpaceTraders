@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 
 from scripts.common.actions import Action
-from scripts.common.api import HqUnavailable
+from scripts.common.api import HqUnavailable, Result
 from scripts.common.controller import ScriptController
 from scripts.common.runtime import HqRuntime
 from scripts.common.stop_threshold import threshold_actions
@@ -35,6 +35,7 @@ class ExpandController(ScriptController):
         super().__init__(rt, progress, cfg.tick_seconds, report)
         self.cfg, self.stay = cfg, stay  # stay: go on after DONE (HQ runs in this process)
         self.tiers = Tiers(rt.hq, cfg, report)
+        self._started: dict[str, str] = {}  # action key -> the actor its command started
 
     async def tick(self) -> bool:
         """One look and its decisions (none when HQ did not answer). True once DONE and not staying."""
@@ -96,9 +97,14 @@ class ExpandController(ScriptController):
     def _haul_record(self) -> Path:
         return (self.report or Path("expand.json")).with_name(HAUL_RECORD)
 
+    def accepted(self, action: Action, result: Result) -> bool:
+        if result.actor_id:
+            self._started[action.key] = result.actor_id
+        return result.ok
+
     async def applied(self, action: Action, now: datetime) -> None:
         if action.key == "freighter":
-            note_order(self.progress, now)
+            note_order(self.progress, now, self._started.pop(action.key, None))
         if action.key == "tiers":
             self.tiers.told(action)
         await super().applied(action, now)

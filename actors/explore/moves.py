@@ -69,13 +69,14 @@ def send(s: ExploreState, p: ProbeRec) -> list[BaseState]:
 
 
 async def retune(s: ExploreState, ctx: StepContext) -> None:
-    """Cancel the lasting legs with another round interval (`reread_age` changed, or stored before it): `relaunch`."""
+    """Cancel the lasting legs with another round interval (`reread_age` changed, or stored before it): `relaunch`;
+    and those of probes taken out by hand, which would otherwise never let go of them."""
     age = s.round_every()
     running = [] if ctx.supervisor is None else ctx.supervisor.running()
     legs = {a.actor_id: a for a in running if isinstance(a, ScoutLegState)}
     for p in s.fleet.values():
         leg = legs.get(p.child)
-        if leg is not None and leg.forever and (leg.refresh, leg.reread) != (age, s.target_age()):
+        if leg is not None and leg.forever and (p.removed or (leg.refresh, leg.reread) != (age, s.target_age())):
             await ctx.supervisor.cancel(p.child)
             p.child = None
 

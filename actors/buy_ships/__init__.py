@@ -47,7 +47,8 @@ old in any known system (prospects' `ship_prospects`) that a presence ship can g
 the named `ship`, else the unleased ship whose trip costs least, within `max_jumps` (MAX_SOURCE_JUMPS, 3) over the
 cache's built links (`known_links`, `jump_path`). The cheapest wins (ties: the shorter presence trip); it is fixed in
 `yards`, the best three with their breakdown in `sources` (HQ `GET /ships/orders`), and its presence ship becomes
-`ship`. With `delivery` (off by default) a yard's `total` adds the presence ship's trip there and the bought ship's
+`ship`. An order may set `max_jumps` (any distance: a large one).
+With `delivery` (off by default) a yard's `total` adds the presence ship's trip there and the bought ship's
 trip to its target (`TripMap.trip`: CRUISE fuel at the cheapest cached FUEL price, each jump's ANTIMATTER at the
 gate's cached price else DEFAULT_ANTIMATTER_PRICE, and flight plus jump cooldowns at `time_value` credits/s,
 DELIVERY_TIME_VALUE 20), so a dearer yard nearer the target can win. A type with no priced reachable yard falls back

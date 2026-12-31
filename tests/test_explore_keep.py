@@ -4,6 +4,8 @@ from datetime import timedelta
 from support.explore import A, B, H, chain, fan, running, until
 
 from actors.explore import ExploreState, ScoutLegState, Step
+from actors.members import MembersControl
+from runtime.leases import ship_lease
 from runtime.state import Status
 
 
@@ -59,4 +61,18 @@ async def test_lasting_legs_read_at_the_re_read_age_and_are_restarted_when_it_ch
         await supervisor.update(explore.actor_id, lambda s: setattr(s, "reread_age", 7200.0))
         await until(lambda: reading_every(6000))
         assert supervisor.get(explore.actor_id).status is Status.RUNNING
+        await supervisor.cancel(explore.actor_id)
+
+
+async def test_a_settled_probe_taken_out_is_let_go():
+    async with running(chain()) as (supervisor, _):
+        explore = ExploreState(probes=["P1"], handover=False)
+        supervisor.add(explore)
+
+        def settled() -> bool:
+            fleet = supervisor.get(explore.actor_id).fleet
+            return len(fleet) == 4 and all(p.step is Step.SETTLED and p.child for p in fleet.values())
+        await until(settled)
+        await MembersControl(supervisor, dict).remove(explore.actor_id, ships=["P1"])
+        await until(lambda: ship_lease("P1") not in supervisor.leases.snapshot())
         await supervisor.cancel(explore.actor_id)

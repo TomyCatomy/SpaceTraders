@@ -75,7 +75,7 @@ async def _repays(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: Expan
     prices = await hq.ship_type_prices(cfg.freighter_type)
     if not prices:
         return None
-    jumps = min((c.jumps for c in g.candidates), default=1)
+    jumps = min((c.jumps if c.yard_jumps is None else c.yard_jumps for c in g.candidates), default=1)
     cost = prices[0].purchase_price + (look.jump_price or cfg.antimatter_estimate) * jumps
     hours = hours_left(progress.reset_at, look.now) - jumps * cfg.jump_hours
     return g.rate > 0 and cfg.payback_share * g.rate * max(0.0, hours) >= cost

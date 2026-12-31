@@ -13,6 +13,14 @@ from scripts.common.api.results import ErrorKind, Result
 from scripts.common.api.views import BudgetState
 
 
+def _actor_id(response: httpx.Response) -> str | None:
+    try:
+        data = response.json()
+    except ValueError:
+        return None
+    return data.get("actor_id") if isinstance(data, dict) else None
+
+
 class HqClient(HqComputedReads):
     @classmethod
     def sharing(cls, other: "HqClient") -> Self:
@@ -32,7 +40,7 @@ class HqClient(HqComputedReads):
             return Result(ok=False, error=f"no reply from HQ ({type(error).__name__}): checked on the next look",
                           error_kind=ErrorKind.UNAVAILABLE)
         if response.is_success:
-            return Result(ok=True)
+            return Result(ok=True, actor_id=_actor_id(response))
         try:
             data = response.json()
         except ValueError:  # a crashed request answers plain text

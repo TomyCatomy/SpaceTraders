@@ -105,6 +105,15 @@ class Order(BaseModel):
     order: dict[str, int] = {}
 
 
+class EndedOrder(BaseModel):
+    """`GET /ships/orders`."""
+    actor_id: str
+    status: str
+    skipped: dict[str, str] = {}
+    last_error: str | None = None
+    bought: list[dict[str, Any]] = []
+
+
 class Actor(BaseModel):
     state: Order
 

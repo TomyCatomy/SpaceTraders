@@ -16,3 +16,4 @@ class Result(BaseModel):
     ok: bool
     error: str | None = None
     error_kind: str | None = None
+    actor_id: str | None = None  # what the command started, where HQ says

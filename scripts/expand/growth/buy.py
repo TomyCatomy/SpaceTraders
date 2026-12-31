@@ -18,6 +18,8 @@ from scripts.expand.look import Look
 from scripts.expand.progress import ExpandProgress
 
 KEY = "freighter"
+EMPTY = "freighter:empty"
+ANY_JUMPS = 1_000  # the seller may be any number of jumps away
 
 
 def owned(look: Look, cfg: ExpandConfig) -> list[ShipInfo]:
@@ -25,21 +27,34 @@ def owned(look: Look, cfg: ExpandConfig) -> list[ShipInfo]:
     return [s for s in look.ships if haulable(s.symbol, s.role, s.cargo_capacity, haul)]
 
 
-def note_order(progress: ExpandProgress, now) -> None:
-    """HQ took the order: it counts against the pace."""
-    progress.growth.orders.append(Order(at=now, systems=progress.growth.planned))
+def note_order(progress: ExpandProgress, now, actor_id: str | None = None) -> None:
+    """HQ took the order: it counts against the pace (until it ends without buying, `orders.py`)."""
+    progress.growth.orders.append(Order(at=now, systems=progress.growth.planned, actor_id=actor_id))
 
 
 async def buy_freighters(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> list[Action]:
     """Also sets what is saved (`progress.freighter_fund`): unchanged while an order is under way."""
     g = progress.growth
     running = "buy_ships" in look.running_kinds and cfg.freighter_type in await hq.ordered_types()
-    unpaid = await settle_orders(hq, look, g, cfg, running)
+    unpaid, failed = await settle_orders(hq, look, g, cfg, running)
+    said = [wait(EMPTY, f"a freighter order bought nothing: {'; '.join(failed)}")] if failed else []
     if g.mode != BUY:
         progress.freighter_fund = 0
-        return []
+        return said
+    if failed:  # nothing is on order any more: save for one at most
+        await _save_for_one(hq, progress, cfg)
     if running or _refused_lately(progress, look, cfg):
-        return []
+        return said
+    return said + await _buy_due(hq, look, progress, cfg, unpaid)
+
+
+async def _save_for_one(hq: ExpandHq, progress: ExpandProgress, cfg: ExpandConfig) -> None:
+    prices = await hq.ship_type_prices(cfg.freighter_type)
+    progress.freighter_fund = min(progress.freighter_fund, saving_for(prices[0].purchase_price) if prices else 0)
+
+
+async def _buy_due(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandConfig, unpaid: int) -> list[Action]:
+    g = progress.growth
     progress.freighter_fund = 0
     prices = await hq.ship_type_prices(cfg.freighter_type)
     price = prices[0].purchase_price if prices else None
@@ -75,7 +90,7 @@ async def _order(hq, look, progress, cfg, price, there, room_left, unpaid) -> li
         pick = await _pick(hq, look, progress, cfg, found, there, recent + [c.system for c in chosen])
         if pick is None:
             break
-        cost = price + (look.jump_price or cfg.antimatter_estimate) * pick.jumps
+        cost = (pick.yard_price or price) + (look.jump_price or cfg.antimatter_estimate) * _jumps(pick)
         if not _repays(pick, there, cost, look, progress, cfg):
             why = f"a freighter at about {cost:,} would not pay back before the reset"
             break
@@ -100,12 +115,17 @@ async def _pick(hq, look, progress, cfg, found, there, waiting_for) -> Candidate
     return None
 
 
+def _jumps(pick: Candidate) -> int:
+    """The delivery's: from the seller, else (no way known from one) from home."""
+    return pick.jumps if pick.yard_jumps is None else pick.yard_jumps
+
+
 def _repays(pick: Candidate, there: list[str], cost: int, look: Look, progress: ExpandProgress,
             cfg: ExpandConfig) -> bool:
     """At the measured rate; until there is one, at what its routes there are taken to make."""
     rate = progress.growth.rate
     rate = value_of(pick, there) if rate is None else rate
-    hours = hours_left(progress.reset_at, look.now) - pick.jumps * cfg.jump_hours
+    hours = hours_left(progress.reset_at, look.now) - _jumps(pick) * cfg.jump_hours
     return rate > 0 and cfg.payback_share * rate * max(0.0, hours) >= cost
 
 
@@ -114,6 +134,6 @@ def _buy(progress: ExpandProgress, chosen: list[Candidate], total: int, have: in
     where = {"deliver_to": chosen[0].market} if len(chosen) == 1 else {"then": [
         {"job": "station", "params": {"waypoint": c.market, "jump": True}} for c in chosen]}
     order = BuyShips(ship_type=cfg.freighter_type, count=len(chosen), delivery=True,
-                     max_price=cfg.freighter_max_price, **where)
+                     max_price=cfg.freighter_max_price, max_jumps=ANY_JUMPS, **where)
     return Action(KEY, f"buy {len(chosen)} freighter(s) beside {have} for {', '.join(progress.growth.planned)}, "
                        f"about {total:,} with the way there", order)
