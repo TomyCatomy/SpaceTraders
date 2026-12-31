@@ -242,11 +242,21 @@ before the ship arrives and nothing is bought. Trips over 400k on a price over 1
   `buy_age_grace` (30 min), then `buy_age_loss` (12 %) an hour, `buy_age_loss_max` (20 %) at most. Scores, chains and
   `min_profit` use the discounted value (`Leg.value`); `expected` stays undiscounted, with `discounted` beside it in
   the haul and its plan (and each good's `market` and `arrive_age`, to refit from). `buy_age_loss_max: 0` turns it off.
-- **Check** (`check.py`). The best leg expecting over `check_profit` (400k) with a buy price over `check_age` (1 h)
-  old is not started at once: the market is asked for (`PUT /scouting/wanted/haul-check`, required), and the ship plans
-  again when it is read. It waits `check_wait` (180 s) at most, 30 s where no probe is sent and no ship there has read
-  it, and not at all where HQ takes no asks; then it flies the best leg on what it knows. Works with `timed_reads`
-  off. Live that was about 5 asks an hour (42 of 275 trips in 8.7 h). `check_reads: false` turns it off.
+- **Check** (`check.py`, `readable.py`; buy and sale markets since 2026-12-31). The best purchase leg expecting over
+  `check_profit` (200k) with a price, **bought or sold at**, over `check_age` (10 min) old is not started at once: those
+  markets are asked for (`PUT /scouting/wanted/haul-check`, required), and the ship plans again when they are read, so
+  a leg that no longer pays gives way to another (or to none). Only a market a ship is at, or a probe of its system can
+  reach within the wait (CRUISE at speed 9), is asked for; the others keep their old price and the log says so
+  (`no ship can read ... in time`). It waits `check_wait` (420 s) at most, 30 s where no probe is sent and no ship
+  there has read it, and not at all where HQ takes no asks; then it flies the best leg on what it knows. Works with
+  `timed_reads` off. `check_reads: false` turns it off.
+
+  Why: the buy-only check (over 400k, price over 1 h old) let through, on 2026-12-31, trips on prices 15-40 minutes old
+  that others had moved in between: 664k expected made 185k (the sale market sold into), 408k made 23k (the buy market
+  bought out). Replayed over that run's 27 hauls (10:35-15:07; fresh price taken from the recorded reads and trades):
+  9 would have asked (about 2 an hour), 3 of them would have shown under half the expected profit; mean wait about
+  2 min a trip. Probe positions were only known at the end of the run, and a market with no probe in flying reach
+  (`X1-UA38-A1`, over 30 min away) stays unread.
 
 ## The shortfall penalty (2026-12-27)
 

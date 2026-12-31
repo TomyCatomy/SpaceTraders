@@ -61,10 +61,10 @@ class HaulConfig:
     buy_age_grace: float = 1800.0  # seconds old a buy price may be on arrival before its margin is discounted (age.py)
     buy_age_loss: float = 0.12  # share of the margin expected lost per hour beyond that (fitted) ...
     buy_age_loss_max: float = 0.20  # ... and at most (0: no discount)
-    check_reads: bool = True  # have a big leg's old buy price read before flying to it (check.py)
-    check_profit: int = 400_000  # a purchase leg expecting more than this is big ...
-    check_age: float = 3600.0  # ... and its price old beyond this many seconds
-    check_wait: float = 180.0  # a ship waits at most this long for the reads
+    check_reads: bool = True  # have a big leg's old buy and sale prices read before flying to it (check.py)
+    check_profit: int = 200_000  # a purchase leg expecting more than this is big ...
+    check_age: float = 600.0  # ... and a price of it old beyond this many seconds (HQ takes 180 as fresh)
+    check_wait: float = 420.0  # a ship waits at most this long for the reads (a probe's flight across a system)
     penalty: bool = True  # report a purchase less by what such trips fell short (penalty.py) ...
     penalty_rank: bool = False  # ... and choose by it, in place of `buy_age_loss` (backtest: no gain)
     penalty_since: str = ""  # only trips finished since this ISO time are fitted ("": any)

@@ -16,7 +16,8 @@ Submodules: `config`, `model`, `impact`, `claims`, `universe`, `pairs`, `deal`, 
 `chain` (a leg judged by the trades it starts),
 `floor`, `penalty` (the expected shortfall of a leg), `refit` (it, from finished trips) (pure);
 `wanted` (timed reads of the likely next markets),
-`hq`, `budget` (the freighters' own HQ budget), `claimed`, `look`, `orders`, `cost`, `fleet`, `controller`,
+`hq`, `budget` (the freighters' own HQ budget), `claimed`, `look`,
+`check` and `readable` (old prices of a big leg read first), `orders`, `cost`, `fleet`, `controller`,
 `dispatch`, `sale`, `settle`, `carry` (goods a trip could not sell), `record`, `service`;
 `trip` (each haul's plan and actuals), `gap` (their difference by cause, `python -m scripts.haul.gap`).
 """

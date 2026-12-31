@@ -60,7 +60,7 @@ class HaulController:
         tagged = await self.budget.keep(cfg, len(ours), self.state)
         if mine:
             await self.wanted.reread([s.symbol for s in free], self.now())
-            await self.checks.settle([s.symbol for s in free], self.now())
+            await self.checks.settle([s.symbol for s in free], self.now(), ships)
             await Dispatch(self.hq, self.state, self.look, cfg, self.now(), self.checks, tagged).run(free)
             await self.checks.publish()  # what is no longer waited for is forgotten
             await self.budget.note_waiting(self.state)

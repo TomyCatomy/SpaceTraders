@@ -37,7 +37,7 @@ class Running(BaseModel):
 
 
 class Check(BaseModel):
-    """A ship waiting for buy prices to be read before it commits (check.py)."""
+    """A ship waiting for prices to be read before it commits (check.py)."""
     asked_at: datetime
     until: datetime
     asked: set[str] = set()  # markets asked for, ever
