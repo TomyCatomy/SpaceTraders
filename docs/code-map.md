@@ -121,7 +121,8 @@ Per-package descriptions, moved verbatim from CLAUDE.md. Read the section of the
   orders from the cheapest priced yard per destination, `purchases.py` and `source.py`, `then` hold) and a `ScoutLeg` (balanced
   `ScoutProbe` rounds until `first_read` is complete: onward probes leave only then); a new system's probe reads its
   shipyard price first (`yards.py`); params `max_probe_price`, `probes_per_system`,
-  `max_probes`, `max_systems`, `max_depth`, `keep_scouting`; a new or restarted exploration takes over a FAILED one's systems, gates and probes once, `inherit.py`; the `explore` job; HQ `GET /explore`),
+  `max_probes`, `max_systems`, `max_depth`, `keep_scouting`, `spare_after`: a probe leaves a system only if it did
+  without it that long (`need_history.py`, on the state); a new or restarted exploration takes over a FAILED one's systems, gates and probes once, `inherit.py`; the `explore` job; HQ `GET /explore`),
   `buy_ships/` (`BuyShips`: buys an order of
   ship types with a "presence" ship at the shipyard (by default the cheapest known yard per type in ANY known system
   the presence ship can reach, jumping there, several jumps via TravelTo `via`; `delivery` (off by default) ranks by

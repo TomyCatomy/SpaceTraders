@@ -217,9 +217,20 @@ A read system gets the fewest probes that re-read its markets worth it within a 
 trade nothing but FUEL (ANTIMATTER
 and HYDROCARBON count as ordinary goods) are read once and then left out, so a system trading nothing
 else gets none; one where nothing can be traded inside it gets one. The explore actor moves spare probes to systems
-short of them or on to unclaimed ones (when the jumps cost no more than a new probe), parks the rest, and buys only
-what none can serve: one order per system at a time, orders in different systems beside each other, each at most
-`max_probes`. At home (`scripts/expand/probes.py`) the watches of the finished gate's makers end and the probes
+short of them or on to unclaimed ones (when the jumps cost no more than a new probe), parks the rest, and buys what no
+spare probe can serve: one order per system at a time, orders in different systems beside each other, each at most
+`max_probes` (all within `max_spend`, `max_probe_price` and the explore budget).
+
+**Spare** (`actors/explore/need_history.py`). A system's need flips within minutes with the refresh tiers and the
+stations the ranking asks for, so a probe is taken from it only beyond the most it needed in the last `spare_after`
+seconds (live explore param; default 7200, 0: the need now). Shortfalls and purchases go by the need now, so a short
+system gets a new probe rather than one its neighbour is likely to want back. A bought probe no longer extra is not
+bought again: once its system has done without it for `spare_after`, it serves the next shortfall. The history is on
+the explore state (at most a few entries a system) and survives restarts; after its start (also the first run of this
+rule), or a gap of `spare_after` without a decision, nothing is spare until it reaches back that far. A new probe
+leaving the yard system for another goes by the need there now, one bought for that system by the history.
+
+At home (`scripts/expand/probes.py`) the watches of the finished gate's makers end and the probes
 home scouting does not need join the exploration.
 
 - `reread_age` (60 min, live; `ExpandConfig.reread_age`) is the age a market's prices may reach, matching what trading

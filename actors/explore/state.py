@@ -6,6 +6,8 @@ from typing import Literal
 from pydantic import BaseModel, model_validator
 
 from actors.explore.members import ExploreMembers
+from actors.explore.need_history import NeedHistory
+from actors.explore.older import upgraded
 from actors.explore.tiered import ExploreTiers
 from runtime.leases import ship_lease
 from runtime.state import BaseState
@@ -85,7 +87,7 @@ class GateRec(BaseModel):
     markets: int | None = None  # its marketplaces (claimed first where many); None: not counted
 
 
-class ExploreState(ExploreTiers, ExploreMembers, BaseState):
+class ExploreState(ExploreTiers, ExploreMembers, NeedHistory, BaseState):
     kind: Literal["explore"] = "explore"
     phase: ExplorePhase = ExplorePhase.SHIPS
     probes: list[str] = []  # the probes it starts with (any system; the first in each system stays there)
@@ -122,18 +124,7 @@ class ExploreState(ExploreTiers, ExploreMembers, BaseState):
     @model_validator(mode="before")
     @classmethod
     def _from_older_store(cls, data):
-        """No `max_probes`, or a state from before probes per system were sized (no `reread_age`): updated."""
-        if isinstance(data, dict) and data.get("max_probes", 0) is None:
-            data = {key: value for key, value in data.items() if key != "max_probes"}
-        if not isinstance(data, dict) or "status" not in data or {"probe_refresh", "reread_age"} & data.keys():
-            return data
-        fleet = dict(data.get("fleet") or {})
-        if (ship := data.get("buying")) in fleet:
-            rec = fleet[ship] if isinstance(fleet[ship], dict) else fleet[ship].model_dump()
-            fleet[ship] = {**rec, "ordering": rec.get("supply") or 1}
-        if data.get("max_probes") == 4:
-            data = {key: value for key, value in data.items() if key != "max_probes"}
-        return {**data, "fleet": fleet}
+        return upgraded(data)
 
     def round_every(self) -> timedelta:
         """How far apart a lasting leg's rounds start; probes per system are sized by it too (`needs.py`)."""

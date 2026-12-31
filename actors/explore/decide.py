@@ -2,7 +2,7 @@
 import asyncio
 from typing import Any
 
-from actors.explore.balance import dispatch, rebalance, send_on
+from actors.explore.balance import dispatch, own_need, rebalance, send_on
 from actors.explore.buying import ANY_PRICE, supply_prices
 from actors.explore.graph import candidates, frontier, one_map
 from actors.explore.moves import arrived, relaunch, retune, send, settle
@@ -33,18 +33,20 @@ async def _walker(s: ExploreState, ctx: StepContext, reader: Any, need: dict[str
     return send(s, walker)
 
 
-def _go_on(s: ExploreState, reader: Any, p: ProbeRec, need: dict[str, int]) -> list[BaseState]:
+def _go_on(s: ExploreState, reader: Any, p: ProbeRec, need: dict[str, int],
+           lasting: dict[str, int]) -> list[BaseState]:
     """A new probe its system can read without goes to where one is wanted now, not after the first read."""
-    if p.role != "onward" or p.supply or not s.systems[p.system].bought or not extra(s, p, need):
+    if p.role != "onward" or p.supply or not s.systems[p.system].bought or not extra(s, p, own_need(p, need, lasting)):
         return []
     return dispatch(s, reader, p, need, spare=False) or []
 
 
-def _arrivals(s: ExploreState, ctx: StepContext, reader: Any, need: dict[str, int]) -> list[BaseState]:
+def _arrivals(s: ExploreState, ctx: StepContext, reader: Any, need: dict[str, int],
+              lasting: dict[str, int]) -> list[BaseState]:
     new: list[BaseState] = []
     for p in sorted(s.fleet.values(), key=lambda p: p.ship):
         if p.child is None and p.step is Step.ARRIVED:
-            new += _go_on(s, reader, p, need) or arrived(s, ctx, reader, p)
+            new += _go_on(s, reader, p, need, lasting) or arrived(s, ctx, reader, p)
     return new
 
 
@@ -59,18 +61,19 @@ async def _round(s: ExploreState, ctx: StepContext, reader: Any) -> list[BaseSta
     s.supply_blocked = {system: until for system, until in s.supply_blocked.items() if until > ctx.clock.now()}
     await retune(s, ctx)
     need = await needs(s, ctx, reader)
+    lasting = s.recall(need, ctx.clock.now())
     ready = _probes(s, "onward", Step.READY)  # those bought for elsewhere leave first
     for p in sorted(ready, key=lambda p: p.dest in (None, p.system)):
-        new += send_on(s, reader, p, need)
+        new += send_on(s, reader, p, need, lasting)
     for p in _probes(s, "stay", Step.READY):
         settle(s, p)
-    trips, parked = await rebalance(s, ctx, reader, need)
+    trips, parked = await rebalance(s, ctx, reader, need, lasting)
     new += trips
     await asyncio.sleep(0)  # as in `needs`: a round is seconds of work on a large fleet
     s.waiting = None
     await assign(s, ctx, reader, need)
     await asyncio.sleep(0)
-    new += _arrivals(s, ctx, reader, need)  # the buyers order; the others read their yard's price, or scout
+    new += _arrivals(s, ctx, reader, need, lasting)  # the buyers order; the others read their yard's price, or scout
     new += await _walker(s, ctx, reader, need)
     for p in sorted(s.fleet.values(), key=lambda p: p.ship):
         if p.child is None and p.step is Step.SETTLED and p.ship not in parked:

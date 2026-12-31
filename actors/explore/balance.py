@@ -1,4 +1,5 @@
-"""Where a free probe goes: a system short of probes, else an unclaimed one; spare ones are parked."""
+"""Where a free probe goes: a system short of probes, else an unclaimed one; spare ones are parked. Spare: not needed
+where it is all the time `need_history.py` looks back."""
 import asyncio
 from typing import Any
 
@@ -46,9 +47,15 @@ def dispatch(s: ExploreState, reader: Any, p: ProbeRec, need: dict[str, int], sp
     return None
 
 
-def send_on(s: ExploreState, reader: Any, p: ProbeRec, need: dict[str, int]) -> list[BaseState]:
+def own_need(p: ProbeRec, need: dict[str, int], lasting: dict[str, int]) -> dict[str, int]:
+    """What says whether a new probe may leave the system it is in: one bought for that system is its own already."""
+    return lasting if p.dest == p.system else need
+
+
+def send_on(s: ExploreState, reader: Any, p: ProbeRec, need: dict[str, int],
+            lasting: dict[str, int]) -> list[BaseState]:
     """An onward probe whose system is read: it stays if that system lacks it, else goes where one is wanted."""
-    if need.get(p.system, 0) >= len(holders(s, p.system)):
+    if own_need(p, need, lasting).get(p.system, 0) >= len(holders(s, p.system)):
         settle(s, p)
         return []
     found = dispatch(s, reader, p, need, spare=False)
@@ -57,12 +64,13 @@ def send_on(s: ExploreState, reader: Any, p: ProbeRec, need: dict[str, int]) -> 
     return found or []
 
 
-async def rebalance(s: ExploreState, ctx: StepContext, reader: Any,
-                    need: dict[str, int]) -> tuple[list[BaseState], set[str]]:
-    """Spare probes move where they are wanted; the others stop scouting. -> (trips, ships left parked)."""
+async def rebalance(s: ExploreState, ctx: StepContext, reader: Any, need: dict[str, int],
+                    lasting: dict[str, int]) -> tuple[list[BaseState], set[str]]:
+    """Probes spare for long (beyond `lasting`) move where one is wanted now (`need`); the others stop scouting.
+    -> (trips, ships left parked)."""
     trips: list[BaseState] = []
     parked: set[str] = set()
-    for p in surplus(s, need):
+    for p in surplus(s, lasting):
         await asyncio.sleep(0)  # hundreds of spare probes: let requests go out in between
         leg = p.child
         found = dispatch(s, reader, p, need, spare=True)

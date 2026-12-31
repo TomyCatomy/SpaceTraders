@@ -109,6 +109,8 @@ class ExploreParams(_Params):
                                                  "(refresh tiers; a market not listed: market_age_default)")
     market_age_default: float | None = _live(default=None, ge=0, description="seconds a market not in market_ages may "
                                              "age (0: no tiers, every market reread_age)")
+    spare_after: float | None = _live(default=None, ge=0, description="seconds a system must have done without a "
+                                      "probe before it is taken from it (default 7200; 0: at once)")
     keep_scouting: bool | None = None
     handover: Any = None
     poll: float | None = Field(default=None, gt=0)

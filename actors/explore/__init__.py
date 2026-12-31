@@ -45,9 +45,12 @@ actors or decides, nothing else):
 6. **Balance** (`needs.py`, `balance.py`): a read system needs `actors.scout.probe_need` probes (the fewest that
    re-read its markets worth it within
    a round (`round_every`); one where nothing can be traded inside it; none where only
-   fuel is traded), less what others scout there (home). Settled probes beyond that move to a system short of them,
-   else claim one, if the jumps cost no more than a new probe's; else they are parked (no leg). Only what no probe
-   can serve is bought.
+   fuel is traded), less what others scout there (home). That need flips with the refresh tiers and the stations, so a
+   probe is **spare** only beyond the most its system needed in the last `spare_after` (2 h; 0: the need now;
+   `need_history.py`, kept on the state; after a start, or a gap as long, nothing is spare for that long). Settled
+   spare probes move to a system short of them now, else claim one, if the jumps cost no more than a new probe's;
+   else they are parked (no leg). What no spare probe can serve is bought: a short system gets a new probe rather
+   than one its neighbour may want back.
 
 It ends DONE when nothing runs and nothing waits (with `keep_scouting` the settled probes' legs run until it is
 cancelled). Bought probes stay held by the dispatcher (`HandHold`) after Explore ends: release them (`POST
