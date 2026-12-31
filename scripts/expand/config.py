@@ -53,7 +53,7 @@ class ExpandConfig(CommandSettings, UsageSettings, GrowthSettings, FuelSettings)
     freighter_cargo: int = 490  # its spec, to judge a system before we own one
     freighter_fuel: int = 4_000
     freighter_speed: int = 60
-    freighter_max_price: int = 5_000_000  # live: 4.0-4.3M
+    freighter_max_price: int = 6_000_000  # live: 4.0-5.1M
     haul_config: dict[str, Any] = field(default_factory=dict)  # HaulConfig fields to override
     # Refresh tiers and the claim rule (tiers/): TierSettings fields to override; `tiers.json` beside the report goes
     # over these and is read every tick.
