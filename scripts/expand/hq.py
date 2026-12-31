@@ -74,9 +74,9 @@ class ExpandHq(HqClient):
         return (await self._get(f"/operations/{operation_id}", Operation)).params
 
     async def connections(self, system: str) -> list[str]:
-        """The gates `system`'s gate connects to (none if it was never read)."""
+        """The built gates `system`'s gate connects to (none if it was never read)."""
         gate = await self._get(f"/systems/{system}/jump-gate", Gate)
-        return [] if gate is None else [c.gate for c in gate.connections]
+        return [] if gate is None else [c.gate for c in gate.connections if c.under_construction is not True]
 
     async def inter_routes(self, limit: int) -> list[Route]:
         """The best trade routes between known systems, from cached prices."""

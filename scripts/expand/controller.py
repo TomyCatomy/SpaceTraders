@@ -68,7 +68,7 @@ class ExpandController(ScriptController):
         for action in await shed(hq, look, progress, cfg):  # before trading: it leaves the ships being sold alone
             await self.apply(action, look.now)
         actions = await self._trade(look)
-        actions += await invest(hq, look, progress, cfg)
+        actions += await invest(hq, look, progress, cfg, self._haul_record())
         for action in await self._tiers(look):  # after trading: it counted the systems waiting for a ship
             await self.apply(action, look.now)
         await keep_budgets(self.rt.hq, look, self.progress, self.cfg)

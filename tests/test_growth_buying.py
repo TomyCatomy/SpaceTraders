@@ -82,7 +82,7 @@ async def test_the_way_from_the_seller_is_what_a_freighter_costs():
                                                                  "X1-B": ["X1-A"]})
     state.systems |= {"X1-B": {"depth": 2}}
     hq.sellers = {"X1-B-Y": 4_000_000}
-    order = (await buy_freighters(hq, look(), state, CFG))[0]
+    order = (await buy_freighters(hq, look(*freighter_fleet(3)), state, CFG))[0]
     assert order.command.max_jumps == 1_000 and state.growth.candidates[0].yard_jumps == 1
     assert "4,005,000" in order.text
 

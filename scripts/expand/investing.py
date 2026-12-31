@@ -51,13 +51,14 @@ async def shed(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandCo
         return []
 
 
-async def invest(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> list[Action]:
+async def invest(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandConfig,
+                 haul: Path) -> list[Action]:
     """Rule 3's drop, the freighters' purchases, their yards' prices and the probes kept there."""
     if not look.gate_complete:
         return []
     try:
         actions = await drop_explore(hq, look, progress, cfg)
-        actions += await buy_freighters(hq, look, progress, cfg)
+        actions += await buy_freighters(hq, look, progress, cfg, haul)
         actions += await keep_yard_prices(hq, look, progress, cfg)
         return actions + await station_probes(hq, look, progress, cfg)
     except HqUnavailable as error:

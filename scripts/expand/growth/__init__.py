@@ -2,7 +2,8 @@
 Where the earnings are invested (docs/design/growth.md). In order of money: exploring's hourly allowance
 (`explore_budget`), shuttles until the first freighter (`../markets/shuttle.py`), another allowance for exploring
 (`drop`), a top-up of it from leftover earnings while no freighter seller is known (`topup`,
-`earned`), freighters (`buy`, paced by `pace`, ranked by `rank`, their yards' prices kept fresh by `yards`, a probe
+`earned`), freighters (`buy`, paced by `pace`, ranked by `rank`, delivered away from their seller only as `spread`
+says, ordered by `buy_order`, their yards' prices kept fresh by `yards`, a probe
 kept at each by `stationing`). After the
 first freighter `shed` (with `sell` and `contracts`) sells shuttles while the request limit is reached. Each tick
 `watch` measures the freighters and settles the mode: buy, explore only, or stop all investment (`verdict`).

@@ -134,3 +134,8 @@ def hauls(path, *entries: tuple[str, float, int]):
             for s, ago, profit in entries]
     save_record(State(started_at=NOW, hauls=done), path)
     return path
+
+
+def station_trip(ship: str, dest: str):
+    """A delivery trip under way, as `GET /observation` shows it."""
+    return SimpleNamespace(kind="station", ship=ship, dest=dest)

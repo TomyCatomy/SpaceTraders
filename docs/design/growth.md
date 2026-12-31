@@ -72,19 +72,30 @@ listed by `GET /budget/budgets`.
   watching, counts as busy from then.
 - **Requests**: `GET /requests/summary` over 30 min, `by_source["sequence"]` (haul legs are the top-level `sequence`
   actors), average wait in HQ's scheduler.
-- **Payback**: `0.8 x rate x (hours to the reset - delivery)` must cover the cheapest known freighter plus its jumps.
+- **Payback**: `0.8 x rate x (hours to the reset - delivery)` must cover the cheapest known freighter plus its jumps
+  (none when the next one would not be delivered, below).
   The rate is the measured one, once an hour of data and a finished haul exist; until then only the purchase itself is
   judged, by the route estimate of the system it is bought for, and nothing is halted.
 
 ## Buying (`buy.py`, `pace.py`, `rank.py`)
 
+**Delivery or not** (`spread.py`): a new freighter is delivered away only where more than `spread_count` (2) freighters
+are already within `spread_jumps` (2) jumps, over built gates, of the yard it is bought at. Counted: the freighters
+owned, at where they are or are heading (a delivery trip's end, a haul leg's market), those ordered and not bought yet,
+and those chosen earlier in the same order. The yard is the cheapest seller with a known price (one with our ship docked
+first), which is what HQ picks with nothing to deliver to; no known yard: delivered. Otherwise the order has no
+`deliver_to` or `then`: the ship is left idle at the seller (the probe kept there is not moved) and hauling takes it from
+there. Its cost and payback have no jumps, its `planned` system is the yard's (so the next one there waits its turn), and
+until there is a measured rate it is judged at the best value any ranked system offers. One order is of one kind: a
+batch ends where the next ship would be of the other, which is bought by the next order.
+
 Per hour at most `max(3, 5% of freighters owned)` ships, spread evenly (3 an hour: one every 20 min), as far as money
 allows (saved in the piggy bank). A system at least 4 jumps from every system ordered for in the last interval (and in
-the same batch) need not wait: several go in one `POST /ships/buy` order (`count`, one `station` delivery each). Each is
-for the system where one more ship earns most by its routes, ships there or on their way counted. An order that ends
+the same batch) need not wait: several go in one `POST /ships/buy` order (`count`, one `station` delivery each). A delivered
+one is for the system where one more ship earns most by its routes, ships there or on their way counted. An order that ends
 without buying (`GET /ships/orders`; else the ledger's `SHIP_PURCHASE` after `retry_seconds`) is forgotten: it counts
 against neither the pace nor the savings, and why is logged once. The order may source from any yard connected by built
-gates (`max_jumps`; the default is 3), and the cost and payback take the jumps from the seller.
+gates (`max_jumps`; the default is 3), and the cost and payback of a delivered one take the jumps from the seller.
 
 `yards.py` reads the freighter price again every 15 min at yards where one of our ships is. `stationing.py` keeps a
 probe at every known seller (no cap): the nearest free one or one taken out of the exploration, sent with the `station`

@@ -87,6 +87,7 @@ class Trades(BaseModel):
 
 class Connection(BaseModel):
     gate: str
+    under_construction: bool | None = None  # None: not known
 
 
 class Gate(BaseModel):
