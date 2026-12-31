@@ -94,11 +94,11 @@ async def test_the_first_look_seeds_the_peak_from_the_history_of_trades_and_haul
     assert (found.profit, found.peak, found.claim) == (500, 1000, True)
 
 
-async def test_it_claims_at_40_percent_below_the_peak_and_not_above(tmp_path):
+async def test_it_claims_at_30_percent_below_the_peak_and_not_above(tmp_path):
     path = hauls(tmp_path)
-    at_60 = await judged(History((-5.5, 1000), (-0.5, 600)), path, ExpandProgress(agent="A"))
-    assert at_60.claim
-    above = await judged(History((-5.5, 1000), (-0.5, 601)), path, ExpandProgress(agent="A"))
+    at_70 = await judged(History((-5.5, 1000), (-0.5, 700)), path, ExpandProgress(agent="A"))
+    assert at_70.claim
+    above = await judged(History((-5.5, 1000), (-0.5, 701)), path, ExpandProgress(agent="A"))
     assert not above.claim
     assert not (await judged(History((-0.5, -5)), path, ExpandProgress(agent="A"))).claim  # no profit to drop from
 

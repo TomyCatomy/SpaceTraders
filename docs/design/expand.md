@@ -23,7 +23,7 @@ scouting while another stays, else bought (once the expansion budget covers it).
 
 **Claims follow a drop in trading** (`claims.py`, `claim_check.py`, `pause_claims`): until the first freighter every
 system is claimed. From then on, once per `claim_interval` (1 h) the script takes the profit of the last `claim_window`
-(2 h) and claims only if it is `claim_drop` (40%) or more below the best such window of the run; the verdict holds until
+(2 h) and claims only if it is `claim_drop` (30%) or more below the best such window of the run; the verdict holds until
 the next look, and each look is logged. The profit is that of completed pool trades (`GET /trades`, net of purchases,
 without fuel and jumps) plus finished freighter hauls (`haul.json`, `actual`: less their jumps, without fuel); the trade
 log leaves a haul's purchases out, so nothing counts twice. The peak is kept in the report. A report without one (the
