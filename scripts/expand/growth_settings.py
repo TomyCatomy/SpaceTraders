@@ -5,7 +5,7 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class GrowthSettings:
     profit_window: float = 14400.0  # profit per freighter ship-hour is measured over this long
-    drop_share: float = 0.4  # exploring takes over once it is this far below the best such window
+    drop_share: float = 0.15  # this far below the best such window: explore and claim, buy no freighter
     freighter_idle_seconds: float = 1800.0  # a freighter with no trade under way this long is idle
     idle_share: float = 0.2  # ... and this share of them idle stops all ship investment
     wait_minutes: int = 30  # the window the freighters' requests' average queue wait is read over

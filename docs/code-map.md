@@ -273,7 +273,7 @@ is, capped a minute; `hq/timed_places.py`, `hq/timed_wake.py`), `hq/routes/wante
   decision loop (`controller.py`, `actions.py`, `waker.py`), the durable record (`progress.py`). Scripts never import
   one another.
 - `scripts/expand/` – the follow-up of the startup script (`docs/design/expand.md`): waits for the home gate, starts
-  one `explore` operation, claims new systems after the first freighter only while trading has dropped (`claims.py`, `claim_check.py`), and reports what the systems hold.
+  one `explore` operation, claims new systems after the first freighter only in the explore mode, which buys no freighter (`claims.py`, `growth/verdict.py`), and reports what the systems hold.
   `tiers/` sets each market's refresh age on the exploration, by shuttle use, haul legs and freighter pair values
   (`tier_settings.py`; `tiers.json` beside the report, which also re-sets the claim rule live);
   `markets/` runs one trade pool a system (jumping in traders; buying them only until the first freighter, `markets/shuttle.py`), `growth/` (`docs/design/growth.md`) gives exploring an hourly `explore` budget (and a second allowance as a drop), buys the bulk freighters at a paced rate, explores instead or stops investing, keeps their yards' prices fresh and, after the first freighter, sells shuttles while the request limit is reached (shuttles are bought only before it); `scripts/common/earning/` holds the pool

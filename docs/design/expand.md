@@ -21,15 +21,12 @@ Like it, it is a pure client of HQ's HTTP API; what both need is in `scripts/com
 One `explore` operation. Its first probe is an earlier run's, else an idle one at home, else one taken from home
 scouting while another stays, else bought (once the expansion budget covers it).
 
-**Claims follow a drop in trading** (`claims.py`, `claim_check.py`, `pause_claims`): until the first freighter every
-system is claimed. From then on, once per `claim_interval` (1 h) the script takes the profit of the last `claim_window`
-(2 h) and claims only if it is `claim_drop` (30%) or more below the best such window of the run; the verdict holds until
-the next look, and each look is logged. The profit is that of completed pool trades (`GET /trades`, net of purchases,
-without fuel and jumps) plus finished freighter hauls (`haul.json`, `actual`: less their jumps, without fuel); the trade
-log leaves a haul's purchases out, so nothing counts twice. The peak is kept in the report. A report without one (the
-first run of this rule) seeds it from the history: the windows ending each hour back to the ledger's first sale
-(`haul.json` keeps the last 2,000 hauls, so very old windows may count less). No claims in the last `claim_min_hours`
-(12) before the reset or while the investment is halted (`growth.md`). A pause holds `max_systems` at what is claimed.
+**Claims follow the investment mode** (`claims.py`, `pause_claims`): until the first freighter every system is claimed.
+From then on systems are claimed only in the explore mode (`growth.md`): profit per freighter ship-hour of the last 4 h
+is `drop_share` (15%) or more below the best 4 h window. The same verdict stops the freighter purchases, so the script
+either explores or buys freighters, never both; before a whole window is measured nothing is claimed. No claims in the
+last `claim_min_hours` (12) before the reset or while the investment is halted. A pause holds `max_systems` at what is
+claimed.
 Otherwise **there is no cap**: it is set to a number nothing reaches (1,000,000; an exploration with another limit is
 lifted). `max_depth` is 1,000. A running exploration whose `max_depth`, `max_probes`, `max_probe_price`,
 `probe_time_value` or `reread_age` differ from the config is changed the same way. One probe order holds at most `max_probes` (5). No money formula or payback rule limits the claims: probes and jumps
@@ -67,7 +64,7 @@ leaving it either. A system gets probes for its markets weighted by how often ea
 
 **Settings** (`TierSettings`): the config's `tiers` object, and over it `tiers.json` next to `--report`, read again every
 tick (a bad file is ignored, the last good one kept). The same file may set the claim rule's `pause_claims`,
-`claim_window`, `claim_drop`, `claim_interval`, `claim_min_hours`, and `claim_backlog_rate`, `claim_spare` (which
+`claim_min_hours`, and `claim_backlog_rate`, `claim_spare` (which
 systems wait for a ship, for the tiers) and `idle_seconds` over the config, so they change without a
 restart. `{"enabled": false}` clears HQ's tiers: every market at `reread_age` again, as before; `{"pause_claims":
 false}`: claim without limit again. A stopped script leaves the last tiers on the exploration; `PATCH /operations/{id}`

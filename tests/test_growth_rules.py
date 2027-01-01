@@ -14,10 +14,10 @@ def _metrics(**fields) -> Metrics:
                       "repays": True, **fields})
 
 
-def test_a_drop_of_forty_percent_of_the_best_window_switches_to_exploring_and_back():
-    assert verdict(_metrics(rate=61.0), CFG)[0] == BUY
-    assert verdict(_metrics(rate=60.0), CFG)[0] == EXPLORE
-    assert verdict(_metrics(rate=75.0), CFG)[0] == BUY  # recovered
+def test_a_drop_of_fifteen_percent_of_the_best_window_switches_to_exploring_and_back():
+    assert verdict(_metrics(rate=86.0), CFG)[0] == BUY
+    assert verdict(_metrics(rate=85.0), CFG)[0] == EXPLORE
+    assert verdict(_metrics(rate=90.0), CFG)[0] == BUY  # recovered
     assert verdict(_metrics(rate=10.0, full=False), CFG)[0] == BUY  # no check before four hours
 
 
@@ -69,7 +69,6 @@ async def test_the_peak_is_kept_and_a_fall_from_it_is_told_apart_across_a_restar
 
 async def test_an_idle_fifth_halts_and_clears_again_and_the_claims_pause(tmp_path):
     path, hq, state = tmp_path / "haul.json", Hq(), progress()
-    state.claim_check.claim = True  # trading has dropped: only the halt holds claims
     fleet = freighter_fleet(5)
     await _run(state, hq, path, 0.5, fleet)
     assert state.growth.mode == BUY  # seen for the first time: busy
@@ -82,7 +81,7 @@ async def test_an_idle_fifth_halts_and_clears_again_and_the_claims_pause(tmp_pat
     assert state.growth.mode == HALT and "1 of 5" in state.growth.reason
     assert "no ship investment" in paused(look(), state, CFG)
     await watch(hq, look(*fleet, at=NOW + timedelta(minutes=115), leased=[s.symbol for s in fleet]), state, CFG, path)
-    assert state.growth.mode == BUY and paused(look(), state, CFG) is None
+    assert state.growth.mode == BUY and "whole window" in paused(look(), state, CFG)  # buying: still no claims
 
 
 async def test_slow_freighter_requests_halt(tmp_path):

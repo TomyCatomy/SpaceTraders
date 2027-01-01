@@ -7,8 +7,9 @@ from pathlib import Path
 from typing import Any
 
 NAME = "tiers.json"
-CLAIM_KEYS = {"pause_claims": bool, "claim_window": float, "claim_drop": float, "claim_interval": float,
-              "claim_min_hours": float, "claim_backlog_rate": float, "claim_spare": int, "idle_seconds": float}
+CLAIM_KEYS = {"pause_claims": bool, "claim_min_hours": float, "claim_backlog_rate": float, "claim_spare": int,
+              "idle_seconds": float}
+RETIRED_KEYS = ("claim_window", "claim_drop", "claim_interval")  # removed: ignored, so an old file still counts
 NEVER = 1e9  # a target no price reaches: not read again (never-priced markets still are)
 log = logging.getLogger("expand")
 
@@ -66,6 +67,7 @@ class Settings:
     def read(self) -> TierSettings:
         try:
             found = json.loads(self.path.read_text()) if self.path is not None and self.path.is_file() else {}
+            found = {k: v for k, v in found.items() if k not in RETIRED_KEYS}
             claims = {k: v for k, v in found.items() if k in CLAIM_KEYS}
             _check(claims, CLAIM_KEYS)
             tiers = {k: v for k, v in found.items() if k not in CLAIM_KEYS}

@@ -15,8 +15,9 @@ from scripts.expand.growth.explore_budget import NAME as EXPLORE_BUDGET
 from scripts.expand.growth.shed import shed_shuttles
 from scripts.expand.growth.stationing import station_probes
 from scripts.expand.growth.topup import top_up
+from scripts.expand.growth.verdict import EXPLORE, HALT
 from scripts.expand.growth.watch import watch
 from scripts.expand.growth.yards import keep_yard_prices
 
-__all__ = ["EXPLORE_BUDGET", "buy_freighters", "drop_explore", "keep_yard_prices", "note_order", "owned",
-           "shed_shuttles", "station_probes", "top_up", "watch"]
+__all__ = ["EXPLORE", "EXPLORE_BUDGET", "HALT", "buy_freighters", "drop_explore", "keep_yard_prices", "note_order",
+           "owned", "shed_shuttles", "station_probes", "top_up", "watch"]

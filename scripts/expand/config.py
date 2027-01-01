@@ -9,9 +9,10 @@ from scripts.common.stop_threshold import UsageSettings
 from scripts.expand.growth_settings import GrowthSettings
 from scripts.expand.tier_settings import TierSettings
 
-# Keys of the removed pause rules and system cap: a run's old --config still loads.
+# Keys of the removed pause rules, system cap and claim measure: a run's old --config still loads.
 RETIRED = ("reserve_seconds", "require_earning", "max_systems", "trader_estimate", "trade", "haul", "freighters",
-           "explore_floor", "explore_share", "explore_while_buying", "cut_window")
+           "explore_floor", "explore_share", "explore_while_buying", "cut_window", "claim_window", "claim_drop",
+           "claim_interval")
 
 
 @dataclass(frozen=True)
@@ -63,11 +64,8 @@ class ExpandConfig(CommandSettings, UsageSettings, GrowthSettings, FuelSettings)
     idle_seconds: float = 1800.0  # ... a small trader without a sale this long counts as idle
     idle_block_seconds: float = 3600.0  # ... and its system gets no ship in its place this long
 
-    # After the first freighter, new systems are claimed only while trading has dropped (claims.py, claim_check.py).
+    # After the first freighter, new systems are claimed only in the explore mode (claims.py, growth/verdict.py).
     pause_claims: bool = True  # False: always claim
-    claim_window: float = 7200.0  # the completed trades' profit of this long ...
-    claim_drop: float = 0.3  # ... this far below the run's best such window lets systems be claimed
-    claim_interval: float = 3600.0  # seconds between two such looks
     claim_min_hours: float = 12.0  # no claims this close to the reset
     claim_backlog_rate: float = 100_000.0  # credits/h of a route that makes a system without a ship wait for one
     claim_spare: int = 5  # waiting systems beyond the idle traders whose markets are kept fresh (tiers/)

@@ -61,8 +61,8 @@ listed by `GET /budget/budgets`.
 
 | Mode | When | What is invested |
 |---|---|---|
-| buy | otherwise | the four rules above |
-| explore | profit per freighter ship-hour of the last 4 h is 40% or more below the best 4 h window | rules 1 to 3, no freighter; back to buying once it recovers to within 40% |
+| buy | otherwise | the four rules above; after the first freighter no new system is claimed |
+| explore | profit per freighter ship-hour of the last 4 h is 15% or more below the best 4 h window | rules 1 to 3, no freighter, new systems claimed; back to buying once it recovers to within 15% |
 | halt | 20% or more of the freighters are idle, or their requests wait over 2 min on average, or another freighter would not pay back before the reset | nothing: no freighter, no probe (`max_spend` held at what is spent), no drop, no new system claimed |
 
 - **Profit per freighter ship-hour**: completed hauls' profit (`haul.json`) finished in the window, over the ship-hours
