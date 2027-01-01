@@ -1,7 +1,8 @@
-"""Exploring's top-up out of leftover cash, while no shipyard is known to sell a freighter: once a period, what was
-earned since the last top-up (at most one period back, `earned.py`), held to the cash no budget's target needs, is
-dropped on the `explore` budget, on top of rules 1 and 3. Each earning is counted once: the window's end is saved
-before the drop is sent. Once a seller is known, what is unspent is taken back."""
+"""Exploring's top-up out of leftover cash, while no freighter is to be bought: no shipyard is known to sell one, or
+the investment is in the explore mode. Once a period, what was earned since the last top-up (at most one period back,
+`earned.py`), held to the cash no budget's target needs, is dropped on the `explore` budget, on top of rules 1 and 3.
+Each earning is counted once: the window's end is saved before the drop is sent. Once freighters can be bought again
+(a seller is known and the mode is not explore), what is unspent is taken back."""
 import logging
 from collections.abc import Callable
 from datetime import timedelta
@@ -11,7 +12,7 @@ from scripts.common.api import BudgetState, HqUnavailable
 from scripts.expand.config import ExpandConfig
 from scripts.expand.growth.earned import surplus
 from scripts.expand.growth.explore_budget import NAME, explore_budget, keep_explore_budget, probe_cap
-from scripts.expand.growth.verdict import HALT
+from scripts.expand.growth.verdict import EXPLORE, HALT
 from scripts.expand.growth.yards import seller_known
 from scripts.expand.hq import ExpandHq
 from scripts.expand.look import Look
@@ -32,13 +33,20 @@ async def top_up(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: Expand
     if budget is None:
         return []
     g.extra = min(g.extra, budget.drop)  # spent out of the drop, after rule 3's money
-    if not cfg.explore_topup or await seller_known(hq, look, progress, cfg):
+    if not await _wanted(hq, look, progress, cfg):
         actions = await _withdraw(hq, progress, cfg, budget) if g.extra else []
     else:
         actions = await _grant(hq, look, progress, cfg, budget, save) if due else []
     if actions:
         g.probe_cap = await probe_cap(hq, look, progress, cfg)
     return actions
+
+
+async def _wanted(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandConfig) -> bool:
+    """On, and the money is not for a freighter now."""
+    if not cfg.explore_topup:
+        return False
+    return progress.growth.mode == EXPLORE or not await seller_known(hq, look, progress, cfg)
 
 
 async def _grant(hq: ExpandHq, look: Look, progress: ExpandProgress, cfg: ExpandConfig, budget: BudgetState,
@@ -67,12 +75,12 @@ async def _withdraw(hq: ExpandHq, progress: ExpandProgress, cfg: ExpandConfig, b
     amount, floor = g.extra, budget.drop - g.extra
     try:
         await hq.remove_budget(NAME)
-        g.extra = g.extra_given = 0
+        g.extra, g.extra_given = 0, g.extra_given - amount  # what was spent stays no cost of the next window
         await keep_explore_budget(hq, cfg)
         if floor > 0:
             await hq.drop_cash(NAME, floor, f"floor:{g.topup_at.isoformat()}")
     except HqUnavailable as error:
         log.warning("the unspent top-up was not taken back: %s", error)
         return []
-    return [Action("explore:topup", f"a freighter seller is known: {amount:,} of exploring's unspent top-up is "
+    return [Action("explore:topup", f"freighters are to be bought again: {amount:,} of exploring's unspent top-up is "
                                     "taken back", milestone="explore:topup-ended")]

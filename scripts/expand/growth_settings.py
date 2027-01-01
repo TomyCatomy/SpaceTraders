@@ -19,7 +19,7 @@ class GrowthSettings:
     explore_budget: int = 100_000 # rule 1: what exploring may spend a period (probes and their jumps) ...
     explore_refill: float = 3600.0  # ... topped up again this often
     explore_drop: int = 100_000 # rule 3: given to exploring once, on top
-    explore_topup: bool = True  # leftover earnings go to exploring while no freighter seller is known
+    explore_topup: bool = True  # leftover earnings to exploring: no freighter seller, or explore mode
     drop_interval: float = 3600.0  # ... at most this often
     shuttle_interval: float = 3600.0  # rule 2: at most one small trader bought in this long
     request_limit: float = 0.9  # ... none above this share of the request limit, and above it shuttles are sold

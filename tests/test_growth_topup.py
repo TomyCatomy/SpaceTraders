@@ -1,4 +1,4 @@
-"""Exploring's top-up from leftover earnings while no freighter seller is known."""
+"""Exploring's top-up from leftover earnings while no freighter seller is known, or in the explore mode."""
 from datetime import timedelta
 from types import SimpleNamespace
 
@@ -7,7 +7,7 @@ from support.growth import CFG, NOW, Hq, group, look, progress
 from scripts.common.api import BudgetState
 from scripts.expand.growth import drop_explore, top_up
 from scripts.expand.growth.explore_budget import probe_cap
-from scripts.expand.growth.verdict import HALT
+from scripts.expand.growth.verdict import BUY, EXPLORE, HALT
 
 HOUR = timedelta(hours=1)
 
@@ -90,3 +90,36 @@ async def test_a_priced_or_surveyed_seller_and_the_setting_turn_it_off():
     assert await _tick(priced, progress()) == [] and await _tick(listed, state) == []
     off = CFG.from_dict({"explore_topup": False})
     assert await _tick(_hq(), progress(), cfg=off) == []
+
+
+async def test_the_explore_mode_tops_up_with_a_seller_known_and_buying_again_takes_the_unspent_back():
+    hq, state = _hq(), progress()
+    hq.yards = {"X1-H": {"X1-H-Y": [CFG.freighter_type]}}
+    assert await _tick(hq, state) == [] and hq.drops == []  # buying
+    state.growth.mode = EXPLORE
+    (action,) = await _tick(hq, state)
+    assert "500,000" in action.text and state.growth.probe_cap == 600_000  # usable at once
+    hq.balances["explore"] = hq.balances["explore"].model_copy(update={"drop": 200_000})  # 300,000 spent
+    state.growth.mode = HALT
+    assert await _tick(hq, state, NOW + timedelta(minutes=1)) == [] and len(hq.drops) == 1  # nothing extra
+    assert await probe_cap(hq, look(), state, CFG) == 0  # nor may any of it be spent
+    state.growth.mode = BUY
+    (action,) = await _tick(hq, state, NOW + timedelta(minutes=2))
+    assert "200,000" in action.text and hq.balances["explore"].drop == 0 and state.growth.extra == 0
+    assert state.growth.probe_cap == 100_000  # the hourly allowance alone
+    state.growth.mode = EXPLORE
+    assert await _tick(hq, state, NOW + timedelta(minutes=3)) == []  # one a period, however the mode flips
+    hq.groups = [group(-300_000, kind="SHIP_PURCHASE", good="SHIP_PROBE")]
+    await _tick(hq, state, NOW + HOUR)
+    assert hq.drops[-1][1] == 500_000 and state.growth.extra == 500_000  # the spent top-up is not charged again
+
+
+async def test_back_to_buying_with_no_seller_known_keeps_the_top_up_and_the_setting_stops_it_exploring_too():
+    hq, state = _hq(), progress()
+    state.growth.mode = EXPLORE
+    await _tick(hq, state)
+    state.growth.mode = BUY
+    assert await _tick(hq, state, NOW + timedelta(minutes=1)) == [] and state.growth.extra == 500_000
+    off, quiet = CFG.from_dict({"explore_topup": False}), progress()
+    quiet.growth.mode = EXPLORE
+    assert await _tick(_hq(), quiet, cfg=off) == []

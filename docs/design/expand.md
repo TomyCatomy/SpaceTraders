@@ -24,7 +24,8 @@ scouting while another stays, else bought (once the expansion budget covers it).
 **Claims follow the investment mode** (`claims.py`, `pause_claims`): until the first freighter every system is claimed.
 From then on systems are claimed only in the explore mode (`growth.md`): profit per freighter ship-hour of the last 4 h
 is `drop_share` (15%) or more below the best 4 h window. The same verdict stops the freighter purchases, so the script
-either explores or buys freighters, never both; before a whole window is measured nothing is claimed. No claims in the
+either explores or buys freighters, never both (in the explore mode exploring also gets the leftover-earnings top-up,
+`growth.md`); before a whole window is measured nothing is claimed. No claims in the
 last `claim_min_hours` (12) before the reset or while the investment is halted. A pause holds `max_systems` at what is
 claimed.
 Otherwise **there is no cap**: it is set to a number nothing reaches (1,000,000; an exploration with another limit is

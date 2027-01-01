@@ -23,7 +23,8 @@ Each hour the money goes, in this order (numbers: `growth_settings.py`):
    at most one an hour. It only tops the unspent drop up to 100,000: what exploring cannot use does not pile up and hold
    the freighter back. A drop stays until spent.
    **The top-up** (`growth/topup.py`, `explore_topup`, on): while no shipyard is known to sell `freighter_type` (no
-   price seen, no known yard lists it), once every `explore_refill` exploring also gets a drop of
+   price seen, no known yard lists it), or the mode is explore (below; also with a seller known), once every
+   `explore_refill` exploring also gets a drop of
    `min(earned, leftover)`, on top of the 100,000 an hour and the 100,000 drop:
    - `earned` = net of the trades completed (`GET /trades`) and contracts done since the last top-up (at most one
      period back), less the FUEL bought, the jumps and the ships bought in it (exploring's probes and jumps among
@@ -33,8 +34,11 @@ Each hour the money goes, in this order (numbers: `growth_settings.py`):
    - An hour earning nothing gives nothing; a loss is not carried into the next hour.
    - The window's end is saved before the drop is sent, so a restart never counts earnings twice (a crash in
      between loses that top-up). Unspent top-ups stay in the drop; rule 3 counts only its own money in it.
-   - Halted: no top-up. Once a seller is known, what is unspent is taken back (the budget is removed and defined
-     again, so its hourly allowance is full once more), and exploring is as above, leaving the cash for the freighter.
+   - While it applies, unspent top-ups add up (no cap beside the two bounds above).
+   - Halted: no top-up. Once a seller is known and the mode is not explore (back to buy, or a seller appears while
+     buying), what is unspent is taken back (the budget is removed and defined again, so its hourly allowance is full
+     once more), and exploring is as above, leaving the cash for the freighter. What was spent of it is still not
+     charged against the next top-up. A mode going to and fro still gets one top-up a period at most.
 4. **A freighter**, when there is money for it (`growth/buy.py`, below).
 
 **After the first freighter** (seen in the fleet, or its purchase in the ledger; remembered as `growth.freighter_at`)
@@ -62,7 +66,7 @@ listed by `GET /budget/budgets`.
 | Mode | When | What is invested |
 |---|---|---|
 | buy | otherwise | the four rules above; after the first freighter no new system is claimed |
-| explore | profit per freighter ship-hour of the last 4 h is 15% or more below the best 4 h window | rules 1 to 3, no freighter, new systems claimed; back to buying once it recovers to within 15% |
+| explore | profit per freighter ship-hour of the last 4 h is 15% or more below the best 4 h window | rules 1 to 3 and the top-up, no freighter, new systems claimed; back to buying once it recovers to within 15% |
 | halt | 20% or more of the freighters are idle, or their requests wait over 2 min on average, or another freighter would not pay back before the reset | nothing: no freighter, no probe (`max_spend` held at what is spent), no drop, no new system claimed |
 
 - **Profit per freighter ship-hour**: completed hauls' profit (`haul.json`) finished in the window, over the ship-hours
