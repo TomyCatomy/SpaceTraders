@@ -21,11 +21,11 @@ class ModeUnavailable(AllocationError):
 
 
 def available_modes(s: ExtractionState, site: SiteSpec, reader: Any = None, now: datetime | None = None) -> list[str]:
-    """The modes a good may have at the site: transport needs transports (or a store), here a market within reach
+    """The modes a good may have at the site: transport needs transports, here a market within reach
     (known: `sell_at`, else found in the cache), auto both, best always (discouraged: the extractor leaves the
     site), keep and jettison always."""
     modes = []
-    if s.transports or s.transports_wanted > 0 or site.store:
+    if s.transports or s.transports_wanted > 0:
         modes.append(TRANSPORT)
     if site.sell_at or _market_near(s, site, reader, now):
         modes.append(HERE)
@@ -68,7 +68,7 @@ def _auto_good(here: float, hauled: float) -> str:
 def _one(s: ExtractionState, site: SiteSpec, mode: str, good: str, values: dict[str, dict[str, float]]) -> str:
     if mode == AUTO:
         mode = _auto_good(values.get(HERE, {}).get(good, 0.0), values.get(TRANSPORT, {}).get(good, 0.0))
-    if mode == TRANSPORT and not s.transports and not site.store and site.sell_at:
+    if mode == TRANSPORT and not s.transports and site.sell_at:
         s.transports_wanted = max(1, s.transports_wanted)  # asked for; meanwhile it is sold here
         return HERE
     return mode

@@ -1,6 +1,7 @@
 from typing import List, Tuple
 
 from client.httpx_wrapping.internal_client import InternalClient
+from client.scrap import ScrapCalls
 from models.fleet.actions import (
     ExtractResponse,
     FlightModeReq,
@@ -25,7 +26,7 @@ from models.fleet.ship import Ship, ShipCargo
 from models.fleet.survey import Cooldown, CreateSurveyResponse, Survey
 
 
-class Fleet:
+class Fleet(ScrapCalls):
     _client: InternalClient
 
     def __init__(self, client: InternalClient):

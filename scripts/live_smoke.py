@@ -40,7 +40,8 @@ class SmokeRun:
 
     def __init__(self, client: Client, scheduler: ApiScheduler, recorder: Recorder):
         self.client, self.scheduler, self.recorder = client, scheduler, recorder
-        client._client._client.event_hooks = {"request": [recorder.on_request], "response": [recorder.on_response]}
+        hooks = {"request": [recorder.on_request], "response": [recorder.on_response]}
+        client._client._connection.client.event_hooks = hooks
         self.times = {"start": time.monotonic()}
 
     async def run(self) -> None:

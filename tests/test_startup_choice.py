@@ -6,9 +6,9 @@ from support.startup import config
 from support.startup_obs import NOW, observation, pool, progress
 
 from runtime.cache.reader_ledger import LedgerEntry
-from runtime.control import AddMembers, RemoveMembers
+from scripts.common.api import AddMembers, RemoveMembers, TradeRound
+from scripts.common.command import ContractWindow, window_of
 from scripts.startup.choice import CONTRACT, TRADE, choose_mode
-from scripts.startup.contract_window import ContractWindow, window_of
 from scripts.startup.income import Income, contract_rate, offer_margin, trade_rate
 from scripts.startup.phases import decide as decide_all
 from scripts.startup.progress import Phase
@@ -37,13 +37,17 @@ def test_the_contract_rate_counts_whole_contracts_only_over_the_window():
     assert contract_rate(done, NOW + 4 * HOUR, cfg) == (None, None)  # older than the window
 
 
-def test_the_trade_rate_is_the_net_per_ship_hour_of_the_pools_trades_once_measured_long_enough():
+def trade(minutes: float, finished: float, actual: int, ship: str = "A-3") -> TradeRound:
+    return TradeRound(ship=ship, started_at=NOW + timedelta(minutes=minutes),
+                      finished_at=NOW + timedelta(minutes=finished), actual=actual, inputs="{}")
+
+
+def test_the_trade_rate_is_the_net_per_ship_hour_of_the_completed_rounds_once_measured_long_enough():
     cfg, now = config(), NOW + HOUR
-    trades = [entry(0, -4_000, "PURCHASE"), entry(10, 9_000), entry(0, -1_000, "PURCHASE", ship="A-4"),
-              entry(20, 2_000, ship="A-4"), entry(5, 50_000, actor="other")]
-    assert round(trade_rate(trades, "p1", now, cfg)) == 3_000  # 6,000 net over two ship-hours
-    assert trade_rate(trades, "p1", NOW + timedelta(minutes=10), cfg) is None  # 20 ship-minutes: too short
-    assert trade_rate(trades, "none", now, cfg) is None
+    rounds = [trade(0, 10, 5_000), trade(0, 20, 1_000, "A-4")]
+    assert round(trade_rate(rounds, now, cfg)) == 3_000  # 6,000 net over two ship-hours
+    assert trade_rate(rounds, NOW + timedelta(minutes=10), cfg) is None  # 20 ship-minutes: too short
+    assert trade_rate([], now, cfg) is None
 
 
 def obs_with(mode_rates: Income, **kwargs):

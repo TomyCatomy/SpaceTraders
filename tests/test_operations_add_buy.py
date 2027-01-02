@@ -10,7 +10,7 @@ from support.trade import seed
 from actors.operations import Slot, job_params
 from runtime.control import AddMembers, BuyDetail
 
-BUY = BuyDetail(type=HAULER, shipyard=Y2, credit_reserve=1_000)
+BUY = BuyDetail(type=HAULER, shipyard=Y2)
 
 
 def priced():
@@ -49,11 +49,11 @@ def test_an_add_needs_ships_or_a_buy_entry():
 
 def test_two_auto_sites_are_told_apart_by_the_mode_of_each_ships_entry():
     slots = {"extractor": [Slot("M1", "auto", "MINE"), Slot("S1", "auto", "SIPHON")],
-             "store": [Slot("H1", "auto", "SIPHON")], "surveyor": [Slot("V1", "auto", "MINE")],
+             "surveyor": [Slot("V1", "auto", "MINE")],
              "transport": [Slot("T1")]}
     params = {"sites": [{"waypoint": "auto", "mode": "MINE"}, {"waypoint": "auto", "mode": "SIPHON"}]}
     lead, named = job_params("extraction", params, slots)
     mine, gas = named["sites"]
     assert lead == "M1" and named["transports"] == ["T1"]
     assert (mine["extractors"], mine.get("store"), mine["surveyor"]) == (["M1"], None, "V1")
-    assert (gas["extractors"], gas["store"], gas.get("surveyor")) == (["S1"], "H1", None)
+    assert (gas["extractors"], gas.get("store"), gas.get("surveyor")) == (["S1"], None, None)

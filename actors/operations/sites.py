@@ -3,6 +3,7 @@ from typing import Any
 
 from runtime.state.members import AllocationError
 
+# `store` / `want_store`: still named by older settings; the job ignores them.
 SITE_KEYS = frozenset({
     "waypoint", "mode", "sale", "drift", "extractor", "extractors", "store", "want_store", "surveyor", "surveys",
     "prefer_goods", "goods", "backup", "keep", "jettison", "min_value", "sell_here"})

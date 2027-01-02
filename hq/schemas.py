@@ -9,6 +9,8 @@ from hq.usage_schemas import SchedulerView
 from models.agents.agent import Agent
 from models.systems.market import Market
 from models.systems.shipyard import Shipyard
+from runtime.stalled import parked_note
+from runtime.state import state_from_dict
 
 
 class ActorView(BaseModel):
@@ -24,12 +26,13 @@ class ActorView(BaseModel):
     waiting_for: str | None = None  # the API request it is queued on (live actors only)
     failures: int = 0
     last_error: str | None = None
+    parked: str | None = None  # what it waits for by design
     state: dict[str, Any]
 
     @classmethod
     def from_state(cls, state: dict[str, Any]) -> "ActorView":
         fields = {name: state[name] for name in cls.model_fields if name != "state" and name in state}
-        return cls(**fields, state=state)
+        return cls(**fields, parked=parked_note(state_from_dict(state)), state=state)
 
 
 class EventsSnapshot(BaseModel):

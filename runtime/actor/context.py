@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from runtime.budget import Budget
     from runtime.fetch_cache import FetchCache
     from runtime.supervisor import Supervisor
+    from runtime.trade_settings import TradeSettings
 
 
 S = TypeVar("S", bound=BaseState)
@@ -46,9 +47,18 @@ class StepContext:
     supervisor: "Supervisor | None" = None  # set by the Supervisor; needed for Spawn
     cache: "FetchCache | None" = None  # consulted and filled by the fetch actors (actors/fetch.py); None: no cache
     budget: "Budget | None" = None  # the one owner of the credits (runtime/budget/); None: spenders keep local floors
+    trade_settings: "TradeSettings | None" = None  # None: the defaults
+    errands: Any = None  # the timed reads' `Board` (actors/timed_reads/); None: no probe is ever sent on an errand
+    # actors/market_rank/ `RankStore`: HQ ranks the market reads, so lasting probes read what they are given
+    # (actors/scout/ranked.py) and the exploration keeps the stations' probes. None: they are not ranked.
+    ranked: Any = None
     # Extra wait after `busy_until`. Arrival and cooldown times come from the server's clock but are waited out on
     # ours, which was measured 0.5-1 s ahead; without a margin the next step can reach the server too early.
     wait_margin: timedelta = timedelta(seconds=1)
+
+    def __post_init__(self) -> None:
+        if (bind := getattr(self.cache, "bind_clock", None)) is not None:
+            bind(self.clock, self.wait_margin)  # it serves ships as of this clock: ended flights read IN_ORBIT
 
 
 Step = Callable[[Any, StepContext], Awaitable[Outcome]]

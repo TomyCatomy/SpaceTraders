@@ -1,5 +1,6 @@
 """A handover whose receiver is stored RUNNING but not resumed yet waits for it, instead of holding the ship."""
 import asyncio
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from support.allocation import start_pool
@@ -7,6 +8,7 @@ from support.buy_and_hand import bought, dispatcher_state, holders, order, order
 from support.buy_ships import world
 
 from actors.dispatcher import Dispatcher
+from actors.dispatcher.handover import _Handovers
 from harness.crash import Crash
 from harness.fake_server import FakeServer
 from runtime.store import StateStore
@@ -63,3 +65,13 @@ async def test_a_ship_waits_for_a_pool_not_resumed_yet(monkeypatch, name, nth):
         await until(lambda: order_done(dispatcher))
         assert ship in supervisor.get(pool).ships and ship not in dispatcher_state(dispatcher).held
         assert dispatcher.orders(finished=True)[0]["bought"][0]["handed"]["to"] == "pool"
+
+
+async def test_letting_go_of_a_finished_buyers_ship_takes_no_lease():
+    supervisor, buyer = Mock(), Mock(finished=True)
+    supervisor.update = AsyncMock(side_effect=lambda _id, change: change(buyer))
+    await _Handovers._let_go(Mock(_supervisor=supervisor), "buyer", "SHIP-2", None)
+
+    buyer.hand_over.assert_called_once_with("SHIP-2", None)
+    supervisor.leases.lease.assert_not_called()
+    supervisor.nudge.assert_called_once_with("buyer")

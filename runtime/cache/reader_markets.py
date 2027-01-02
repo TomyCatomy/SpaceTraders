@@ -91,6 +91,14 @@ class _MarketReader(_FleetReader):
         with Session(self.engine) as session:
             return list(session.scalars(query))
 
+    def good_rows(self) -> list[tuple]:
+        """(market, system, good, listing, purchase price, sell price, trade volume) of every cached listing."""
+        row = MarketGoodRow
+        query = select(row.market, row.system, row.good, row.listing, row.purchase_price, row.sell_price,
+                       row.trade_volume)
+        with Session(self.engine) as session:
+            return [tuple(found) for found in session.execute(query)]
+
     def prices(self, good: str, system: str | None = None, since: datetime | None = None) -> list[GoodPrice]:
         """Every known price of `good` (optionally in `system`, seen at or after `since`), by market."""
         query = (select(MarketGoodRow).where(MarketGoodRow.good == good, MarketGoodRow.prices_at.is_not(None))

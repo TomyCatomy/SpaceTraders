@@ -22,7 +22,6 @@ class ActorRunner(_RunnerSteps):
     """
 
     async def run(self) -> BaseState:
-        request_priority.set(actor_for(self.state).priority)
         current_actor.set(self.state.actor_id)
         request_source.set(self.state.kind)
         self._listener = _WaitingListener()
@@ -42,6 +41,7 @@ class ActorRunner(_RunnerSteps):
         if self.state.paused:
             await self._wait_paused()
         elif await self._wait_before_step(self.state.active_path()[-1]):
+            request_priority.set(actor_for(self.state).priority_for(self.state))
             await self._step()
             self._store.save(self.state)
             self._committed()

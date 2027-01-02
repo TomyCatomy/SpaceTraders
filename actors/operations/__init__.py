@@ -14,6 +14,7 @@ process); this package holds only pure code:
 - `describe.py`: status, members, params and title of a state, by kind, without importing the kinds' modules.
 - `sync.py`: creating and refreshing records (`note`) and the backfill from stored actors (`adopt`).
 - `views.py`: list and detail dicts, read live from the actor while it runs.
+- `running.py`: the state fields a controller reads over `GET /observation`.
 
 The dispatcher keeps the records current (actors/dispatcher/operations.py); HQ reads them (`GET /operations*`).
 """
@@ -24,6 +25,7 @@ from actors.operations.needs import Need, needs, shipyard_need
 from actors.operations.pending import PendingStart, QueuedOrder
 from actors.operations.plan import Buy, Plan, Slot, make_plan, order_groups
 from actors.operations.record import (
+    FINISHED,
     HistoryEntry,
     Member,
     Operation,
@@ -32,12 +34,16 @@ from actors.operations.record import (
     Outcome,
 )
 from actors.operations.roles import job_params
-from actors.operations.sync import adopt, is_operation, note, refresh
+from actors.operations.running import actor_view
+from actors.operations.sync import adopt, is_operation, note, prune_records, refresh
 from actors.operations.views import detail, item
 
 __all__ = [
+    "FINISHED",
     "Buy", "order_groups", "HistoryEntry", "KindInfo", "LimitReached", "Member", "Need", "OPERATION_KINDS", "Operation",
-    "OperationStatus", "Origin", "Outcome", "PendingStart", "Plan", "QueuedOrder", "RoleInfo", "Slot", "adopt",
+    "OperationStatus", "Origin", "Outcome", "PendingStart", "Plan", "QueuedOrder", "RoleInfo", "Slot", "actor_view",
+    "adopt",
     "check_kind_limits", "check_limits", "detail", "is_operation", "item", "job_params", "kind_info", "make_plan",
-    "members_of", "needs", "note", "operation_kind", "params_of", "refresh", "shipyard_need", "status_of", "title_of",
+    "members_of", "needs", "note", "operation_kind", "params_of", "prune_records",
+    "refresh", "shipyard_need", "status_of", "title_of",
 ]

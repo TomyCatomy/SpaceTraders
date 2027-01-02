@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Iterable, Iterator, Mapping
 
+from actors.jump import indexed
 from actors.trade.deal import TradePlan, _trade_plan, trade_units
 from actors.trade.legs import Leg, Links, round_options
 from actors.trade.quotes import BUYABLE, MAX_BATCHES, PRICE_STEP, ROUND_OVERHEAD_SECONDS, Quote, fuel_price_of
@@ -12,7 +13,7 @@ __all__ = ["TradePlan", "plan_trades", "trade_units"]
 
 
 def plan_trades(quotes: Iterable[Quote], coords: Mapping[str, tuple[int, int]], start: str, *, free_cargo: int,
-                credits: int | None, speed: int, fuel_capacity: int, credit_reserve: int = 0, min_profit: int = 0,
+                credits: int | None, speed: int, fuel_capacity: int, min_profit: int = 0,
                 since: datetime | None = None, fuel_price: int | None = None, max_batches: int = MAX_BATCHES,
                 price_step: float = PRICE_STEP, burn: bool = False, jumps: Links = None) -> list[TradePlan]:
     """
@@ -22,7 +23,7 @@ def plan_trades(quotes: Iterable[Quote], coords: Mapping[str, tuple[int, int]], 
     - Prices: quotes seen at or after `since`; one per (market, good) (use `merge_quotes`). A good is bought where it
       is an EXPORT or EXCHANGE, and sold anywhere it is listed.
     - Units: at most `free_cargo`, at most `max_batches` transactions of `tradeVolume` on each side, and what the
-      credits above `credit_reserve` buy after paying for fuel (`credits` None: no limit). Prices move as we trade:
+      credits buy after paying for fuel (`credits` None: no limit). Prices move as we trade:
       each transaction of `tradeVolume` units is assumed to move the price by `price_step` against us (purchase price
       up, sell price down; `trade_units`), and units are added only while the next one still earns something. This
       is deliberately conservative: real markets move by supply and activity, often less within a few transactions.
@@ -42,9 +43,9 @@ def plan_trades(quotes: Iterable[Quote], coords: Mapping[str, tuple[int, int]], 
     by_good: dict[str, list[Quote]] = {}
     for q in quotes:
         by_good.setdefault(q.good, []).append(q)
-    pricer = _RoutePricer(coords, start, free_cargo, math.inf if credits is None else credits - credit_reserve, speed,
+    pricer = _RoutePricer(coords, start, free_cargo, math.inf if credits is None else credits, speed,
                           fuel_capacity, fuel_price_of(quotes) if fuel_price is None else fuel_price, min_profit,
-                          max_batches, price_step, burn, jumps)
+                          max_batches, price_step, burn, None if jumps is None else indexed(jumps))
     plans = [p for good, offers in sorted(by_good.items()) for p in pricer.routes(good, offers)]
     plans.sort(key=lambda p: (-p.profit_per_hour, -p.profit, p.good, p.buy_market, p.sell_market))
     return plans
@@ -56,7 +57,7 @@ class _RoutePricer:
     coords: Mapping[str, tuple[int, int]]
     start: str
     free_cargo: int
-    funds: float  # credits above the reserve
+    funds: float  # the credits it may spend
     speed: int
     fuel_capacity: int
     fuel_price: int

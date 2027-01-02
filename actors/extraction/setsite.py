@@ -37,7 +37,7 @@ class SetSite:
             raise AllocationError(f"no site {self.waypoint} in extraction {s.actor_id}")
         new = self.result(site)
         site.goods, site.backup = new.goods, new.backup
-        site.sale, site.sell_at, site.want_store = new.sale, new.sell_at, new.want_store
+        site.sale, site.sell_at = new.sale, new.sell_at
         if self.prefer_goods is not None:
             site.prefer_goods = list(dict.fromkeys(g.upper() for g in self.prefer_goods))
         _look_now(s)

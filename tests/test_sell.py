@@ -82,6 +82,30 @@ async def test_sell_cargo_is_crash_safe():
     assert SellCargo.State is SellCargoState
 
 
+def floored() -> SellCargoState:
+    return SellCargoState(ship="SHIP-1", min_price={"IRON_ORE": 80})
+
+
+def falling() -> FakeServer:
+    """D4 pays 90, and 20 less after each transaction of 15: only the first is at or above 80."""
+    server = world()
+    server.waypoints[D4].goods["IRON_ORE"].sell_step = 20
+    return server
+
+
+async def test_a_least_price_is_checked_before_each_transaction():
+    server, store = falling(), StateStore.in_memory()
+    final, _ = await run_actor(server, store, floored(), cache=seeded)
+    assert final.status is Status.DONE, final.last_error
+    assert final.sold == {"IRON_ORE": 15} and final.kept == {"GOLD": 3, "IRON_ORE": 5}
+    assert server.ships["SHIP-1"].cargo["IRON_ORE"] == 5 and server.calls.count(SALE.format("SHIP-1")) == 1
+
+
+async def test_a_sale_with_a_least_price_is_crash_safe():
+    report = await assert_crash_safe(falling, floored, cache=seeded)
+    assert report.scenarios == report.expected_scenarios
+
+
 # --- the terminate part, from the suppliers and the contract ---------------------------------------------------------
 
 def trader(ship: str = "SHIP-1", **kwargs) -> DirectTradeSupplierState:

@@ -1,10 +1,14 @@
 """The `contract` kind's limit (one at a time) through `POST /operations`: a running, paused or still-pending one."""
+from datetime import UTC, datetime
+
+import pytest
 from support.buy_and_hand import dispatcher_state
 from support.buy_ships import A1, MINER, Y1, world
 from support.hq import running_hq
 from support.trade import seed
 
-import actors.contract_plan  # noqa: F401 - registers the contract job
+from actors.contract_plan import ContractPlanState  # also registers the contract job
+from actors.operations import LimitReached, PendingStart, check_kind_limits
 
 SHAPE = {"ok", "error_kind", "code", "error", "fix", "blocked_by"}
 COMMAND = {"kind": "contract", "ships": {"command": ["SHIP-1"]}}
@@ -59,3 +63,12 @@ async def test_a_pending_contract_start_blocks_a_second_one():
         data = await refused(hq, COMMAND, pending)
         assert "already running" in data["error"]
         assert [o["id"] for o in (await hq.http.get("/operations")).json() if o["kind"] == "contract"] == [pending]
+
+
+def test_a_pending_start_whose_actor_exists_already_blocks_once():
+    """Its first ship just built the actor, the pending record is not yet dropped: one blocker, one `fix`."""
+    actor = ContractPlanState(actor_id="op", ship="SHIP-1")
+    pending = {"op": PendingStart(kind="contract", run_mode="single", started_at=datetime(2026, 1, 1, tzinfo=UTC))}
+    with pytest.raises(LimitReached) as refusal:
+        check_kind_limits("contract", lambda _: None, [actor], pending)
+    assert refusal.value.blocked_by == ["op"] and len(refusal.value.fix) == 1

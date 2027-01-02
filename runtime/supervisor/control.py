@@ -41,7 +41,7 @@ class Supervisor(_SupervisorWaiting):
 
     def running(self) -> list[BaseState]:
         """Live states of the running top-level actors (spawned ones included)."""
-        return [runner.state for runner in self._runners.values()]
+        return [runner.state for runner in list(self._runners.values())]
 
     def is_running(self, actor_id: str) -> bool:
         return actor_id in self._tasks
@@ -60,14 +60,21 @@ class Supervisor(_SupervisorWaiting):
         the store directly. `change` must be quick, synchronous and a no-op where it does not apply (e.g. on a
         finished state). Raises KeyError for an unknown actor.
         """
+        return await self.post(actor_id, change)
+
+    def post(self, actor_id: str, change: Change) -> asyncio.Future:
+        """`update` without waiting for the step in flight: the change is queued (or made in the store at once) and
+        the future resolves to the state once it is committed; it fails if the actor is stopped before that."""
         runner = self._runners.get(actor_id)
         task = self._tasks.get(actor_id)
         if runner is not None and task is not None and not task.done():
-            return await runner.submit(change)
+            return runner.submit(change)
         state = self._stored(actor_id)
         if not state.finished:
             self._change_stored(state, change)
-        return state
+        done = asyncio.get_running_loop().create_future()
+        done.set_result(state)
+        return done
 
     def _change_stored(self, state: BaseState, change: Change) -> None:
         """Change an actor that has no task, in the store."""

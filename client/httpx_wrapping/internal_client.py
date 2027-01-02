@@ -1,9 +1,10 @@
-from typing import Dict, List, Tuple, Type, TypeVar
+from typing import Callable, Dict, List, Tuple, Type, TypeVar
 
 import httpx_auth
-from httpx import AsyncClient, Request, Response
+from httpx import AsyncBaseTransport, AsyncClient, Request, Response
 from pydantic import BaseModel, RootModel
 
+from client.httpx_wrapping.connection import Connection, http_client
 from client.scheduler import ApiScheduler
 from models.data import Data
 from models.meta import Meta
@@ -12,28 +13,42 @@ from models.meta import Meta
 class InternalClient:
     T = TypeVar('T', bound=BaseModel)
 
-    _client: AsyncClient
+    _connection: Connection
 
-    def __init__(self, client: AsyncClient, scheduler: ApiScheduler | None = None):
+    def __init__(self, client: AsyncClient, scheduler: ApiScheduler | None = None,
+                 renew: Callable[[], AsyncClient] | None = None):
         """
+        :param renew: Makes a client like `client`, to replace one whose connection pool is stuck (connection.py).
         :param scheduler: When given, every request waits for its turn in this rate-limited queue.
             Without one, requests are sent immediately (useful for scripts and tests).
         """
-        self._client = client
+        self._connection = Connection(client, renew)
         self._scheduler = scheduler
 
+    @classmethod
+    def to(cls, base_url: str, scheduler: ApiScheduler | None = None,
+           transport: AsyncBaseTransport | None = None) -> "InternalClient":
+        """One for the game API at `base_url`, which renews a stuck connection pool (not with a test transport)."""
+        def new_http() -> AsyncClient:
+            return http_client(base_url, transport)
+
+        return cls(new_http(), scheduler, renew=None if transport else new_http)
+
+    async def aclose(self) -> None:
+        await self._connection.aclose()
+
     async def _send(self, method: str, url: str, **kwargs) -> Response:
-        request: Request = self._client.build_request(method, url, **kwargs)
+        request: Request = self._connection.client.build_request(method, url, **kwargs)
         if self._scheduler is None:
-            return await self._client.send(request)
-        return await self._scheduler.submit(lambda: self._client.send(request),
+            return await self._connection.send(request)
+        return await self._scheduler.submit(lambda: self._connection.send(request),
                                             description=f"{method} {request.url.path}")
 
     def set_auth_token(self, token: str):
-        self._client.auth = httpx_auth.HeaderApiKey(f"Bearer {token}", "Authorization")
+        self._connection.client.auth = httpx_auth.HeaderApiKey(f"Bearer {token}", "Authorization")
 
     def clear_auth_token(self):
-        self._client.auth = None
+        self._connection.client.auth = None
 
     async def post_data(self, response_type: Type[T], url: str, req_data: BaseModel) -> T:
         req_content: Data = Data(data=req_data)

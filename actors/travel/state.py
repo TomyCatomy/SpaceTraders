@@ -5,7 +5,8 @@ from typing import ClassVar, Literal
 
 from actors.navigate import NavigateState
 from actors.routing import Hop
-from actors.sequence import SequenceBase
+from actors.travel.broke import mode_within_fuel
+from actors.travel.trading import TradingTrip
 from client.errors import INSUFFICIENT_FUEL
 from runtime.actor import Outcome, StepContext
 from runtime.leases import ship_lease
@@ -16,6 +17,8 @@ MAX_HOP_FAILURES = 2  # failed hops a trip replans around before it gives up
 
 # How old a cached answer may be for what rarely changes: waypoint coordinates and traits, whether a market sells fuel.
 STATIC_MAX_AGE = timedelta(days=1)
+# Waypoint lists a trip or a probe leg plans from (coordinates, types, traits: not whether a gate is built).
+WAYPOINTS_MAX_AGE = timedelta(days=7)
 
 
 class NoRouteError(Exception):
@@ -33,9 +36,11 @@ class TravelPhase(StrEnum):
     REPLAN = "REPLAN"  # fetch the ship again
     REPLANNED = "REPLANNED"  # read it, plan again
     JOURNEYED = "JOURNEYED"  # a Journey to another system (allow_jump) is done
+    STOPPED = "STOPPED"  # trading at a stop (`trade`) is done
+    UNLOADED = "UNLOADED"  # what the destination did not take is sold
 
 
-class TravelState(SequenceBase):
+class TravelState(TradingTrip):
     NEXT_PHASE: ClassVar[str] = TravelPhase.HOP
     DONE_PHASE: ClassVar[str] = TravelPhase.NEXT
     KEEP_RESULTS: ClassVar[bool] = False
@@ -54,6 +59,7 @@ class TravelState(SequenceBase):
     time_value: float | None = None  # credits per second of the ship's time: rank routes by credits (None: by time)
     fuel_price: float | None = None  # credits per FUEL unit for that; None: the cheapest cached, set when planning
     allow_jump: bool = False  # a `dest` in another system: go through the gates (a Journey) instead of failing
+    jumps_next: bool = False  # a Journey's leg to the gate: the jump that follows reads the ship
     via: list[str] = []  # with allow_jump: the gates to jump to in turn (several jumps); []: one jump
 
     # The ship, as last seen. `location` is where it is, or where it is going while `arrival` is in the future.
@@ -64,6 +70,7 @@ class TravelState(SequenceBase):
     fuel: int | None = None
     fuel_capacity: int | None = None
     speed: int | None = None
+    written_back: bool = False  # the plan comes from the cached ship (look.py), not from a read
     flight_mode: str | None = None
     cargo_room: int = 0  # free units in the hold
     cargo_fuel: int = 0  # FUEL units in the hold
@@ -84,6 +91,7 @@ class TravelState(SequenceBase):
     escape_cargo: int = 0  # FUEL units the plan keeps in the hold for leaving (escape CARGO_FUEL)
     replans: int = 0
     hop_failures: int = 0  # failed hops replanned around
+    broke: bool = False  # a refuel could not be paid: later hops fly in a mode the tank covers
 
     def claims(self) -> set[str]:
         return {ship_lease(self.ship)}
@@ -98,21 +106,26 @@ class TravelState(SequenceBase):
             self.busy_until, self.arrival = self.arrival, None  # wait for the current flight to land, then fly on
             return TravelPhase.HOP
         self.arrival = None
-        return None
+        return self.stop_call()
 
     def build_step(self, index: int) -> BaseState:
         step = self.hops[index]
         last = index == len(self.hops) - 1
+        mode = step.mode
+        if self.broke and self.fuel is not None:
+            mode = mode_within_fuel(step, self.coords[self.location], self.coords[step.waypoint], self.fuel,
+                                    self.fuel_capacity)
         return NavigateState(ship=self.ship, dest=step.waypoint, refuel=step.refuel,
-                             dock=step.docks or (last and self.dock), flight_mode=step.mode,
+                             dock=step.docks or (last and self.dock), flight_mode=mode,
                              nav_status=self.nav_status, location=self.location, fuel=self.fuel,
                              fuel_capacity=self.fuel_capacity, ship_mode=self.flight_mode, cargo_fuel=self.cargo_fuel,
                              buy_fuel_to=self.cargo_fuel + step.buy_fuel if step.buy_fuel else None,
-                             cargo_fuel_to=self.cargo_fuel - step.cargo_refuel if step.cargo_refuel else None)
+                             cargo_fuel_to=max(0, self.cargo_fuel - step.cargo_refuel) if step.cargo_refuel else None)
 
     def step_done(self, done: BaseState) -> None:
         """What the hop learnt about the ship, for the next hop."""
         self.nav_status, self.location, self.flight_mode = done.nav_status, done.location, done.ship_mode
+        self.broke = self.broke or done.unpaid
         if done.fuel is not None:
             self.fuel = done.fuel
         if done.cargo_fuel is not None:
@@ -120,9 +133,10 @@ class TravelState(SequenceBase):
             self.cargo_fuel = done.cargo_fuel
 
     def step_failed(self, failed: BaseState) -> Outcome:
-        """Replan around a hop that failed for lack of fuel or after its retries, at most MAX_HOP_FAILURES times."""
-        recoverable = failed.status is Status.FAILED and (failed.error_code == INSUFFICIENT_FUEL
-                                                           or not failed.failed_permanently)
+        """Replan around a hop that failed for lack of fuel or after its retries, or any hop planned from the cached
+        ship (it may have been wrong), at most MAX_HOP_FAILURES times."""
+        recoverable = failed.status is Status.FAILED and (self.written_back or failed.error_code == INSUFFICIENT_FUEL
+                                                          or not failed.failed_permanently)
         if not recoverable or self.hop_failures >= MAX_HOP_FAILURES:
             raise ChildFailed(f"hop to {failed.dest} failed: {failed.last_error}")
         self.hop_failures += 1

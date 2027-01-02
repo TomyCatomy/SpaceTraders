@@ -10,7 +10,7 @@ from support.trade import world as trade_world
 from actors.buy_ships import BuyShipsState
 from actors.contract_plan import ContractPlanState
 from actors.supply import BuyGoodState
-from actors.trade.lean import lean_terms
+from actors.trade.lean import lean_profit
 from harness.crash import assert_crash_safe, make_api
 from runtime.actor import StepContext
 from runtime.budget import Budget, BudgetTag, ClaimKind
@@ -20,11 +20,11 @@ from runtime.store import StateStore
 from runtime.supervisor import Supervisor
 
 
-def test_lean_terms_only_below_reserve_plus_margin():
-    assert lean_terms(100_000, 40_000, 500, 20_000) == (40_000, 500)  # plenty: as configured
-    assert lean_terms(1_500, 40_000, 500, 20_000) == (0, 75)  # short: no reserve, profit scaled to the cash
-    assert lean_terms(1_500, 40_000, 500, None) == (40_000, 500)  # off
-    assert lean_terms(None, 40_000, 500, 20_000) == (40_000, 500)  # credits unknown
+def test_a_round_with_little_cash_asks_for_less_profit():
+    assert lean_profit(100_000, 500, 20_000) == 500  # plenty: as configured
+    assert lean_profit(1_500, 500, 20_000) == 75  # short: the profit scaled to the cash
+    assert lean_profit(1_500, 500, None) == 500  # off
+    assert lean_profit(None, 500, 20_000) == 500  # credits unknown
 
 
 async def test_an_expensive_contract_is_accepted_and_trading_funds_it():
@@ -33,17 +33,17 @@ async def test_an_expensive_contract_is_accepted_and_trading_funds_it():
     final = await run_both(server)
     assert final.status is Status.DONE, final.last_error
     assert server.snapshot()["contracts"]["C1"][:2] == (True, True)  # accepted at 1,500 against 2,400 of goods
-    assert after[0] >= FLOOR  # the buyer stopped at the working cash ...
+    assert after[0] >= FLOOR  # the buyer stopped at what is held back ...
     assert final.earned > 0 and server.credits > 1_500  # ... trading compounded the cash, and the contract paid
 
 
 async def test_the_plan_under_a_budget_is_crash_safe():
-    report = await assert_crash_safe(world, lambda: ContractPlanState(ship="HAUL-1", borrow=0), working_cash=FLOOR)
+    report = await assert_crash_safe(world, lambda: ContractPlanState(ship="HAUL-1", borrow=0), with_budget=True)
     assert report.scenarios == report.expected_scenarios
 
 
 async def test_a_buyer_under_a_budget_is_crash_safe():
-    report = await assert_crash_safe(world, buyer, working_cash=0)
+    report = await assert_crash_safe(world, buyer, with_budget=True)
     assert report.scenarios == report.expected_scenarios
 
 
@@ -54,8 +54,8 @@ async def test_a_trader_under_a_budget_is_crash_safe():
     def cache(store):
         return seed(SqlFetchCache(store.engine), make_world())
 
-    report = await assert_crash_safe(make_world, lambda: order(credit_reserve=40_000, rounds=1), cache=cache,
-                                     working_cash=0)
+    report = await assert_crash_safe(make_world, lambda: order(rounds=1), cache=cache,
+                                     with_budget=True)
     assert report.scenarios == report.expected_scenarios
 
 
@@ -65,7 +65,7 @@ async def test_a_lean_trader_with_a_budget_runs_with_little_cash():
     ctx = StepContext(make_api(server.transport()), server.clock, cache=seed(SqlFetchCache(store.engine), server),
                       budget=Budget(store.engine, server.clock))
     async with Supervisor(ctx, store) as supervisor:
-        trader = order(credit_reserve=40_000, rounds=1)
+        trader = order(rounds=1)
         supervisor.add(trader)
         final = await supervisor.wait(trader.actor_id)
     assert final.status is Status.DONE and final.rounds_done == 1 and final.profit > 0
@@ -114,14 +114,14 @@ async def test_a_ship_purchase_holds_its_credits_until_the_ship_is_bought():
 async def test_the_ship_order_is_crash_safe_under_a_budget():
     report = await assert_crash_safe(lambda: yard_world(credits=60_000),
                                      lambda: BuyShipsState(order={MINER: 1}, ship="SHIP-2", system="X1-TEST"),
-                                     cache=sql_cache, working_cash=0)
+                                     cache=sql_cache, with_budget=True)
     assert report.scenarios == report.expected_scenarios
 
 
 async def test_a_buyer_waits_while_a_higher_claim_holds_the_cash_and_buys_when_it_lets_go():
     server = world(credits=3_000)
     store = StateStore.in_memory()
-    ctx = budgeted(server, store, working_cash=0)
+    ctx = budgeted(server, store, held=0)
     ctx.budget.ask("ship:other", ClaimKind.SHIP, 3_000, need=2_950, reason="a ship")  # holds 2,950 of 3,000
     start, handle = server.clock.now(), server.handle
 

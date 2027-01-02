@@ -58,6 +58,11 @@ def test_a_dear_jump_drops_the_routes_it_no_longer_pays_for_and_filters_apply():
     assert trade_prospects(reader, T0 + timedelta(hours=2), SHIP, max_age=timedelta(hours=1)) == []
 
 
+def test_without_a_known_gate_link_no_route_joins_two_systems():
+    found = trade_prospects(gate_reader(), T0, SHIP, links=[])
+    assert set(routes_of(found)) == {("FOOD", A1, B1)}
+
+
 def test_paths_of_two_jumps_join_systems_no_link_joins():
     links = [JumpLink(origin="X1-A-G", dest="X1-B-G", antimatter=100, cooldown=10),
              JumpLink(origin="X1-B-G", dest="X1-C-G", antimatter=200, cooldown=20),

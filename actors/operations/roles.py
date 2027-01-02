@@ -26,10 +26,10 @@ def job_params(kind: str, params: dict[str, Any], slots: Slots) -> tuple[str, di
 
 
 def _extraction(params: dict[str, Any], slots: Slots) -> tuple[str, dict[str, Any]]:
-    """Sites: the operator's specs (and a spec for any `site` only a ship names), each with its extractors, store and
+    """Sites: the operator's specs (and a spec for any `site` only a ship names), each with its extractors and
     surveyor from the roles; sites left with no extractor wait for the ships bought for them."""
     specs = [dict(spec) for spec in params.get("sites", [])]
-    for role in ("extractor", "store", "surveyor"):
+    for role in ("extractor", "surveyor"):
         for slot in slots.get(role, []):
             spec = _spec(specs, slot)
             if role == "extractor":

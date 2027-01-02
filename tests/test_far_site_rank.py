@@ -5,6 +5,7 @@ from support.prospects import cache_ship
 
 from actors.extraction import Craft, extraction_job, rank_sites, site_access, survey_sites_job, within_reach
 from actors.jobs import JobContext, ShipInfo
+from runtime.cache import SqlFetchCache
 from runtime.store import StateStore
 
 COORDS = {A1: (0, 0), W1: (70, 0), "X1-TEST-W2": (140, 0), FAR: (200, 0), LOST: (0, 300)}
@@ -84,3 +85,15 @@ def test_the_survey_tour_goes_to_what_the_surveyor_cruises_to_first():
     cache_ship(cache, server, "SV", server.clock.now())
     assert within_reach(cache.reader, "X1-TEST", "SV", [FAR, A1], one_way=True) == [A1, FAR]
     assert within_reach(cache.reader, "X1-TEST", "NOBODY", [FAR]) == [FAR]  # unknown to the cache: no judgement
+
+
+def test_the_survey_tour_leads_with_the_quickest_flight_not_the_shortest_distance():
+    server, dry = far_world(), "X1-TEST-DRY"
+    server.add_asteroid(dry, 0, -180, ["GOLD_ORE"])  # nearer than FAR (200), but all of it is drifted
+    cache = seed_far(SqlFetchCache(StateStore.in_memory().engine), server)
+    cache_ship(cache, server, "SV", server.clock.now())
+    surveyor = info("SV", mounts=["MOUNT_SURVEYOR_I"])
+    tour = survey_sites_job(surveyor, {}, context(cache))
+    assert [s.waypoint for s in tour.steps] == [FAR, dry, LOST]
+    second = survey_sites_job(surveyor, {"share": [1, 2]}, context(cache))  # each surveyor leads with a quick one
+    assert second.steps[0].waypoint == dry

@@ -24,7 +24,7 @@ def _plan(s: TravelState) -> Outcome:
 
 def _take(s: TravelState, route: Route) -> Outcome:
     # An empty route still runs one hop to the ship's own position, so that it docks if asked.
-    s.origin, s.hops, s.cursor = s.location, route.hops or [Hop(waypoint=s.dest)], 0
+    s.origin, s.hops, s.cursor, s.stopped = s.location, route.hops or [Hop(waypoint=s.dest)], 0, None
     s.planned_seconds = route.seconds
     s.arrival_fuel = route.arrival_fuel(s.fuel, s.fuel_capacity)
     return TravelPhase.HOP
@@ -91,6 +91,7 @@ def _see_ship(s: TravelState, ship) -> None:
     s.fuel, s.fuel_capacity, s.speed = ship.fuel.current, ship.fuel.capacity, ship.engine.speed
     s.flight_mode = nav.flightMode
     s.cargo_room, s.cargo_fuel = ship.cargo.capacity - ship.cargo.units, cargo_fuel(ship.cargo)
+    s.see_hold(ship.cargo)
     if nav.status == "IN_TRANSIT":
         s.nav_status, s.location, s.arrival = "IN_ORBIT", nav.route.destination.symbol, nav.route.arrival
 

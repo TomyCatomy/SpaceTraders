@@ -84,5 +84,5 @@ def reason(path: list[BaseState]) -> str:
     if leaf.busy_until is not None:
         parts.append(f"next step at {leaf.busy_until.isoformat()}")
     if leaf.last_error:
-        parts.append(f"{leaf.failures} failure(s), last: {leaf.last_error}")
+        parts.append(f"{leaf.failures + leaf.outages} failure(s), last: {leaf.last_error}")
     return "; ".join(parts) or f"repeating {leaf.kind}:{leaf.phase}"

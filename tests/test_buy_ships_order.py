@@ -12,7 +12,6 @@ from actors.fetch import FetchShipsState, FetchShipyardState
 from harness.crash import Crash, assert_crash_safe, make_api, run_actor
 from harness.fake_server import FakeServer
 from runtime.actor import StepContext
-from runtime.cache import SHIPS_LIST_KEY
 from runtime.leases import ship_lease
 from runtime.state import Status
 from runtime.store import StateStore
@@ -68,14 +67,14 @@ async def test_lease_conflicts():
             supervisor.add(BuyShipsState(order={HAULER: 1}, ship="SHIP-1"))
 
 
-async def test_stops_at_the_credit_reserve_and_the_budget():
-    server = world(credits=160_000)
+async def test_stops_when_the_credits_run_out_and_at_max_total_price():
+    server = world(credits=140_000)
     final, _ = await run_actor(server, StateStore.in_memory(),
-                               BuyShipsState(order={MINER: 2, HAULER: 2}, ship="SHIP-2", credit_reserve=20_000))
+                               BuyShipsState(order={MINER: 2, HAULER: 2}, ship="SHIP-2"))
     assert final.status is Status.DONE, final.last_error
-    assert [b.ship_type for b in final.bought] == [MINER, MINER]  # 79,000 left: a hauler (70,000) would break 20,000
-    assert "reserve" in final.skipped[HAULER]
-    assert server.credits == 160_000 - 81_000
+    assert [b.ship_type for b in final.bought] == [MINER, MINER]  # 59,000 left: a hauler (70,000) does not fit
+    assert "the agent has" in final.skipped[HAULER]
+    assert server.credits == 140_000 - 81_000
 
     server = world()
     final, _ = await run_actor(server, StateStore.in_memory(),
@@ -114,19 +113,14 @@ async def test_fleet_target_counts_ships_already_owned():
     assert [b.ship_type for b in again.bought] == [MINER] and len(new_ships(server)) == 2
 
 
-async def test_purchase_invalidates_the_cached_ship_list():
+async def test_a_purchase_writes_the_ship_and_credits_into_the_cache():
     server = world()
     store = StateStore.in_memory()
     cache = sql_cache(store)
     await _fetch(server, cache, FetchShipsState())
-    assert cache.reader.list_snapshot(SHIPS_LIST_KEY) is not None
-    calls = []
-    original = cache.invalidate_list
-    cache.invalidate_list = lambda key: (calls.append(key), original(key))
     final, _ = await run_actor(server, store, BuyShipsState(order={SURVEYOR: 1}, ship="SHIP-2"),
                                cache=lambda _store: cache)
-    assert final.status is Status.DONE and calls == [SHIPS_LIST_KEY]
-    assert cache.reader.list_snapshot(SHIPS_LIST_KEY) is None
+    assert final.status is Status.DONE
     # Write-back (runtime/writeback.py): the purchase response's ship and agent are cached.
     (bought,) = final.bought
     cached = cache.reader.ship(bought.symbol)

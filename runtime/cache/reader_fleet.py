@@ -1,5 +1,6 @@
 """CacheReader's first layer: our ships, agent and contracts, and list snapshots."""
 import json
+from datetime import timedelta
 
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
@@ -9,6 +10,7 @@ from models.agents.agent import Agent
 from models.contracts.contract import Contract
 from models.fleet.ship import Ship
 from runtime.cache.keys import SHIPS_LIST_KEY, ListSnapshot
+from runtime.cache.present import as_of
 from runtime.cache.views import Cached
 from runtime.cache_tables import (
     AgentRow,
@@ -16,6 +18,7 @@ from runtime.cache_tables import (
     ListSnapshotRow,
     ShipRow,
 )
+from runtime.clock import Clock
 
 
 class _FleetReader:
@@ -23,11 +26,30 @@ class _FleetReader:
 
     def __init__(self, engine: Engine):
         self.engine = engine  # must come from runtime/db.py (it maps the cache schema)
+        self._clock: Clock | None = None  # None (an offline reader): ships are served as stored
+        self._margin = timedelta()
+
+    def bind_clock(self, clock: Clock, margin: timedelta) -> None:
+        """From now on ships are served as of `clock` (present.py), `margin` late: the server's clock may lag ours."""
+        self._clock, self._margin = clock, margin
+
+    def _ship(self, data: str) -> Ship:
+        return self._now(Ship.model_validate_json(data))
+
+    def _now(self, ship: Ship) -> Ship:
+        return ship if self._clock is None else as_of(ship, self._clock.now() - self._margin)
 
     def ship(self, symbol: str) -> Cached[Ship] | None:
         with Session(self.engine) as session:
             row = session.get(ShipRow, symbol)
-            return None if row is None else Cached(Ship.model_validate_json(row.data), row.fetched_at)
+            return None if row is None else Cached(self._ship(row.data), row.fetched_at)
+
+    def ship_written_back(self, symbol: str) -> Cached[Ship] | None:
+        """The ship with every write-back applied, dated by its last full read (`fetched_at` is that of its stalest
+        part, which an action that never touches a part, e.g. a probe's cargo, leaves old)."""
+        with Session(self.engine) as session:
+            row = session.get(ShipRow, symbol)
+            return None if row is None else Cached(self._ship(row.data), row.read_at)
 
     def ships(self, system: str | None = None, waypoint: str | None = None) -> list[Cached[Ship]]:
         """Cached ships, optionally only those last seen in `system` / at (or flying to) `waypoint`."""
@@ -37,7 +59,7 @@ class _FleetReader:
         if waypoint is not None:
             query = query.where(ShipRow.waypoint == waypoint)
         with Session(self.engine) as session:
-            return [Cached(Ship.model_validate_json(r.data), r.fetched_at) for r in session.scalars(query)]
+            return [Cached(self._ship(r.data), r.fetched_at) for r in session.scalars(query)]
 
     def agent(self, symbol: str | None = None) -> Cached[Agent] | None:
         """The agent `symbol`, or with None the most recently read agent."""
@@ -61,7 +83,8 @@ class _FleetReader:
 
     def fleet(self) -> Cached[list[Ship]] | None:
         """All our ships from the complete ships snapshot (`FetchShipsState`), or None if there is none."""
-        return self._from_snapshot(SHIPS_LIST_KEY, ShipRow, Ship)
+        hit = self._from_snapshot(SHIPS_LIST_KEY, ShipRow, Ship)
+        return None if hit is None else Cached([self._now(ship) for ship in hit.value], hit.fetched_at)
 
     def list_snapshot(self, key: str) -> ListSnapshot | None:
         with Session(self.engine) as session:

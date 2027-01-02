@@ -1,5 +1,9 @@
-"""How each ship reaches a site and leaves it again (pure): CRUISE, with FUEL kept in the hold, or DRIFT."""
+"""How each ship reaches a site and leaves it again (pure): CRUISE, with FUEL kept in the hold, or DRIFT.
+
+Planning the routes is slow and the startup script asks for every site and ship each tick, on the event loop every
+actor shares, so answers are remembered by what they depend on."""
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any, Mapping
 
 from pydantic import BaseModel
@@ -46,17 +50,48 @@ def fuel_stations(reader: Any, system: str) -> list[str]:
 def site_access(coords: Mapping[str, tuple[int, int]], stations: list[str], site: str, craft: Craft) -> SiteAccess:
     """How `craft` gets from its nearest fuel station to `site` and away again (`escapes`: the ways TravelTo
     keeps, best first, with `drift_escape`)."""
+    return _access(tuple(coords.items()), tuple(stations), site, craft)
+
+
+@lru_cache(maxsize=50_000)
+def _access(points: tuple, stations: tuple[str, ...], site: str, craft: Craft) -> SiteAccess:
+    coords = dict(points)
     known = [w for w in stations if w in coords]
     if site not in coords or not known or site in known or craft.fuel <= 0:
         return SiteAccess(ship=craft.name, how="CRUISE", seconds=0 if site in known else None)
     start = min(known, key=lambda w: (distance(coords[w], coords[site]), w))
-    trip = TravelState(ship=craft.name, dest=site, drift_escape=True, coords=dict(coords), fuel_stations=known,
-                       fuel=craft.fuel, fuel_capacity=craft.fuel, speed=craft.speed, cargo_room=craft.hold)
-    for how, fuel, units in escapes(trip):
+    for how, fuel, units in escapes(_trip(coords, known, site, craft)):
         access = _planned(coords, known, (start, site), craft, (how, fuel, units))
         if access is not None:
             return access
     return SiteAccess(ship=craft.name, how=None, reachable=False)
+
+
+def _trip(coords: Mapping[str, tuple[int, int]], stations: list[str], site: str, craft: Craft) -> TravelState:
+    """The trip to `site` as `escapes` judges it: a full tank, an empty hold."""
+    return TravelState(ship=craft.name, dest=site, drift_escape=True, coords=dict(coords), fuel_stations=stations,
+                       fuel=craft.fuel, fuel_capacity=craft.fuel, speed=craft.speed, cargo_room=craft.hold)
+
+
+def flight_seconds(coords: Mapping[str, tuple[int, int]], stations: list[str], start: str, site: str, craft: Craft,
+                   fuel: int) -> int | None:
+    """Seconds from `start`, with `fuel` in the tank, to `site` as TravelTo would plan them (refuelling on the way,
+    DRIFT where it must, keeping the best escape that routes); None if unknown or out of reach."""
+    return _flight(tuple(coords.items()), tuple(stations), start, site, craft, fuel)
+
+
+@lru_cache(maxsize=50_000)
+def _flight(points: tuple, stations: tuple[str, ...], start: str, site: str, craft: Craft, fuel: int) -> int | None:
+    coords = dict(points)
+    known = [w for w in stations if w in coords]
+    if site not in coords or not known:
+        return None
+    for _, arrival, units in escapes(_trip(coords, known, site, craft)):
+        route = plan_route(coords, start, site, fuel, craft.fuel, craft.speed, known, arrival_fuel=arrival,
+                           arrival_cargo=units, modes=("CRUISE", "DRIFT"), cargo_room=craft.hold)
+        if route is not None:
+            return route.seconds
+    return None
 
 
 def _planned(coords: Mapping[str, tuple[int, int]], stations: list[str], ends: tuple[str, str], craft: Craft,

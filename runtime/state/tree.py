@@ -46,8 +46,10 @@ def finished_children(state: BaseState, expected: type[S], allow_failed: bool = 
 def newly_finished_children(state: BaseState, expected: type[S], allow_failed: bool = False) -> list[S]:
     """
     For a node waiting with `Spawn(..., wait="any")`: the children that finished since its last step, in spawn order
-    (empty when it woke because `busy_until` passed). Their ids leave `children` when this step commits; the others
-    keep running and are waited for again. Raises ChildFailed for a FAILED or CANCELLED one unless `allow_failed`.
+    (empty when it woke because `busy_until` passed). Calling it takes them: their ids leave `children` when this step
+    commits. A step that does not call it (e.g. one resuming after a `Call`) leaves them for a later step to get. The
+    others keep running and are waited for again. Raises ChildFailed for a FAILED or CANCELLED one unless
+    `allow_failed`.
     """
     children = state.spawned
     if not all(isinstance(c, expected) and c.finished for c in children):
@@ -55,6 +57,8 @@ def newly_finished_children(state: BaseState, expected: type[S], allow_failed: b
     failed = [c for c in children if c.status is not Status.DONE]
     if failed and not allow_failed:
         raise ChildFailed("; ".join(f"{c.kind} {c.actor_id} {c.status.lower()}: {c.last_error}" for c in failed))
+    taken = {c.actor_id for c in children}
+    state.children = [c for c in state.children if c not in taken]
     return children
 
 

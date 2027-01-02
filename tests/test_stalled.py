@@ -121,7 +121,7 @@ def test_a_stand_by_ship_ready_and_waiting_is_parked_not_stalled():
     from actors.extraction.stand import SiteRole, SiteStandState
     from actors.multi_step.stand_state import StandPhase
     from runtime.stalled import parked_actors
-    stand = SiteStandState(ship="ST1", at="X1-A-B", role=SiteRole.STORE, phase=StandPhase.WAIT, ready=True)
+    stand = SiteStandState(ship="ST1", at="X1-A-B", role=SiteRole.TAKE, phase=StandPhase.WAIT, ready=True)
     start_progress(stand, minutes(0))
     stand.idle_steps = 161
     assert stalled_actors([stand], minutes(300), timedelta(minutes=20)) == []

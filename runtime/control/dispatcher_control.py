@@ -14,6 +14,10 @@ class DispatcherControl(Protocol):
     def actors(self) -> list[dict[str, Any]]:
         """Live state of every running (incl. paused) top-level actor, JSON-ready (`Supervisor.snapshot()`)."""
 
+    def live_states(self) -> list[Any]:
+        """The live states themselves (spawned actors too): read only, on the event loop (`copy_state` what a
+        thread is to read)."""
+
     def actor(self, actor_id: str) -> dict[str, Any] | None:
         """One top-level actor's state, live if running, else as stored (finished ones too); None if unknown."""
 
@@ -46,8 +50,8 @@ class DispatcherControl(Protocol):
         """Ship orders (BuyShipsOrder / buy_ships actors): running ones, with `finished` all of them; each with what
         its bought ships were handed to ([] without a dispatcher)."""
 
-    def rescan(self) -> None:
-        """Ask the dispatcher to scan the ships now (no-op without a dispatcher)."""
+    def rescan(self, fresh: bool = True) -> None:
+        """Ask the dispatcher to scan the ships now, `fresh` from the API (no-op without a dispatcher)."""
 
     def operations(self, finished: bool = False, internal: bool = False) -> list[dict[str, Any]]:
         """Operations (actors/operations): the running top-level actors as an operator sees them, with `finished`

@@ -59,9 +59,9 @@ def test_plan_prefers_the_faster_route_per_hour():
     assert best.sell_market == S2
 
 
-def test_plan_respects_credits_and_the_reserve():
-    assert plans(credits=10_029 + 700, credit_reserve=10_000)[0].units == 13  # 700 left after fuel buys 13 units
-    assert plans(credits=10_000, credit_reserve=10_000) == []
+def test_plan_respects_credits():
+    assert plans(credits=29 + 700)[0].units == 13  # 700 left after fuel buys 13 units
+    assert plans(credits=0) == []
     assert plans(credits=None)[0].units == 30
 
 

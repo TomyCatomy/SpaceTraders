@@ -5,12 +5,18 @@ from pathlib import Path
 import httpx
 from pydantic import BaseModel
 
+# The approved exception to "HQ only": registering comes before there is an agent for HQ to run.
 from client.client import API_BASE_URL
 from client.httpx_wrapping.internal_client import InternalClient
-from hq.settings import read_env_file
-from models.agents.requests.register_agent_req import RegisterAgentReq
+from scripts.common.tokens import read_env_file, read_token
 
 ACCOUNT_TOKEN_VARIABLE = "SPACETRADERS_ACCOUNT_TOKEN"
+
+
+class Registration(BaseModel):
+    """The body of `POST /register`."""
+    symbol: str
+    faction: str
 
 
 class Registered(BaseModel):
@@ -32,11 +38,6 @@ def account_token(token_file: str | None, env_file: str, environ: dict[str, str]
     return env.get(ACCOUNT_TOKEN_VARIABLE) or read_env_file(env_file).get(ACCOUNT_TOKEN_VARIABLE) or None
 
 
-def read_token(path: Path) -> str | None:
-    """The agent token saved by an earlier run (None: not registered yet)."""
-    return (path.read_text().strip() or None) if path.is_file() else None
-
-
 async def ensure_agent_token(path: Path, symbol: str, faction: str, account: str | None, *,
                              transport: httpx.AsyncBaseTransport | None = None, base_url: str = API_BASE_URL) -> str:
     """
@@ -55,7 +56,7 @@ async def ensure_agent_token(path: Path, symbol: str, faction: str, account: str
         internal = InternalClient(http)
         internal.set_auth_token(account)
         try:
-            response = await internal.post(Registered, "/register", RegisterAgentReq(symbol=symbol, faction=faction))
+            response = await internal.post(Registered, "/register", Registration(symbol=symbol, faction=faction))
         except httpx.HTTPStatusError as error:
             raise RegistrationError(f"registering {symbol} ({faction}) failed: HTTP {error.response.status_code} "
                                     f"{_api_message(error.response)}") from None

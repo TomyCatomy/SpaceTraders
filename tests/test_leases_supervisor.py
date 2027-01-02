@@ -219,7 +219,7 @@ async def test_stop_does_not_restart_children_whose_tasks_it_cancelled():
         stopping = asyncio.ensure_future(supervisor.stop())
         while any(supervisor.is_running(c) for c in children):  # cancelled, as stop goes on
             await asyncio.sleep(0)
-        await asyncio.wait_for(supervisor.wait_any(children), 1)  # what the parent does on seeing them end
+        await asyncio.wait_for(supervisor.wait_any(children), 60)  # what the parent does on seeing them end
         await stopping
         assert supervisor.running() == []
     assert not [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]

@@ -76,7 +76,7 @@ async def test_get_client_registers_with_account_token_then_uses_agent_token(mon
 
     assert seen[0] == ("/v2/my/agent", "Bearer stale")
     assert seen[1] == ("/v2/register", "Bearer acct")
-    assert client._client._client.auth is not None
+    assert client._client._connection.client.auth is not None
 
 
 async def test_get_client_valid_agent_token_skips_registration():

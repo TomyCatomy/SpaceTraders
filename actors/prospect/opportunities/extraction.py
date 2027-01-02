@@ -14,7 +14,7 @@ from actors.extraction import (
     site_goods,
     with_earnings,
 )
-from actors.prospect.opportunities.drones import drone_offer
+from actors.prospect.opportunities.drones import drone_offer, payback_hours
 from actors.prospect.opportunities.fleet import fleet_extractor
 from actors.prospect.opportunities.models import ExtractionProspect, SpotGood, SpotMarket
 from actors.prospect.opportunities.sale_model import (
@@ -97,7 +97,7 @@ class _Sites:
             source="measured" if source == "measured" or credits is not None else "model",
             measured_credits_per_hour=credits, credits_per_hour=hauled,
             here_credits_per_hour=on_spot, best_credits_per_hour=best, drone=drone,
-            payback_hours=None if not best or drone is None or drone.price is None else round(drone.price / best, 1),
+            payback_hours=payback_hours(drone, best),
             description=describe_site(r, spots, best, drone), oldest_price_at=oldest,
             data_age_seconds=None if oldest is None else round((self.now - oldest).total_seconds(), 1))
 

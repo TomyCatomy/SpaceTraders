@@ -1,5 +1,4 @@
 """Operation views: the records in `DispatcherState.operations`, read live from the actors."""
-from collections import OrderedDict
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
@@ -7,7 +6,17 @@ from typing import Any
 from actors.buy_ships.summary import order_summary
 from actors.dispatcher.policy import DispatcherState
 from actors.extraction import ExtractionState, extraction_view
-from actors.operations import OPERATION_KINDS, Operation, detail, is_operation, item, needs, note, refresh
+from actors.operations import (
+    OPERATION_KINDS,
+    Operation,
+    detail,
+    is_operation,
+    item,
+    needs,
+    note,
+    prune_records,
+    refresh,
+)
 from runtime.state import BaseState
 from runtime.supervisor import Supervisor
 
@@ -27,13 +36,13 @@ class _OperationViews:
     _target_view: Callable[[str], dict[str, Any] | None]
 
     def _init_operations(self) -> None:
-        self._ended: OrderedDict[str, tuple[BaseState, datetime]] = OrderedDict()
+        self._ended: dict[str, tuple[BaseState, datetime]] = {}  # oldest first
 
     def _note_ended(self, state: BaseState) -> None:
         """A top-level actor finished: remembered (in memory) so a read sees it before the next scan records it."""
         self._ended[state.actor_id] = (state, self._supervisor.ctx.clock.now())
         while len(self._ended) > ENDED_KEPT:
-            self._ended.popitem(last=False)
+            del self._ended[next(iter(self._ended))]
 
     def operations(self, finished: bool = False, internal: bool = False) -> list[dict[str, Any]]:
         """Running operations (paused and waiting ones too), with `finished` the finished ones as well, oldest first;
@@ -78,9 +87,11 @@ class _OperationViews:
         records = dict(self._dispatcher_state().operations)
         now = self._supervisor.ctx.clock.now()
         refresh(records, self._supervisor.running(), self._supervisor.get, now)
-        for state, at in self._ended.values():
+        # copied first: sync HQ routes read from a worker thread while the loop notes actors that end
+        for state, at in self._ended.copy().values():
             if is_operation(state) and state.actor_id not in records:
-                note(records, state, now, adopted=True, at=at)
+                note(records, state, now, adopted=True, at=at, prune=False)
+        prune_records(records)  # once: after each note it sorted the whole history again
         return records
 
     def _records(self) -> list:

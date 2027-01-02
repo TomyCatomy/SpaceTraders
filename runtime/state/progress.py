@@ -9,9 +9,8 @@ fetch results, and the class's own `progress_ignores`). A marker not among the l
 `busy_until` is no progress, while a long flight (one step, then a wait) runs no idle step at all.
 """
 import hashlib
-import json
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from runtime.state.base import BaseState
@@ -25,15 +24,15 @@ VOLATILE = frozenset({
 })
 
 
-def node_marker(node: "BaseState") -> Any:
-    """One node's fields that count as progress, JSON-ready, then its sub-actor's."""
-    fields = node.model_dump(mode="json", exclude=set(VOLATILE | node.progress_ignores))
-    return [fields, node_marker(node.sub) if node.sub is not None else None]
+def node_marker(node: "BaseState") -> str:
+    """One node's fields that count as progress, as JSON, then its sub-actor's. Written by pydantic's own serialiser
+    (this runs after every step): fields come in declaration order, dict entries in insertion order."""
+    fields = node.model_dump_json(exclude=set(VOLATILE | node.progress_ignores))
+    return f"{fields}[{node_marker(node.sub)}]" if node.sub is not None else fields
 
 
 def tree_marker(state: "BaseState") -> str:
-    raw = json.dumps(node_marker(state), sort_keys=True, default=str)
-    return hashlib.sha1(raw.encode()).hexdigest()[:16]
+    return hashlib.sha1(node_marker(state).encode()).hexdigest()[:16]
 
 
 def start_progress(state: "BaseState", now: datetime) -> None:

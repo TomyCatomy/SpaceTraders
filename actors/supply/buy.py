@@ -1,12 +1,12 @@
 """BuyGood: buy a good at a market, the simplest acquisition."""
-from actors.fetch import FetchMarketState, FetchShipState
+from actors.fetch import FetchMarketState, FetchShipState, known_ship
 from actors.supply.acquire import SupplyError, acquired_enough, free_room, see_cargo, see_ship
 from actors.supply.buy_state import BuyGoodState, BuyPhase
 from actors.supply.credits import (
-    INSUFFICIENT_CREDITS,
     affordable_units,
     buy_fetch_credits,
     buy_saw_credits,
+    delivers_short,
     paid,
     register_claim,
     release_claim,
@@ -14,7 +14,7 @@ from actors.supply.credits import (
 )
 from actors.supply.turns import buy_take_turn
 from actors.travel import TravelState
-from client.errors import error_code, is_permanent_error
+from client.errors import INSUFFICIENT_CREDITS, error_code, is_permanent_error
 from client.scheduler import Priority
 from runtime.actor import Actor, Call, Outcome, StepContext
 from runtime.state import finished_sub
@@ -41,11 +41,16 @@ def _buy_next(s: BuyGoodState, ctx: StepContext) -> Outcome:
 async def buy_fetch_ship(s: BuyGoodState, ctx: StepContext) -> Outcome:
     if s.ship is None:
         raise SupplyError(f"no ship to buy {s.good} with")
-    return Call(FetchShipState(ship=s.ship), then=BuyPhase.SAW_SHIP)
+    return Call(known_ship(s.ship, s.fresh_ship), then=BuyPhase.SAW_SHIP)
 
 
 async def buy_saw_ship(s: BuyGoodState, ctx: StepContext) -> Outcome:
-    see_ship(s, finished_sub(s, FetchShipState).result)
+    fetched = finished_sub(s, FetchShipState)
+    see_ship(s, fetched.result)
+    if fetched.from_cache and free_room(s) <= 0:  # "no room" ends the buy: never on the cache's word alone
+        s.fresh_ship = True
+        return BuyPhase.SHIP
+    s.fresh_ship = False
     s.price = s.trade_volume = s.credits = None
     if s.start_held is None:
         s.start_held = s.held
@@ -85,6 +90,9 @@ async def buy_purchase(s: BuyGoodState, ctx: StepContext) -> Outcome:
     lot = min(s.trade_volume, s.start_held + s.units - s.held, free_room(s))
     affordable = affordable_units(s, lot, ctx)
     if affordable < 1:
+        if delivers_short(s):
+            release_claim(s, ctx)
+            return None
         return wait_for_credits(s, ctx)
     s.waiting_credits = False
     units = min(lot, affordable)
@@ -125,7 +133,10 @@ class BuyGood(Actor[BuyGoodState]):
     @staticmethod
     async def reconcile(s: BuyGoodState, ctx: StepContext) -> None:
         """A purchase may have been applied unseen: re-read the ship (`start_held` stays, so nothing is bought
-        twice), and read the credits from the API too (a refused purchase means they moved)."""
+        twice), and read the credits from the API too (a refused purchase means they moved). After any failed step
+        the ship is read from the server."""
+        if s.sub is None:
+            s.fresh_ship = True
         if s.sub is None and s.phase is BuyPhase.BUY:
             s.phase = BuyPhase.SHIP
             s.credits, s.recheck = None, True

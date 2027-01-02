@@ -12,7 +12,7 @@ from runtime.leases import ship_lease
 from runtime.parts import load_state, with_ship
 from runtime.state import BaseState
 
-NO_WORK_RERUN = timedelta(minutes=15)  # a copy that ended out of work (`out_of_work()`) runs again after this
+NO_WORK_RERUN = timedelta(minutes=15)  # out of work (`out_of_work()`) or of credits: runs again after this
 
 
 class PoolPhase(StrEnum):

@@ -15,11 +15,12 @@ class TripMap:
         self.reader, self.links, self.max_jumps, self.time_value = reader, links, max_jumps, time_value
         self.coords = dict(coords or {})
         self._systems: set[str] = set()
+        self._paths: dict[tuple[str, str], list[JumpLink] | None] = {}
         self.fuel_price = _fuel_price(reader)
 
     def trip(self, start: str, dest: Target, speed: int, tank: int | None) -> Leg | None:
         """From waypoint `start` to `dest` (its system's gate when it names no waypoint); None: no known path."""
-        path = jump_path(self.links, system_of(start), dest.system, self.max_jumps)
+        path = self._path(system_of(start), dest.system)
         if path is None:
             return None
         stops = [start, *(gate for link in path for gate in (link.origin, link.dest)),
@@ -29,6 +30,11 @@ class TripMap:
         fuel = sum(fuel_cost(d, "CRUISE", tank) for d in flights if d > 0) * self.fuel_price / FUEL_UNIT
         return Leg(jumps=len(path), via=[link.dest for link in path], antimatter=sum(j.antimatter for j in path),
                    fuel=round(fuel), seconds=seconds, time_credits=round(seconds * self.time_value))
+
+    def _path(self, a: str, b: str) -> list[JumpLink] | None:
+        if (a, b) not in self._paths:  # many ships rank the same pair of systems
+            self._paths[a, b] = jump_path(self.links, a, b, self.max_jumps)
+        return self._paths[a, b]
 
     def _distance(self, a: str, b: str) -> float:
         """Straight distance (0 where either end's coordinates are unknown)."""

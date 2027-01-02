@@ -27,6 +27,7 @@ def see_ship(s: ContractPlanState) -> None:
     ship = finished_sub(s, FetchShipState).result
     nav, s.cargo_capacity, s.speed = ship.nav, ship.cargo.capacity, ship.engine.speed
     s.system, s.location, s.nav_status = nav.systemSymbol, nav.waypointSymbol, nav.status
+    s.aboard = {item.symbol: item.units for item in ship.cargo.inventory}
     if nav.status == "IN_TRANSIT":
         s.location = nav.route.destination.symbol
 

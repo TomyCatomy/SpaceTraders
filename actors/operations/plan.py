@@ -28,7 +28,7 @@ class Buy:
     def order_key(self) -> tuple:
         """What makes two entries one ship order (the same ships from the same yard, bought alike)."""
         d = self.detail
-        return (d.type, d.shipyard, d.system, d.delivery, d.deliver_to, d.time_value, d.credit_reserve, d.max_price)
+        return (d.type, d.shipyard, d.system, d.delivery, d.deliver_to, d.time_value, d.max_price)
 
 
 def order_groups(buys: list[Buy]) -> list[list[Buy]]:

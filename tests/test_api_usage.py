@@ -1,4 +1,5 @@
 """Request usage: endpoint templates, per-minute aggregation, persistence, and recording through the scheduler."""
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -164,3 +165,19 @@ async def test_a_send_that_raises_is_an_error_record():
 
 class _Empty(BaseModel):
     pass
+
+
+async def test_running_flushes_on_its_interval_and_carries_on_after_a_failed_flush(monkeypatch, caplog):
+    recorder, calls = ApiUsageRecorder(StateStore.in_memory().engine), []
+
+    def flush():
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("disk full")
+
+    monkeypatch.setattr(recorder, "flush", flush)
+    async with recorder.running(interval=0):
+        for _ in range(100):
+            await asyncio.sleep(0)
+
+    assert len(calls) >= 3 and "api usage flush failed" in caplog.text

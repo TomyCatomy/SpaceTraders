@@ -10,6 +10,8 @@ from hq.app import close_event_streams
 from hq.settings import HQSettings
 from runtime.events import EventType, RuntimeEvent
 
+HANG_GUARD = 60  # seconds; only against hanging, so generous: a loaded machine must never trip it
+
 
 class EventStream:
     """
@@ -55,14 +57,14 @@ class EventStream:
                     await self._chunks.put(None)
 
         self._task = asyncio.create_task(self.app(scope, receive, send))
-        await asyncio.wait_for(self._started.wait(), 5)
+        await asyncio.wait_for(self._started.wait(), HANG_GUARD)
         return self
 
     async def __aexit__(self, *exc) -> None:
         self._disconnect.set()
-        await asyncio.wait_for(self._task, 5)
+        await asyncio.wait_for(self._task, HANG_GUARD)
 
-    async def next(self, timeout: float = 5) -> dict[str, Any] | None:
+    async def next(self, timeout: float = HANG_GUARD) -> dict[str, Any] | None:
         """The next message: {"event", "id", "data"} (data parsed as JSON), {"comment": text}, or None at the end."""
         while "\n\n" not in self._buffer:
             chunk = await asyncio.wait_for(self._chunks.get(), timeout)
@@ -141,14 +143,19 @@ async def test_event_stream_filters_and_whole_states():
             assert job["data"]["actor_id"] == hq.dispatcher.actor_id
 
 
-async def test_event_stream_heartbeat_and_shutdown():
+async def test_event_stream_heartbeat_and_shutdown(monkeypatch):
+    timeouts, wait_for = [], asyncio.wait_for
+
+    async def recording(awaitable, timeout):
+        timeouts.append(timeout)
+        return await wait_for(awaitable, timeout)
+
+    monkeypatch.setattr(asyncio, "wait_for", recording)
     async with running_hq(settings=HQSettings(events_heartbeat_seconds=0.05)) as hq:
         async with EventStream(hq.app, "/events?snapshot=false&kind=nothing") as stream:
-            loop = asyncio.get_running_loop()
-            began = loop.time()
-            assert await stream.next(timeout=2) == {"comment": "keep-alive"}
-            assert await stream.next(timeout=2) == {"comment": "keep-alive"}
-            assert loop.time() - began < 1.5
+            assert await stream.next() == {"comment": "keep-alive"}
+            assert await stream.next() == {"comment": "keep-alive"}
+            assert timeouts.count(0.05) >= 2  # the stream waits the configured heartbeat (not timed: load varies)
             close_event_streams(hq.app)  # what the server does on a shutdown signal (and the lifespan on exit)
             assert await stream.next() is None and stream.ended
 

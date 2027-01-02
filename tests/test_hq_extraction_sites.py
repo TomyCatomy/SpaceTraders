@@ -5,7 +5,7 @@ from support.hq import running_hq, start_operation
 
 from runtime.state import Status
 
-CREW = {"extractor": [{"ship": "M1", "site": AST}], "store": [{"ship": "ST1", "site": AST}],
+CREW = {"extractor": [{"ship": "M1", "site": AST}], 
         "surveyor": [{"ship": "SV", "site": AST}], "transport": ["T1"]}
 
 
@@ -21,12 +21,12 @@ async def test_removing_a_site_holds_its_ships_and_ends_the_extraction():
         assert (await hq.http.delete(f"/operations/nope/sites/{AST}")).status_code == 404
         assert (await hq.http.delete(f"{path}/{GAS}")).status_code == 422  # no such site
         removed = await hq.http.delete(f"{path}/{AST}")
-        assert removed.status_code == 200 and removed.json()["ships"] == ["M1", "ST1", "SV"], removed.text
+        assert removed.status_code == 200 and removed.json()["ships"] == ["M1", "SV"], removed.text
         assert (await hq.http.delete(f"{path}/{AST}")).status_code in (409, 422)  # already winding down
         await wait_for(lambda: hq.supervisor.get(actor_id).status is Status.DONE, limit=200_000)
-        assert set(hq.supervisor.store.get(actor_id).released) >= {"M1", "ST1", "SV"}
+        assert set(hq.supervisor.store.get(actor_id).released) >= {"M1", "SV"}
         ships = {s["symbol"]: s["state"] for s in (await hq.http.get("/fleet/ships")).json()}
-        assert all(ships[ship] == "held" for ship in ("M1", "ST1", "SV"))
+        assert all(ships[ship] == "held" for ship in ("M1", "SV"))
 
 
 async def test_far_sites_take_the_drift_option():

@@ -108,7 +108,7 @@ class PoolMembers:
 
     def remove_members(self, role=None, ships=None, count=None, *, finish_task=False, lend=False,
                        **kw: Any) -> Removal:
-        if finish_task and not self.cyclical:
+        if finish_task and not (self.cyclical or self.template.finishes_tasks):
             raise AllocationError(f"allow_finish_task needs a cyclical multi-ship actor, not a {self.kind}")
         picked = self.pick_members(role, ships, count)
         copies = _drop(self, picked, finish_task)

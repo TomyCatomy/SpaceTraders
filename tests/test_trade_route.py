@@ -23,7 +23,8 @@ def seeded_quotes(server: FakeServer, at=T0) -> dict[str, dict[str, Quote]]:
 
 
 def travel_calls(read_waypoints: bool = False) -> list[str]:
-    return ["GET " + SHIP, *(["GET " + WAYPOINTS] if read_waypoints else []), "POST " + SHIP + "/orbit",
+    """A leg's requests: no ship read, TravelTo starts from the cached ship."""
+    return [*(["GET " + WAYPOINTS] if read_waypoints else []), "POST " + SHIP + "/orbit",
             "POST " + SHIP + "/navigate", "POST " + SHIP + "/dock"]
 
 
@@ -98,15 +99,6 @@ async def test_vanished_margin_switches_to_another_route():
     assert final.status is Status.DONE and final.rounds_done == 1, final.reason
     assert (final.bought, final.sold) == (40, 40) and final.profit == 40 * (50 - 10)
     assert server.snapshot()["ships"]["SHIP-1"][1] == B1  # IRON bought at S2 and sold at B1
-
-
-async def test_keeps_the_credit_reserve():
-    server, store = world(credits=10_000), StateStore.in_memory()
-    seed(SqlFetchCache(store.engine), server)
-    final, _ = await run_actor(server, store, order(credit_reserve=9_400, min_profit=100, lean_margin=None),
-                               cache=lambda st: SqlFetchCache(st.engine))
-    assert final.status is Status.DONE and final.rounds_done == 1, final.reason
-    assert final.spent <= 600 and server.snapshot()["credits"] >= 9_400
 
 
 async def test_rounds_until_no_route_pays():

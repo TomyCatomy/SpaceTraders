@@ -29,14 +29,13 @@ async def test_buy_ships_job_declines_when_satisfied_or_another_order_runs():
     cache = sql_cache(store)
     probe = ShipInfo(symbol="SHIP-2", role="SATELLITE", frame="FRAME_PROBE", system=SYSTEM, waypoint=A1,
                      nav_status="DOCKED")
-    params = {"order": {MINER: 1}, "credit_reserve": 1_000}
+    params = {"order": {MINER: 1}}
     assert JOBS.get("buy_ships").wants_context
     assert buy_ships_job(probe, params, JobContext(now=T0)) is None  # no cache
     assert buy_ships_job(probe, params, _context(server, cache)) is None  # no ship list cached yet
     await _fetch(server, cache, FetchShipsState())
     job = buy_ships_job(probe, params, _context(server, cache))
-    assert (job.ship, job.order, job.fleet_target, job.system, job.credit_reserve) == ("SHIP-2", {MINER: 1}, True,
-                                                                                       None, 1_000)  # anywhere
+    assert (job.ship, job.order, job.fleet_target, job.system) == ("SHIP-2", {MINER: 1}, True, None)  # anywhere
     assert buy_ships_job(probe, params, _context(server, cache, leases={BUY_SHIPS_LEASE: ["x"]})) is None
     assert buy_ships_job(probe, {**params, "system": "X1-OTHER"}, _context(server, cache)) is None
     assert buy_ships_job(probe, {**params, "shipyard": "X1-OTHER-Y9"}, _context(server, cache)) is None
@@ -50,8 +49,6 @@ async def test_buy_ships_job_declines_when_satisfied_or_another_order_runs():
     assert buy_ships_job(probe, {"order": {"SHIP_EXPLORER": 1}}, _context(server, cache)) is None  # not sold here
     # Cached: price 40,000 (read before the purchase) and 260,000 credits (written back from the purchase response).
     assert cache.reader.agent().value.credits == server.credits == 260_000
-    assert buy_ships_job(probe, {"order": {MINER: 2}, "credit_reserve": 210_000}, _context(server, cache)) is not None
-    assert buy_ships_job(probe, {"order": {MINER: 2}, "credit_reserve": 230_000}, _context(server, cache)) is None
 
 
 def test_missing_ships_counts_by_signature():

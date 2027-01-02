@@ -59,9 +59,9 @@ def test_trade_job_declines_without_a_profitable_cached_route():
     seed(cache, world())
     assert trade_job(ship_info(), {}, context) is None  # prices, but no coordinates to plan the trips with
     seed_waypoints(cache, world())
-    job = trade_job(ship_info(), {"min_profit": 700, "credit_reserve": 5, "price_max_age": 600, "rounds": None},
+    job = trade_job(ship_info(), {"min_profit": 700, "price_max_age": 600, "rounds": None},
                     context)
-    assert (job.ship, job.min_profit, job.credit_reserve, job.rounds) == ("SHIP-1", 700, 5, None)
+    assert (job.ship, job.min_profit, job.rounds) == ("SHIP-1", 700, None)
     assert job.price_max_age == timedelta(minutes=10) and "ship:SHIP-1" in job.tree_claims()
     assert job.burn is True and trade_job(ship_info(), {"burn": False}, context).burn is False
     assert trade_job(ship_info(cargo_capacity=0), {}, context) is None

@@ -5,7 +5,7 @@ from support.startup import Y1, config
 from support.startup_obs import NOW, observation, parked, pool, progress
 
 from actors.buy_ships import BuyShipsState
-from runtime.control import AddMembers, RemoveMembers, StartOperation, StopOperation
+from scripts.common.api import AddMembers, RemoveMembers, StartOperation, StopOperation
 from scripts.startup import cargo
 from scripts.startup.cargo import CargoOption
 from scripts.startup.crew import extraction_crew
@@ -26,17 +26,17 @@ def test_the_first_cargo_ship_is_bought_into_a_new_trade_operation_that_starts_w
     start = action.command
     assert isinstance(start, StartOperation) and start.kind == "trade" and action.milestone == TRADE_POOL
     (entry,) = start.ships["ship"]
-    assert (entry.buy.type, entry.buy.count, entry.buy.credit_reserve) == ("SHIP_LIGHT_SHUTTLE", 1, 40_000)
-    assert start.params == {"credit_reserve": 40_000} and start.labels == ["startup", "startup:TRADE"]
+    assert (entry.buy.type, entry.buy.count) == ("SHIP_LIGHT_SHUTTLE", 1)
+    assert not start.params and start.labels == ["startup", "startup:TRADE"]
     assert entry.buy.shipyard is None  # the cheapest known yard
-    assert trade("FP", credits=99_999).waiting
+    assert trade("FP", credits=59_999).waiting
 
 
 def test_a_cargo_ship_an_older_run_bought_held_starts_the_pool_at_once_and_a_waiting_pool_is_not_started_twice():
     start = trade("FPH")
     assert isinstance(start.command, StartOperation) and start.milestone == TRADE_POOL
     assert [e.ship for e in start.command.ships["ship"]] == ["A-3"]
-    assert start.command.params == {"credit_reserve": 40_000}
+    assert not start.command.params
     waiting = {"id": "p", "kind": "trade", "status": "starting", "labels": [], "started_at": NOW.isoformat()}
     obs = observation("FP", operations={"p": waiting}, running=[BuyShipsState(order={"SHIP_LIGHT_SHUTTLE": 1})])
     assert decide(Phase.TRADE, obs, progress(Phase.TRADE), config())[-1].waiting
@@ -49,9 +49,9 @@ def test_later_cargo_ships_are_bought_one_at_a_time_for_the_pool_whenever_the_cr
     running = pool("A-3")
     order = trade("FPH", running).command
     assert isinstance(order, AddMembers) and order.operation_id == running.actor_id
-    assert [(b.type, b.count, b.credit_reserve) for b in order.buy] == [("SHIP_LIGHT_SHUTTLE", 1, 40_000)]
-    assert trade("FPH", running, credits=99_999).waiting  # 60,000 and the 40,000 reserve
-    assert not trade("FPH", running, credits=100_000).waiting
+    assert [(b.type, b.count) for b in order.buy] == [("SHIP_LIGHT_SHUTTLE", 1)]
+    assert trade("FPH", running, credits=59_999).waiting  # the price is 60,000
+    assert not trade("FPH", running, credits=60_000).waiting
     assert trade("FPH", running, BuyShipsState(order={"SHIP_LIGHT_SHUTTLE": 1})).waiting  # one order at a time
 
 
@@ -81,20 +81,20 @@ def test_the_cargo_type_is_the_best_credits_per_hour_per_credit_unless_configure
     assert cargo.choose({}, cfg) == "SHIP_LIGHT_SHUTTLE"
 
 
-def test_the_extraction_takes_its_transport_from_the_pool_and_the_fleet_buys_only_the_stores():
-    cfg = config(pool_transports=1)  # (off by default: the stores and transports are bought)
-    assert dict(cfg.extraction_fleet())["SHIP_LIGHT_SHUTTLE"] == 2 and dict(cfg.extraction_fleet(False))[
-        "SHIP_LIGHT_SHUTTLE"] == 3
+def test_the_extraction_takes_its_transport_from_the_pool_and_the_fleet_buys_no_shuttle_for_it():
+    cfg = config(pool_transports=1)  # (off by default: the transports are bought)
+    assert dict(cfg.extraction_fleet()).get("SHIP_LIGHT_SHUTTLE", 0) == 0 and dict(cfg.extraction_fleet(False))[
+        "SHIP_LIGHT_SHUTTLE"] == 1
     obs = observation("FPMMVSHHHHH", running=[pool("A-7", "A-8", "A-9", "A-10", "A-11"), *parked(("A-2", Y1))])
     action = decide(Phase.FLEET, obs, progress(Phase.FLEET), cfg)[-1]
-    assert action.command.state["order"] == {"SHIP_LIGHT_SHUTTLE": 7}  # the pool's 5 and the 2 stores
+    assert action.command is None  # the pool's 5 ships are there: no store to buy on top
 
 
 def test_a_crew_ship_the_pool_holds_is_taken_out_of_it_before_the_extraction_starts():
     cfg, running = config(pool_transports=1), pool("A-6", "A-7", "A-8", "A-9", "A-10")
-    obs = observation("FPMMVHHHHHHH", surveys=3, running=[running], leased={"A-10"})
+    obs = observation("FPMMVHHHHH", surveys=3, running=[running], leased={"A-10"})
     crew = extraction_crew(obs, cfg)
-    assert crew.params["transports"] == ["A-10"] and crew.params["sites"][0]["store"] == "A-11"
+    assert crew.params["transports"] == ["A-10"]
     taking = progress(Phase.EXTRACTION)
     action = decide(Phase.EXTRACTION, obs, taking, cfg)[-1]
     assert isinstance(action.command, RemoveMembers) and action.command.ships == ["A-10"]
@@ -109,10 +109,9 @@ def test_a_crew_ship_the_pool_holds_is_taken_out_of_it_before_the_extraction_sta
 def test_the_gate_borrows_its_buyers_from_the_pool_and_buys_none():
     running = pool("A-3", "A-4", "A-5")
     obs = observation("FPHHH", credits=200_000, running=[running], leased={"A-3", "A-4", "A-5"})
-    actions = decide(Phase.GATE, obs, progress(Phase.GATE), config(stores=0, transports=0, trade_ships=3))
+    actions = decide(Phase.GATE, obs, progress(Phase.GATE), config(transports=0, trade_ships=3))
     state = actions[-1].command.state
-    assert (state["kind"], state["buyers"], state["borrow"], state["credit_reserve"]) == ("build_gate", [], 2,
-                                                                                         100_000)
+    assert (state["kind"], state["buyers"], state["borrow"]) == ("build_gate", [], 2)
 
 
 def test_the_commands_contract_rule_is_left_out_while_it_trades():

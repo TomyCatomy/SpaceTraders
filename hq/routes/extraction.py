@@ -1,6 +1,6 @@
 """Views for choosing extraction sites and ships: waypoints by type, surveys, site rankings, earnings per hour."""
 from datetime import datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel
@@ -27,6 +27,7 @@ class WaypointView(BaseModel):
     x: int
     y: int
     traits: list[str]
+    under_construction: bool | None  # None: the game did not say
 
 
 class SurveyItem(BaseModel):
@@ -48,11 +49,17 @@ class ShipRate(BaseModel):
 
 
 @router.get("/systems/{system}/waypoints", response_model=list[WaypointView], tags=["cache"])
-def waypoints(cache: Cache, system: str, type: str | None = None) -> list[WaypointView]:
-    """The cached waypoints of a system (complete list snapshot), optionally of one `type` (e.g. GAS_GIANT)."""
-    cached = cache.waypoints(system)
-    return [WaypointView(symbol=w.symbol, type=w.type, x=w.x, y=w.y, traits=[t.symbol for t in w.traits or []])
-            for w in (cached.value if cached else []) if type is None or w.type == type]
+def waypoints(cache: Cache, system: str, type: str | None = None, trait: str | None = None) -> list[WaypointView]:
+    """The cached waypoints of a system (complete list snapshot), optionally of one `type` (e.g. GAS_GIANT). With
+    `trait` (e.g. SHIPYARD): every cached waypoint with it, even where the full list was never read."""
+    if trait is None:
+        cached = cache.waypoints(system)
+        found = cached.value if cached else []
+    else:
+        found = cache.waypoints_with_trait(system, trait)
+    return [WaypointView(symbol=w.symbol, type=w.type, x=w.x, y=w.y, traits=[t.symbol for t in w.traits or []],
+                         under_construction=w.isUnderConstruction)
+            for w in found if type is None or w.type == type]
 
 
 @router.get("/surveys", response_model=list[SurveyItem], tags=["cache"])
@@ -74,6 +81,7 @@ def extraction_sites(hq: Services, cache: Cache, system: str, mode: str = "MINE"
                      cooldown: Annotated[float | None, Query(gt=0)] = None,
                      min_value_share: Annotated[float, Query(ge=0, le=1)] = DEFAULT_MIN_VALUE_SHARE,
                      type: str | None = None, has_surveys: bool | None = None,
+                     order: Literal["earnings", "value"] = "earnings",
                      offset: Annotated[int, Query(ge=0)] = 0,
                      limit: Annotated[int | None, Query(gt=0)] = None) -> list[SiteRank]:
     """Asteroids (`mode` MINE, by their valid surveys) or gas giants (SIPHON) ranked by expected net value per unit
@@ -89,14 +97,15 @@ def extraction_sites(hq: Services, cache: Cache, system: str, mode: str = "MINE"
     cached cooldown, else 70. `value_per_extraction` uses `yield_units` (default 10). `market_here`: a market at the
     site's coordinates listing a good it yields; `sell_here_markets`: those within SELL_HERE_DISTANCE (10), where a
     site selling `here` would sell at. Filters: `type` (the waypoint type, e.g. ENGINEERED_ASTEROID), `has_surveys`
-    (true: with a valid survey, false: without); then `offset` and `limit` page the ranking."""
+    (true: with a valid survey, false: without); `order=value`: by value per extraction instead (no earnings
+    columns); then `offset` and `limit` page the ranking."""
     cached = [cache.ship(symbol) for symbol in ships or []]
     crafts = [craft_of(c.value, c.value.symbol in (drift or [])) for c in cached if c is not None]
     now, picked = hq.clock.now(), cache.ship(extractor) if extractor else None
     ranks = rank_sites(cache, system, now, mode.upper(), Hauler(speed, capacity), yield_units or 10, time_value,
                        crafts)
-    ranked = with_earnings(cache, ranks, now, min_value_share, yield_units, cooldown,
-                           picked.value if picked is not None else None)
+    ranked = ranks if order == "value" else with_earnings(cache, ranks, now, min_value_share, yield_units, cooldown,
+                                                          picked.value if picked is not None else None)
     kept = [r for r in ranked if (type is None or r.type == type.upper())
             and (has_surveys is None or (r.surveys > 0) == has_surveys)]
     return kept[offset:] if limit is None else kept[offset:offset + limit]

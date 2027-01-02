@@ -78,9 +78,6 @@ def test_set_sale_on_the_state():
     s = selling_here()
     SetSale(GAS, "transport")(s)
     assert s.sites[0].sale == "transport" and s.sites[0].sell_at == [GM]
-    s.sites[0].store = "ST2"
-    with pytest.raises(AllocationError, match="no store"):
-        SetSale(GAS, "here")(s)
     with pytest.raises(AllocationError, match="sale must be"):
         SetSale(GAS, "sometimes")(s)
 

@@ -26,7 +26,6 @@ class OrderView(BaseModel):
     system: str | None
     shipyard: str | None
     ship: str | None  # the presence ship
-    credit_reserve: int
     max_unit_price: int | None
     max_total_price: int | None
     spent: int

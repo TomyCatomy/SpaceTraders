@@ -59,6 +59,7 @@ class FetchListState(FetchState):
 class FetchShipState(FetchState):
     kind: Literal["fetch_ship"] = "fetch_ship"
     ship: str
+    written_back: bool = False  # `max_age` counts from the last full read: newer action responses are written back
     result: Ship | None = None
 
 
@@ -74,6 +75,15 @@ class FetchWaypointsState(FetchListState):
     system: str
     traits: str | None = None  # e.g. "MARKETPLACE"
     result: list[Waypoint] | None = None
+
+
+class FetchWaypointState(FetchState):
+    """One waypoint (one request, against a page per 20 for its system's list). Never answered by the cache; the
+    answer updates the waypoint in the cached lists."""
+    kind: Literal["fetch_waypoint"] = "fetch_waypoint"
+    system: str
+    waypoint: str
+    result: Waypoint | None = None
 
 
 class FetchMarketState(FetchState):

@@ -12,6 +12,7 @@ from actors.dispatcher.start import _Starting
 from actors.jobs import JOBS, JobRegistry
 from actors.operations import check_limits
 from actors.outcomes import OutcomeLogger
+from runtime.cache import SHIPS_LIST_KEY
 from runtime.control import (
     ALLOCATION_COMMANDS,
     AUTOMATION_COMMANDS,
@@ -58,6 +59,7 @@ class Dispatcher(_Preview, _Automation, _Refusals, _Starting, _StalledViews, _Op
 
     async def start(self) -> str:
         """Resume the stored actors and start (or find) the dispatcher actor. Returns its actor_id."""
+        self._forget_fleet()  # ships may have changed while nothing ran: the first scan asks the API
         self._supervisor.resume_all()
         stored = [s for s in self._supervisor.store.load(Status.RUNNING) if isinstance(s, DispatcherState)]
         self.actor_id = await self._adopt(stored) if stored else self._create()
@@ -93,9 +95,16 @@ class Dispatcher(_Preview, _Automation, _Refusals, _Starting, _StalledViews, _Op
             self._supervisor.nudge(self.actor_id)
         self._on_borrower_finished(state)
 
-    def rescan(self) -> None:
-        """Scan the ships now (e.g. after buying one), instead of at the next event or rescan."""
+    def rescan(self, fresh: bool = True) -> None:
+        """Scan the ships now (e.g. after buying one), instead of at the next event or rescan. `fresh` reads them
+        from the API; without it a recent cached list will do (`fleet_max_age_seconds`)."""
+        if fresh:
+            self._forget_fleet()
         self._supervisor.nudge(self.actor_id)
+
+    def _forget_fleet(self) -> None:
+        if (invalidate := getattr(self._supervisor.ctx.cache, "invalidate_list", None)) is not None:
+            invalidate(SHIPS_LIST_KEY)
 
     # --- DispatcherControl ---
 

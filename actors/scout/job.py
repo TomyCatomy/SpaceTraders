@@ -6,6 +6,7 @@ from actors.jobs import JOBS, JobContext, ShipInfo
 from actors.scout.assign import DEFAULT_REFRESH, _is_marketplace, _is_shipyard, assign_markets
 from actors.scout.peers import covered_markets, system_shares
 from actors.scout.probe_state import ScoutProbeState
+from actors.scout.worth import idle_markets
 
 
 def is_probe(ship: ShipInfo) -> bool:
@@ -57,7 +58,8 @@ def _newcomers(ship: ShipInfo, context: JobContext, coords: set[str]) -> dict[st
 
 def _share(ship: ShipInfo, waypoints: list, context: JobContext) -> list[str] | None:
     newcomers = _newcomers(ship, context, {w.symbol for w in waypoints})
-    return system_shares(ship.system, waypoints, context.running(), newcomers).get(ship.symbol)
+    skip = idle_markets(context.reader, waypoints)
+    return system_shares(ship.system, waypoints, context.running(), newcomers, skip).get(ship.symbol)
 
 
 def _allowed_share(ship: ShipInfo, waypoints: list, allowed: set[str], context: JobContext) -> list[str] | None:

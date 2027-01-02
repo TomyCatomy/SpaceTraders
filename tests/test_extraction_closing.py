@@ -1,4 +1,4 @@
-"""Winding a site down: the last extractor leaves, then store and surveyor are released and the site is gone."""
+"""Winding a site down: the last extractor leaves, then the surveyor is released and the site is gone."""
 import asyncio
 
 import pytest
@@ -25,33 +25,31 @@ def two_sites(**kwargs):
     return extraction([mine_site(surveyor="SV"), gas_site()], max_trips=50, **kwargs)
 
 
-def test_an_empty_site_retires_its_store_and_surveyor_and_goes_when_they_have_left():
+def test_an_empty_site_retires_its_surveyor_and_goes_when_they_have_left():
     s = two_sites()
     s.leaving = {"M1": None}
-    assert stranded(s, ["D1"]) == ["ST1", "SV", "ST2"]  # M1 is leaving, too
+    assert stranded(s, ["D1"]) == ["SV"]  # M1 is leaving, too
     s.leaving = {}
-    assert stranded(s, ["M1"]) == ["ST1", "SV"] and stranded(s, ["D1"]) == ["ST2"] and stranded(s, ["T1"]) == []
+    assert stranded(s, ["M1"]) == ["SV"] and stranded(s, ["D1"]) == [] and stranded(s, ["T1"]) == []
     s.sites[0].extractors = []
     assert close_empty_sites(s) == [] and [x.waypoint for x in s.sites] == [AST, GAS]
-    assert s.leaving == {"ST1": None, "SV": None} and s.sites[0].retiring == ["ST1", "SV"] and not s.stopping
-    assert s.sites[0].store is None and not s.sites[0].want_store and s.ship_request() is None
-    s.sites[0].retiring = []  # they have left
+    assert s.leaving == {"SV": None} and s.sites[0].retiring == ["SV"] and not s.stopping
+    s.sites[0].retiring = []  # it has left
     assert close_empty_sites(s) == [AST] and [x.waypoint for x in s.sites] == [GAS] and not s.stopping
 
 
 def test_a_site_ships_are_moving_to_is_not_closed_and_a_transport_on_the_way_keeps_it():
     s = two_sites()
     s.sites[1].extractors, s.leaving = [], {"M1": GAS}
-    assert close_empty_sites(s) == [] and s.sites[1].store == "ST2"
-    s.leaving = {}
-    s.sites[1].store, s.heading = None, {"T1": GAS}
+    assert close_empty_sites(s) == [] and len(s.sites) == 2
+    s.leaving, s.heading = {}, {"T1": GAS}
     assert close_empty_sites(s) == [] and len(s.sites) == 2
     s.heading = {}
     assert close_empty_sites(s) == [GAS]
 
 
 def test_the_last_site_gone_stops_the_extraction():
-    s = extraction([gas_site(store=None, want_store=False, extractors=[])])
+    s = extraction([gas_site(extractors=[])])
     assert close_empty_sites(s) == [GAS] and s.sites == [] and s.stopping
 
 
@@ -88,16 +86,16 @@ async def test_removing_the_last_extractors_winds_the_sites_down_and_ends_the_ex
         supervisor.add(state)
         await wait_until(lambda: supervisor.get(state.actor_id).trip_count >= 1 or server.calls.count(
             "POST /my/ships/D1/siphon") > 0)
-        assert control.stranded(state.actor_id, ["D1"]) == ["ST2"]
+        assert control.stranded(state.actor_id, ["D1"]) == []
         await control.remove_ships(state.actor_id, ["D1"])  # the last extractor of the gas site
         await wait_until(lambda: GAS not in [x.waypoint for x in supervisor.get(state.actor_id).sites])
         now = supervisor.get(state.actor_id)
-        assert {"D1", "ST2"} <= set(now.released) and [x.waypoint for x in now.sites] == [AST]
-        assert "ship:ST2" not in now.claims() and now.status is Status.RUNNING
-        assert await control.remove_site(state.actor_id, AST) == ["M1", "ST1", "SV"]
+        assert "D1" in now.released and [x.waypoint for x in now.sites] == [AST]
+        assert "ship:D1" not in now.claims() and now.status is Status.RUNNING
+        assert await control.remove_site(state.actor_id, AST) == ["M1", "SV"]
         final = await supervisor.wait(state.actor_id)
         assert final.status is Status.DONE, final.last_error
-        assert final.sites == [] and {"M1", "ST1", "SV"} <= set(final.released)
+        assert final.sites == [] and {"M1", "SV"} <= set(final.released)
         assert final.claims() == {"ship:T1"} or final.claims() == set()
 
 

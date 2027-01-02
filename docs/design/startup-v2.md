@@ -20,7 +20,7 @@ run: plan the gate first, buy it slowly alongside the maker's inputs, let one bu
 | Area | Built (file) | Missing |
 |---|---|---|
 | Supply chain | `models/systems/supply_chain.py` (`inputs(good)`, `outputs(good)`), `FetchSupplyChain` (`actors/fetch`), `CacheReader.supply_chain()`, HQ `GET /supply-chain` | BOOT never reads it; nothing maps gate material -> maker market |
-| Gate buying | `BuildGate` (kind `gate`, `GateParams`: `max_unit_price` per good, live `credit_reserve`/`borrow`), trickle + stages (`phases/trickle.py`, `gate_caps.py`), resting price (`observe_gate.py`) | pacing by the maker's supply level (`activity`/`supply` from the market read); inputs feeding |
+| Gate buying | `BuildGate` (kind `gate`, `GateParams`: `max_unit_price` per good, live `max_spend`/`borrow`), trickle + stages (`phases/trickle.py`, `gate_caps.py`), resting price (`observe_gate.py`) | pacing by the maker's supply level (`activity`/`supply` from the market read); inputs feeding |
 | Feeding a maker | `supply_market` kind (`SupplyMarketParams`: `market`, `good`, `units`, `source` auto/buy/extract, `max_loss_per_unit`, live caps); extraction diversion sells at a market | no script rule starts it; no schedule of units/hour; extraction sites cannot yet be told "keep for the maker" by the script |
 | Extraction | `ExtractionParams.sites[]` accepts `prefer_goods`, `goods` (per-good mode: keep/sell/jettison), `store`, `drift`, `min_value` (`actors/extraction/site.py`, `job.py`); `rank_sites` (`sites.py`) | `crew.start_command` forwards only `waypoint`, `mode`, `drift` (drops the rest); `rank_sites` ranks by value per unit, not by gate input need; sites started without store/transport |
 | Surveys | `survey_sites` rule, `prefer_goods` in `SiteSpec`/`SetSite` | rule `startup-survey` follows milestones only (`SURVEYS_DONE`, `EXTRACTION_STARTED`); refused survey targets come from `DispatcherState.refused` (`Observation.refused_surveys`) |
@@ -87,7 +87,7 @@ the maker's `supply` is at or above `gate_min_supply` (**guess**: MODERATE; the 
 by `UpdateOperation(max_unit_price={good: 0})` (0 = never bought, as `gate_caps.caps` already does for goods with no
 resting price) when supply is low and restores the cap when it recovers. No BuildGate change needed for a first step;
 a later step (**guess**) adds `min_supply` to `GateParams` if the controller's 1-tick lag (`tick_seconds` 60 s) is too slow.
-Rate: at most `plan units/hour` via the allowance (`gate_caps.reserve`).
+Rate: at most `plan units/hour` via the allowance (`gate_caps.spend_cap`).
 
 **Supplying**: for each plan input with a maker, start a `supply_market` operation (`source="extract"` when the
 extraction keeps that good, else `"buy"` with `max_loss_per_unit` from the plan and `max_total_loss`), a few units per
@@ -126,10 +126,9 @@ with two asteroids (one yields QUARTZ_SAND) asserting the plan picks it even if 
 
 The budget exists and ranks CONTRACT > SHIP > GATE with TRADE working cash. What is left is **making the startup
 script a budget citizen**:
-- Ship purchases the script starts (`BuyShips` via `buying.purchase`, `refill`, `topup`) go through SHIP claims with
-  `keep = contract_reserve` (the budget already scores by measured rate / price) instead of `purchase_wait` local
-  reserve checks (`buying.py`). BuildGate's `credit_reserve` becomes a GATE claim `keep` (verify in
-  `actors/build_gate` how it asks: the design says GATE claims exist; **not verified in code**).
+- Ship purchases the script starts (`BuyShips` via `buying.purchase`, `refill`, `topup`) go through SHIP claims
+  (scored by measured rate / price). No reserves: BuildGate is bounded by `max_spend`, trading and contracts have
+  the `trading` budget (docs/design/budget.md).
 - **Contract guard**: `contract_rule` passes `max_unit_price` = k x the good's resting price from price history
   (`k` = `contract_price_ratio`, **guess** 2.0), else the rule skips buying and lets extraction/market supply it. The
   43 FABRICS at ~8.3k vs 4.9k cheapest would have been refused. A single contract claim may use at most
@@ -187,6 +186,9 @@ cases with a frozen flag.
 
 ## 10. (9) After the gate: hooks only
 
+**Superseded:** there is no EARN phase and no hooks any more. The run is DONE (and exits) the moment the home gate is
+complete (`finish.py`); what follows is `scripts/expand` (`expand.md`). The EARN rows above are history.
+
 `Phase.DONE` becomes `NEXT` (not built): the script leaves **hooks**, no behavior: (a) a `Progress.next_stage` record of
 the jump-gate connections (read via fetch actors); (b) the ships to jump with are the probes (`explore` kind: probes
 expand through gates, buying more on arrival; exists); (c) ships bought in the new system need a shipyard there, so the
@@ -213,6 +215,66 @@ needs a net-rate gate in `choice.py`. Config flags default off. **Files**: `phas
 | 13 | NEXT-stage hooks (Decision only) | 6 | `phases/late.py`, `config.py` | decision test |
 
 Order rationale: 1-5 are small fixes of confirmed failures and can ship before any new behavior; 6-10 are the
+
+### As built (status 2026-12-22)
+
+Steps 1-9 and 10, 12, 13 are built; 11 only in part. Where the code deviates from the plan above:
+
+- **6 (PLAN)**: the reads are in PLAN, not BOOT, so BOOT's exit is unchanged. `plan/` (`model`, `build`, `schedule`, `feed`),
+  `phases/plan.py`, `observe_plan.py`. Replanned once on entering FLEET and once on entering EXTRACTION (`replan`; `merge_plans`
+  keeps `built_at`, each material's starting units and any known maker).
+- **7 (pacing)**: the price cap per unit of a gate material is one formula (user, 2026-12-24; it replaced the stage
+  multiples of the resting price, the maker-supply pause and the surplus multiples): `(1.5 + 3 x^3) x base price`
+  (`gate_cap_start`, `gate_cap_rise`), x the units of all the gate's materials delivered / required, the base price the
+  first one read at its seller (BuildGate's `base_prices`, kept in `Progress.gate_base_prices`; the resting price until
+  one is read). `gate_caps.caps`; `phases/trickle.py` applies a changed cap to the running gate at once.
+  `gate_max_unit_price` still overrides it. The schedule (`plan/schedule.py`) no longer brakes buying.
+- **8 (sites)**: site choice only: `SiteRank.found`, `usable_choice(..., inputs)`, `plan.wanted_goods` (the plan's `extract`
+  inputs plus the raw goods of bought inputs, e.g. IRON_ORE); the chosen mining site's `prefer_goods` are those it yields and its
+  `goods` mode for them is KEEP. The survey rule is unchanged (it already tours every candidate, drifting).
+- **Extraction in the background** (user, 2026-12-22): EXTRACTION never blocks and nothing is skipped; `extraction_wait`
+  is gone. The siphon starts alone, the mining site is added by member commands once surveyed (`phases/mining.py`,
+  milestone `mining_started`). `surveyors` 3, each touring its own share (`survey_sites` `share`); a mined feed waits
+  until a running site yields its good (`Observation.mined`).
+- **Buying supplements mining** (user, 2026-12-22): a raw input is bought while no site yields it, and bought beside
+  the mining (`source: auto`) while the market fed is still short of it (`plan.feed_source`).
+- **Several mining sites** (user, 2026-12-22): the extraction runs up to `mine_sites` (2) mining sites so every raw
+  good the plan wants is mined (`phases/mining.py` `further_site`); 4 miners, shared between the sites.
+- **Flight cap** (user, 2026-12-22): a mining, siphon or survey site is used only if each ship that would work it
+  flies there from the site's nearest fuel station (DRIFT included) within `site_flight_max` (1 h), and can get
+  there from where it is within `site_relocation_max` (8100 s, one relocation; user, 2026-12-23); else it is
+  skipped. Set-up sites stay. A
+  surveyor that strayed out of range still surveys within the miners' range.
+- **Surplus buying** (user, 2026-12-22: idle credits go into the gate): from `gate_surplus` credits
+  the gate spends without the trickle's allowance, down to that floor (the cap is the formula above). Feeding runs 4 shuttles, scarcest input first, none for a well supplied one. The gate
+  may borrow `gate_surplus_buyers` (4) pool ships.
+- **Measured fleet sizes** (user, 2026-12-24; replaces `trade_ships` as the pool's size from FLEET on and the
+  `needed_ships` rule once sales are measured): the rule is in `scripts/startup/__init__.py` (`sizing.py`, `haul.py`).
+  `haul_price_impact` (0.5) is a guess. Sale markets need no rule of their own: transports sell on a sale route, which
+  already spreads by price, distance and our own impact.
+- **Feed losses** (2026-12-24): a feed may lose `feed_premium_share` (0.25) of what its gate material costs above
+  resting per input unit, at least `feed_loss_per_unit`; one that could buy nothing is not started (`priced:` line).
+  Whether a material is worth feeding is judged at its current price.
+- **Measured planner, log only** (user, 2026-12-22): `checks/` flags what is not doing its job, `rates/` measures price
+  steps, recovery, trader income and feeding cost, `planner/` simulates settings; `shadow.py` logs both as `check:*` and
+  `planner` decisions. Nothing acts on them. Next, after comparing: the planner sets caps and buyers, then moves ships.
+  Unmeasured: whether feeding speeds recovery (needs an unfed stretch).
+  `experiment.py` makes one: once, with a surplus, no new feeds for the maker of the material with the most left until
+  `feed_test_seconds` (2 h; 0: off) after its feeds ended; then a `feed_test` decision compares recovery unfed and fed.
+- **9 (feeding)**: `phases/feed.py` (EXTRACTION and GATE): one `supply_market` per (maker, input) plus IRON_ORE to IRON's maker; a
+  window's units at the schedule rate (cap `feed_units_max`), restarted `feed_retry` after the last start; `buy` capped by
+  `feed_loss_per_unit` / `feed_total_loss`; command ship = one of `feed_haulers` (2) light shuttles bought for feeding (the job needs a hold), kept out of the other roles. Labels `startup:feed:<good>`.
+- **10 (probes)**: a parked probe at each gate maker's market (`obs.watch`, `watch_markets`, `watch_max` 2, `startup-watch-*` rules).
+- **11 (early trade)**: only a note: `choice.py` marks a trade rate measured while frozen as tainted. `trade_ships` stays 5.
+- **12 (data)**: `Progress.data` (`datalog.py`), a row per maker good every `data_every` s, and a summary table.
+- **13 (NEXT)**: `next_hooks` (off by default): EARN records the gate's connections and the shipyards beyond in `Progress.next_stage`.
+- **Decided: no GATE-entry rule.** GATE starts at once after FLEET (extraction runs in the background); the supply brake and the
+  schedule pace the buying (user, 2026-12-22). Revisit with the first run's data.
+- **Not built**: a crash-replay test of the feed (decision tests only), the units-per-hour allowance limit, `trade_ships` 3 -> 5,
+  our own buys/sales per maker in the data log (the HQ ledger has them).
+
+What to watch in the next live run: `docs/startup-roadmap.md`, "Next live run".
+
 new planning chain; 11-13 after data. Steps 1-4 are independent and can run in parallel.
 
 ## 12. Data to log in the next run (from the roadmap; every row carries `frozen`/`tainted`)

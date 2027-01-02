@@ -30,8 +30,28 @@ class JumpLink(BaseModel):
         return system_of(self.origin), system_of(self.dest)
 
 
+class LinkIndex(tuple):
+    """Links with their system pairs indexed, for planners that ask `link_between` many times. A tuple, so the index
+    cannot go stale."""
+    by_pair: dict[tuple[str, str], JumpLink]
+
+    def __new__(cls, links: Iterable[JumpLink]) -> "LinkIndex":
+        self = super().__new__(cls, links)
+        self.by_pair = {}
+        for link in self:
+            self.by_pair.setdefault(link.systems, link)  # the first wins, as in a scan
+        return self
+
+
+def indexed(links: Iterable[JumpLink]) -> LinkIndex:
+    """`links` as a LinkIndex (itself if it is one)."""
+    return links if isinstance(links, LinkIndex) else LinkIndex(links)
+
+
 def link_between(links: Iterable[JumpLink], a: str, b: str) -> JumpLink | None:
     """The direct jump from system `a` to system `b`, if any (one jump only: no routes through other systems)."""
+    if isinstance(links, LinkIndex):
+        return links.by_pair.get((a, b))
     return next((link for link in links if link.systems == (a, b)), None)
 
 
@@ -79,7 +99,10 @@ def jump_path(links: Iterable[JumpLink], a: str, b: str, max_jumps: int = 3) -> 
     direct = [link for link in links if link.jumps == 1]
     paths: dict[str, list[JumpLink]] = {a: []}
     for _ in range(max_jumps):
-        paths = {**{s: p for s, p in _extended(paths, direct).items() if s not in paths}, **paths}
+        new = {s: p for s, p in _extended(paths, direct).items() if s not in paths}
+        if not new:  # every system in reach is reached: a large `max_jumps` costs no more
+            break
+        paths.update(new)
         if b in paths:
             return paths[b]
     return None

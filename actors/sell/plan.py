@@ -30,11 +30,15 @@ class SellCargoState(BaseState):
     route: bool = False  # plan a sale route (planning.py: price, distance, our impact) instead of each good's best
     jettison_unsold: bool = False  # jettison goods no known market buys (in `markets`), rather than keep them
     markets: list[str] = []  # sell only at these (not with `route`; empty: anywhere in the system)
+    # good -> the least a unit may fetch: the market is read before each of its transactions, under this it is kept
+    min_price: dict[str, int] = {}
     only: list[str] | None = None  # sell only these goods (and the `hold` goods' excess); None: all but `keep`
     hold: list[str] = []  # goods kept aboard up to the capacity less `reserve` (priority order); sold: the excess
     reserve: int = 0  # with `hold`: the room one more extraction needs
     capacity: int = 0  # the hold's size, as last read
 
+    fresh_ship: bool = False  # the next ship read asks the server (a step failed, or the cache left a doubt)
+    fresh_market: bool = False  # a step failed, so a sale may have gone unseen: every market read asks the server
     planned: bool = False
     plan: dict[str, str] = {}  # good -> market to sell it at
     order: list[str] = []  # with `route`: the markets in visiting order

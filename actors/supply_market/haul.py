@@ -16,7 +16,7 @@ from runtime.writeback import ledger_holder
 
 MAX_LOTS = 200  # the sale lots kept on the haul (the newest)
 PRICED_OUT = 2  # batches in a row that found the price above the buy limit and bought nothing: it stops
-LIVE = ("max_unit_price", "max_loss_per_unit", "max_total_loss")  # read again from the plan every round
+LIVE = ("max_unit_price", "max_loss_per_unit", "max_total_loss", "wind_down")  # read again from the plan every round
 
 
 class SupplyHaulState(ContractState):
@@ -30,6 +30,7 @@ class SupplyHaulState(ContractState):
     max_unit_price: int | None = None
     max_loss_per_unit: int = 0
     max_total_loss: int | None = None
+    wind_down: bool = False  # no longer wanted: buy no more, sell what is aboard
     fuel_per_unit: float = 0.0  # CRUISE fuel per unit of a trip seller -> market, in credits (margin.py)
 
     diverted_done: dict[str, int] = {}  # operation -> units it sold at the market for us (the most seen)
@@ -53,6 +54,8 @@ class SupplyHaulState(ContractState):
         self.loss = ledger_loss(reader, _root(ctx, self), self.good)
         at_risk = loss_at_risk(reader, _root(ctx, self), self.good)
         self.live = _inflight(ctx, self)
+        if self.wind_down:
+            self._stop("wound down: no longer wanted; no more is bought")
         if self.max_total_loss is not None and self.loss is not None and self.loss > self.max_total_loss:
             self._stop(f"loss cap: lost {self.loss} credits, more than max_total_loss {self.max_total_loss}")
         elif self.max_total_loss is not None and at_risk is not None and self._projected(at_risk) > self.max_total_loss:

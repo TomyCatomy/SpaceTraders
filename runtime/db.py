@@ -29,7 +29,8 @@ from typing import Any
 from sqlalchemy import MetaData, create_engine, event, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase
-from sqlalchemy.pool import StaticPool
+
+from runtime import db_memory
 
 RUNTIME_SCHEMA = "runtime"
 CACHE_SCHEMA = "cache"
@@ -67,14 +68,14 @@ def _attach_cache(dbapi_connection: Any, cache_file: str) -> None:
 
 
 def memory_engine() -> Engine:
-    """A private in-memory database with an in-memory cache schema attached, for tests (one shared connection)."""
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-
-    @event.listens_for(engine, "connect")
-    def _on_connect(dbapi_connection, _record):
-        dbapi_connection.execute(f"ATTACH DATABASE ':memory:' AS {CACHE_SCHEMA}")
-
-    return _translated(engine)
+    """A private in-memory database (both schemas, every table declared so far), for tests (one shared connection)."""
+    engine = _translated(db_memory.new_engine())
+    tables = len(RuntimeBase.metadata.tables) + len(CacheBase.metadata.tables)
+    if not db_memory.copy_template(engine, tables):
+        create_all(engine)
+        db_memory.keep_template(engine, tables)
+    engine.memory_tables = tables  # create_all has nothing to do until another table is declared
+    return engine
 
 
 def _translated(engine: Engine) -> Engine:
@@ -86,6 +87,8 @@ def _translated(engine: Engine) -> Engine:
 
 def create_all(engine: Engine) -> None:
     """Create the schemas (where they are real) and every table declared on both bases so far. Idempotent."""
+    if getattr(engine, "memory_tables", None) == len(RuntimeBase.metadata.tables) + len(CacheBase.metadata.tables):
+        return
     if engine.dialect.name != "sqlite":
         with engine.begin() as connection:
             for schema in (RUNTIME_SCHEMA, CACHE_SCHEMA):

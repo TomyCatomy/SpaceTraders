@@ -8,7 +8,8 @@ A step takes the state and a context, does one thing (normally one API call), an
   wait for all of them, then continue at `then` (where `finished_children()` returns their final states);
 - `Spawn([...], then=phase, wait="any")`: the same, but continue at `then` as soon as any child has finished (or
   `busy_until` has passed, or, if the step set `awaiting_nudge`, a `Supervisor.nudge` arrived), with
-  `newly_finished_children()` giving the ones that finished (maybe none); the others keep running.
+  `newly_finished_children()` giving the ones that finished (maybe none) and taking them; the others keep running.
+  Finished children no step has taken (e.g. because it was resuming after a `Call`) stay until one does.
   That step may return another `Spawn` (its children join the running ones), a phase (wait again, then run it), or
   a `Call`; it may not finish the node while children still run;
 - `None`: this actor is done.

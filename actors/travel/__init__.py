@@ -2,7 +2,8 @@
 TravelTo: get a ship to any waypoint of its current system, refuelling on the way when one tank is not enough.
 
 1. Gather, each through a fetch sub-actor (actors/fetch.py; one API call each without a cache): the ship (position,
-   fuel, tank, engine speed, flight mode; always fresh); the system's waypoints (all pages, 20 per request; its traits
+   fuel, tank, engine speed, flight mode; the cached ship with its write-backs, else read, see `look.py`); the
+   system's waypoints (all pages, 20 per request; its traits
    show the marketplaces). Markets are read only as far as the plan needs them, one per `Call` (cursor on the state),
    nearest the destination first: a market sells fuel if FUEL is in its `exports` or `exchange`. Waypoints and
    markets accept cached answers up to STATIC_MAX_AGE old.
@@ -53,13 +54,17 @@ cooldown, orbits, jumps, buys one ANTIMATTER), TravelTo `dest` (docked if `dock`
 fuel options (`keep_escape_fuel`, `allow_burn`, `time_value`, ...), so the fuel and escape rules hold in each system,
 and the second reads the new system's waypoints and markets through the fetch actors. Each leg is crash-safe on its own
 (TravelTo replans from the ship's real position; JumpTo never jumps twice).
+
+With `trade` (opt-in, off by default; also switched on by an operation's `route_trade`, `trading.py`) the trip calls
+actors/along at each market it visits anyway: it sells what it bought there and buys what a later stop pays more for.
+Lots the destination does not take are sold by SellCargo and the trip replans back.
 """
 from actors.travel.actor import TravelTo
 from actors.travel.escape import CARGO, CRUISE, DRIFT, NONE, escapes
 from actors.travel.journey import Journey, JourneyPhase, JourneyState
-from actors.travel.state import MAX_HOP_FAILURES, STATIC_MAX_AGE, TravelPhase, TravelState
+from actors.travel.state import MAX_HOP_FAILURES, STATIC_MAX_AGE, WAYPOINTS_MAX_AGE, TravelPhase, TravelState
 
 __all__ = [
     "CARGO", "CRUISE", "DRIFT", "Journey", "JourneyPhase", "JourneyState", "MAX_HOP_FAILURES", "NONE",
-    "STATIC_MAX_AGE", "TravelPhase", "TravelState", "TravelTo", "escapes",
+    "STATIC_MAX_AGE", "WAYPOINTS_MAX_AGE", "TravelPhase", "TravelState", "TravelTo", "escapes",
 ]

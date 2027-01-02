@@ -1,4 +1,4 @@
-"""The grouped ledger: credits summed per actor kind, kind, good, ship, actor and hour, grouped in SQL."""
+"""The grouped ledger: credits summed per actor kind, kind, good, ship, actor, waypoint and hour, grouped in SQL."""
 from datetime import UTC, datetime
 from typing import Any
 
@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from runtime.cache_tables import LedgerRow
 
-GROUP_KEYS = ("actor_kind", "kind", "good", "ship", "actor_id", "operation_id", "hour")
+GROUP_KEYS = ("actor_kind", "kind", "good", "ship", "actor_id", "operation_id", "waypoint", "hour")
 
 
 class LedgerGroup(BaseModel):
@@ -19,6 +19,8 @@ class LedgerGroup(BaseModel):
     income: int
     spending: int
     net: int
+    first_at: datetime | None = None  # the earliest movement of the group
+    last_at: datetime | None = None
 
 
 class LedgerGroups(BaseModel):
@@ -48,12 +50,15 @@ def _column(key: str, dialect: str) -> Any:
 def _sums() -> list[Any]:
     income = func.coalesce(func.sum(case((LedgerRow.amount > 0, LedgerRow.amount), else_=0)), 0)
     spending = func.coalesce(func.sum(case((LedgerRow.amount < 0, -LedgerRow.amount), else_=0)), 0)
-    return [func.count(LedgerRow.id), func.coalesce(func.sum(LedgerRow.units), 0), income, spending]
+    return [func.count(LedgerRow.id), func.coalesce(func.sum(LedgerRow.units), 0), income, spending,
+            func.min(LedgerRow.at), func.max(LedgerRow.at)]
 
 
 def _group(keys: dict[str, str | None], sums: Any) -> LedgerGroup:
-    count, units, income, spending = (int(v or 0) for v in sums)
-    return LedgerGroup(keys=keys, count=count, units=units, income=income, spending=spending, net=income - spending)
+    *totals, first_at, last_at = sums
+    count, units, income, spending = (int(v or 0) for v in totals)
+    return LedgerGroup(keys=keys, count=count, units=units, income=income, spending=spending, net=income - spending,
+                       first_at=first_at, last_at=last_at)
 
 
 def grouped_ledger(engine: Engine, group: list[str], since: datetime | None = None, until: datetime | None = None,

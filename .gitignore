@@ -6,3 +6,4 @@ Scripts/
 state.db*
 state.cache.db*
 tokens/
+trade-report/

@@ -1,9 +1,18 @@
 """ScoutProbe: one probe parks at or rotates through its markets and re-reads them once per refresh."""
-from actors.fetch import FetchMarketState, FetchShipState, FetchShipyardState, FetchWaypointsState
+from actors.fetch import FetchMarketState, FetchShipyardState, FetchWaypointsState, known_ship
+from actors.scout import errand, ranked
 from actors.scout.assign import MAX_FAILURES_IN_ROW, ScoutError, _is_marketplace
-from actors.scout.here import here_done, here_due, here_shipyard_done, located, read_here, read_here_shipyard
+from actors.scout.here import (
+    here_done,
+    here_due,
+    here_shipyard_done,
+    located,
+    read_here,
+    read_here_shipyard,
+    yard_stale,
+)
 from actors.scout.probe_state import ProbePhase, ScoutProbeState
-from actors.scout.rotation import move_on, next_market
+from actors.scout.rotation import due_now, move_on
 from actors.travel import STATIC_MAX_AGE, TravelState
 from client.errors import is_permanent_error
 from client.scheduler import Priority
@@ -25,13 +34,23 @@ def _failed(s: ScoutProbeState, ctx: StepContext, what: str, child: BaseState) -
     return move_on(s, ctx)
 
 
+def _chosen(s: ScoutProbeState, ctx: StepContext) -> bool:
+    """Whether there is a market to go to: the queued read (`ranked.py`), else the round's next due one."""
+    if ranked.rules(s, ctx):
+        return ranked.aim(s, ctx)
+    return (s.current is not None and s.current not in s.skipped) or due_now(s, ctx)
+
+
 async def travel(s: ScoutProbeState, ctx: StepContext) -> Outcome:
     if not s.markets:  # a discovery job: fill the cache with the system's waypoints, so the scout job can plan
         return Call(FetchWaypointsState(system=s.system, max_age=STATIC_MAX_AGE), then=ProbePhase.DISCOVERED)
     if s.position is None:  # not known (just started, or after a failed trip): no leaving before reading it
-        return Call(FetchShipState(ship=s.ship), then=ProbePhase.LOCATED)
-    if s.current is None:
-        s.current = next_market(s, ctx)
+        return Call(known_ship(s.ship, s.failures_in_row > 0), then=ProbePhase.LOCATED)
+    held = errand.take(s, ctx)
+    if held is not errand.GO_ON:
+        return held
+    if not s.errand and not _chosen(s, ctx):
+        return ProbePhase.TRAVEL  # nothing is due (or queued): asleep
     _begin(s, ctx)
     if s.current == s.position:
         s.arrived = True
@@ -60,11 +79,18 @@ async def arrived(s: ScoutProbeState, ctx: StepContext) -> Outcome:
         s.position = None  # read the ship again before the next trip
         return _failed(s, ctx, "trip to", trip)
     s.arrived, s.position = True, s.current
+    if errand.elsewhere(s, ctx) or errand.arrived_at_errand(s, ctx):
+        return ProbePhase.TRAVEL  # off to the errand, or waiting there for its timed read
     return ProbePhase.READ
 
 
 async def read(s: ScoutProbeState, ctx: StepContext) -> Outcome:
     _begin(s, ctx)
+    if errand.elsewhere(s, ctx):
+        return ProbePhase.TRAVEL
+    if ranked.read_meanwhile(s, ctx):
+        s.checked = s.current
+        return move_on(s, ctx)
     return Call(FetchMarketState(system=s.system, waypoint=s.current, max_age=None), then=ProbePhase.READ_DONE)
 
 
@@ -76,15 +102,14 @@ async def read_done(s: ScoutProbeState, ctx: StepContext) -> Outcome:
     s.failures_in_row = 0
     s.last_market, s.last_read_at = fetched.waypoint, fetched.fetched_at
     s.last_goods_priced = len(fetched.result.tradeGoods or [])
-    if s.current in s.shipyards:
+    if s.current in s.shipyards and yard_stale(getattr(ctx.cache, "reader", None), s.current, ctx.clock.now()):
         return ProbePhase.SHIPYARD
     s.checked = s.current  # read at this stop: nothing more to read before leaving
     return move_on(s, ctx)
 
 
 async def read_shipyard(s: ScoutProbeState, ctx: StepContext) -> Outcome:
-    return Call(FetchShipyardState(system=s.system, waypoint=s.current, max_age=None),
-                then=ProbePhase.SHIPYARD_DONE)
+    return Call(FetchShipyardState(system=s.system, waypoint=s.current, max_age=None), then=ProbePhase.SHIPYARD_DONE)
 
 
 async def shipyard_done(s: ScoutProbeState, ctx: StepContext) -> Outcome:
@@ -98,7 +123,7 @@ async def shipyard_done(s: ScoutProbeState, ctx: StepContext) -> Outcome:
 
 
 class ScoutProbe(Actor[ScoutProbeState]):
-    """Steps only `Call` sub-actors (TravelTo reconciles itself), so there is nothing to reconcile here."""
+    """Steps only `Call` sub-actors (TravelTo reconciles itself): nothing to reconcile."""
     State = ScoutProbeState
     steps = {
         ProbePhase.TRAVEL: travel,
@@ -115,6 +140,10 @@ class ScoutProbe(Actor[ScoutProbeState]):
         ProbePhase.SHIPYARD_DONE: shipyard_done,
     }
     priority = Priority.BACKGROUND
+
+    @classmethod
+    def priority_for(cls, state: ScoutProbeState) -> int:
+        return errand.priority(state, cls.priority)
 
     @staticmethod
     def is_permanent(error: Exception) -> bool:

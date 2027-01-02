@@ -8,7 +8,7 @@ from support.mcp import agent_for
 
 from mcp_server.tools.markets import listed_as
 
-CREW = {"extractor": [{"ship": "M1", "site": AST}], "store": [{"ship": "ST1", "site": AST}], "transport": ["T1"]}
+CREW = {"extractor": [{"ship": "M1", "site": AST}], "transport": ["T1"]}
 
 
 async def test_an_unknown_site_field_is_refused_by_name_and_a_known_one_is_read_back():

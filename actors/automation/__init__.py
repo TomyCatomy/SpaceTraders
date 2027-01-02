@@ -3,7 +3,7 @@ Automation (design: docs/design/operations.md, section 5 and "Step 7 as built"):
 
 - `rules.py`: the `Rule` (`match` the idle ship, `do` one of `join` / `start` / `hold`, `limits`); a policy keeps
   the rules in order; the first that does not decline wins.
-- `targets.py`: a `Target` per operation (ships, per-role counts, optionally `buy` with its required `credit_reserve`)
+- `targets.py`: a `Target` per operation (ships, per-role counts, optionally `buy` (`ship_type`, `max_price`))
   and the pure shortfall arithmetic. The dispatcher fills a shortfall from idle ships first, then by one purchase.
 
 The dispatcher applies both (actors/dispatcher/choose.py, fill.py); HQ edits them under `/automation` and

@@ -1,50 +1,62 @@
 """The reads behind TRADE and the command ship's choice: cargo ship options, measured rates, contract margin."""
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from actors.prospect.opportunities import trade_prospects
-from actors.prospect.score import ShipSpec
-from scripts.startup import cargo, contract_window, income
-from scripts.startup.config import StartupConfig
+from scripts.common.api import HqClient
+from scripts.common.command import window_of
+from scripts.common.earning import haul, sizing
+from scripts.startup import cargo, income
+from scripts.startup.config import SHUTTLE, StartupConfig
 from scripts.startup.progress import Phase
+from scripts.startup.snapshot import Snapshot
 
 if TYPE_CHECKING:
     from scripts.startup.observe import Observation
 
 
-def observe_trade(obs: "Observation", reader: Any, cfg: StartupConfig, phase: Phase) -> None:
+async def observe_trade(obs: "Observation", snap: Snapshot, hq: HqClient, cfg: StartupConfig,
+                        phase: Phase) -> None:
     """Fill `obs.cargo` (in TRADE, and later while the trade pool is short: the refill's type and price) and
     `obs.income` (the measured rates, the planner's quote, a margin)."""
-    short = obs.trade_pool() is not None and len(obs.pool_members()) < cfg.trade_ships
-    if cfg.trade_ships > 0 and (phase is Phase.TRADE or (short and phase is not Phase.DONE)):
-        obs.cargo = cargo.read_options(reader, obs.system, obs.now, cfg, obs.running)
-    entries = reader.ledger(obs.now - timedelta(seconds=cfg.choice_window), limit=None)
+    pooled = obs.trade_pool() is not None
+    if cfg.trade_ships > 0 and (phase is Phase.TRADE or (pooled and phase is not Phase.DONE)):
+        obs.cargo = await cargo.read_options(hq, obs.system, cfg)
     pool = obs.trade_pool()
-    obs.income = income.Income(trade_rate=None if pool is None else income.trade_rate(entries, pool.actor_id, obs.now,
-                                                                                   cfg),
-                               trade_quote=_quote(obs, reader), margin=_margin(obs, reader))
-    obs.income.contract_rate, obs.income.contract_at = income.contract_rate(entries, obs.now, cfg)
-    obs.income.contract_window = contract_window.read_window(reader, obs.now, cfg)
+    since = obs.now - timedelta(seconds=cfg.choice_window)
+    rounds = [] if pool is None else await _rounds(obs, hq, cfg, pool.actor_id)
+    if pool is not None:
+        obs.haul = next((haul.measure(snap.extraction_entries, op, obs.ships, obs.now, cfg,
+                                      cfg.cargo_estimates[SHUTTLE])
+                         for op in obs.of_kind("extraction")), None)
+        obs.sizing = sizing.measure(rounds, obs.now, len(pool.ships), cfg, 0.0 if obs.haul is None else obs.haul.add())
+    obs.income = income.Income(trade_rate=income.trade_rate(rounds, obs.now, cfg),
+                               trade_quote=await _quote(obs, snap, hq), margin=_margin(obs, snap))
+    obs.income.contract_rate, obs.income.contract_at = income.contract_rate(
+        [e for e in snap.contract_entries if e.at >= since], obs.now, cfg)
+    obs.income.contract_window = window_of(snap.outcomes, obs.now, cfg)
 
 
-def _quote(obs: "Observation", reader: Any) -> float | None:
-    """The best route per hour the cache knows for the command ship's hold, speed and tank; None without a ship."""
+async def _rounds(obs: "Observation", hq: HqClient, cfg: StartupConfig, pool: str) -> list:
+    """The pool's rounds reaching into the longer of the two windows (an hour before it for those still under way)."""
+    since = obs.now - timedelta(seconds=max(cfg.choice_window, cfg.size_window) + 3600)
+    return await hq.trade_rounds(pool, since)
+
+
+async def _quote(obs: "Observation", snap: Snapshot, hq: HqClient) -> float | None:
+    """The best route per hour HQ knows for the command ship's hold, speed and tank; None without a ship."""
     symbol = obs.command_ship()
-    cached = reader.ship(symbol) if symbol else None
-    if cached is None or symbol not in obs.ships:
+    if symbol not in snap.speeds or symbol not in obs.ships:
         return None
     info = obs.ships[symbol]
-    spec = ShipSpec(speed=cached.value.engine.speed, cargo=info.cargo_capacity, fuel_capacity=info.fuel_capacity)
-    routes = trade_prospects(reader, obs.now, spec, system=obs.system, max_age=cargo.PRICE_AGE, kind="intra", links=[],
-                             running=obs.running)
-    return routes[0].credits_per_hour if routes else 0.0
+    return await hq.trade_rate(obs.system, snap.speeds[symbol], info.cargo_capacity, info.fuel_capacity,
+                               cargo.PRICE_AGE.total_seconds())
 
 
-def _margin(obs: "Observation", reader: Any) -> int | None:
+def _margin(obs: "Observation", snap: Snapshot) -> int | None:
     """What a contract would leave: the running plan's `expected_margin`, else the best cached open offer's."""
     plans = [p.expected_margin for p in obs.of_kind("contract_plan") if p.expected_margin is not None]
     if plans:
         return plans[0]
-    offers = [m for c in reader.contracts() if (m := income.offer_margin(c.value, reader, obs.system)) is not None
-              and not c.value.accepted and not c.value.fulfilled]
+    offers = [m for c in snap.contracts if (m := income.offer_margin(c, snap, obs.system)) is not None
+              and not c.accepted and not c.fulfilled]
     return max(offers, default=None)

@@ -1,6 +1,8 @@
 """Shared helpers of the hq tests."""
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from unittest.mock import patch
 
@@ -16,9 +18,13 @@ from hq.settings import HQSettings
 from runtime.actor import StepContext
 from runtime.api_usage import ApiUsageReader, ApiUsageRecorder
 from runtime.budget import Budget
-from runtime.cache import SqlFetchCache
+from runtime.cache import CacheReader, SqlFetchCache
+from runtime.clock import FakeClock
+from runtime.events import EventBus
 from runtime.store import StateStore
 from runtime.supervisor import Supervisor
+from runtime.trade_settings import TradeSettings
+from scripts.common.api import HqClient
 from support.dispatcher import settle, world
 
 
@@ -37,7 +43,17 @@ class HQ:
 
 
 async def _inline(func, *args, **kwargs):
-    return func(*args, **kwargs)
+    return func(*args)
+
+
+@contextmanager
+def on_loop():
+    """Run everything FastAPI would hand to a worker thread (sync routes, sync dependencies, sync handlers) on the
+    event loop instead. On a thread, background actors keep running for as long as the thread takes, so how far they
+    get before the request is served depends on the machine's load; and the in-memory test database is one connection
+    shared by all threads, so a session closing (ROLLBACK) in a thread could undo a write the loop is making."""
+    with patch("anyio.to_thread.run_sync", _inline):
+        yield
 
 
 @asynccontextmanager
@@ -50,9 +66,7 @@ async def running_hq(server: FakeServer | None = None, policy: DispatcherPolicy 
     services = _TestServices(server or world(ships=2), policy or DispatcherPolicy(rescan_seconds=None), with_scheduler,
                              store, with_budget)
     app = create_app(services=services.run, settings=settings)
-    # Sync routes run on the loop, not in worker threads: the in-memory test database is one connection shared by
-    # all threads, so a route's session closing (ROLLBACK) in a thread could undo a write the loop is making.
-    with patch("fastapi.routing.run_in_threadpool", _inline):
+    with on_loop():
         async with app.router.lifespan_context(app):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://hq") as http:
                 hq = HQ(http, services.server, services.supervisor, services.dispatcher, services.cache, app,
@@ -88,12 +102,13 @@ class _TestServices:
     async def run(self):
         async with self._scheduler() as scheduler:
             ctx = StepContext(make_api(self.server.transport(), scheduler), self.server.clock, cache=self.cache,
-                              budget=self.budget)
+                              budget=self.budget, trade_settings=TradeSettings(self.store.engine))
             async with Supervisor(ctx, self.store) as self.supervisor:
                 self.dispatcher = Dispatcher(self.supervisor, self.policy)
                 await self.dispatcher.start()
                 yield HQServices(dispatcher=self.dispatcher, cache=self.cache.reader, scheduler=scheduler,
                                  clock=self.server.clock, budget=self.budget,
+                                 trade_settings=ctx.trade_settings,
                                  api_usage=ApiUsageReader(self.store.engine, self.usage) if self.usage else None)
 
     @asynccontextmanager
@@ -109,3 +124,15 @@ class _TestServices:
         finally:
             await scheduler.aclose()
             self.usage.flush()
+
+
+@asynccontextmanager
+async def serving_cache(cache: CacheReader, now: datetime) -> AsyncIterator[HqClient]:
+    """The startup script's client of an HQ with only `cache`, at `now`: for the routes that read nothing else."""
+    app = create_app()
+    app.state.hq = HQServices(dispatcher=None, cache=cache, events=EventBus(), clock=FakeClock(now))
+    hq = HqClient("http://hq", httpx.ASGITransport(app))
+    try:
+        yield hq
+    finally:
+        await hq.close()

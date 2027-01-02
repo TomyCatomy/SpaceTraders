@@ -3,6 +3,7 @@ that already has several single-probe scout operations in a system folds them in
 import asyncio
 
 from support.scout import GRID, add_probe, grid_coords, grid_world
+from support.startup import as_runtime
 from support.startup_obs import observation
 
 from actors.automation import Rule
@@ -13,10 +14,10 @@ from actors.scout import ScoutProbeState
 from harness.crash import make_api, run_actor
 from runtime.actor import StepContext
 from runtime.cache import SqlFetchCache
-from runtime.control import MoveMembers, StopOperation, UpdateRule
 from runtime.state import Status
 from runtime.store import StateStore
 from runtime.supervisor import Supervisor
+from scripts.common.api import MoveMembers, StopOperation, UpdateRule
 from scripts.startup.phases.scouts import consolidate_scouts
 from scripts.startup.policy import scout_rule
 
@@ -29,7 +30,7 @@ async def _scouting(server, rules):
     final, _ = await run_actor(server, store, FetchWaypointsState(system=GRID, max_age=None), cache=lambda _: cache)
     assert final.status is Status.DONE
     ctx = StepContext(make_api(server.transport()), server.clock, cache=cache)
-    return Supervisor(ctx, store), DispatcherPolicy(rules=rules, rescan_seconds=None)
+    return Supervisor(ctx, store), DispatcherPolicy(rules=[r.model_dump() for r in rules], rescan_seconds=None)
 
 
 def _probe(server, ship: str, where: str) -> None:
@@ -85,10 +86,10 @@ def test_a_run_with_several_scout_operations_in_a_system_folds_them_into_the_old
     moves = [a.command for a in consolidate_scouts(obs)]
     assert moves == [MoveMembers(operation_id="young", to="old", ships=["A-3"]),
                      MoveMembers(operation_id="other", to="old", ships=["A-4"])]
-    young.ships, other.ships = [], []  # moved: the empty ones are stopped
+    obs.running[0].ships, obs.running[2].ships = [], []  # moved: the empty ones are stopped
     assert [a.command for a in consolidate_scouts(obs)] == [StopOperation(operation_id="young"),
                                                            StopOperation(operation_id="other")]
-    other.template.system = "X1-ELSEWHERE"  # another system keeps its own operation
+    obs.running[2].template.system = "X1-ELSEWHERE"  # another system keeps its own operation
     assert [a.command for a in consolidate_scouts(obs)] == [StopOperation(operation_id="young")]
 
 
@@ -104,10 +105,10 @@ async def test_bare_scout_jobs_are_released_and_the_rule_gathers_them_into_one_o
         await _until(lambda: len([s for s in supervisor.running() if s.kind == "scout_probe"]) == 3)
         assert not _pools(supervisor)
         body = scout_rule().model_dump(mode="json", exclude={"id"})
-        assert (await dispatcher.execute(UpdateRule(rule_id="startup-scout", changes=body))).ok  # as the controller
+        assert (await dispatcher.execute(as_runtime(UpdateRule(rule_id="startup-scout", changes=body)))).ok
         obs = observation("FPPP", running=[s for s in supervisor.running() if s.kind == "scout_probe"])
         for action in consolidate_scouts(obs):
-            assert (await dispatcher.execute(action.command)).ok
+            assert (await dispatcher.execute(as_runtime(action.command))).ok
         await _until(lambda: len(_pools(supervisor)) == 1 and sorted(_pools(supervisor)[0].ships) == ["P1", "P2", "P3"])
         assert len(_pools(supervisor)) == 1
 

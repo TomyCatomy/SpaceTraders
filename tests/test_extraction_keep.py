@@ -1,10 +1,10 @@
-"""A site's `keep`: kept goods are held in the store, not sold; a diversion draws on them first; a full store sells."""
+"""A site's `keep`: kept goods are held in their extractor's hold, not sold; a diversion draws on them first."""
 import pytest
 from support.extraction import extraction, mine_site, seeded_cache, world
 from support.extraction_diversion import OP, claim, contract_world
 
 from actors.extraction import ExtractionControl, extraction_view
-from actors.extraction.holding import kept_of, pick, to_store
+from actors.extraction.holding import kept_of, pick
 from actors.extraction.setsite import SetSite
 from actors.multi_ship import AllocationError
 from harness.crash import assert_crash_safe, run_actor
@@ -20,39 +20,29 @@ def cargo(server, ship: str) -> dict[str, int]:
     return dict(server.ships[ship].cargo)
 
 
-async def test_kept_goods_go_to_the_store_and_the_rest_is_sold():
+async def test_kept_goods_stay_with_the_extractor_and_the_rest_is_sold():
     server = world()
-    server.ships["ST1"].cargo_capacity = 100
     final, _ = await run_actor(server, StateStore.in_memory(), kept_state(), cache=seeded_cache)
     assert final.status is Status.DONE, final.last_error
-    assert "IRON_ORE" not in final.sold and final.sold.get("COPPER_ORE")
-    assert cargo(server, "ST1").get("IRON_ORE", 0) > 0 and "COPPER_ORE" not in cargo(server, "ST1")
-
-
-async def test_a_full_store_sells_the_kept_goods():
-    server = world()
-    server.ships["ST1"].cargo_capacity = 3
-    final, _ = await run_actor(server, StateStore.in_memory(), kept_state(), cache=seeded_cache)
-    assert final.status is Status.DONE, final.last_error
-    assert cargo(server, "ST1").get("IRON_ORE", 0) <= 3 and final.sold.get("IRON_ORE", 0) > 0
+    assert final.sold.get("COPPER_ORE") and "COPPER_ORE" not in cargo(server, "T1")
+    assert cargo(server, "M1").get("IRON_ORE", 0) > 0 and "IRON_ORE" not in cargo(server, "T1")
 
 
 async def test_a_diversion_draws_on_the_held_stock_first():
     server = contract_world()
-    server.ships["ST1"].cargo["IRON_ORE"] = 8  # held before the run
+    server.ships["M1"].cargo["IRON_ORE"] = 8  # held before the run
     state = kept_state(diversions=[claim()])
     final, _ = await run_actor(server, StateStore.in_memory(), state, cache=seeded_cache)
     assert final.status is Status.DONE, final.last_error
-    assert server.contracts["C1"].terms[0].fulfilled == 8 and "IRON_ORE" not in final.sold
+    assert server.contracts["C1"].terms[0].fulfilled == 8  # what exceeds the extractor's room later is sold
 
 
-def test_what_a_giver_hands_over_and_what_goes_to_the_store():
+def test_what_a_giver_hands_over():
     kept = {"IRON_ORE"}
     goods = {"IRON_ORE": 5, "COPPER_ORE": 2}
     assert pick(goods, {}, kept) == ("COPPER_ORE", 2) and pick({"IRON_ORE": 5}, {}, kept) is None
     assert pick(goods, {"IRON_ORE": 3}, kept) == ("IRON_ORE", 3)
-    assert to_store(goods, kept) == ("IRON_ORE", 5) and to_store({"COPPER_ORE": 2}, kept) == ("COPPER_ORE", 2)
-    assert kept_of(mine_site(keep=["X"])) == {"X"} and kept_of(mine_site(keep=["X"], store=None)) == {"X"}
+    assert kept_of(mine_site(keep=["X"])) == {"X"}
 
 
 def test_set_site_replaces_keep_and_prefer_goods():
@@ -65,10 +55,10 @@ def test_set_site_replaces_keep_and_prefer_goods():
         SetSite("NOWHERE", keep=[])(state)
 
 
-def test_the_view_shows_the_keep_list_and_the_held_stock():
-    state = kept_state(held={"X1-TEST-AST": {"IRON_ORE": 6}})
+def test_the_view_shows_the_keep_list():
+    state = kept_state()
     [site] = extraction_view(state)["sites"]
-    assert site["keep"] == ["IRON_ORE"] and site["held"] == {"IRON_ORE": 6} and site["prefer_goods"] == []
+    assert site["keep"] == ["IRON_ORE"] and site["prefer_goods"] == []
     assert site["goods"] == {"IRON_ORE": "keep"} and "keep" in site["available"]
 
 
@@ -93,7 +83,7 @@ async def test_keep_is_set_live_through_the_control():
 
 
 def pooled_iron(snapshot: dict) -> dict:
-    """The kept good counted over every hold: a full store makes the extractor keep the rest, and how much each holds
+    """The kept good counted over every hold: how much each holds
     at the end depends on timing between the actors."""
     cargo = {ship: [(g, n) for g, n in goods if g != "IRON_ORE"] for ship, goods in snapshot["cargo"].items()}
     iron = sum(n for goods in snapshot["cargo"].values() for g, n in goods if g == "IRON_ORE")

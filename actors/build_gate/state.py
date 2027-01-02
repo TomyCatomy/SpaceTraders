@@ -1,16 +1,16 @@
 """BuildGate's state: the site, the ships, the budget, and the batches running."""
-from datetime import timedelta
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel
 
 from actors.build_gate.members import GateMembers
+from actors.build_gate.returns import LOAN_GRACE, GateLoans
 from actors.contract_plan import CONTRACT_TIME_VALUE
 from runtime.leases import ship_lease
-from runtime.state import BaseState, ShipRequest
+from runtime.state import BaseState
 
-DEFAULT_CREDIT_RESERVE = 100_000  # credits BuildGate never spends (contracts and the rest keep running)
 DEFAULT_POLL = timedelta(minutes=5)  # plan again this often while waiting (a finishing batch wakes it sooner)
 PRICE_MAX_AGE = timedelta(hours=1)  # cached prices younger than this count as known
 PRICE_MARGIN = 1.25  # without a `max_unit_price`: a batch stops buying above the known price times this
@@ -41,7 +41,7 @@ class GateBatch(BaseModel):
     unit_price: int
 
 
-class BuildGateState(GateMembers, BaseState):
+class BuildGateState(GateLoans, GateMembers, BaseState):
     kind: Literal["build_gate"] = "build_gate"
     phase: GatePhase = GatePhase.WAYPOINTS
 
@@ -49,10 +49,11 @@ class BuildGateState(GateMembers, BaseState):
     system: str | None = None  # the gate's system (from `gate` when None)
     gate: str | None = None  # the construction site; None: the system's JUMP_GATE
     buyers: list[str] = []  # more ships of its own
-    credit_reserve: int = DEFAULT_CREDIT_RESERVE
+    max_spend: int | None = None  # buy nothing that would take `spent` above this (None: no limit)
     max_unit_price: dict[str, int] | int | None = None  # per good (or one for all): never pay more per unit
     price_max_age: timedelta = PRICE_MAX_AGE
     borrow: int = 3  # at most this many pool ships to borrow while more holds would help
+    route_trade: bool = False  # its ships trade at the markets their trips visit (actors/along)
     burn: bool = True
     time_value: float | None = CONTRACT_TIME_VALUE
     poll: timedelta = DEFAULT_POLL
@@ -69,6 +70,9 @@ class BuildGateState(GateMembers, BaseState):
     borrow_wanted: int = 0
     offered: list[str] = []
     borrowed: list[str] = []
+    returned: list[str] = []  # borrowed ships handed back while nothing could be bought
+    idle_since: datetime | None = None  # since when nothing is bought or worth borrowing for
+    return_after: timedelta = LOAN_GRACE
 
     # The site and the credits, as last seen; the running batches.
     complete: bool = False
@@ -82,6 +86,7 @@ class BuildGateState(GateMembers, BaseState):
     given_up: list[str] = []
     leaving: list[str] = []  # ships taken out of the gate build while a batch of theirs runs: no new batch; then gone
     waiting: dict[str, str] = {}  # good -> why none of it is bought now
+    base_prices: dict[str, int] = {}  # good -> its first read price at its seller (order.py)
     price_rules: dict[str, str] = {}  # good -> how its seller was chosen: fresh / stale / nearest (plan.choose_seller)
     problems: list[str] = []
     terminated: list[str] = []
@@ -127,17 +132,3 @@ class BuildGateState(GateMembers, BaseState):
         if self.gate is not None:
             claims.add(f"construction:{self.gate}")  # one BuildGate per site
         return claims
-
-    def ship_request(self) -> ShipRequest | None:
-        missing = min(self.borrow_wanted, self.borrow - len(self.borrowed)) - len(self.offered)
-        if self.finished or self.complete or missing <= 0:
-            return None
-        return ShipRequest(count=missing, system=self.system)
-
-    def offer_ships(self, ships: list[str]) -> list[str]:
-        request = self.ship_request()
-        if request is None:
-            return []
-        taken = [s for s in ships if s not in self.all_ships() and s not in self.offered][:request.count]
-        self.offered = [*self.offered, *taken]
-        return taken

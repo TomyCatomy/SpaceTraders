@@ -3,7 +3,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from actors.extract import MINE, SIPHON
-from actors.extraction.refusals import StoreNeedsTransport
 from actors.extraction.site import TRANSPORT, SiteSpec
 from actors.extraction.state import ExtractionState
 from actors.multi_ship import AllocationError, NotAPool, ShipAlreadyHeld, ShipNotHeld
@@ -11,7 +10,7 @@ from actors.supply import WAKE
 from runtime.leases import ship_lease
 from runtime.state import BaseState
 
-ROLES = ("extractor", "transport", "store", "surveyor")
+ROLES = ("extractor", "transport", "surveyor")
 
 
 class NotAnExtraction(NotAPool):
@@ -35,8 +34,8 @@ def _look_now(s: ExtractionState) -> None:
 class AddRole:
     """Lease `ships` for the extraction and give them `role` (at `site`; an extractor's new site is made with
     `mode` and `sale` (default transport; here and auto sell at `sell_at`, found by the caller) and `drift` (a far
-    site: set on the site, new or not). A new store or surveyor replaces the site's one, which retires: gives its
-    cargo away, then leaves. An existing site keeps its `sale` (SetSale changes it)."""
+    site: set on the site, new or not). A new surveyor replaces the site's one, which retires: finishes its cycle,
+    then leaves. An existing site keeps its `sale` (SetSale changes it)."""
     leases: Callable[[ExtractionState, set[str]], None]
     role: str
     ships: list[str]
@@ -82,8 +81,6 @@ class AddRole:
             raise AllocationError(f"site {site.waypoint} sells {site.sale} (change it with the site's sale)")
         if self.role == "surveyor" and site.mode != MINE:
             raise AllocationError("only MINE sites have a surveyor")
-        if self.role == "store" and site.self_selling():
-            raise StoreNeedsTransport(s.actor_id, site, self.ships)
         return site
 
     def apply(self, s: ExtractionState, site: SiteSpec | None) -> None:
@@ -94,16 +91,14 @@ class AddRole:
         elif self.role == "extractor":
             site.extractors = [*site.extractors, *self.ships]
         else:
-            old = getattr(site, self.role)
-            if old is not None:
-                retire(s, site, old)
-            setattr(site, self.role, self.ships[0])
-            site.want_store = site.want_store or self.role == "store"
+            if site.surveyor is not None:
+                retire(s, site, site.surveyor)
+            site.surveyor = self.ships[0]
 
 
 def new_site(waypoint: str, mode: str, sale: str, sell_at: list[str], drift: bool = False) -> SiteSpec:
     try:
-        return SiteSpec(waypoint=waypoint, mode=mode, want_store=False, sale=sale.lower(), sell_at=list(sell_at),
+        return SiteSpec(waypoint=waypoint, mode=mode, sale=sale.lower(), sell_at=list(sell_at),
                         drift=drift)
     except ValueError as error:
         raise AllocationError(str(error)) from error
@@ -116,9 +111,7 @@ def _mode(mode: str) -> str:
 
 
 def retire(s: ExtractionState, site: SiteSpec, ship: str) -> None:
-    """A store or surveyor leaves its role: retiring (a store gives its cargo away first), then it leaves."""
-    if site.store == ship:
-        site.store, site.want_store = None, False
+    """A surveyor leaves its role: retiring, then it leaves."""
     if site.surveyor == ship:
         site.surveyor = None
     site.retiring = [*site.retiring, ship]
@@ -127,7 +120,7 @@ def retire(s: ExtractionState, site: SiteSpec, ship: str) -> None:
 
 @dataclass
 class Remove:
-    """Take `ships` out: each finishes its cycle (a transport sells what it holds, a store gives its cargo away),
+    """Take `ships` out: each finishes its cycle (a transport sells what it holds),
     then leaves. `finishing`: those with a running leg."""
     ships: list[str]
     finishing: list[str] = field(default_factory=list)
@@ -138,7 +131,7 @@ class Remove:
         if missing:
             raise ShipNotHeld(f"not in extraction {s.actor_id}: {missing}")
         for ship in self.ships:
-            site = next((x for x in s.sites if ship in (x.store, x.surveyor)), None)
+            site = next((x for x in s.sites if ship == x.surveyor), None)
             if site is not None:
                 retire(s, site, ship)
             s.leaving[ship] = None

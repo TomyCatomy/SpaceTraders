@@ -7,7 +7,8 @@ from actors.dispatcher.orders import _Orders
 from actors.dispatcher.policy import DispatcherState
 from actors.dispatcher.receivers import then_entries
 from actors.operations import Buy, QueuedOrder, order_groups
-from runtime.control import BuyDetail, BuyShipsOrder, CommandResult, ErrorKind
+from actors.operations.pending import stored_detail
+from runtime.control import BuyShipsOrder, CommandResult, ErrorKind
 from runtime.state import HandActor, Status
 
 
@@ -16,7 +17,7 @@ def _dump(buy: Buy) -> dict:
 
 
 def _load(entry: dict) -> Buy:
-    return Buy(entry["role"], BuyDetail.model_validate(entry["detail"]))
+    return Buy(entry["role"], stored_detail(entry["detail"]))
 
 
 def _command(operation_id: str, queued: QueuedOrder) -> BuyShipsOrder:
@@ -28,7 +29,7 @@ def _command(operation_id: str, queued: QueuedOrder) -> BuyShipsOrder:
     return BuyShipsOrder(
         ship_type=detail.type, count=len(then), shipyard=detail.shipyard, system=detail.system,
         delivery=detail.delivery, deliver_to=detail.deliver_to, time_value=detail.time_value,
-        credit_reserve=detail.credit_reserve, max_price=detail.max_price, then=then[0] if len(then) == 1 else then)
+        max_price=detail.max_price, then=then[0] if len(then) == 1 else then)
 
 
 class _OrderQueue(_Orders):

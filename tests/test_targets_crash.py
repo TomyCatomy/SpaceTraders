@@ -13,7 +13,7 @@ from runtime.control import UpdateOperation
 from runtime.state import Status
 from runtime.store import StateStore
 
-TARGET = {"ships": 2, "buy": {"ship_type": MINER, "shipyard": Y1, "credit_reserve": 1_000}}
+TARGET = {"ships": 2, "buy": {"ship_type": MINER, "shipyard": Y1}}
 NEEDS_CARGO = {"min_cargo_capacity": 1}  # the probe SHIP-2 does not fit: the shortfall must be bought
 
 

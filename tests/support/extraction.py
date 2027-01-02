@@ -21,8 +21,8 @@ def world(transport_hold: int = 16) -> FakeServer:
     A1 (0, 0): market (fuel), buys IRON_ORE at 50 and HYDROCARBON at 40. B1 (60, 0): market (fuel), buys COPPER_ORE at
     120, IRON_ORE at 70 and LIQUID_HYDROGEN at 30. AST (30, 40): asteroid of IRON_ORE, COPPER_ORE and ICE_WATER (no
     market buys ICE_WATER). FAR (400, 400): an asteroid out of range. GAS (0, 60): gas giant of HYDROCARBON and
-    LIQUID_HYDROGEN. Miner M1 (laser I: 4 units, 8 hold) at AST, siphon drone D1 (siphon I, 8 hold) at GAS, stores
-    ST1 (30 hold) and ST2 (30 hold) at A1, transport T1 (`transport_hold`) at A1, surveyor SV at A1.
+    LIQUID_HYDROGEN. Miner M1 (laser I: 4 units, 8 hold) at AST, siphon drone D1 (siphon I, 8 hold) at GAS, spare
+    haulers ST1 and ST2 (30 hold) at A1, transport T1 (`transport_hold`) at A1, surveyor SV at A1.
     """
     server = FakeServer()
     server.add_waypoint(A1, 0, 0)
@@ -68,11 +68,11 @@ def seeded_cache(store: StateStore) -> SqlFetchCache:
 
 
 def mine_site(**kwargs) -> SiteSpec:
-    return SiteSpec(**{"waypoint": AST, "mode": "MINE", "extractors": ["M1"], "store": "ST1", **kwargs})
+    return SiteSpec(**{"waypoint": AST, "mode": "MINE", "extractors": ["M1"], **kwargs})
 
 
 def gas_site(**kwargs) -> SiteSpec:
-    return SiteSpec(**{"waypoint": GAS, "mode": "SIPHON", "extractors": ["D1"], "store": "ST2", **kwargs})
+    return SiteSpec(**{"waypoint": GAS, "mode": "SIPHON", "extractors": ["D1"], **kwargs})
 
 
 def extraction(sites: list[SiteSpec] | None = None, transports: tuple[str, ...] = ("T1",), max_trips: int = 1,

@@ -1,6 +1,8 @@
 """SiteStand: a ship standing by in orbit at an extraction site while the site actor moves cargo in or out of it."""
 from enum import StrEnum
-from typing import Callable, Literal
+from typing import Any, Callable, Literal
+
+from pydantic import field_validator
 
 from actors.holdroom import excess_units
 from actors.multi_step import StandByActor, StandByState
@@ -12,7 +14,6 @@ from runtime.state import BaseState
 
 class SiteRole(StrEnum):
     GIVE = "GIVE"  # an extractor with a full hold: over once it holds nothing but `keep`
-    STORE = "STORE"  # the store: stands by until released
     TAKE = "TAKE"  # a transport's start condition: over once its hold is full (or released); fulfilled holding goods
 
 
@@ -20,7 +21,13 @@ class SiteStandState(StandByState):
     """Flies to `at`, orbits, nudges the site actor (`supplier`) and waits; the site writes the hold after each
     transfer. Goods are everything aboard but `keep`, whatever the good."""
     kind: Literal["site_stand"] = "site_stand"
-    role: SiteRole = SiteRole.STORE
+    role: SiteRole = SiteRole.TAKE
+
+    @field_validator("role", mode="before")
+    @classmethod
+    def _legacy_store(cls, value: Any) -> Any:
+        return SiteRole.TAKE if value == "STORE" else value  # a former store's leg: released (leaving.py)
+
     keep: list[str] = ["FUEL"]
     only: list[str] | None = None  # offer only these goods (None: all but `keep`): a site that sells itself by default
     keeping: list[str] = []  # kept goods the extractor holds in its own hold, in priority order (up to its room)

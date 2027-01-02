@@ -17,11 +17,12 @@ only wait longer at the sites (a transport leaves once a site will fill it on ar
 import math
 from typing import Any
 
-from actors.extraction.departure import active_extractors, coords_of, trip_seconds
+from actors.extraction.departure import active_extractors
 from actors.extraction.rates import site_rate
 from actors.extraction.sale import hauls
 from actors.extraction.site import SiteSpec
 from actors.extraction.state import ExtractionState
+from actors.extraction.trips import coords_of, trip_seconds
 from actors.extraction.worth import rates
 from actors.routing import distance
 from runtime.actor import StepContext

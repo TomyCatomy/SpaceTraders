@@ -75,7 +75,7 @@ def buy_ships_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -
     Use this ship as the presence ship to grow the fleet to `params["order"]` (ship type -> how many the fleet should
     have, counting ships already owned). Other params (optional): `shipyard` (buy everything there), `system`
     (default: the shipyard's, else none: the cheapest known yard anywhere this ship can reach, jumping as needed),
-    `max_total_price` (per run), `credit_reserve`, `jump` (false; true: a ship in another system than `system` jumps
+    `max_total_price` (per run), `jump` (false; true: a ship in another system than `system` jumps
     there through our gate), `then` (what each ship bought is for, see BuyShipsOrder: handed over by the dispatcher,
     never idle in between), `delivery` / `deliver_to` / `time_value` (as BuyShipsOrder's). Restrict the rule to
     suitable ships (e.g. `frames: ["FRAME_PROBE"]`).
@@ -84,7 +84,7 @@ def buy_ships_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -
     dispatcher's scan fills it), when the ship is in another system than a given one (unless `jump`), when the cached
     fleet already has
     the order (types recognised by the specs of cached shipyard reads), when no shipyard the cache knows sells a
-    missing type, or when the cached credits minus the reserve pay for none of the missing types at their known
+    missing type, or when the cached credits pay for none of the missing types at their known
     price.
     """
     order = {t: int(n) for t, n in (params.get("order") or {}).items()}
@@ -95,12 +95,11 @@ def buy_ships_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -
     if not order or BUY_SHIPS_LEASE in context.leases or not hasattr(reader, "ship_specs") or \
             (system is not None and ship.system != system and not jump):
         return None
-    reserve = int(params.get("credit_reserve", 0))
-    if not _affords_any(reader, _cached_missing(reader, order, system, shipyard), system, shipyard, reserve):
+    if not _affords_any(reader, _cached_missing(reader, order, system, shipyard), system, shipyard):
         return None
     delivery = {k: params[k] for k in ("delivery", "deliver_to", "time_value") if params.get(k) is not None}
     return BuyShipsState(ship=ship.symbol, order=order, fleet_target=True, system=system, shipyard=shipyard,
-                         max_total_price=params.get("max_total_price"), credit_reserve=reserve, allow_jump=jump,
+                         max_total_price=params.get("max_total_price"), allow_jump=jump,
                          then=params.get("then"), **delivery)
 
 
@@ -121,17 +120,17 @@ def _sold(yards: list[str], shipyard: str | None) -> bool:
     return shipyard in yards if shipyard else bool(yards)
 
 
-def _affords_any(reader, missing: dict[str, int], system: str, shipyard: str | None, reserve: int) -> bool:
-    """Whether the cached credits minus `reserve` pay for any missing type at its known price (no agent: yes)."""
+def _affords_any(reader, missing: dict[str, int], system: str, shipyard: str | None) -> bool:
+    """Whether the cached credits pay for any missing type at its known price (no agent: yes)."""
     agent = reader.agent()
     if agent is None:
         return bool(missing)
     prices = {t: [p for p in reader.ship_prices(t, system=system) if shipyard in (None, p.shipyard)]
               for t in missing}
-    return any(not p or agent.value.credits - p[0].purchase_price >= reserve for p in prices.values())
+    return any(not p or agent.value.credits >= p[0].purchase_price for p in prices.values())
 
 
 JOBS.register("buy_ships", buy_ships_job,
               "grow the fleet to params.order (ship type -> count), using this ship at the shipyard, by default the "
-              "cheapest known anywhere (params: order, shipyard, system, max_total_price, credit_reserve, jump, then, "
+              "cheapest known anywhere (params: order, shipyard, system, max_total_price, jump, then, "
               "delivery, deliver_to, time_value)", wants_context=True)

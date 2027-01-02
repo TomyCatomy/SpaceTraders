@@ -30,7 +30,7 @@ routes over reading the cache database by hand.
   that job, or held, on arrival.
 
 ## Buying ships
-- `POST /ships/buy {ship_type, count, shipyard, system, credit_reserve, max_price, then, delivery, deliver_to,
+- `POST /ships/buy {ship_type, count, shipyard, system, max_price, then, delivery, deliver_to,
   time_value}`; `then` = `{job, params}`,
   `{hold: true}`, or a running pool / extraction role. The bought ships never sit idle in between.
 - Leave `ship` (the presence ship) out when one of our ships is already docked at the shipyard (e.g. a `stay` probe):
@@ -93,7 +93,7 @@ routes over reading the cache database by hand.
   the outliers (`high` / `low`). Stale prices: scout the yards again (`GET /systems/{s}/scouting`).
 
 ## Exploring other systems
-- Start it with probes: `POST /actors {"kind": "explore", "probes": ["P1"], "credit_reserve": 500000,
+- Start it with probes: `POST /actors {"kind": "explore", "probes": ["P1"],
   "max_probe_price": 60000, "max_systems": 30, "max_depth": 6}` (or `POST /operations {"kind": "explore", "ships":
   {"probe": [...]}, "params": {...}}`; `probes_per_system` fixes the number bought on arrival, default one per unclaimed neighbour up
   to `max_probes` (4); `keep_scouting: false` ends it when nothing is left). One runs at a time; needs a cache and the
@@ -102,7 +102,7 @@ routes over reading the cache database by hand.
   over `max_probe_price` or 3x the cheapest known), then scouts it with the others until the first full read is complete;
   the bought probes then go on to the nearest unclaimed neighbour (built gates only, one probe per system, never a
   system another probe holds or heads to); the one that claimed a system stays and scouts it. Systems with no probe
-  yard get theirs from the nearest system that has one, through the gates. Nothing is bought below `credit_reserve`.
+  yard get theirs from the nearest system that has one, through the gates.
 - Progress: `GET /explore` (claimed systems with `first_read_complete`, each probe's `step` and `target`, the
   `frontier`, `spent`, `problems`); the actor itself at `GET /actors/{id}`. Stop it with `DELETE /operations/{id}`;
   the probes it bought stay held (`POST /fleet/ships/release`).

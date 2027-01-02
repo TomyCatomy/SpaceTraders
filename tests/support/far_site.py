@@ -41,10 +41,10 @@ def far_seeded(store: StateStore) -> SqlFetchCache:
     return seed_far(SqlFetchCache(store.engine))
 
 
-def seed_far(cache: SqlFetchCache) -> SqlFetchCache:
+def seed_far(cache: SqlFetchCache, server: FakeServer | None = None) -> SqlFetchCache:
     if cache.reader.markets(SYSTEM):
         return cache
-    server = far_world()
+    server = server or far_world()
     at = server.clock.now()
     waypoints = [Waypoint.model_validate(server._waypoint_json(wp)) for wp in server.waypoints.values()]
     cache.store(FetchWaypointsState(system=SYSTEM, result=waypoints, total=len(waypoints), complete=True,
@@ -56,7 +56,7 @@ def seed_far(cache: SqlFetchCache) -> SqlFetchCache:
 
 
 def far_extraction(**site) -> ExtractionState:
-    spec = SiteSpec(**{"waypoint": FAR, "extractors": ["M1"], "store": "ST1", **site})
+    spec = SiteSpec(**{"waypoint": FAR, "extractors": ["M1"], **site})
     return ExtractionState(sites=[spec], transports=["T1"], max_trips=1, time_value=0.1, burn=False)
 
 

@@ -35,6 +35,5 @@ def priced_cache(store: StateStore) -> SqlFetchCache:
 def build(**kwargs) -> BuildGateState:
     kwargs.setdefault("ship", "SHIP-1")
     kwargs.setdefault("system", "X1-TEST")
-    kwargs.setdefault("credit_reserve", 10_000)
     kwargs.setdefault("borrow", 0)
     return BuildGateState(**kwargs)

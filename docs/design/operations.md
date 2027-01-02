@@ -92,7 +92,7 @@ the new view and set `Location` on 201. Removed: `/commands`, `/ships/{ship}/ass
  "roles": {"ship": {"min": 1, "max": null, "live": true, "prerequisites": {"min_cargo_capacity": 1}}},
  "limits": [], "run_mode": "copies",
  "params_schema": {"type": "object", "properties": {"min_profit": {"type": "integer", "x-live": true},
-                   "credit_reserve": {"type": "integer", "x-live": true}, "burn": {"type": "boolean", "default": true},
+                   "burn": {"type": "boolean", "default": true},
                    "cross_system": {"type": "boolean", "default": false}}},
  "needs": [{"what": "a priced market in the ship's system", "ok": false,
             "fix": {"method": "POST", "path": "/operations", "body": {"kind": "scout", "ships": {"probe": ["<probe>"]}}}}]}
@@ -108,7 +108,7 @@ a cached gate, a known yard); unmet items carry a `fix`. `?include=internal` lis
 `POST /operations {kind, ships: {role: [entry]}, params, title?, labels?, target?, replace?}` -> 201 operation view.
 
 Entry: `"SYMBOL"`, `{"ship": "SYMBOL", "site": "<waypoint>"}` (roles tied to a site), or `{"buy": "SHIP_TYPE", "count": 1,
-"site"?, "shipyard"?, "system"?, "max_price"?, "credit_reserve"?, "delivery"?, "deliver_to"?, "time_value"?}`. Everything
+"site"?, "shipyard"?, "system"?, "max_price"?, "delivery"?, "deliver_to"?, "time_value"?}`. Everything
 is validated before any request or credit is spent (kind, params schema, limits, ships known and meeting the role's
 prerequisites, `buy` types sold somewhere).
 
@@ -131,8 +131,8 @@ Errors, one shape (`error_kind` keeps the 404/409/422/503/501 mapping):
 ```json
 POST /operations
 {"kind": "trade", "title": "Home trade",
- "ships": {"ship": ["SHIP-1", {"buy": "SHIP_LIGHT_HAULER", "count": 2, "credit_reserve": 20000}]},
- "params": {"credit_reserve": 20000, "burn": true}}
+ "ships": {"ship": ["SHIP-1", {"buy": "SHIP_LIGHT_HAULER", "count": 2}]},
+ "params": {"burn": true}}
 -> 201 {"id": "9f2c...", "kind": "trade", "status": "starting",
         "waiting_on": {"reason": "2 ships being bought", "since": "..."},
         "ships": [{"ship": "SHIP-1", "role": "ship", "state": "working", "doing": "buying FUEL at X1-A-B2"},
@@ -320,7 +320,7 @@ the field leaves room for the utility allocator's `rebalance`. `limits` are seco
 **Targets** (primary): `PATCH /operations/{id} {"target": {"ships": 6, "roles": {"transport": 2}}}`. The dispatcher, on
 each scan, counts members plus `incoming` against the target. For each shortfall it first offers idle ships that
 match the role's prerequisites (`join`, nearest first; the operation's own `match` optional), and, if the target sets
-`buy: {"ship_type": "SHIP_LIGHT_HAULER", "credit_reserve": 20000, "max_price": 150000}`, starts a `purchase` into it
+`buy: {"ship_type": "SHIP_LIGHT_HAULER", "max_price": 150000}`, starts a `purchase` into it
 (at most one open at a time). A surplus is never removed automatically (that is the allocator's job). Targets are
 checked before rules, so an operation's stated need wins over a generic rule; the operation's `waiting_on` says "below
 target: 4 of 6, no idle ship fits" when stuck. Idle-ship offers respect backoff, `held` and `incoming`.
@@ -400,7 +400,7 @@ where the operator model appears.
 1. **Contract `command` role live?** Resolved: fixed (stop and restart); `buyer` is live.
 2. **Gate "one per site": key.** Resolved: keyed on the gate waypoint, `params.gate` (default: our system's gate), so
    gates in other systems may run at once.
-3. **Target with `buy`: spending guard.** Resolved: a buying target needs `credit_reserve` (required), `max_price`, and
+3. **Target with `buy`: spending guard.** Resolved: a buying target takes `max_price` and
    shows as an `attention` item in `/overview` while it buys. No per-day cap for now.
 
 ### Step 1 as built (read model)
@@ -609,11 +609,11 @@ no market sells, or that running operations yield cheaply, come from the extract
   `x-live` on the fields `PATCH` may change). `GET /operations/kinds[/{kind}]` serves `params_schema`, `live_params`,
   `startable`, role prerequisites and `needs` (`needs.py`, read from the cache now: `{what, ok, code, fix}`). The jobs
   registry is unchanged (a kind's job has the kind's name; `JOBS` is what the dispatcher's rules still use).
-  Live: trade `min_profit`, `credit_reserve`, `price_max_age`, `burn`; scout `refresh`; gate `credit_reserve`,
-  `max_unit_price`; explore `credit_reserve`, `max_probe_price`. Extraction, contract, survey and station have none.
+  Live: trade `min_profit`, `price_max_age`, `burn`; scout `refresh`; gate `max_spend`,
+  `max_unit_price`, `borrow`; explore `max_probe_price`. Extraction, contract, survey and station have none.
 - `POST /operations` = `StartOperation` (`runtime/control/operations.py`; `actors/dispatcher/start.py`): `{kind, ships:
   {role: [entry]}, params, title?, labels?, replace?}`, 201 with the operation view and `Location`. Entry: `"SHIP"`,
-  `{ship, site?, mode?}` or `{buy: {type, count, site?, mode?, shipyard?, system?, max_price?, credit_reserve?,
+  `{ship, site?, mode?}` or `{buy: {type, count, site?, mode?, shipyard?, system?, max_price?,
   delivery?, deliver_to?, time_value?}}` (also flat as in 2.2: `{"buy": "SHIP_TYPE", "count": 2}`). Checked in this
   order, before anything is bought, cancelled or started: kind and params (`unknown_kind` 422, `bad_params` 422),
   roles and counts (`role_full`, `role_not_live` 409), ships known (`unknown_ship` 404), prerequisites
@@ -687,7 +687,7 @@ no market sells, or that running operations yield cheaply, come from the extract
   (+ job / operation / role) from the same `decisions()` the dispatcher uses, over the policy with a draft inserted;
   `targets` lists the next fill. Nothing is started, joined, bought or stored.
 - **Targets** (`actors/automation/targets.py`, `actors/dispatcher/fill.py`, `targets.py`): `PATCH /operations/{id}`
-  `target: {ships?, roles?, buy?}`, `{}` removes it; `buy: {ship_type, credit_reserve (required), max_price?,
+  `target: {ships?, roles?, buy?}`, `{}` removes it; `buy: {ship_type, max_price?,
   shipyard?, system?}` (`shipyard` / `system` are additions). Kept in `DispatcherState.targets` while the operation
   runs (dropped when it ends); shown as `target` on `GET /operations[/{id}]` with `members`, `shortfall` (role ->
   missing) and `message`. On each scan, before the rules, an operation below its target (members, plus ships being
@@ -695,7 +695,7 @@ no market sells, or that running operations yield cheaply, come from the extract
   (its own members protocol; a system it already works in first, then by name), else, with `buy`, one `BuyShips` order
   for the whole shortfall with `then = HandActor(operation, role)` (the existing handover; recorded in
   `operation_orders`, so stopping the operation cancels it). At most one open purchase per target; one that ends
-  skipped (reserve, price) or failed sets `last_error` and blocks the next for 10 minutes. A surplus is never
+  skipped (credits, price) or failed sets `last_error` and blocks the next for 10 minutes. A surplus is never
   removed. Errors: 404 `unknown_operation`, 422 `bad_target` (also unknown roles, `buy` without `ships`/`roles`),
   409 `role_not_live` (an operation that takes no ships while running, e.g. `station`), `no_shipyard` (buy type sold
   nowhere known), `not_running`. A pending start (no actor yet) takes no target.
@@ -716,7 +716,7 @@ no market sells, or that running operations yield cheaply, come from the extract
 The controller (`scripts/startup/`) still is a front end that sends `Dispatcher.execute` commands; what it sends now:
 
 - **Trade pool**: the first cargo ship is the buy entry of `StartOperation(kind="trade", ships={"ship": [{buy}]},
-  params={credit_reserve: trade_reserve}, labels=[startup, startup:TRADE])`: a record plus `DispatcherState.starts`
+  labels=[startup, startup:TRADE])`: a record plus `DispatcherState.starts`
   until the ship arrives, no held ship between purchase and `StartPool`. Later ships: `AddMembers(buy=[...])`
   (new, see below). A cargo ship no actor holds (an older run bought it held) starts the pool with
   `StartOperation(ships={"ship": [ship]})`. A pending pool is waited for (`Observation.pending(kind)`: an operation
@@ -732,8 +732,7 @@ The controller (`scripts/startup/`) still is a front end that sends `Dispatcher.
   `startup-scout`, `startup-survey`); `rules.rule_commands` diffs them against the stored policy and sends `AddRule`,
   `UpdateRule`, `DeleteRule`, `OrderRules`, `SetAutomation(rescan_seconds)`. A wanted rule equal to a stored one (ids
   and the empty name aside) keeps it, so rules stored by an older controller (`r1`, `r2`, ...) are not touched until
-  a phase really changes them; adds come before deletes. `contract` kept `credit_floor = trade_reserve` (now the budget's `working_cash`, docs/design/budget.md); the trade
-  pool keeps `credit_reserve = trade_reserve` (lean rounds). No `hold` rules and no `reserved` (the script never used
+  a phase really changes them; adds come before deletes. Neither `contract` nor the trade pool keeps a reserve (docs/design/budget.md). No `hold` rules and no `reserved` (the script never used
   it).
 - **Labels**: operations the run starts carry `startup` and `startup:<phase>`; the trade pool, extraction and gate
   found without the label (an older run's, and the gate, started with `StartActor`) get it once
@@ -745,7 +744,7 @@ The controller (`scripts/startup/`) still is a front end that sends `Dispatcher.
 - **Deviations**: (1) No `SetTarget` for the pool: a target counts a ship on loan as missing (`counts` skips `lent`
   members) so every loan of a contract or the gate would buy a ship, and a target takes idle haulers (the extraction
   fleet's stores, bought before the extraction starts); the refill stays the controller's, with its pacing
-  (`purchase_wait`: credits above the reserve, a scan after the last order, `buy_retry`), now through `AddMembers(buy)`.
+  (`purchase_wait`: credits cover the price, a scan after the last order, `buy_retry`), now through `AddMembers(buy)`.
   (2) The gate is still `StartActor(BuildGateState)`: it has no ship of its own (it borrows), and `StartOperation`
   needs a lead ship (its role `buyer` needs 1). (3) Probes, the fleet (`BuyShipsState(fleet_target)`) and the one-off
   reads are `StartActor` too: `purchase` is not a startable kind and `grow` does not exist. (4) `obs.trade_pool()` still

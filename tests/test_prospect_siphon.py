@@ -95,3 +95,9 @@ def test_measured_credits_replace_the_estimate_once_the_ledger_spans_long_enough
     assert measured == {GAS: 2_000.0}
     p = gas(cache, measured_credits=measured)
     assert (p.source, p.measured_credits_per_hour, p.best_credits_per_hour) == ("measured", 2_000.0, 2_000.0)
+
+
+def test_a_site_that_loses_money_has_no_payback_time():
+    cache, _ = reader_of(drone_world())
+    p = gas(cache, measured_credits={GAS: -500.0})
+    assert p.best_credits_per_hour == -500.0 and p.drone.price is not None and p.payback_hours is None

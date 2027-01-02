@@ -47,6 +47,7 @@ class SellAtMarketState(DropOffState):
 
     lots: list[SaleLot] = []
     earned: int = 0
+    unseen_sale: bool = False  # a sale's response may be lost: read the market's price again before ending
 
     def to_sell(self) -> int:
         return 0 if self.floor is None else max(0, self.cargo.get(self.good, 0) - self.floor)
@@ -72,9 +73,11 @@ def see_cargo(s: SellAtMarketState, cargo: ShipCargo) -> None:
 
 
 def next_phase(s: SellAtMarketState) -> Outcome:
-    if s.to_sell() <= 0:
+    if s.to_sell() <= 0 and not s.unseen_sale:
         return None
     if s.location != s.market or s.nav_status != "DOCKED":
         return Call(TravelState(ship=s.ship, dest=s.market, dock=True, allow_burn=s.burn, time_value=s.time_value),
                     then=MarketDropPhase.ARRIVED)
+    if s.unseen_sale and s.to_sell() <= 0:
+        return MarketDropPhase.MARKET
     return MarketDropPhase.SELL if s.trade_volume is not None else MarketDropPhase.MARKET

@@ -20,7 +20,7 @@ async def test_construction_progress_from_the_cache_and_a_gate_started_over_hq()
         assert (await hq.http.get(f"/systems/X1-OTHER/waypoints/{GATE}/construction")).status_code == 404
 
         started = await hq.http.post("/actors", json={
-            "kind": "build_gate", "ship": "SHIP-1", "system": "X1-TEST", "credit_reserve": 10_000, "borrow": 0,
+            "kind": "build_gate", "ship": "SHIP-1", "system": "X1-TEST", "borrow": 0,
             "max_unit_price": {"FAB_MATS": 200, "ADVANCED_CIRCUITRY": 800}})
         assert started.status_code == 201, started.text
         await hq.settle()

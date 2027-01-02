@@ -61,6 +61,7 @@ class SiteRank:
     # nearby.py: markets within SELL_HERE_DISTANCE listing a good the site yields (a sell-here site sells there)
     market_here: str | None = None  # one at the site's own coordinates
     sell_here_markets: list[str] = field(default_factory=list)  # nearest first
+    found: list[str] = field(default_factory=list)  # the goods the site yields (surveyed deposits; siphon gases)
 
 
 def good_values(reader: Any, system: str, site: str, hauler: Hauler = Hauler(),
@@ -127,7 +128,7 @@ def _rank(reader: Any, system: str, w: Any, now: datetime, mode: str, hauler: Ha
     return SiteRank(w.symbol, w.type, mode, w.x, w.y, len(views), _round(unit),
                     _round(None if unit is None else unit * yield_units), _round(best),
                     {g: round(v, 2) for g, v in values.items() if g in found}, market_here=market_here(near),
-                    sell_here_markets=[m for m, _ in near])
+                    sell_here_markets=[m for m, _ in near], found=sorted(found))
 
 
 def _round(x: float | None) -> float | None:

@@ -7,6 +7,7 @@ from typing import Protocol
 class Priority(IntEnum):
     """Lower runs sooner."""
     CRITICAL = 0
+    AHEAD = 5  # ahead of the many small traders: large-hold trades, the one explore controller
     INCOME = 10
     MOVEMENT = 20
     BACKGROUND = 30

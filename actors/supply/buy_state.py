@@ -34,7 +34,8 @@ class BuyGoodState(AcquireState):
     With a limit it also waits for its turn at the market
     (`trade_lease`), so ships arriving together never buy on the same stale price. Also fails when the good is not
     for sale there, or the hold is full of other goods before anything was bought. Every lot is sized to the agent's
-    credits; short of credits for one unit it WAITS (CREDITS_WAIT), never fails (actors/supply/credits.py).
+    credits; short of credits for one unit it WAITS (CREDITS_WAIT), never fails (actors/supply/credits.py), except
+    that a gate buyer with some of the good aboard ends DONE with that.
     """
     kind: Literal["acquire_buy"] = "acquire_buy"
     phase: BuyPhase = BuyPhase.SHIP
@@ -53,6 +54,7 @@ class BuyGoodState(AcquireState):
     trading: bool = False  # holds the market's trade lease: its turn to read the price and buy
     credits: int | None = None  # the agent's credits as last seen (a read or a purchase response); None: read them
     recheck: bool = False  # credits must be read from the API: a purchase was refused or may have gone through unseen
+    fresh_ship: bool = False  # the next ship read asks the server (see actors/fetch `known_ship`)
     # Asks the budget for every lot (actors/supply/credits.py); None: spends whatever the agent has.
     budget: BudgetTag | None = None
     budget_note: str | None = None  # why the budget holds less than the last lot needed

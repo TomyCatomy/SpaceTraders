@@ -1,5 +1,5 @@
 """SupplyPlanState: the plan of a `supply_market` operation, a ContractPlanState whose "contract" is its own order."""
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 from pydantic import model_validator
 
@@ -23,6 +23,7 @@ class SupplyPlanState(ContractPlanState):
     source: Literal["auto", "buy", "extract"] = "auto"
     max_loss_per_unit: int = 0  # buyers stop above the market's price + this - fuel per unit (loss.py)
     max_total_loss: int | None = None  # the operation stops once its ledger loss passes this
+    wind_down: bool = False  # stop: buy no more, sell what is aboard (live)
     negotiate: bool = False
     accepted: bool = True  # there is no contract to accept
 
@@ -60,13 +61,16 @@ class SupplyPlanState(ContractPlanState):
                                time_value=self.time_value, diverted=list(self.diversion.granted), market=self.market,
                                good=self.good, units=self.units - self.sold, max_unit_price=self.max_unit_price,
                                max_loss_per_unit=self.max_loss_per_unit, max_total_loss=self.max_total_loss,
+                               wind_down=self.wind_down,
                                fuel_per_unit=fuel)
 
     def clear_hold_keep(self) -> list[str]:
         return [self.good]  # a ship that comes from a trade pool sells its trade goods first
 
-    def budget_tag(self) -> None:
-        return None  # a trade-like spender: the loss cap bounds it, not a budget claim
+    def budget_tag(self) -> Any:
+        """A feed claims the budget: the main one, else it jumps the trading budget's queue (runtime/budget/pool.py)."""
+        from runtime.budget import BudgetTag, ClaimKind
+        return BudgetTag(kind=ClaimKind.FEED, ref=f"{self.market}:{self.good}", reason=f"feed {self.good}")
 
     def drop_market(self) -> str:
         return self.market

@@ -45,7 +45,7 @@ def register(mcp: MCPServer, hq: HQClient) -> None:
                               labels: list[str] | None = None, take: bool = False, role: str | None = None,
                               site: str | None = None) -> str:
         """Start an operation. `ships`: ROLE -> entries (a symbol, {"ship","site","mode"} or {"buy": {"type","count",
-        "site","mode","max_price","credit_reserve"}}: site/mode INSIDE buy), e.g. kind="extraction", ships={"extractor":
+        "site","mode","max_price"}}: site/mode INSIDE buy), e.g. kind="extraction", ships={"extractor":
         [{"ship":"M1","site":"X1-A-B"}],"transport":["T1"]}; or a list with `role` (`site`). Roles: operation_kinds.
         `take`: ships in a pool leave it first. Refusals have `code` and `fix`."""
         body = {"kind": kind, "ships": start_ships(ships, role, site), "params": params or {}, "title": title,
@@ -74,7 +74,7 @@ def register(mcp: MCPServer, hq: HQClient) -> None:
                               params: dict[str, Any] | None = None, target: dict[str, Any] | None = None) -> str:
         """Change `title`, `labels` (replace them; both shown by operation / operations), live `params` (marked *
         in operation_kinds), or the automation `target`
-        ({"ships": 6, "roles": {...}, "buy": {"ship_type", "credit_reserve", "max_price"}}; {} removes it)."""
+        ({"ships": 6, "roles": {...}, "buy": {"ship_type", "max_price"}}; {} removes it)."""
         body = {k: v for k, v in {"title": title, "labels": labels, "params": params, "target": target}.items()
                 if v is not None}
         return await send(hq, "PATCH", f"/operations/{operation_id}", json=body, shape=views.operation)

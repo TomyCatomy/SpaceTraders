@@ -31,3 +31,6 @@ class LedgerRow(CacheBase):
     # The top-level operation (the dispatcher's operation id) the movement was made for: the root of the actor that
     # made it, so a pool ship lent to a contract's buyer counts for the contract. None in rows written before it.
     operation_id: Mapped[str | None] = mapped_column(String, index=True, nullable=True)
+    # The kind of the actor whose step made the request (the innermost one: `trade`, `route_stop`, `buy_good`, ...),
+    # which tells a trading purchase from any other (runtime/trades/). None in rows written before it.
+    source: Mapped[str | None] = mapped_column(String, nullable=True)

@@ -5,7 +5,7 @@ import pytest
 from support.extraction import AST, GAS, mine_site, seed
 from support.sell_here import GAS2, GM, here_site, sell_here_world, selling_here
 
-from actors.extraction import NoSaleMarket, SiteSpec, extraction_view, rank_sites, resolve_sell_at
+from actors.extraction import NoSaleMarket, extraction_view, rank_sites, resolve_sell_at
 from actors.extraction.sizing import site_need
 from harness.crash import assert_crash_safe, run_actor
 from runtime.cache import SqlFetchCache
@@ -36,7 +36,7 @@ async def test_extractors_sell_their_own_cargo_at_the_market_on_the_spot():
     assert {b.key: b.earned for b in earnings.by_actor}[final.actor_id] == final.earned
     assert final.rates["D1"] and store.leases() == {}
     view = extraction_view(final)["sites"][0]
-    assert view["sale"] == "here" and view["sell_at"] == [GM] and view["store"] is None
+    assert view["sale"] == "here" and view["sell_at"] == [GM]
 
 
 async def test_a_mixed_extraction_runs_a_sell_here_site_next_to_a_site_with_a_transport():
@@ -46,7 +46,7 @@ async def test_a_mixed_extraction_runs_a_sell_here_site_next_to_a_site_with_a_tr
     assert final.status is Status.DONE, final.last_error
     by_ship = {t["ship"]: t["site"] for t in final.trips}
     assert by_ship.get("D1") == GAS and by_ship.get("T1") == AST
-    assert {c.split("/")[3] for c in server.calls if c.endswith("/transfer")} <= {"M1", "ST1"}
+    assert {c.split("/")[3] for c in server.calls if c.endswith("/transfer")} <= {"M1"}
     assert not any(c.endswith("/transfer") and "/D1/" in c for c in server.calls)
     assert final.sizing["sites"][GAS]["needed"] == 0 and final.sizing["sites"][GAS]["sale"] == "here"
 
@@ -65,9 +65,6 @@ def test_the_check_finds_the_market_on_the_spot_and_refuses_a_site_without_one()
     ranks = {r.waypoint: r for r in rank_sites(reader, "X1-TEST", now, "SIPHON")}
     assert ranks[GAS].market_here == GM and ranks[GAS].sell_here_markets == [GM]
     assert ranks[GAS2].market_here is None and ranks[GAS2].sell_here_markets == []
-    with pytest.raises(ValueError, match="no store"):
-        SiteSpec(waypoint=GAS, extractors=["D1"], sale="here", sell_at=[GM], store="ST2")
-    assert not SiteSpec(waypoint=GAS, sale="best").want_store
 
 
 def test_a_sell_here_site_needs_no_transport():

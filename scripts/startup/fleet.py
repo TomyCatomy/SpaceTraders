@@ -1,9 +1,9 @@
 """What each ship is for: a class from its scan (role, frame, mounts, holds), and the ship types of each class."""
-from actors.jobs import ShipInfo
+from scripts.common.api import ShipInfo
 from scripts.startup.config import MINER, PROBE, SHUTTLE, SIPHON, SURVEYOR
 
-COMMAND, PROBES, MINERS, SIPHONS, SURVEYORS, HAULERS, OTHER = (
-    "command", "probe", "miner", "siphon", "surveyor", "hauler", "other")
+COMMAND, PROBES, MINERS, SIPHONS, SURVEYORS, HAULERS, OTHER, FEEDERS = (
+    "command", "probe", "miner", "siphon", "surveyor", "hauler", "other", "feeder")
 
 TYPE_CLASS = {PROBE: PROBES, MINER: MINERS, SIPHON: SIPHONS, SURVEYOR: SURVEYORS, SHUTTLE: HAULERS,
               "SHIP_LIGHT_HAULER": HAULERS}
@@ -29,9 +29,9 @@ def ship_order(symbol: str) -> tuple[int, str]:
     return len(symbol), symbol
 
 
-def by_class(ships: dict[str, ShipInfo]) -> dict[str, list[str]]:
-    """Ship symbols per class, in purchase order."""
+def by_class(ships: dict[str, ShipInfo], feeders: set[str] = frozenset()) -> dict[str, list[str]]:
+    """Ship symbols per class, in purchase order; the gate's `feeders` are a class of their own."""
     out: dict[str, list[str]] = {}
     for symbol in sorted(ships, key=ship_order):
-        out.setdefault(ship_class(ships[symbol]), []).append(symbol)
+        out.setdefault(FEEDERS if symbol in feeders else ship_class(ships[symbol]), []).append(symbol)
     return out

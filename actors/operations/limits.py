@@ -36,7 +36,7 @@ def check_kind_limits(kind: str, value_of: Callable[[str], Any], running: Iterab
             return not per or same_limit_value(per, limit_value(per, value, where, reader), want)
         same = [s.actor_id for s in same_kind if same_value(getattr(s, per, None), getattr(s, "system", None))]
         same += [i for i, p in pending.items() if p.kind == kind and same_value(p.params.get(per), p.system)]
-        if same:
+        if same := list(dict.fromkeys(same)):  # a pending start whose actor exists already counts once
             raise LimitReached(f"a {kind} operation is already running ({', '.join(same)}): {limit['code']}",
                                limit["code"], same, [request("stop it", "DELETE", f"/operations/{a}")
                                                      for a in same])

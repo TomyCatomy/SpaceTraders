@@ -34,6 +34,8 @@ class HQServer(uvicorn.Server):
 
 
 def main() -> None:
+    # warnings and failures, with when and where from (info stays unprinted)
+    logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     settings = HQSettings.from_env()
     if settings.host not in ("127.0.0.1", "localhost", "::1"):
         log.warning("HQ has no authentication and is bound to %s: anyone who can reach it commands the fleet",

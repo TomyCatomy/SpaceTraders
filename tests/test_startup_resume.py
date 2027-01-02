@@ -1,4 +1,4 @@
-"""A run killed at five points is resumed by the controller: the same outcome, nothing bought twice, the stored rules
+"""A run killed at four points is resumed by the controller: the same outcome, nothing bought twice, the stored rules
 kept."""
 import pytest
 from support.startup import AGENT, GATE, hooks, options, world
@@ -14,8 +14,8 @@ from runtime.store import StateStore
 from scripts.startup import Phase, run_startup
 from scripts.startup.progress import load_progress
 
-FLEET = {"FRAME_FRIGATE": 1, "FRAME_PROBE": 3, "MOUNT_MINING_LASER_I": 2, "MOUNT_SURVEYOR_I": 1,
-         "MOUNT_GAS_SIPHON_I": 1, "FRAME_SHUTTLE": 8}
+FLEET = {"FRAME_FRIGATE": 1, "FRAME_PROBE": 4, "MOUNT_MINING_LASER_I": 2, "MOUNT_SURVEYOR_I": 1,
+         "MOUNT_GAS_SIPHON_I": 3, "FRAME_SHUTTLE": 6}
 
 
 def _running(store, kind: str) -> list:
@@ -34,9 +34,9 @@ KILL_POINTS = {
 async def test_a_killed_run_is_finished(tmp_path, point):
     server, store = world(), StateStore.in_memory()
     run = options(tmp_path)
-    await killed_when(lambda: KILL_POINTS[point](server, store), run_startup, run, hooks(server, store))
+    await killed_when(lambda: KILL_POINTS[point](server, store), run_startup, run, hooks(server, store), server)
     saved = load_progress(run.report)
-    assert saved.phase is not Phase.DONE and not (saved.milestones.keys() & {"target_reached"})
+    assert saved.phase is not Phase.DONE and not (saved.milestones.keys() & {"gate_complete"})
 
     progress = await run_startup(run, hooks(server, store))
 
@@ -54,8 +54,8 @@ async def test_the_rules_an_old_run_stored_are_kept_not_rewritten(tmp_path):
     server, store = world(), StateStore.in_memory()
     run = options(tmp_path)
     await killed_when(lambda: shuttles(server) >= 2 and trade_pools(store), run_startup, run,
-                      hooks(server, store))
+                      hooks(server, store), server)
     stored = [r["id"] for r in dispatcher_policy(store)["rules"]]
-    await killed_when(lambda: bool(_running(store, "extraction")), run_startup, run, hooks(server, store))
+    await killed_when(lambda: bool(_running(store, "extraction")), run_startup, run, hooks(server, store), server)
     kept = [r["id"] for r in dispatcher_policy(store)["rules"]]
     assert stored and set(stored) & set(kept)  # an unchanged rule keeps its old id: the resume did not churn them

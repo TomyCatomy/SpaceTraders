@@ -78,21 +78,22 @@ def _state(**kwargs):
                  coords={A1: (0, 0), B1: (20, 0), S1: (40, 0)}, **kwargs)
 
 
-def test_the_planner_sees_our_trades_since_the_cached_read():
+async def test_the_planner_sees_our_trades_since_the_cached_read():
     cache = seed(SqlFetchCache(StateStore.in_memory().engine), world())
-    assert _plans(_state(), _ctx(cache))[0].buy_price == 50
+    assert (await _plans(_state(), _ctx(cache)))[0].buy_price == 50
     cache.note_ledger([_entry("PURCHASE", -1_500, 30, "a")], LATER)
-    best = _plans(_state(), _ctx(cache))[0]
+    best = (await _plans(_state(), _ctx(cache)))[0]
     assert (best.buy_market, best.buy_price) == (B1, 58)  # 50 * 1.05 ** 3
 
 
-def test_the_planner_sees_another_ships_plan_on_the_route():
+async def test_the_planner_sees_another_ships_plan_on_the_route():
     cache = seed(SqlFetchCache(StateStore.in_memory().engine), world())
     trade = order(plan=_plan(), target_units=30)  # called by a pool copy: found by walking its chain
     other = SimpleNamespace(walk=lambda: [SimpleNamespace(kind="pool", actor_id="p", finished=False), trade])
-    best = _plans(_state(), _ctx(cache, [other]))[0]
+    best = (await _plans(_state(), _ctx(cache, [other])))[0]
     assert (best.buy_price, best.sell_price) == (58, 103)  # 120 * 0.95 ** 3
-    assert _plans(_state(), _ctx(cache, [other]))[0].profit < _plans(_state(), _ctx(cache))[0].profit
+    alone = (await _plans(_state(), _ctx(cache)))[0]
+    assert (await _plans(_state(), _ctx(cache, [other])))[0].profit < alone.profit
 
 
 async def test_trade_with_earlier_trades_in_the_ledger_is_crash_safe():

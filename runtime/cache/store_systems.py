@@ -30,11 +30,18 @@ def _store_waypoints(session: Session, request: Any) -> None:
     if request.complete and request.traits is None:
         _drop_waypoints_not_in(session, request.system, symbols)
     session.execute(delete(WaypointTraitRow).where(WaypointTraitRow.waypoint.in_(symbols)))
+    _held = session.scalars(select(WaypointRow).where(WaypointRow.symbol.in_(symbols))).all()  # one SELECT for merge()
     for w in request.result:
         _add_waypoint(session, request.system, w, request.fetched_at)
     if request.complete:
         key = waypoints_list_key(request.system, request.traits)
         _store_snapshot(session, key, waypoints_list_key(request.system), request)
+
+
+def _store_waypoint(session: Session, request: Any, waypoint: Any, at: datetime) -> None:
+    """Upsert one waypoint read on its own; list snapshots that hold it then show it (none is made or dropped)."""
+    session.execute(delete(WaypointTraitRow).where(WaypointTraitRow.waypoint == waypoint.symbol))
+    _add_waypoint(session, request.system, waypoint, at)
 
 
 def _drop_waypoints_not_in(session: Session, system: str, symbols: list[str]) -> None:

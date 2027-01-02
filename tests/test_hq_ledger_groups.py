@@ -15,6 +15,10 @@ ROWS = [  # key, minutes after T0, actor_kind, actor_id, kind, ship, good, units
 ]
 
 
+def _stamp(minutes: int) -> str:
+    return (T0 + timedelta(minutes=minutes)).isoformat().replace("+00:00", "Z")
+
+
 async def seeded(hq) -> None:
     hq.cache.note_ledger([{"key": k, "at": T0 + timedelta(minutes=m), "actor_kind": ak, "actor_id": ai, "kind": kind,
                            "ship": ship, "good": good, "units": units, "amount": amount, "waypoint": None}
@@ -39,7 +43,10 @@ async def test_each_key_groups_and_totals():
         assert table(body) == {("trade",): (3, 24, 1100, 400, 700), ("contract",): (1, 5, 300, 0, 300),
                                (None,): (1, 1, 0, 1000, -1000)}
         assert [r["net"] for r in body["rows"]] == [700, 300, -1000]  # highest net first
-        assert body["total"] == {"keys": {}, "count": 5, "units": 30, "income": 1400, "spending": 1400, "net": 0}
+        assert body["total"] == {"keys": {}, "count": 5, "units": 30, "income": 1400, "spending": 1400, "net": 0,
+                                 "first_at": _stamp(0), "last_at": _stamp(80)}
+        trade = next(r for r in body["rows"] if r["keys"] == {"actor_kind": "trade"})
+        assert (trade["first_at"], trade["last_at"]) == (_stamp(0), _stamp(70))
         assert table(await groups(hq, "kind"))[("SELL",)] == (3, 19, 1400, 0, 1400)
         assert table(await groups(hq, "good"))[("IRON",)] == (3, 24, 1100, 400, 700)
         assert table(await groups(hq, "ship"))[("S1",)] == (2, 20, 900, 400, 500)

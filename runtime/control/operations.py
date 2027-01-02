@@ -17,7 +17,7 @@ class SlotEntry(BaseModel):
 
 class BuyDetail(BaseModel):
     """Buy `count` ships of `type` into the operation (the operation exists before they arrive); the rest is
-    `BuyShipsOrder`'s: `shipyard` / `system` pick the yard, `max_price` and `credit_reserve` guard the spending."""
+    `BuyShipsOrder`'s: `shipyard` / `system` pick the yard, `max_price` guards the spending."""
     model_config = ConfigDict(extra="forbid")
     type: str
     count: int = Field(default=1, ge=1)
@@ -26,7 +26,6 @@ class BuyDetail(BaseModel):
     shipyard: str | None = None
     system: str | None = None
     max_price: int | None = Field(default=None, ge=0)
-    credit_reserve: int = Field(default=0, ge=0)
     delivery: bool = False
     deliver_to: str | None = None
     time_value: float | None = Field(default=None, ge=0)

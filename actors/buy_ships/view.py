@@ -10,7 +10,7 @@ def order_view(s: BuyShipsState) -> dict[str, Any]:
     leaf = s.active_path()[-1]
     return {"actor_id": s.actor_id, "status": s.status.value, "phase": str(s.phase), "paused": s.paused,
             "order": dict(s.order), "fleet_target": s.fleet_target, "system": s.system, "shipyard": s.shipyard,
-            "ship": s.ship, "credit_reserve": s.credit_reserve, "max_unit_price": s.max_unit_price,
+            "ship": s.ship, "max_unit_price": s.max_unit_price,
             "max_total_price": s.max_total_price, "spent": s.spent, "skipped": dict(s.skipped),
             "then": _then(s.then), "handing": s.handing(), "anywhere": s.anywhere, "delivery": s.delivery,
             "deliver_to": s.deliver_to, "time_value": s.time_value, "yards": dict(s.yards),

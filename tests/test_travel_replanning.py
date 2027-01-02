@@ -86,11 +86,33 @@ async def test_trip_gives_up_after_repeated_hop_failures():
 
 async def test_hop_failing_permanently_for_another_reason_fails_the_trip():
     server = world(fuel=30)
-    server.credits = 0  # the refuel at A1 is refused: 4600, permanent, and replanning cannot fix it
+
+    def hook(call: str) -> None:  # A1 refuses to sell: 4601, permanent, and replanning cannot fix it
+        if call == "POST " + SHIP + "/refuel":
+            server.waypoints["X1-TEST-A1"].sells_fuel = False
+    server.on_request = hook
     final, _ = await run_actor(server, StateStore.in_memory(), travel())
     assert final.status is Status.FAILED and final.hop_failures == 0
-    assert final.sub.error_code == 4600 and final.sub.failed_permanently
+    assert final.sub.error_code == 4601 and final.sub.failed_permanently
     assert "POST " + SHIP + "/navigate" not in server.calls
+
+
+def broke_world():
+    server = world(fuel=30)
+    server.credits = 0  # every refuel is refused: 4600
+    return server
+
+
+async def test_an_unaffordable_refuel_does_not_fail_the_trip():
+    server = broke_world()
+    final, _ = await run_actor(server, StateStore.in_memory(), travel())
+    assert final.status is Status.DONE and final.broke, final.last_error
+    assert server.snapshot()["ships"]["SHIP-1"][1] == "X1-TEST-D4"  # by DRIFT where the tank is too low
+    assert server.ships["SHIP-1"].flight_mode == "DRIFT"
+
+
+async def test_a_trip_without_money_for_fuel_is_crash_safe():
+    await assert_crash_safe(broke_world, travel)
 
 
 async def test_replanned_trip_is_crash_safe():

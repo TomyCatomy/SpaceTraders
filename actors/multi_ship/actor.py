@@ -4,7 +4,7 @@ from datetime import datetime
 
 from actors.members.release import release_copy
 from actors.multi_ship.state import NO_WORK_RERUN, CyclicalMultiShipState, MultiShipState, PoolPhase
-from client.errors import is_permanent_error
+from client.errors import INSUFFICIENT_CREDITS, is_permanent_error
 from client.scheduler import Priority
 from runtime.actor import Actor, Outcome, Spawn, StepContext
 from runtime.state import BaseState, ChildFailed, Status, newly_finished_children, running_children
@@ -37,7 +37,7 @@ async def pool_run(s: MultiShipState, ctx: StepContext) -> Outcome:
 
 
 def _copy_ended(s: MultiShipState, child: BaseState, now: datetime) -> None:
-    """Record a finished copy's outcome, or its rerun if it ended out of work; a removed ship's copy is forgotten."""
+    """Record a finished copy's outcome, or its rerun (out of work or credits); a removed one's is forgotten."""
     if s.dropped.pop(child.actor_id, None) is not None:
         return
     ship = _ship_of(s, child.actor_id)
@@ -45,10 +45,15 @@ def _copy_ended(s: MultiShipState, child: BaseState, now: datetime) -> None:
         return
     del s.running[ship]
     s.completed += child.status is Status.DONE
-    if child.status is Status.DONE and child.out_of_work():
+    if child.status is Status.DONE and child.out_of_work() or _short_of_credits(child):
         s.reruns[ship] = now + NO_WORK_RERUN
     else:
         s.outcomes[ship] = "DONE" if child.status is Status.DONE else f"{child.status}: {child.last_error}"
+
+
+def _short_of_credits(child: BaseState) -> bool:
+    """Failed on a purchase the credits did not cover: that passes, so the ship is not parked for good."""
+    return child.status is Status.FAILED and any(n.error_code == INSUFFICIENT_CREDITS for n in child.walk())
 
 
 async def pool_end(s: MultiShipState, ctx: StepContext) -> Outcome:

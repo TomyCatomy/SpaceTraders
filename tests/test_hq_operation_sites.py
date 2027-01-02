@@ -5,7 +5,7 @@ from support.dispatcher import wait_for
 from support.extraction import AST, FAR, seed, world
 from support.hq import running_hq, start_operation
 
-CREW = {"extractor": [{"ship": "M1", "site": AST}], "store": [{"ship": "ST1", "site": AST}], "transport": ["T1"]}
+CREW = {"extractor": [{"ship": "M1", "site": AST}], "transport": ["T1"]}
 
 
 async def start(hq) -> str:
@@ -39,10 +39,8 @@ async def test_sites_list_sale_switch_and_remove():
     async with running_hq(server=world()) as hq:
         op = await start(hq)
         [site] = (await hq.http.get(f"/operations/{op}/sites")).json()
-        assert site["waypoint"] == AST and site["store"] == "ST1"
+        assert site["waypoint"] == AST
 
-        response = await hq.http.patch(f"/operations/{op}/sites/{AST}", json={"sale": "best"})
-        assert response.status_code == 422 and response.json()["code"] == "bad_params"  # a site with a store
         response = await hq.http.patch(f"/operations/{op}/sites/{AST}", json={"sale": "transport"})
         assert response.status_code == 200, response.text
         assert (await hq.http.get(f"/operations/{op}/sites")).json()[0]["sale"] == "transport"
@@ -62,7 +60,7 @@ async def test_site_errors():
             ("PATCH", f"/operations/{op}/sites/X1-NOWHERE", {"sale": "here"}, 422, "bad_params"),
             ("POST", f"/operations/{op}/ships", {"ships": ["NOPE"], "role": "transport"}, 404, "unknown_ship"),
             ("POST", f"/operations/{op}/ships", {"ships": ["T1"], "role": "transport"}, 409, "ship_already_member"),
-            ("POST", f"/operations/{op}/ships", {"ships": ["ST2"], "role": "store"}, 422, "bad_params"),  # no site
+            ("POST", f"/operations/{op}/ships", {"ships": ["SV"], "role": "surveyor"}, 422, "bad_params"),  # no site
             ("POST", f"/operations/{op}/ships/remove", {"ships": ["ST2"]}, 409, "ship_not_member"),
             ("POST", f"/operations/{op}/ships/move", {"ships": ["T1"], "site": FAR}, 409, "ship_not_member"),
         ]
@@ -88,7 +86,7 @@ async def test_keep_and_prefer_goods_are_set_live_and_shown():
         response = await hq.http.patch(url, json={"keep": ["IRON_ORE"], "prefer_goods": ["COPPER_ORE"]})
         assert response.status_code == 200, response.text
         [site] = (await hq.http.get(f"/operations/{op}/sites")).json()
-        assert site["keep"] == ["IRON_ORE"] and site["prefer_goods"] == ["COPPER_ORE"] and "held" in site
+        assert site["keep"] == ["IRON_ORE"] and site["prefer_goods"] == ["COPPER_ORE"]
         assert (await hq.http.patch(url, json={})).status_code == 422
         assert (await hq.http.delete(f"/operations/{op}")).status_code == 200
 

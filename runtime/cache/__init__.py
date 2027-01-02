@@ -23,8 +23,15 @@ snapshot of that exact query (`list_snapshots`: key, total, member keys, fetched
 which single-item fetches also write: the cache cannot know whether other items exist. A partial read (cut short by
 `max_count`) records no snapshot. An unfiltered snapshot also answers a filtered query when the filter can be
 evaluated on the cached items (waypoint `traits`). The answer's `fetched_at` is the snapshot's; its items are the
-newest cached copies (at least that new). `invalidate_list(key)` drops a snapshot after an action that changes
-membership (buying a ship).
+newest cached copies (at least that new). `invalidate_list(key)` drops a snapshot. Our own purchases and scraps
+do not: `note_bought` adds the ship to the fleet's snapshot and `forget_ship` takes it out (the snapshot keeps its
+`fetched_at`); a fleet read in flight then adds the bought one, or drops its snapshot after a scrap.
+
+Ships are served as of now (`present.py`), from every ship query: a flight whose arrival has passed reads IN_ORBIT
+and an expired cooldown 0 seconds left; the stored row and `fetched_at` are unchanged. `StepContext` binds its clock
+(`bind_clock`; `wait_margin` late, as the server's clock may lag ours); an unbound reader (offline) serves rows as
+stored. What the cache cannot see is a change made outside HQ (manual API calls, another process): it shows at the
+next full read, up to the dispatcher's `fleet_max_age_seconds` later (POST /automation/rescan reads at once).
 
 Write-back: actors also hand the cache what their action responses show (`note_*` below; called through
 runtime/writeback.py, which skips a cache without them), so a later `max_age` fetch is answered without a request:
@@ -62,16 +69,22 @@ history, not a copy of game data: deleting `state.cache.db` loses it.
 Price history (`price_history` table): every priced market read also adds one point per good (a replayed read
 writes the same points); `CacheReader.price_history(market, good, system, since)` lists them, to see how a market
 recovers after we trade it. History too: deleting `state.cache.db` loses it.
+
+Trade records (`trade_records` table): the transactions market and shipyard reads list, every agent's, appended
+by the same stores (one INSERT-or-ignore per read; seeded once from the cached reads);
+`CacheReader.trade_records(agent, ship, system, since)`. History too.
 """
 from runtime.cache.keys import SHIPS_LIST_KEY, waypoints_list_key
 from runtime.cache.ledger_groups import GROUP_KEYS, LedgerGroup, LedgerGroups
 from runtime.cache.reader import CacheReader
 from runtime.cache.reader_history import PricePoint
 from runtime.cache.reader_ledger import Bucket, Earnings, LedgerEntry
+from runtime.cache.reader_trade_records import TradeRecord
 from runtime.cache.sql_cache import SqlFetchCache
 from runtime.cache.views import FirstRead, GoodPrice, system_of
 
 __all__ = [
     "Bucket", "CacheReader", "Earnings", "FirstRead", "GROUP_KEYS", "GoodPrice", "LedgerEntry",
-    "LedgerGroup", "LedgerGroups", "PricePoint", "SHIPS_LIST_KEY", "SqlFetchCache", "system_of", "waypoints_list_key",
+    "LedgerGroup", "LedgerGroups", "PricePoint", "SHIPS_LIST_KEY", "SqlFetchCache", "system_of", "TradeRecord",
+    "waypoints_list_key",
 ]

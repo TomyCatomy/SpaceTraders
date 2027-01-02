@@ -1,4 +1,5 @@
 """Building one supplier per source, and the phase that comes next."""
+from actors.contract_plan.aboard import deliver_aboard
 from actors.contract_plan.divert import decide_sourcing, needs_diversion
 from actors.contract_plan.limits import unit_limits
 from actors.contract_plan.loans import _ask_to_borrow
@@ -91,6 +92,9 @@ def _next(s: ContractPlanState, ctx: StepContext) -> Outcome:
     note_margin(s)  # the profit check: recorded, never a reason to wait (margin.py)
     if not s.accepted:
         return PlanPhase.ACCEPT
+    held = deliver_aboard(s)
+    if held is not None:
+        return held
     if needs_diversion(s):  # the contract is ours: ask the operations to carry their share
         return PlanPhase.DIVERT
     return Call(s.haul_state(build_suppliers(s)), then=PlanPhase.HAULED)

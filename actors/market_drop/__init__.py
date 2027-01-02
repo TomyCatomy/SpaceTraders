@@ -16,7 +16,9 @@ operation learns the delivery by). It neither buys nor collects anything. Suppli
    received.
 
 Crash safety: decisions come from the cargo as last read; after a failed or lost sale reconcile reads the ship again,
-so a sale applied unseen shows as cargo and is not repeated. Fails permanently (MarketDropError) when the market does
+so a sale applied unseen shows as cargo and is not repeated. Its price never reached the cache, so unless a later sale
+answers, the market is read once more (`unseen_sale`): a stale higher price would let supply_market's buyers buy past
+its loss cap. Fails permanently (MarketDropError) when the market does
 not trade the good.
 """
 from actors.market_drop.actor import SellAtMarket

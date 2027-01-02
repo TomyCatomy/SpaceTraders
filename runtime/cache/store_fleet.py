@@ -1,8 +1,9 @@
-"""Writing ships (part by part), the agent, contracts and list snapshots."""
+"""Writing ships (part by part), the agent, contracts and list snapshots (and ships joining the fleet's)."""
 import json
 from datetime import datetime
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from models.agents.agent import Agent
@@ -85,3 +86,27 @@ def _store_snapshot(session: Session, key: str, base: str, request: Any) -> None
         return
     session.merge(ListSnapshotRow(key=key, base=base, total=request.total, fetched_at=request.fetched_at,
                                   members=json.dumps([item.symbol for item in request.result])))
+
+
+def _join_snapshot(session: Session, key: str, symbols: list[str]) -> None:
+    """Add new members (a ship bought) to the snapshot `key`, if there is one; it stays as old as its read."""
+    row = session.get(ListSnapshotRow, key)
+    if row is None:
+        return
+    members = json.loads(row.members)
+    if new := [symbol for symbol in symbols if symbol not in members]:
+        row.members, row.total = json.dumps(members + new), row.total + len(new)
+
+
+def _leave_snapshot(session: Session, key: str, symbol: str) -> None:
+    """Take a member that is gone (a ship scrapped) out of the snapshot `key`; it stays as old as its read."""
+    row = session.get(ListSnapshotRow, key)
+    if row is not None and symbol in (members := json.loads(row.members)):
+        row.members, row.total = json.dumps([m for m in members if m != symbol]), row.total - 1
+
+
+def _join_read_since(session: Session, key: str, since: datetime) -> None:
+    """A fleet list read that began at `since` may lack a ship bought while its pages were read: every ship read in
+    full since then exists, so it joins the snapshot."""
+    _join_snapshot(session, key, list(session.scalars(
+        select(ShipRow.symbol).where(ShipRow.read_at >= since).order_by(ShipRow.symbol))))

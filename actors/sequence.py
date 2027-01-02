@@ -109,6 +109,7 @@ class SequenceState(SequenceBase):
     phase: SequencePhase = SequencePhase.NEXT
 
     ship: str | None = None
+    ahead: bool = False  # large-hold work: its requests go ahead of the many small traders (Priority.AHEAD)
     steps: list[SerializeAsAny[BaseState]]
 
     @field_validator("steps", mode="before")
@@ -134,6 +135,10 @@ class SequenceActor(Actor[SequenceState]):
     State = SequenceState
     steps = {SequencePhase.NEXT: sequence_next, SequencePhase.DONE_STEP: sequence_done_step}
     priority = Priority.INCOME
+
+    @classmethod
+    def priority_for(cls, state: SequenceState) -> int:
+        return Priority.AHEAD if state.ahead else cls.priority
 
     @staticmethod
     def is_permanent(error: Exception) -> bool:

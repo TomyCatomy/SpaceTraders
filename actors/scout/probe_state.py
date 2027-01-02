@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any, ClassVar, Literal
 
-from pydantic import model_validator
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from actors.scout.assign import DEFAULT_REFRESH
 from runtime.leases import ship_lease
@@ -25,6 +25,13 @@ class ProbePhase(StrEnum):
     SHIPYARD_DONE = "SHIPYARD_DONE"  # take the read, move on, wait for the next round
 
 
+class QueuedRead(BaseModel):
+    """A "get there and read" the ranking put on a probe's queue."""
+    model_config = ConfigDict(frozen=True)
+    market: str
+    since: datetime | None = None  # when it was queued: read since (by anyone), it is dropped
+
+
 class ScoutProbeState(BaseState):
     member_role: ClassVar[str] = "probe"  # what its ship is in an operation (the members protocol)
     kind: Literal["scout_probe"] = "scout_probe"
@@ -35,6 +42,9 @@ class ScoutProbeState(BaseState):
     markets: list[str]  # the rotation, visited in this order; empty: discover the system's markets (scout job)
     refresh: timedelta = DEFAULT_REFRESH  # a round starts at most this often
     max_rounds: int | None = None  # stop after this many rounds; None: run until cancelled
+    # The age prices may reach: a round that cannot read every market that often leaves the least promising out
+    # (actors/scout/lean.py). None: every market every round.
+    reread: timedelta | None = None
     shipyards: list[str] = []  # markets of the rotation that are also shipyards: read those too (ship prices)
     # Re-cut the system's markets with the system's other balanced probes after every market (actors/scout/peers.py;
     # the scout job's probes). False: scout `markets` as given (ScoutMarkets' probes, an allow-list).
@@ -43,6 +53,8 @@ class ScoutProbeState(BaseState):
     current: str | None = None  # the market being visited (None: not chosen yet)
     visited: list[str] = []  # markets done (read or skipped) this round
     round_started: datetime | None = None  # when the current round began
+    skipped: list[str] = []  # markets this round leaves out (`reread`)
+    pace: float = 1.0  # how much longer than planned the last round took (`reread`)
     rounds: int = 0  # rounds completed
     reads: int = 0  # successful market reads
     arrived: bool = False  # at `current` (a probe whose next market is where it is skips the trip)
@@ -57,6 +69,20 @@ class ScoutProbeState(BaseState):
     shipyard_reads: int = 0  # successful shipyard reads
     last_ships_priced: int | None = None  # ship types with prices in the last shipyard read
     last_problem: str | None = None
+    errand: bool = False  # sent after a wanted market (actors/scout/errand.py): raised priority
+    queue: list[QueuedRead] = []  # the reads the ranking gave it, the next first (actors/scout/ranked.py)
+    station: str | None = None  # the market it stands at, the only one the ranking gives it
+    avoid: str | None = None  # the queued read that just failed: not given again until another succeeded, or
+    avoid_until: datetime | None = None  # this time
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_single_read(cls, data: Any) -> Any:
+        """A state stored with the one read the ranking gave it (`queued`): a queue of that."""
+        if not isinstance(data, dict) or "queued" not in data:
+            return data
+        rest = {key: value for key, value in data.items() if key != "queued"}
+        return {**rest, "queue": [{"market": data["queued"]}]} if data["queued"] else rest
 
     @model_validator(mode="before")
     @classmethod
@@ -69,6 +95,9 @@ class ScoutProbeState(BaseState):
         cursor = min(int(data.get("cursor", 0)), len(markets) - 1)
         return {**data, "current": markets[cursor], "visited": markets[:cursor],
                 "balanced": data.get("parent_id") is None}
+
+    def queued_markets(self) -> list[str]:
+        return [read.market for read in self.queue]
 
     def claims(self) -> set[str]:
         return {ship_lease(self.ship)}

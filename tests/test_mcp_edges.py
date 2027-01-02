@@ -13,7 +13,7 @@ import actors.stay  # noqa: F401  (registers the stay actor)
 from actors.fetch import FetchConstructionState
 from harness.crash import make_api
 
-CREW = {"extractor": [{"ship": "M1", "site": AST}], "store": [{"ship": "ST1", "site": AST}], "transport": ["T1"]}
+CREW = {"extractor": [{"ship": "M1", "site": AST}], "transport": ["T1"]}
 
 
 async def _extraction(hq, agent) -> str:
@@ -52,7 +52,7 @@ async def test_write_tools_confirm_briefly_and_give_the_full_answer_with_detail(
 async def test_add_ships_without_a_site_says_which_field_and_lists_the_sites():
     async with running_hq(server=world()) as hq, agent_for(hq) as agent:
         op = await _extraction(hq, agent)
-        bad = await agent.refused("add_ships", operation_id=op, ships=["ST2"], role="store")
+        bad = await agent.refused("add_ships", operation_id=op, ships=["SV"], role="surveyor")
         assert "give `site`" in bad["error"] and AST in bad["error"] and bad["fix"][0]["body"]["site"] == AST
 
 

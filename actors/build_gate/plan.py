@@ -2,6 +2,7 @@
 import math
 from uuid import uuid4
 
+from actors.build_gate.order import by_price_ratio
 from actors.build_gate.state import PRICE_MARGIN, BuildGateState, GateBatch
 from actors.construction import SupplyConstructionState
 from actors.cyclical import Prepare
@@ -35,6 +36,8 @@ def choose_seller(s: BuildGateState, ctx: StepContext, good: str) -> tuple[str, 
 def unit_budget(s: BuildGateState, good: str, price: int | None) -> int | str:
     """What a unit may cost in this round's batches (their `stop_above`), or why none is bought."""
     limit = s.limit(good)
+    if limit is not None and limit <= 0:
+        return f"{good}: max_unit_price {limit}, buying it is paused"
     if price is not None and limit is not None and price > limit:
         return f"{good} costs {price}, above max_unit_price {limit}: waiting for a lower price"
     if limit is not None:
@@ -46,21 +49,23 @@ def unit_budget(s: BuildGateState, good: str, price: int | None) -> int | str:
 
 
 def plan_batches(s: BuildGateState, ctx: StepContext) -> list[DirectTradeSupplierState]:
-    """This round's new batches: per material still uncovered, the idle ships each buy up to a hold, within the
-    credits above the reserve. Sets `waiting` (why a material is not bought) and `borrow_wanted`."""
-    budget = s.credits - s.credit_reserve - s.committed
+    """This round's new batches: per material still uncovered (cheapest against its base price first, order.py), the
+    idle ships each buy up to a hold, within the credits and `max_spend`. Sets `waiting` (why a material is
+    not bought) and `borrow_wanted`."""
+    budget = s.credits - s.committed
+    if s.max_spend is not None:
+        budget = min(budget, s.max_spend - s.spent - s.committed)
     busy = {batch.ship for batch in s.batches.values()}
     idle = [ship for ship in s.all_ships() if ship not in busy and ship not in s.given_up and s.holds.get(ship)
             and ship not in s.leaving]
     new, wanted, s.waiting, s.price_rules = [], 0, {}, {}
-    for good, remaining in s.remaining.items():
+    for good, remaining in by_price_ratio(s, ctx, choose_seller):
         uncovered = remaining - s.sampled.get(good, 0)
         if uncovered <= 0:
             continue
-        batches, uncovered, budget = _batches_for(s, ctx, good, uncovered, budget, idle)
+        batches, unsent, budget = _batches_for(s, ctx, good, uncovered, budget, idle)
         new += batches
-        if uncovered > 0 and good not in s.waiting:
-            wanted += math.ceil(uncovered / max([*s.holds.values(), 1]))
+        wanted += math.ceil(unsent / max([*s.holds.values(), 1]))
     s.borrow_wanted = max(0, min(wanted, s.borrow - len(s.borrowed)))
     for good, rule in s.price_rules.items():  # nothing at all is bought: say why for the stale-priced goods too
         if not new and good not in s.waiting and rule in ("stale", "nearest"):
@@ -70,24 +75,26 @@ def plan_batches(s: BuildGateState, ctx: StepContext) -> list[DirectTradeSupplie
 
 def _batches_for(s: BuildGateState, ctx: StepContext, good: str, uncovered: int, budget: int,
                  idle: list[str]) -> tuple[list[DirectTradeSupplierState], int, int]:
+    """The batches of `good` for the idle ships, the units buyable now that have no ship (worth borrowing one for,
+    also when the price limit lets only part of `uncovered` be bought) and the budget left."""
     seller = choose_seller(s, ctx, good)
     unit = unit_budget(s, good, seller[1]) if seller else f"no market in {s.system} sells {good}"
     if seller:
         s.price_rules[good] = seller[3]
     if isinstance(unit, str):
         s.waiting[good] = unit
-        return [], uncovered, budget
+        return [], 0, budget
     new, buyable = [], min(uncovered, _under_limit(s, ctx, good, seller, unit))
     if buyable < uncovered:
         s.waiting[good] = f"{good} would pass {unit}/unit after {buyable} more units: the rest waits for a lower price"
     while idle and buyable > 0:
         units = min(buyable, s.holds[idle[0]], max(0, budget) // unit)
         if units <= 0:
-            s.waiting[good] = f"{budget} credits above the reserve and the running batches; {good} needs {unit}/unit"
+            s.waiting[good] = f"{budget} credits left beside the running batches; {good} needs {unit}/unit"
             break
         new.append(_batch(s, GateBatch(ship=idle.pop(0), good=good, market=seller[0], unit_price=unit), units))
-        uncovered, buyable, budget = uncovered - units, buyable - units, budget - units * unit
-    return new, uncovered, budget
+        buyable, budget = buyable - units, budget - units * unit
+    return new, buyable if not idle and budget >= unit else 0, budget
 
 
 def _under_limit(s: BuildGateState, ctx: StepContext, good: str, seller: tuple, unit: int) -> int | float:
@@ -123,7 +130,7 @@ def _batch(s: BuildGateState, batch: GateBatch, units: int, prepare: Prepare | N
         actor_id=uuid4().hex, good=batch.good, ship=batch.ship, market=batch.market, stop_above=batch.unit_price,
         units=units, pipeline=units, holds={batch.ship: s.holds.get(batch.ship, 0)}, dropoff=dropoff,
         prepare=prepare, init=_first_trip(s, batch), reset=_go(s, batch.market), burn=s.burn, time_value=s.time_value,
-        budget=BudgetTag(kind=ClaimKind.GATE, ref=s.gate or "", keep=s.credit_reserve, reason=f"gate {batch.good}"),
+        budget=BudgetTag(kind=ClaimKind.GATE, ref=s.gate or "", reason=f"gate {batch.good}"),
         terminate=SellCargoState(ship="", burn=s.burn, time_value=s.time_value))
 
 

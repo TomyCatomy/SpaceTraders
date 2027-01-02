@@ -20,15 +20,19 @@ class LedgerFilter:
     kind: str | None = None
     since: datetime | None = None
     until: datetime | None = None
+    waypoint: str | None = None
+    actor_kind: str | None = None
 
     def narrows(self) -> bool:
-        return any(v is not None for v in (self.operation_id, self.ship, self.good, self.kind))
+        return any(v is not None for v in (self.operation_id, self.ship, self.good, self.kind, self.waypoint,
+                                            self.actor_kind))
 
     def conditions(self) -> list[Any]:
         """The narrowing conditions (not the window): the operation (rows before `operation_id` was recorded: the
         actor that held the ship), ship, good and kind."""
         found = [column == value for column, value in
-                 ((LedgerRow.ship, self.ship), (LedgerRow.good, self.good), (LedgerRow.kind, self.kind))
+                 ((LedgerRow.ship, self.ship), (LedgerRow.good, self.good), (LedgerRow.kind, self.kind),
+                  (LedgerRow.waypoint, self.waypoint), (LedgerRow.actor_kind, self.actor_kind))
                  if value is not None]
         if self.operation_id is not None:
             found.append(or_(LedgerRow.operation_id == self.operation_id, and_(
@@ -44,10 +48,10 @@ class LedgerFilter:
         return query
 
 
-def entries(cache: CacheReader, found: LedgerFilter, limit: int | None) -> list[LedgerEntry]:
+def entries(cache: CacheReader, found: LedgerFilter, limit: int | None, offset: int = 0) -> list[LedgerEntry]:
     """The newest matching movements first (at most `limit`)."""
     with Session(cache.engine) as session:
-        rows = session.scalars(found.select().limit(limit))
+        rows = session.scalars(found.select().limit(limit).offset(offset or None))
         return [LedgerEntry.model_validate(row, from_attributes=True) for row in rows]
 
 

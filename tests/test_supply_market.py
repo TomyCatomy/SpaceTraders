@@ -94,3 +94,9 @@ async def test_supply_is_crash_safe(units, price_step):
 async def test_a_stopped_supply_is_crash_safe():
     report = await assert_crash_safe(lambda: world(sell=60, sell_step=10), lambda: plan(units=200), cache=sql_cache)
     assert report.scenarios == report.expected_scenarios
+
+
+async def test_a_wound_down_supply_buys_nothing_more_and_ends():
+    final, _ = await run(world(), plan(units=400, wind_down=True))
+    assert final.status is Status.DONE, final.last_error
+    assert final.sold == 0 and "wound down" in final.reason

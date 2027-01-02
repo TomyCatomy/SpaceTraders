@@ -37,6 +37,7 @@ class _World:
     extractions: list[tuple[str, str, int, str | None]] = field(default_factory=list)  # (ship, good, units, survey)
     flights: list[tuple[str, str, str, int]] = field(default_factory=list)  # (ship, destination, flight mode, fuel)
     antimatter_price: int = 5_000  # a jump's price where the origin gate lists no ANTIMATTER (jumps.py)
+    headquarters: str = "X1-TEST-A1"  # of the agent
     jump_cooldown: int = 600  # seconds of reactor cooldown after a jump
     supply_chain: dict[str, list[str]] = field(default_factory=dict)  # export good -> the imports making it
     jumps: list[tuple[str, str, str]] = field(default_factory=list)  # (ship, origin gate, destination gate)
@@ -67,6 +68,9 @@ class _World:
     def add_ship(self, symbol: str, location: str, **kwargs) -> FakeShip:
         self.ships[symbol] = FakeShip(symbol, location, origin=location, destination=location, **kwargs)
         return self.ships[symbol]
+
+    def ships_of_frame(self, frame: str) -> list[FakeShip]:
+        return [ship for ship in self.ships.values() if ship.frame == frame]
 
     def add_good(self, waypoint: str, good: str, type: str = "EXPORT", price: int = 50, volume: int = 20,
                  price_step: int = 0, drift: int = 0, sell: int | None = None, sell_step: int = 0) -> FakeGood:

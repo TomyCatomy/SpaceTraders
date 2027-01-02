@@ -73,14 +73,14 @@ def planned(**kwargs) -> BuildGateState:
     return state
 
 
-def test_the_budget_keeps_the_credit_reserve():
+def test_the_budget_is_capped_at_max_spend():
     server, store = gate_world(), StateStore.in_memory()
-    state = planned(credit_reserve=10_000, buyers=["SHIP-2"])
+    state = planned(max_spend=2_000, buyers=["SHIP-2"])
     state.credits = 12_000  # 2,000 to spend: FAB_MATS at 125 (100 x the margin) -> 16 units, nothing left after
     [batch] = plan_batches(state, ctx_for(store, server))
     assert (batch.good, batch.units, batch.stop_above, batch.market) == ("FAB_MATS", 16, 125, F53)
     assert "needs 625/unit" in state.waiting["ADVANCED_CIRCUITRY"] and state.borrow_wanted == 0
-    state.credits, state.committed = 30_000, 19_000  # running batches may still spend 19,000
+    state.credits, state.committed, state.max_spend = 30_000, 19_000, 20_000  # running batches may still spend 19,000
     [batch] = plan_batches(state, ctx_for(store, server))
     assert batch.units == 8
 
@@ -131,7 +131,7 @@ async def test_build_gate_is_crash_safe():
 async def test_build_gate_under_a_budget_is_crash_safe():
     """Its buyers ask the budget (GATE claims) per lot; the claims are gone when it ends, crashes included."""
     report = await assert_crash_safe(lambda: gate_world(fab=(60, 40)), lambda: build(), cache=priced_cache,
-                                     working_cash=0)
+                                     with_budget=True)
     assert report.scenarios == report.expected_scenarios
 
 
@@ -144,9 +144,9 @@ async def test_the_gate_job_supplies_until_complete_then_declines():
     server, store = gate_world(), StateStore.in_memory()
     cache = priced_cache(store)
     context = JobContext(now=server.clock.now(), cache=cache)
-    params = {"credit_reserve": 10_000, "max_unit_price": {"FAB_MATS": 200}, "borrow": 0, "time_value": None}
+    params = {"max_spend": 10_000, "max_unit_price": {"FAB_MATS": 200}, "borrow": 0, "time_value": None}
     state = gate_job(ship_info(), params, context)
-    assert (state.ship, state.system, state.credit_reserve, state.limit("FAB_MATS"), state.time_value) == (
+    assert (state.ship, state.system, state.max_spend, state.limit("FAB_MATS"), state.time_value) == (
         "SHIP-1", "X1-TEST", 10_000, 200, None)
     assert gate_job(ship_info(cargo=0), params, context) is None
     assert gate_job(ship_info(), {**params, "buyers": ["SHIP-1"]}, context) is None
@@ -165,6 +165,16 @@ async def test_a_ship_that_joins_while_a_batch_runs_is_read_at_once():
     state = build(holds={"SHIP-1": 40}, borrowed=["SHIP-5"], wait_any=True)
     ctx = SimpleNamespace(clock=clock, supervisor=None)
     assert await gate_plan(state, ctx) is GatePhase.HOLD and state.busy_until == clock.now()
+
+
+def test_with_no_ship_it_borrows_for_what_the_price_limit_lets_it_buy():
+    """It once asked for none when the limit allowed only part of the need, so a borrow-only gate bought nothing."""
+    server, store = gate_world(), StateStore.in_memory()
+    state = planned(ship=None, borrow=2, credits=100_000)
+    state.remaining, state.holds = {"FAB_MATS": 1600, "ADVANCED_CIRCUITRY": 0}, {}
+    ctx = ctx_for(store, server)
+    assert plan_batches(state, ctx) == [] and "after 50 more units" in state.waiting["FAB_MATS"]
+    assert state.borrow_wanted == 2
 
 
 def test_it_sends_only_as_many_buyers_as_the_price_limit_lets_buy():
@@ -199,3 +209,21 @@ async def test_a_buyer_sells_the_foreign_cargo_aboard_before_its_first_lot():
     assert final.status is Status.DONE, final.last_error
     assert "IRON_ORE" not in str(server.snapshot()["cargo"]["SHIP-1"]) and final.complete
     assert any(call.endswith("/sell") for call in server.calls)
+
+
+def test_the_free_buyer_goes_to_the_material_that_has_risen_least_since_its_first_price():
+    server, store = gate_world(), StateStore.in_memory()
+    state = planned(credits=100_000)
+    state.base_prices = {"FAB_MATS": 50, "ADVANCED_CIRCUITRY": 500}  # FAB_MATS now costs twice its base
+    [batch] = plan_batches(state, ctx_for(store, server))
+    assert batch.good == "ADVANCED_CIRCUITRY"
+    state.base_prices = {"FAB_MATS": 100, "ADVANCED_CIRCUITRY": 250}
+    [batch] = plan_batches(state, ctx_for(store, server))
+    assert batch.good == "FAB_MATS"
+
+
+def test_the_base_price_is_the_first_one_read_and_is_kept():
+    server, store = gate_world(), StateStore.in_memory()
+    state = planned(credits=100_000)
+    plan_batches(state, ctx_for(store, server))
+    assert state.base_prices == {"FAB_MATS": 100, "ADVANCED_CIRCUITRY": 500}

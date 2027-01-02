@@ -7,7 +7,7 @@ from typing import Any, ClassVar, Literal
 from actors.fetch import FetchJumpGateState, FetchShipState, FetchWaypointsState
 from actors.jump import JumpState, system_of
 from actors.sequence import SequenceBase, sequence_done_step, sequence_next
-from actors.travel.state import STATIC_MAX_AGE, NoRouteError, TravelState
+from actors.travel.state import STATIC_MAX_AGE, WAYPOINTS_MAX_AGE, NoRouteError, TravelState
 from client.errors import is_permanent_error
 from runtime.actor import Actor, Call, Outcome, StepContext
 from runtime.leases import ship_lease
@@ -58,7 +58,7 @@ class JourneyState(SequenceBase):
         if kind == "jump":
             return JumpState(ship=self.ship, gate=waypoint)
         last = index == len(self.legs) - 1
-        return TravelState(ship=self.ship, dest=waypoint, dock=self.dock and last, **self.trip)
+        return TravelState(ship=self.ship, dest=waypoint, dock=self.dock and last, jumps_next=not last, **self.trip)
 
     def step_done(self, done: BaseState) -> None:
         if isinstance(done, JumpState):
@@ -83,7 +83,7 @@ def _waypoints(s: JourneyState) -> Outcome:
     if system_of(s.dest) == s.system:  # in the destination's system already
         s.legs = [("travel", s.dest)]
         return JourneyPhase.LEG
-    return Call(FetchWaypointsState(system=s.system, max_age=STATIC_MAX_AGE), then=JourneyPhase.SAW_WAYPOINTS)
+    return Call(FetchWaypointsState(system=s.system, max_age=WAYPOINTS_MAX_AGE), then=JourneyPhase.SAW_WAYPOINTS)
 
 
 async def saw_waypoints(s: JourneyState, ctx: StepContext) -> Outcome:

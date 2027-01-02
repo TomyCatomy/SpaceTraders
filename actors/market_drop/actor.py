@@ -42,7 +42,7 @@ async def saw_market(s: SellAtMarketState, ctx: StepContext) -> Outcome:
     volumes = {g.symbol: g.tradeVolume for g in market.tradeGoods or []}
     if s.good not in volumes:
         raise MarketDropError(f"{s.market} does not trade {s.good}")
-    s.trade_volume = volumes[s.good]
+    s.trade_volume, s.unseen_sale = volumes[s.good], False
     return next_phase(s)
 
 
@@ -52,6 +52,7 @@ async def sell(s: SellAtMarketState, ctx: StepContext) -> Outcome:
     note_response(ctx, s.ship, result)
     sold = result.transaction
     see_cargo(s, result.cargo)
+    s.unseen_sale = False  # this answer carries the price after any earlier sale
     s.lots = [*s.lots, SaleLot(at=sold.timestamp, units=sold.units, unit_price=sold.pricePerUnit)]
     s.earned += sold.totalPrice
     return next_phase(s)
@@ -75,6 +76,7 @@ class SellAtMarket(Actor[SellAtMarketState]):
 
     @staticmethod
     async def reconcile(s: SellAtMarketState, ctx: StepContext) -> None:
-        """A sale may have been applied unseen: read the ship again (`floor` stays, so the cap holds)."""
+        """A sale may have been applied unseen: read the ship again (`floor` stays, so the cap holds). Its price
+        never reached the cache either, so the market is read again if no later sale answers."""
         if s.sub is None and s.phase is MarketDropPhase.SELL:
-            s.phase = MarketDropPhase.SHIP
+            s.phase, s.unseen_sale = MarketDropPhase.SHIP, True

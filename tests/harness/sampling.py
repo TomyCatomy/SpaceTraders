@@ -18,3 +18,16 @@ def crash_points(requests: int, mode: Mode) -> list[int]:
     shift = 0 if mode == "before" else requests // limit // 2
     points = {min(requests - 1, i * requests // limit + shift) for i in range(limit)}
     return sorted(points | {0, requests - 1} if mode == "before" else points | {requests - 1})
+
+
+def scenarios(requests: int, unchanged: frozenset[int] = frozenset()) -> list[tuple[Mode, int]]:
+    """
+    The (mode, request index) crashes to replay. For an index in `unchanged` (a request that left the server exactly
+    as it was, `fingerprint`), "after" is the same crash as "before": the game, the database, the clock and the lost
+    process are identical, only the answer nobody saw differs. Such a pair is replayed once, as "before"; the full run
+    replays both.
+    """
+    if settings["full"]:
+        unchanged = frozenset()
+    return list(dict.fromkeys(("before" if i in unchanged else mode, i)
+                              for mode in ("before", "after") for i in crash_points(requests, mode)))

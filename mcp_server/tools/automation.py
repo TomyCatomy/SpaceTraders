@@ -10,13 +10,16 @@ from mcp_server.tools.base import READ, STOP, WRITE, read, send
 def register(mcp: MCPServer, hq: HQClient) -> None:
     @mcp.tool(annotations=READ)
     async def automation() -> str:
-        """Automation settings: `enabled`, `rescan_seconds`, number of rules."""
+        """Automation settings: `enabled`, `rescan_seconds`, `fleet_max_age_seconds`, number of rules."""
         return await read(hq, "/automation")
 
     @mcp.tool(annotations=WRITE)
-    async def set_automation(enabled: bool | None = None, rescan_seconds: float | None = None) -> str:
-        """Switch automation on/off (running operations go on) or change the rescan interval."""
-        body = {k: v for k, v in {"enabled": enabled, "rescan_seconds": rescan_seconds}.items() if v is not None}
+    async def set_automation(enabled: bool | None = None, rescan_seconds: float | None = None,
+                             fleet_max_age_seconds: float | None = None) -> str:
+        """Switch automation on/off (running operations go on), or change the rescan interval or how old a cached
+        fleet list a scan may reuse (seconds; 0: always read the API)."""
+        given = {"enabled": enabled, "rescan_seconds": rescan_seconds, "fleet_max_age_seconds": fleet_max_age_seconds}
+        body = {k: v for k, v in given.items() if v is not None}
         return await send(hq, "PATCH", "/automation", json=body)
 
     @mcp.tool(annotations=READ)
