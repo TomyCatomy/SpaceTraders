@@ -4,6 +4,7 @@ from typing import Any
 
 from actors.explore.balance import dispatch, own_need, rebalance, send_on
 from actors.explore.buying import ANY_PRICE, supply_prices
+from actors.explore.goods_round import goods_reads, goods_scores
 from actors.explore.graph import candidates, frontier, one_map
 from actors.explore.moves import arrived, relaunch, retune, send, settle
 from actors.explore.needs import available, extra, needs
@@ -60,6 +61,7 @@ async def _round(s: ExploreState, ctx: StepContext, reader: Any) -> list[BaseSta
     reader = ReaderSnapshot(reader)
     s.supply_blocked = {system: until for system, until in s.supply_blocked.items() if until > ctx.clock.now()}
     await retune(s, ctx)
+    await goods_scores(s, ctx, reader)
     need = await needs(s, ctx, reader)
     lasting = s.recall(need, ctx.clock.now())
     ready = _probes(s, "onward", Step.READY)  # those bought for elsewhere leave first
@@ -78,4 +80,4 @@ async def _round(s: ExploreState, ctx: StepContext, reader: Any) -> list[BaseSta
     for p in sorted(s.fleet.values(), key=lambda p: p.ship):
         if p.child is None and p.step is Step.SETTLED and p.ship not in parked:
             new += relaunch(s, p)
-    return new
+    return new + await goods_reads(s, ctx, reader)

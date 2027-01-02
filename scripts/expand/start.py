@@ -48,6 +48,8 @@ def params(cfg: ExpandConfig, max_systems: int = UNCAPPED, max_spend: int | None
            "probe_time_value": cfg.probe_time_value, "reread_age": cfg.reread_age}
     if cfg.max_probe_price is not None:
         out["max_probe_price"] = cfg.max_probe_price
+    if cfg.claim_order is not None:
+        out["claim_order"] = cfg.claim_order
     if max_spend is not None:
         out["max_spend"] = max_spend
     return out

@@ -8,7 +8,7 @@ from actors.scout import is_probe
 
 _PARAMS = ("probe_time_value", "max_probe_price", "probes_per_system", "max_probes", "max_systems", "max_depth",
            "reread_age", "keep_scouting", "handover", "max_spend",
-           "spare_after")
+           "spare_after", "claim_order", "goods_reads_per_minute")
 
 
 def explore_job(ship: ShipInfo, params: dict[str, Any], context: JobContext) -> ExploreState | None:

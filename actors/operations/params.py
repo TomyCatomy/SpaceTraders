@@ -111,6 +111,8 @@ class ExploreParams(_Params):
                                              "age (0: no tiers, every market reread_age)")
     spare_after: float | None = _live(default=None, ge=0, description="seconds a system must have done without a "
                                       "probe before it is taken from it (default 7200; 0: at once)")
+    claim_order: Literal["goods", "markets"] | None = _live(default=None, description="goods or markets")
+    goods_reads_per_minute: float | None = _live(default=None, ge=0, le=60, description="listing reads (6; 0: none)")
     keep_scouting: bool | None = None
     handover: Any = None
     poll: float | None = Field(default=None, gt=0)
@@ -122,8 +124,7 @@ class SurveyParams(_Params):
     target: int | None = None
     max_surveys: int | None = None
     min_validity: float | None = None
-    drift: bool = Field(default=True, description="a far site: fly there keeping only the fuel to DRIFT out where no "
-                        "CRUISE escape fits (as extraction's drift)")
+    drift: bool = Field(default=True, description="far site: DRIFT escape, as extraction's")
     one_way: bool | None = Field(default=None, description="old name of drift")
 
 
@@ -132,8 +133,7 @@ class StationParams(_Params):
     dock: bool = True
     jump: bool = Field(default=False, description="go through our gate to another system")
     via: list[str] = []
-    then: dict[str, Any] | None = Field(default=None, description="hand the ship over on arrival: {job, params} or "
-                                        "{hold: true}")
+    then: dict[str, Any] | None = Field(default=None, description="on arrival: {job, params} or {hold: true}")
     stay: bool = Field(default=False, description="keep the ship there until stopped (a probe at a shipyard)")
     unique: bool = Field(default=False, description="with stay: decline if another ship already stays there")
 

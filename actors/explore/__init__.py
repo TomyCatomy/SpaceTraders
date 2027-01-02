@@ -22,11 +22,12 @@ actors or decides, nothing else):
 3. **Scout** (`leg.py`, `ScoutLeg`): each probe scouts its system with the other probes there (balanced shares of
    actors/scout/, the probe's `ScoutProbe` for one round at a time) until `CacheReader.first_read(system)` is
    complete, then the leg ends (a market nobody can read for MAX_STALLS rounds is given up on).
-4. **Send on** (`moves.send`): an onward probe (bought here) whose system is read claims the nearest unclaimed
-   system it can reach and flies there (`TravelTo` with `allow_jump` and `via`: the gates in turn, several jumps if
-   the way goes through claimed systems). The probe that claims a system stays there (`role` "stay"): it settles
-   after its first read and, with `keep_scouting`, scouts for good (a `forever` leg). Systems nobody could claim
-   again (a failed trip releases its claim) stay open, at most MAX_FAILURES tries per probe.
+4. **Send on** (`moves.send`): an onward probe (bought here) whose system is read claims the unclaimed
+   system it can reach that is worth most per jump (**claim order**, below) and flies there (`TravelTo` with
+   `allow_jump` and `via`: the gates in turn, several jumps if the way goes through claimed systems). The probe that
+   claims a system stays there (`role` "stay"): it settles after its first read and, with `keep_scouting`, scouts
+   for good (a `forever` leg). Systems nobody could claim again (a failed trip releases its claim) stay open, at
+   most MAX_FAILURES tries per probe.
 5. **Buying** (`purchases.assign`): the unclaimed or short systems no free probe can serve are each given to the
    yard they are cheapest to import from (`source.py`: the price there, `price_step` higher for each probe it is
    already asked for, the jumps, and `probe_time_value` credits a second of the way, the buying probe's flight to
@@ -52,6 +53,13 @@ actors or decides, nothing else):
    else they are parked (no leg). What no spare probe can serve is bought: a short system gets a new probe rather
    than one its neighbour may want back.
 
+**Claim order** (`claim_order`, live): `goods` (default) claims by the tradeable goods within 2 jumps per jump
+(`goods.py`: each export of the system with an importer within reach, and each import with an exporter, weighted by
+the good's typical spread and trade volume, 0.6 a jump); `markets` by markets per jump, as before. The listings of
+unclaimed neighbours' markets come from a child (`listings.py`: one read without a ship at a time, BACKGROUND,
+`goods_reads_per_minute`, 6; `goods_round.py`), only of markets not cached. A system with a market not listed counts
+its markets at the listed systems' average.
+
 It ends DONE when nothing runs and nothing waits (with `keep_scouting` the settled probes' legs run until it is
 cancelled). Bought probes stay held by the dispatcher (`HandHold`) after Explore ends: release them (`POST
 /fleet/ships/release`) when done. Without a running Dispatcher nothing hands them over: `handover=False` (tests).
@@ -61,6 +69,7 @@ from actors.explore.actor import Explore
 from actors.explore.graph import candidates, frontier, reachable
 from actors.explore.job import explore_job
 from actors.explore.leg import ScoutLeg, ScoutLegState
+from actors.explore.listings import Listings, ListingsState
 from actors.explore.state import (
     EXPLORE_LEASE,
     ExploreError,
@@ -75,6 +84,7 @@ from actors.explore.view import ExploreView, explore_view
 
 __all__ = [
     "EXPLORE_LEASE", "Explore", "ExploreError", "ExplorePhase", "ExploreState",
-    "ExploreView", "GateRec", "ProbeRec", "ScoutLeg", "ScoutLegState", "Step", "SystemRec", "candidates",
+    "ExploreView", "GateRec", "Listings", "ListingsState",
+    "ProbeRec", "ScoutLeg", "ScoutLegState", "Step", "SystemRec", "candidates",
     "explore_job", "explore_view", "frontier", "reachable",
 ]

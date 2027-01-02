@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, model_validator
 
+from actors.explore.goods_state import ExploreGoods
 from actors.explore.members import ExploreMembers
 from actors.explore.need_history import NeedHistory
 from actors.explore.older import upgraded
@@ -84,10 +85,10 @@ class GateRec(BaseModel):
     gate: str | None  # the system's JUMP_GATE waypoint
     built: bool | None  # None: not read
     links: dict[str, str] = {}  # connected system -> its gate (known once the system is mapped)
-    markets: int | None = None  # its marketplaces (claimed first where many); None: not counted
+    markets: int | None = None  # its marketplaces; None: not counted
 
 
-class ExploreState(ExploreTiers, ExploreMembers, NeedHistory, BaseState):
+class ExploreState(ExploreGoods, ExploreTiers, ExploreMembers, NeedHistory, BaseState):
     kind: Literal["explore"] = "explore"
     phase: ExplorePhase = ExplorePhase.SHIPS
     probes: list[str] = []  # the probes it starts with (any system; the first in each system stays there)

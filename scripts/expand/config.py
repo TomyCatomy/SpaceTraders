@@ -25,6 +25,7 @@ class ExpandConfig(CommandSettings, UsageSettings, GrowthSettings, FuelSettings)
     probe_time_value: float = 30.0  # credits a second sooner at its system is worth when choosing where to buy a probe
     max_depth: int = 1_000  # jumps from home; explore's default of 6 would be a cap
     max_probes: int = 5  # probes per order: small, so other yards buy in parallel
+    claim_order: str | None = None  # "markets": claim by markets per jump; None: explore's default (goods)
     reread_age: float = 3600.0  # the age an explored market's prices may reach
     settle_seconds: float = 900.0  # nothing left to do for this long (3 explore polls): everything reachable is read
     retry_seconds: float = 600.0  # before a start or a read is tried again

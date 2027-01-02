@@ -54,7 +54,8 @@ def needing(server):
 async def test_a_new_system_s_probe_reads_the_shipyard_first_and_buys_there_before_anything_else():
     server = needing(world({H: [A], A: [H]}, yards={A: 20_000}, markets={A: 4}))
     async with running(server) as (supervisor, _):
-        explore = ExploreState(probes=["P1"], handover=False, keep_scouting=False, reread_age=1)
+        explore = ExploreState(probes=["P1"], handover=False, keep_scouting=False, reread_age=1,
+                               goods_reads_per_minute=0)  # listings are read without a ship, before it arrives
         supervisor.add(explore)
         final = await supervisor.wait(explore.actor_id)
     assert final.bought >= 1, final.problems

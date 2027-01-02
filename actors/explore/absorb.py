@@ -3,6 +3,7 @@ from typing import Any
 
 from actors.buy_ships import BuyShipsState
 from actors.explore.leg import ScoutLegState
+from actors.explore.listings import ListingsState
 from actors.explore.state import MAX_FAILURES, PROBE, SUPPLY_RETRY, ExploreState, ProbeRec, Step
 from actors.travel import TravelState
 from runtime.actor import StepContext
@@ -15,9 +16,14 @@ def absorb(s: ExploreState, ctx: StepContext) -> int:
     finished = newly_finished_children(s, BaseState, allow_failed=True) if s.spawned else []
     owners = {p.child: p for p in s.fleet.values() if p.child}
     for child in finished:
+        if isinstance(child, ListingsState):
+            s.unlisted += child.failed
         probe = owners.get(child.actor_id)  # None: a leg Explore cancelled itself
         if probe is not None:
             _take(s, ctx, probe, child)
+    if s.listing_child is not None and (s.listing_child not in s.children
+                                        or any(c.actor_id == s.listing_child for c in finished)):
+        s.listing_child, s.goods_at = None, None  # score what it read
     return len(finished) + _recover(s, ctx)
 
 

@@ -19,6 +19,15 @@ class NothingCached:
     def waypoints(self, system):
         return None
 
+    def good_rows(self):
+        return []
+
+    def waypoints_with_trait(self, system, trait):
+        return []
+
+    def markets(self, system):
+        return []
+
     def ship_prices(self, ship_type, system=None):
         return []
 

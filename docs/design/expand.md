@@ -36,6 +36,17 @@ built gates only, probe prices (at most 60,000, or `max_probe_price`, and under 
 probes it wants per system. An old `--config` with `max_systems` loads and is ignored. It is done when nothing has
 been left to claim for 15 min. An exploration stopped by hand is not started again.
 
+**Claim order** (`claim_order`, explore's, default `goods`): unclaimed systems are claimed by tradeable goods per jump,
+not markets per jump. A system's goods: each export of one of its markets with an importer within 2 jumps, and each
+import with an exporter, each worth the good's typical spread (median importer's sell price less median exporter's
+purchase price, from cached prices) times the smaller median trade volume, times 0.6 a jump (`actors/explore/goods.py`).
+No competition term. The listings of the unclaimed neighbours' markets are read without a ship, one request each and
+only if not cached, by a child of the exploration at BACKGROUND priority, `goods_reads_per_minute` (6). A system with a
+market not listed yet counts its markets at the listed systems' average a market; with nothing listed or priced, the
+order is by markets. Back to the old order, live: `PATCH /operations/{id}` `{"params": {"claim_order": "markets"}}`
+(also stops the listing reads), or the config's `claim_order: "markets"` for the script to set and keep.
+Fitted on earlier runs' data; rank correlation with a system's profit was 0.53-0.60 against 0.46-0.58 for markets.
+
 **A failed exploration is taken over** (`actors/explore/inherit.py`): the running or next one (after a restart too)
 takes the claimed systems, gates and probes of every FAILED exploration not taken over yet, cancels the legs, trips
 and purchases left running for them (and its own purchases under way) and reads the probes where they are. A probe

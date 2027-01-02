@@ -23,6 +23,15 @@ class Yard:
     def waypoints(self, system):
         return None
 
+    def good_rows(self):
+        return []
+
+    def waypoints_with_trait(self, system, trait):
+        return []
+
+    def markets(self, system):
+        return []
+
     def jump_cooldown(self, origin, dest):
         return None
 

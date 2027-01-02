@@ -105,13 +105,19 @@ def _next_to(s: ExploreState, system: str) -> set[str]:
 
 
 def frontier(s: ExploreState) -> list[str]:
-    """The unclaimed systems the claimed ones lead to (within the limits), most markets first; no more than
+    """The unclaimed systems the claimed ones lead to (within the limits), worth most first (`_worth`); no more than
     `max_systems` leaves room for."""
     found: set[str] = set()
     for system, rec in s.systems.items():
         if rec.reached:
             found |= _next_to(s, system)
-    return sorted(found, key=lambda system: (-_markets(s, system), system))[:slots(s)]
+    return sorted(found, key=lambda system: (-_worth(s, system), system))[:slots(s)]
+
+
+def open_systems(s: ExploreState) -> set[str]:
+    """Every unclaimed system next to a reached one, within `max_depth`, whatever `max_systems` says."""
+    return {other for system, rec in s.systems.items() if rec.reached and rec.depth + 1 <= s.max_depth
+            for other in _links(s, system) if _open(s, other)}
 
 
 def open_neighbours(s: ExploreState, system: str) -> int:
@@ -119,16 +125,17 @@ def open_neighbours(s: ExploreState, system: str) -> int:
     return len(_next_to(s, system))
 
 
-def _markets(s: ExploreState, system: str) -> int:
+def _worth(s: ExploreState, system: str) -> float:
+    """The goods within reach of `system` (`goods.py`), or its markets (`claim_order`)."""
     gate = s.gates.get(system)
-    return 0 if gate is None or gate.markets is None else gate.markets
+    return s.worth(system, 0 if gate is None or gate.markets is None else gate.markets)
 
 
 def best(s: ExploreState, paths: dict[str, list[str]]) -> str | None:
-    """The system with the most markets per jump to it (then the fewest jumps, then the first by name)."""
+    """The system worth most per jump to it (`_worth`; then the fewest jumps, then the first by name)."""
     def rank(system: str) -> tuple[float, int, str]:
         jumps = len(paths[system])
-        return -_markets(s, system) / max(1, jumps), jumps, system
+        return -_worth(s, system) / max(1, jumps), jumps, system
     return min(paths, key=rank) if paths else None
 
 
